@@ -360,6 +360,10 @@ Like Tidysum, or want to work with the person behind it? Write to
 [hello.tidysum@proton.me](mailto:hello.tidysum@proton.me). For bugs and feature requests, please
 open an issue instead.
 
+Tidysum's MCP server is listed on [Glama](https://glama.ai/mcp/servers/lucidity-finance/tidysum):
+
+[![Tidysum MCP server](https://glama.ai/mcp/servers/lucidity-finance/tidysum/badges/score.svg)](https://glama.ai/mcp/servers/lucidity-finance/tidysum)
+
 ## License
 
 [MIT](LICENSE). Provided as is, with no warranty and no liability: see the
