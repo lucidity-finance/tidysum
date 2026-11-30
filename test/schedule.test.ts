@@ -170,8 +170,15 @@ describe("an action's days", () => {
 
 describe("a scheduled action", () => {
   it("can be approved early, waits under scheduled, and can't start before its day", async () => {
-    const r = await scheduleAction(owner.db, userId, parseSchedule(check), "owner", "2026-11-14");
-    expect(r).toMatchObject({ state: "proposed", not_before: "2026-11-27", due_by: "2026-12-03" });
+    // startAction checks the real date, so this action's day has to stay in the future.
+    const later = {
+      ...check,
+      title: "Later check",
+      not_before: "2099-11-27",
+      due_by: "2099-12-03",
+    };
+    const r = await scheduleAction(owner.db, userId, parseSchedule(later), "owner", "2026-11-14");
+    expect(r).toMatchObject({ state: "proposed", not_before: "2099-11-27", due_by: "2099-12-03" });
 
     const before = await listActions(agentDb, "2026-11-14");
     const waiting = before.queue.find((a) => a.id === r.id);
@@ -183,10 +190,10 @@ describe("a scheduled action", () => {
     expect(approved.scheduled.map((a) => a.id)).toContain(r.id);
     expect(approved.in_progress.map((a) => a.id)).not.toContain(r.id);
     await expect(startAction(agentDb, proposer, r.id, "mcp:test")).rejects.toThrow(
-      /can't be carried out before 2026-11-27/,
+      /can't be carried out before 2099-11-27/,
     );
 
-    const due = await listActions(agentDb, "2026-11-27");
+    const due = await listActions(agentDb, "2099-11-27");
     expect(due.in_progress.find((a) => a.id === r.id)).toMatchObject({ timing: "due" });
     expect(due.scheduled.map((a) => a.id)).not.toContain(r.id);
   });
