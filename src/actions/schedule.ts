@@ -842,6 +842,11 @@ export interface Runner {
 export class AgentRuns {
   /** When serve's hourly check next runs; the check sets it. */
   nextCheck: Date | null = null;
+  /** The schedule pass serve runs (checkSchedule with the agent), for the extra passes below. */
+  pass: (() => Promise<unknown>) | null = null;
+  /** When the pass after the owner's latest approval runs, while one is pending. */
+  soonAt: Date | null = null;
+  private soon: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly db: Db,
@@ -903,8 +908,10 @@ export class AgentRuns {
           ),
       );
       const checkedIn = await wokenOn(this.db, this.userId, day);
-      const from =
-        this.nextCheck && this.nextCheck > now ? this.nextCheck : new Date(now.getTime() + 60_000);
+      const coming = [this.soonAt, this.nextCheck]
+        .filter((t): t is Date => !!t && t > now)
+        .sort((a, b) => a.getTime() - b.getTime());
+      const from = coming[0] ?? new Date(now.getTime() + 60_000);
       // Every day has a check-in; a second one that day only for something newly ready.
       next = nextRun(from, hours, !checkedIn || fresh ? null : day).toISOString();
     }
@@ -943,6 +950,26 @@ export class AgentRuns {
   }
 
   /**
+   * After the owner approves something (or moves it up to today), the agent gets to it soon
+   * rather than at tomorrow's check-in (decision 0006, item 11): one schedule pass a few minutes
+   * later, pushed back by each further approval so several in a row make one run. The pass keeps
+   * every rule: the agent's hours, one run at a time, three tries per action.
+   */
+  afterApproval(delayMs = APPROVAL_DELAY_MS, now = new Date()): Date | null {
+    if (!this.pass || !this.settings().command) return null;
+    if (this.soon) clearTimeout(this.soon);
+    this.soonAt = new Date(now.getTime() + delayMs);
+    this.soon = setTimeout(() => {
+      this.soon = null;
+      this.soonAt = null;
+      void this.pass?.();
+    }, delayMs);
+    this.soon.unref?.();
+    // Outside the agent's hours the pass starts nothing; the next check-in picks it up.
+    return inHours(this.soonAt.getHours(), this.settings().hours) ? this.soonAt : null;
+  }
+
+  /**
    * The owner's "wake it now": the check-in and everything ready, at once, whatever the hour.
    * With nothing ready it still looks everything over.
    */
@@ -970,6 +997,23 @@ export class AgentRuns {
     await this.runner.wake(command)(work);
     return { started: work.length };
   }
+}
+
+/** How long after the owner's last approval Tidysum starts the agent on it. */
+export const APPROVAL_DELAY_MS = 5 * 60_000;
+
+/**
+ * Notices the computer slept (decision 0006, item 11): called every minute, it says so when far
+ * more time passed since the last call than a minute, so serve can run the schedule at once and
+ * a check-in the computer slept through happens on waking, not up to an hour later.
+ */
+export function sleepWatch(gapMs = 5 * 60_000, start = Date.now()) {
+  let last = start;
+  return (now = Date.now()): boolean => {
+    const slept = now - last > gapMs;
+    last = now;
+    return slept;
+  };
 }
 
 /**

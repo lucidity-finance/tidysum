@@ -191,9 +191,11 @@ work` (or the MCP tool `todays_work`) shows that list. The check-in starts in th
 `TIDYSUM_AGENT_HOURS` (default 8 to 21) while Tidysum is running, every day, ready work or not; it
 runs again that day only when something new is ready (an action approved or come due since),
 never while its last run is still going, and hands one action over at most three times between
-pauses. The Actions page shows when the agent last checked in and checks in next, what it said
-last time, and a **Wake agent now** button that starts a check-in at once, whatever the hour
-(`POST /api/agent/wake`; it doesn't use up the three tries).
+pauses. Approving an action starts the agent on it five minutes later (several approvals in a
+row make one run), within its hours. If the computer slept through the morning check-in, it runs
+as the computer wakes, still once a day. The Actions page shows when the agent last checked in
+and checks in next, what it said last time, and a **Wake agent now** button that starts a
+check-in at once, whatever the hour (`POST /api/agent/wake`; it doesn't use up the three tries).
 
 The command is any agent's: Tidysum runs it with `/bin/sh` and passes the request in
 `TIDYSUM_AGENT_PROMPT` and the actions' ids in `TIDYSUM_ACTION_IDS`. The request asks for today's

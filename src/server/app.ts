@@ -117,7 +117,7 @@ export interface AppDeps {
   /** Starts investment-miner scans and imports what they produce; unset when it isn't set up. */
   research?: Pick<ResearchScanner, "start" | "status">;
   /** The owner's daily agent run (decision 0006): its last and next run, and "wake it now". */
-  agentRuns?: Pick<AgentRuns, "status" | "wakeNow">;
+  agentRuns?: Pick<AgentRuns, "status" | "wakeNow" | "afterApproval">;
   /** Serve the agent MCP endpoint at /mcp, behind its own bearer token. */
   mcp?: { token: string; policy?: PolicyTools; products?: ProductTools };
   /** Product catalog for the "better accounts" view; omitted means no such view. */
@@ -759,7 +759,11 @@ export function createApp(deps: AppDeps) {
     const id = z.uuid().safeParse(c.req.param("id"));
     if (!id.success) return c.json({ error: "invalid id" }, 400);
     const r = await approveProposal(deps.db, deps.agentDb, deps.userId, id.data, today(), "admin");
-    if (r.approved) return c.json({ ok: true, validation: r.validation });
+    if (r.approved) {
+      // The owner's agent gets to it in a few minutes, not at tomorrow's check-in.
+      const agent_at = deps.agentRuns?.afterApproval()?.toISOString() ?? null;
+      return c.json({ ok: true, validation: r.validation, agent_at });
+    }
     if (r.reason === "not_open") return c.json({ error: "no open proposal with that id" }, 404);
     return c.json({ error: `Your rules block it now: ${r.validation.violations.join("; ")}` }, 409);
   });
@@ -776,6 +780,7 @@ export function createApp(deps: AppDeps) {
       if (!id.success) return c.json({ error: "invalid id" }, 400);
       const ok = await decideAction(deps.db, deps.userId, id.data, decision, "admin", today());
       if (!ok) return c.json({ error: "no action with that id in that state" }, 404);
+      if (decision === "start_now") deps.agentRuns?.afterApproval();
       return c.json({ ok: true });
     });
   }

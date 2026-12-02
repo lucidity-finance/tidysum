@@ -397,8 +397,9 @@ function confirmDialog(title, body, okLabel, tone = "danger") {
 async function act(button, fn, okMessage, reload) {
   button.disabled = true;
   try {
-    await fn();
-    if (okMessage) toast(okMessage, "ok");
+    const r = await fn();
+    const message = typeof okMessage === "function" ? okMessage(r) : okMessage;
+    if (message) toast(message, "ok");
     await load(...reload);
   } catch (e) {
     toast(e.message, "error");
@@ -1877,9 +1878,12 @@ async function approveAction(button, a) {
       : a.timing === "waiting"
         ? "Approved. It waits under Scheduled until markets are calm."
         : carriedBy(a) === "agent"
-          ? "Approved. Your agent can carry it out now."
+          ? (r) =>
+              r?.agent_at
+                ? `Approved. Tidysum starts your agent on it ${dayAndTime(r.agent_at).replace(/^today at /, "at ")}.`
+                : "Approved. Your agent can carry it out now."
           : "Approved.",
-    ["actions", "proposals", "mis"],
+    ["actions", "proposals", "mis", "agent"],
   );
 }
 
