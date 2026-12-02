@@ -1585,7 +1585,7 @@ function needsYou() {
       needsYouRow(
         "#in-progress",
         h("span", { class: `avatar avatar-icon cat-${a.category}` }, icon("alert")),
-        `${agentName(a.progress.agent)} needs you`,
+        actionTitle(a),
         a.progress.your_turn.note,
         "Open",
         true,
@@ -1630,6 +1630,11 @@ let actionFocus = null;
 /** The action the card last showed, so a new one slides in and a re-render doesn't. */
 let actionShown = null;
 
+/** What an action is called in a list: its own title, never who is carrying it out. */
+function actionTitle(a) {
+  return a.finding_key === "new_money" ? "Invest new money toward your mix" : actionText(a).title;
+}
+
 /** The headline, one-line why and details for an action: the finding's own words when it fixes one. */
 function actionText(a) {
   if (a.finding) {
@@ -1639,15 +1644,32 @@ function actionText(a) {
   return { title: prose(a.title), sub: prose(a.rationale), notes: [], d: null };
 }
 
+/**
+ * Client names that say nothing about which agent it is ("cli", "client"): shown as "Your agent"
+ * rather than "Cli".
+ */
+const GENERIC_AGENT_NAMES = new Set([
+  "",
+  "agent",
+  "app",
+  "cli",
+  "client",
+  "mcp",
+  "mcp cli",
+  "mcp client",
+  "sdk",
+  "test",
+  "unknown",
+]);
+
 /** "Claude Code" from "mcp:claude-code": the MCP client that carried out or suggested it. */
 function agentName(source) {
-  const name = String(source || "")
+  const words = String(source || "")
     .replace(/^mcp:/, "")
     .split(/[-_\s]+/)
-    .filter(Boolean)
-    .map((w) => w[0].toUpperCase() + w.slice(1))
-    .join(" ");
-  return !name || name === "Unknown" ? "Your agent" : name;
+    .filter(Boolean);
+  if (GENERIC_AGENT_NAMES.has(words.join(" ").toLowerCase())) return "Your agent";
+  return words.map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
 }
 
 /**
@@ -2341,8 +2363,7 @@ async function saveOrder(section, ids, focusId) {
 
 /** An approved action being carried out, or a finished one, as a compact row. */
 function actionRow(a, finished, movable = false) {
-  const { title: own } = actionText(a);
-  const title = a.finding_key === "new_money" ? "Invest new money toward your mix" : own;
+  const title = actionTitle(a);
   const confirmed = a.state === "confirmed";
   const realized = a.finding?.realized_annual_value;
   const value = cents(realized ?? a.expected_annual_value ?? "0");
