@@ -530,3 +530,81 @@ describe("new money action", () => {
     expect((await newMoney())?.expected_annual_value).toBeNull();
   });
 });
+
+describe("approved 401(k) percent", () => {
+  const key = (n: string) => `retirement_rate:${n}:2026:raise`;
+  const inputs = (pct: string) => ({
+    plan_name: "Acme 401(k)",
+    kind: "raise",
+    year: 2026,
+    this_year: true,
+    new_percent: pct,
+    prefer: "pretax",
+  });
+  async function rateFinding(k: string, pct: string) {
+    const [f] = await owner.db
+      .insert(misallocation)
+      .values({
+        userId,
+        key: k,
+        category: "securities",
+        detector: "retirement_rate",
+        summary: `${pct}% for the 2 paychecks left reaches it.`,
+        annualCost: "500.00",
+        accountIds: [ids.checking],
+        action: `Set your Acme 401(k) contributions to ${pct}% for the rest of 2026`,
+        inputs: inputs(pct),
+      })
+      .returning({ id: misallocation.id });
+    if (!f) throw new Error("no finding");
+    await draftActions(owner.db, userId);
+    const [p] = await owner.db
+      .update(proposal)
+      .set({ state: "approved", decidedAt: new Date() })
+      .where(and(eq(proposal.userId, userId), eq(proposal.findingKey, k)))
+      .returning({ id: proposal.id });
+    if (!p) throw new Error("no action");
+    return { finding: f.id, action: p.id };
+  }
+  const setPercent = (id: string, pct: string) =>
+    owner.db
+      .update(misallocation)
+      .set({
+        summary: `${pct}% for the 2 paychecks left reaches it.`,
+        action: `Set your Acme 401(k) contributions to ${pct}% for the rest of 2026`,
+        inputs: inputs(pct),
+      })
+      .where(eq(misallocation.id, id));
+
+  it("goes back to the owner when the percent changes before an agent starts", async () => {
+    const { finding, action } = await rateFinding(key("a"), "43");
+    await setPercent(finding, "29");
+    expect(await draftActions(owner.db, userId)).toMatchObject({ updated: 1 });
+    const back = await getAction(agentDb, action, TODAY);
+    expect(back).toMatchObject({
+      state: "proposed",
+      title: "Set your Acme 401(k) contributions to 29% for the rest of 2026",
+    });
+    expect(back?.steps[0]?.text).toMatch(/29% of base pay/);
+    expect(await events(action)).toEqual(["proposal.created", "proposal.revised"]);
+    // Nothing moves on a rerun.
+    expect(await draftActions(owner.db, userId)).toMatchObject({ updated: 0 });
+  });
+
+  it("stays approved once an agent has started on it", async () => {
+    const { finding, action } = await rateFinding(key("b"), "43");
+    await owner.db.insert(auditEvent).values({
+      userId,
+      actor: "mcp:test",
+      event: "action.started",
+      proposalId: action,
+      data: {},
+    });
+    await setPercent(finding, "29");
+    await draftActions(owner.db, userId);
+    expect(await getAction(agentDb, action, TODAY)).toMatchObject({
+      state: "approved",
+      title: "Set your Acme 401(k) contributions to 43% for the rest of 2026",
+    });
+  });
+});

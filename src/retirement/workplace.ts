@@ -655,9 +655,17 @@ export function rateChange(
 
   const now = electiveDeferralLimit(year);
   if (left > 0 && now) {
-    const room = now.value.minus(c.ytd_employee);
+    const per = perPay.times(employee).div(100);
+    // The year-to-date total is as of the day it was recorded. Paychecks since then, and any
+    // already past the payroll cutoff, go in at the recorded percent whatever is changed now:
+    // count them, or the room looks bigger than it is and the new percent overshoots the limit.
+    const since =
+      Number(f.as_of.slice(0, 4)) < year
+        ? perYear
+        : paychecksLeft(f.as_of, { ...f.pay, cutoff_days: 0 });
+    const expected = per.times(Math.max(0, since - left)).plus(c.ytd_employee);
+    const room = now.value.minus(expected);
     if (room.gt(slack)) {
-      const per = perPay.times(employee).div(100);
       const fill = bigMin(room.div(perPay.times(left)).times(100).round(0, Big.roundDown), max);
       const base = {
         year,

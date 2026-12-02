@@ -192,6 +192,21 @@ describe("contribution percent", () => {
     expect(change?.value.toFixed(2)).toBe("756.00");
   });
 
+  it("counts paychecks paid since the total was recorded at the recorded percent", () => {
+    // Recorded after the Nov 13 paycheck, at 28% of 7,750.84 a paycheck; Nov 30 has gone in since
+    // (2,170.24). Room is 24,500 - 17,794.23 - 2,170.24 = 4,535.53 over 2 paychecks: 29.3%, so
+    // 29%. Leaving Nov 30 out would ask for 43% and overshoot the limit by about 2,130.
+    const { change } = rateChange(
+      parseWorkplaceFacts({
+        ...facts({ ytd_employee: "17794.23", base: { pretax: "28", roth: "0", after_tax: "0" } }),
+        as_of: "2026-11-16",
+        pay: { salary: "186020.16", paychecks_per_year: 24 },
+      }),
+      "2026-12-02",
+    );
+    expect(change).toMatchObject({ kind: "raise", new_percent: "29", paychecks: 2 });
+  });
+
   it("near year end, lowers next year's so the limit comes with the last paycheck", () => {
     const { change } = rateChange(
       facts({ ytd_employee: "24000", base: { pretax: "24", roth: "0", after_tax: "0" } }),
@@ -208,7 +223,7 @@ describe("contribution percent", () => {
       new_percent: "11",
       bonus_percent: "6",
       unmatched: 15,
-      limit_official: false,
+      limit_official: true,
     });
     expect(change?.value.toFixed(2)).toBe("7875.00");
 

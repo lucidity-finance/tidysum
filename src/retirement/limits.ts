@@ -27,9 +27,9 @@ const ELECTIVE_DEFERRAL: Record<number, Limit> = {
   },
   2027: {
     amount: "25500",
-    official: false,
+    official: true,
     source_url:
-      "https://401kspecialistmag.com/2027-401k-contribution-limits-all-but-official-25500-expected/",
+      "https://401kspecialistmag.com/irs-makes-it-official-2027-401k-contribution-limit-rises-to-25500/",
   },
 };
 

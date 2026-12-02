@@ -726,6 +726,47 @@ export async function draftActions(
         result.drafted++;
         continue;
       }
+      // A contribution percent the owner approved is that number. When the data now asks for a
+      // different one and no agent has started on it, the approval doesn't cover the new number:
+      // the action goes back to the owner with it, rather than an agent setting the old one.
+      if (f.detector === "retirement_rate") {
+        const stale = ours.filter(
+          (p) =>
+            p.state === "approved" && (p.title !== draft.title || !sameJson(p.steps, draft.steps)),
+        );
+        const started = stale.length
+          ? await tx
+              .select({ id: auditEvent.proposalId })
+              .from(auditEvent)
+              .where(
+                and(
+                  inArray(
+                    auditEvent.proposalId,
+                    stale.map((p) => p.id),
+                  ),
+                  eq(auditEvent.event, "action.started"),
+                ),
+              )
+          : [];
+        const begun = new Set(started.map((r) => r.id));
+        for (const p of stale.filter((x) => !begun.has(x.id))) {
+          await tx
+            .update(proposal)
+            .set({ ...draft, state: "proposed", decidedAt: null })
+            .where(eq(proposal.id, p.id));
+          await audit("revised", p.id, {
+            ...ref,
+            why: "The numbers changed after it was approved; it needs the owner's yes again.",
+            state: "proposed",
+            from_title: p.title,
+            to_title: draft.title,
+            from_steps: p.steps,
+            to_steps: draft.steps,
+            evidence: { finding_inputs: f.inputs },
+          });
+          result.updated++;
+        }
+      }
       for (const p of ours.filter((x) => x.state === "proposed")) {
         const unchanged =
           p.title === draft.title &&
