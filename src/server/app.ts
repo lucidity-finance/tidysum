@@ -8,6 +8,7 @@ import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import {
+  actionLog,
   decideAction,
   draftActions,
   listActions,
@@ -517,6 +518,12 @@ export function createApp(deps: AppDeps) {
     // What the owner's agent finished shows as done at once, not after the next sync.
     await settleFinished(deps.db, deps.userId);
     return c.json(await listActions(deps.agentDb, today()));
+  });
+  // Everything the owner's agent did on one action: hand-overs, its reports, how its runs ended.
+  app.get("/api/actions/:id/log", async (c) => {
+    const id = z.uuid().safeParse(c.req.param("id"));
+    if (!id.success) return c.json({ error: "invalid id" }, 400);
+    return c.json({ entries: await actionLog(deps.agentDb, id.data) });
   });
   // What Tidysum, the owner and their agent did lately, and whether an agent can connect over HTTP.
   app.get("/api/activity", async (c) =>

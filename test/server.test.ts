@@ -417,6 +417,16 @@ describe("the owner's agent", () => {
     expect(again.status).toBe(409);
     expect(await again.json()).toEqual({ error: "Nothing is ready for your agent right now." });
   });
+
+  it("shows what it did on one action", async () => {
+    const { app } = setup();
+    expect((await app.request(`/api/actions/${crypto.randomUUID()}/log`)).status).toBe(401);
+    const bad = await app.request("/api/actions/nope/log", { headers: auth });
+    expect(bad.status).toBe(400);
+    const none = await app.request(`/api/actions/${crypto.randomUUID()}/log`, { headers: auth });
+    expect(none.status).toBe(200);
+    expect(await none.json()).toEqual({ entries: [] });
+  });
 });
 
 describe("investment amounts", () => {

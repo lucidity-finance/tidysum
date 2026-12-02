@@ -179,6 +179,11 @@ when none is set; `.env.example` has examples for others. Give any other agent T
 and a browser, allowed to run without asking. `serve` reads both settings from `.env` afresh every
 hour, so changing them needs no restart.
 
+Each action's card on the Actions page has **What your agent did**: every time Tidysum handed it
+over, every report the agent sent (all its runs), and how each run Tidysum started ended, with the
+end of what the agent printed (most agents print a summary when they finish). The agent's own app
+still has the whole conversation; this is the part that matters for the action, in one place.
+
 ## Workplace retirement plans
 
 Plaid shows a 401(k)'s holdings but not the elections behind them. Record what the plan's site

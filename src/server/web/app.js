@@ -2420,11 +2420,12 @@ function actionRow(a, finished, movable = false) {
     gain: true,
     progress: !finished && a.steps.length ? (p?.done.length || 0) / a.steps.length : null,
     body: finished
-      ? [agentReport(p), actionSteps(a)]
+      ? [agentReport(p), actionSteps(a), agentLog(a)]
       : [
           agentReport(p),
           actionSteps(a),
           whoDoesIt(a),
+          agentLog(a),
           h(
             "div",
             { class: "finding-actions" },
@@ -2510,6 +2511,158 @@ function agentReport(p) {
   );
 }
 
+/** How long a run took, in words: "4 min", "1 hr 10 min", "under a minute". */
+function runLength(seconds) {
+  const mins = Math.round(seconds / 60);
+  if (mins < 1) return "under a minute";
+  if (mins < 60) return `${mins} min`;
+  const hrs = Math.floor(mins / 60);
+  return mins % 60 ? `${hrs} hr ${mins % 60} min` : `${hrs} hr`;
+}
+
+const isAgentActor = (actor) => String(actor || "").startsWith("mcp:");
+
+/**
+ * One line of an action's log, in plain words, or null for what the line before already says.
+ * Notes and output are the agent's text: set as text only.
+ */
+function logLine(e, i, entries) {
+  const agent = agentName(e.actor);
+  const note = e.note ? `: ${prose(e.note)}` : "";
+  switch (e.event) {
+    case "proposal.approved":
+      return { who: "you", text: "You approved it" };
+    case "proposal.dispatched": {
+      // A hand-over nothing came back from: no report from the agent and no run on record after.
+      const later = entries.slice(i + 1);
+      const nextHandOver = later.findIndex((x) => x.event === "proposal.dispatched");
+      const until = nextHandOver < 0 ? later : later.slice(0, nextHandOver);
+      const heard = until.some((x) => isAgentActor(x.actor) || x.event === "agent.run_ended");
+      const quiet = !heard && Date.now() - new Date(e.at).getTime() > 6 * 3_600_000;
+      return {
+        who: e.by_owner ? "you" : "tidysum",
+        text: e.by_owner ? "You woke your agent" : "Tidysum started your agent on it",
+        more: quiet ? "Nothing came back from that run." : null,
+      };
+    }
+    case "action.started":
+      return { who: "agent", text: `${agent} started` };
+    case "action.step_done":
+      return { who: "agent", text: `${agent} did step ${e.step ?? "?"}${note}` };
+    case "action.your_turn":
+      return { who: "agent", text: `${agent} handed step ${e.step ?? "?"} to you${note}` };
+    case "action.stopped":
+      return { who: "agent", text: `${agent} stopped${note}` };
+    case "action.finished":
+      return { who: "agent", text: `${agent} finished${note}` };
+    case "action.paused":
+      return {
+        who: "agent",
+        text: `${agent} paused it${e.until ? ` until ${dayShort(e.until)}` : ""}${note}`,
+      };
+    case "proposal.done":
+      return isAgentActor(e.actor) ? null : { who: "you", text: "You marked it done" };
+    case "proposal.confirmed":
+      return { who: "tidysum", text: "Tidysum confirmed it worked" };
+    case "proposal.dismissed":
+      return e.actor === "tidysum"
+        ? { who: "tidysum", text: "Tidysum withdrew it" }
+        : { who: "you", text: "You withdrew your approval" };
+    case "agent.run_ended": {
+      const r = e.run;
+      const start = new Date(e.at).getTime() - r.seconds * 1000;
+      const reported = entries.some(
+        (x) => isAgentActor(x.actor) && new Date(x.at).getTime() >= start && x.at <= e.at,
+      );
+      const how = r.timed_out
+        ? `was stopped after ${runLength(r.seconds)}, at the time limit`
+        : r.ok
+          ? `ended after ${runLength(r.seconds)}`
+          : `failed after ${runLength(r.seconds)}${r.exit_code !== null ? ` (exit code ${r.exit_code})` : ""}`;
+      return {
+        who: "tidysum",
+        text: `Your agent's run ${how}${reported ? "" : ", with no report on this action"}`,
+        more: r.actions > 1 ? `The run covered ${r.actions} actions.` : null,
+        output: r.output,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+/** The log, newest first, in the same shape as the Lately feed. */
+function logList(entries) {
+  const lines = entries
+    .map((e, i) => ({ e, line: logLine(e, i, entries) }))
+    .filter((x) => x.line)
+    .reverse();
+  if (!lines.length) {
+    return h(
+      "p",
+      { class: "muted small" },
+      "Nothing yet. When Tidysum starts your agent on it, each run and every report shows here.",
+    );
+  }
+  return h(
+    "ol",
+    { class: "feed agent-log" },
+    lines.map(({ e, line }) =>
+      h(
+        "li",
+        { class: `feed-item is-${line.who}` },
+        h(
+          "span",
+          { class: "feed-avatar" },
+          icon(line.who === "agent" ? "sparkle" : line.who === "you" ? "user" : "logo"),
+        ),
+        h(
+          "div",
+          { class: "feed-text" },
+          h("p", null, line.text),
+          line.more ? h("p", { class: "muted small" }, line.more) : null,
+          line.output === undefined
+            ? null
+            : line.output
+              ? h(
+                  "details",
+                  { class: "run-output" },
+                  h("summary", null, "What it printed"),
+                  h("pre", null, line.output),
+                )
+              : h("p", { class: "muted small" }, "It printed nothing."),
+        ),
+        h("time", { class: "feed-time", datetime: e.at, title: day(e.at) }, dayAndTime(e.at)),
+      ),
+    ),
+  );
+}
+
+/**
+ * Everything the owner's agent did on an action, whichever agent it is: each time Tidysum started
+ * it, each report it sent, and how each run ended with what it printed. Loaded when opened.
+ */
+function agentLog(a) {
+  if (carriedBy(a) !== "agent" && !a.progress) return null;
+  const key = `log-${a.id}`;
+  const body = h("div", { class: "agent-log-body" });
+  const load = async () => {
+    fill(body, h("p", { class: "muted small" }, "Loading…"));
+    try {
+      const r = await api(`/api/actions/${encodeURIComponent(a.id)}/log`);
+      fill(body, logList(r.entries || []));
+    } catch (err) {
+      fill(body, h("p", { class: "muted small" }, err.message));
+    }
+  };
+  const d = fold(key, "What your agent did", body);
+  // Also fires for a fold the page draws open, so a redraw shows the latest.
+  d.addEventListener("toggle", () => {
+    if (d.open) load();
+  });
+  return d;
+}
+
 /** An action approved ahead, waiting for its first day (decision 0006). */
 function scheduledRow(a) {
   const { title } = actionText(a);
@@ -2553,6 +2706,7 @@ function scheduledRow(a) {
     body: [
       actionSteps(a),
       paused ? whoDoesIt(a) : null,
+      paused ? agentLog(a) : null,
       h(
         "div",
         { class: "finding-actions" },

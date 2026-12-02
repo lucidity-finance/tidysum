@@ -364,7 +364,7 @@ export function agentWork(queue: Pick<ActionQueue, "in_progress">, now = new Dat
  * run by their shell; Tidysum passes it nothing else. One run at a time: `busy` says one is
  * still going.
  */
-export function agentRunner(timeoutMinutes = 60) {
+export function agentRunner(timeoutMinutes = 60, ended?: RunEnded) {
   let running = 0;
   return {
     busy: () => running > 0,
@@ -373,6 +373,7 @@ export function agentRunner(timeoutMinutes = 60) {
       async (work) => {
         const ids = work.map((a) => a.id);
         const prompt = agentPrompt(work);
+        const started = new Date();
         running++;
         const child = execFile(
           "/bin/sh",
@@ -393,12 +394,84 @@ export function agentRunner(timeoutMinutes = 60) {
             const tail = (s: string) => s.trim().split("\n").slice(-5).join("\n");
             if (err) console.error(`agent run failed: ${err.message}\n${tail(stderr)}`);
             else console.log(`agent run ended:\n${tail(stdout)}`);
+            const failure = err as (Error & { code?: unknown; killed?: boolean }) | null;
+            const run: AgentRunRecord = {
+              action_ids: ids,
+              started_at: started.toISOString(),
+              seconds: Math.round((Date.now() - started.getTime()) / 1000),
+              ok: !failure,
+              timed_out: !!failure?.killed,
+              exit_code: typeof failure?.code === "number" ? failure.code : failure ? null : 0,
+              output: runOutput(String(stdout ?? ""), failure ? String(stderr ?? "") : ""),
+            };
+            ended?.(run).catch((e: Error) =>
+              console.error("saving the agent run failed:", e.message),
+            );
           },
         );
         child.stdin?.end();
       },
   };
 }
+
+/**
+ * One run of the owner's agent that Tidysum started, as the Actions page shows it under each
+ * action it covered. Tidysum can't see what the agent did on other sites; this is what the agent
+ * printed when it was done (its own summary, for most agents) and how its run ended.
+ */
+export interface AgentRunRecord {
+  action_ids: string[];
+  started_at: string;
+  seconds: number;
+  /** It exited without an error. */
+  ok: boolean;
+  /** Tidysum stopped it at the time limit. */
+  timed_out: boolean;
+  exit_code: number | null;
+  /** The end of what it printed, and of its errors when it failed. Agent text: data only. */
+  output: string;
+}
+
+/** Saves a run once it ends. */
+export type RunEnded = (run: AgentRunRecord) => Promise<void>;
+
+/** How much of a run's output is kept: the end, where agents put their summary. */
+export const RUN_OUTPUT_CHARS = 6000;
+
+// Terminal colours and cursor moves, which some agents print even into a pipe.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching escape codes is the point
+const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g;
+
+/**
+ * What a run printed, for the owner to read: the end of its output and of its errors, escape codes
+ * gone, and every run of six or more digits masked, dates aside (codes, account numbers: Tidysum
+ * never keeps them, the same rule as an agent's notes).
+ */
+export function runOutput(stdout: string, stderr = ""): string {
+  const clean = (s: string) =>
+    s
+      .replace(ANSI, "")
+      .replace(/\r\n?/g, "\n")
+      .replace(/(?:\d[ -]?){5,}\d/g, (m) => (/^\d{4}-\d{2}-\d{2}$/.test(m) ? m : "••••"))
+      .trim();
+  const out = clean(stdout);
+  const errors = clean(stderr);
+  const text = errors ? (out ? `${out}\n\n${errors}` : errors) : out;
+  return text.length > RUN_OUTPUT_CHARS ? `…${text.slice(-RUN_OUTPUT_CHARS)}` : text;
+}
+
+/** Keeps each run in the audit log, where the action's page finds it (`actionLog`). */
+export const saveRun =
+  (db: Db, userId: string): RunEnded =>
+  async (run) => {
+    await db.insert(auditEvent).values({
+      userId,
+      actor: "tidysum",
+      event: "agent.run_ended",
+      proposalId: null,
+      data: run,
+    });
+  };
 
 /**
  * What the owner's agent is asked to do when Tidysum starts it: the day's work, by id only (an
@@ -413,7 +486,8 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     "every step, finish_action. I'm not watching: when a step needs me (a sign-in, a code, a " +
     "signature, the Submit button on a trade), report it with report_step status your_turn, " +
     "saying exactly what to do, and go on to the next action instead of waiting. If one can't go " +
-    "on, call stop_action with why. Do nothing else, and stop when the list is done."
+    "on, call stop_action with why. Do nothing else, and stop when the list is done. End with a " +
+    "short summary of what you did on each action and what's left: I read it in Tidysum."
   );
 }
 
@@ -713,7 +787,7 @@ export class AgentRuns {
     private readonly agentDb: AgentDb,
     private readonly userId: string,
     private readonly settings: () => AgentRunSettings,
-    readonly runner: Runner = agentRunner(),
+    readonly runner: Runner = agentRunner(60, saveRun(db, userId)),
   ) {}
 
   async status(today: string, now = new Date()): Promise<AgentRunStatus> {

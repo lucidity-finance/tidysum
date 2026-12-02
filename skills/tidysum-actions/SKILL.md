@@ -52,7 +52,8 @@ Claude Code), Tidysum starts it once a day with a request to do today's work: ev
 `todays_work`. The owner isn't watching then. Work through the list in order; for any sign-in,
 code, signature or Submit button, hand over with `report_step` status `your_turn`, saying exactly
 what to do, and go on to the next action rather than waiting. The owner sees it on the Actions
-page. Do nothing beyond the list, and stop when it's done.
+page. Do nothing beyond the list, and stop when it's done. End with a short summary of what you
+did on each action and what's left: the owner reads what you print under each action.
 
 Trades are yours to prepare, never to place. For a buy, a sell, a fund exchange or the new-money
 investing action, sign in with the owner, fill in the order on the broker's or plan's own site

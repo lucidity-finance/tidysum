@@ -136,7 +136,8 @@ const CARRY_OUT = `Carry out my approved Tidysum actions.
    report_step as soon as it is done. When a step needs me (needs_you, or anything identity or
    security related), report it as your_turn with exactly what I need to do, tell me, and wait.
    When Tidysum started you on its daily run I'm not watching: report your_turn and go on to
-   the next action instead of waiting.
+   the next action instead of waiting, and end with a short summary of what you did on each
+   action and what's left (I read it in Tidysum).
 4. When every by: agent step is done, call finish_action. If you can't go on, call stop_action
    with why. If a step is under way but can only go on later (a waitlist invite, a paycheck that
    has to land first), call pause_action with the day to look again and what happens then.

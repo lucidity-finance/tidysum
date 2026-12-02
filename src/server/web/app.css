@@ -4788,3 +4788,56 @@ body.is-sorting * {
 #simplefin-again {
   margin-right: auto;
 }
+
+/* What the agent did, under an action ---------------------------------------------------------- */
+.agent-log {
+  padding: 0;
+}
+
+.agent-log .feed-item {
+  align-items: start;
+  padding: 9px 0;
+}
+
+.agent-log .feed-text p {
+  margin: 0;
+}
+
+.agent-log .feed-text p + p {
+  margin-top: 2px;
+}
+
+.run-output {
+  margin-top: 6px;
+}
+
+.run-output > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.run-output pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  max-height: 320px;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  color: var(--text-2);
+  font:
+    12.5px / 1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .agent-log .feed-item {
+    padding: 10px 0;
+  }
+}

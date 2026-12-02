@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
   type Action,
+  actionLog,
   carriedBy,
   decideAction,
   draftActions,
@@ -18,16 +19,21 @@ import {
 } from "../src/actions/actions.js";
 import { endAction, pauseAction, reportStep, startAction } from "../src/actions/agentRun.js";
 import {
+  type AgentRunRecord,
   AgentRuns,
   agentPrompt,
+  agentRunner,
   agentWork,
   checkSchedule,
   localDay,
   type Notify,
   nextRun,
   parseSchedule,
+  RUN_OUTPUT_CHARS,
   type Runner,
+  runOutput,
   ScheduleRefused,
+  saveRun,
   scheduleAction,
   type Wake,
 } from "../src/actions/schedule.js";
@@ -684,6 +690,165 @@ describe("the daily run on the Actions page", () => {
       expect(await runs.status(day, now)).toMatchObject({ ready: 1, gave_up: 1, next: null });
     } finally {
       await db.end();
+    }
+  });
+});
+
+describe("what the agent did, on the action's page", () => {
+  it("keeps the end of what a run printed, without escape codes or long numbers", () => {
+    expect(runOutput("\u001b[32mDone.\u001b[0m\r\nCode 123456 used on 2026-12-02.")).toBe(
+      "Done.\nCode •••• used on 2026-12-02.",
+    );
+    expect(runOutput("Opened it.", "warning: slow")).toBe("Opened it.\n\nwarning: slow");
+    expect(runOutput("", "")).toBe("");
+    const long = runOutput(`${"x".repeat(RUN_OUTPUT_CHARS)}THE END`);
+    expect(long.startsWith("…")).toBe(true);
+    expect(long.endsWith("THE END")).toBe(true);
+    expect(long.length).toBe(RUN_OUTPUT_CHARS + 1);
+  });
+
+  it("records how each run it started ended, with any agent", async () => {
+    const run = async (command: string) => {
+      let resolve!: (r: AgentRunRecord) => void;
+      const finished = new Promise<AgentRunRecord>((r) => {
+        resolve = r;
+      });
+      const runner = agentRunner(1, async (r) => resolve(r));
+      await runner.wake(command)([{ id: "a1" }, { id: "a2" }] as Action[]);
+      expect(runner.busy()).toBe(true);
+      const r = await finished;
+      expect(runner.busy()).toBe(false);
+      return r;
+    };
+    const ok = await run('echo "working on $TIDYSUM_ACTION_IDS"; echo "All done."');
+    expect(ok).toMatchObject({
+      action_ids: ["a1", "a2"],
+      ok: true,
+      timed_out: false,
+      exit_code: 0,
+    });
+    expect(ok.output).toBe("working on a1 a2\nAll done.");
+    const failed = await run("echo partial; echo 'login failed' >&2; exit 3");
+    expect(failed).toMatchObject({ ok: false, timed_out: false, exit_code: 3 });
+    expect(failed.output).toBe("partial\n\nlogin failed");
+  });
+
+  it("lists hand-overs, every report and each run under the action", async () => {
+    const [u] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Agent log test" })
+      .returning({ id: appUser.id });
+    if (!u) throw new Error("no user");
+    await activatePolicy(owner.db, u.id, policy);
+    const [pv] = await owner.db
+      .select({ id: policyVersion.id })
+      .from(policyVersion)
+      .where(eq(policyVersion.userId, u.id));
+    if (!pv) throw new Error("no policy");
+    const db = connectAgent(inject("databaseUrl"), u.id);
+    const prop = connectProposer(inject("databaseUrl"), u.id);
+    try {
+      const insert = (title: string) =>
+        owner.db
+          .insert(proposal)
+          .values({
+            id: crypto.randomUUID(),
+            userId: u.id,
+            policyVersionId: pv.id,
+            source: "tidysum",
+            title,
+            rationale: "Checking pays nothing.",
+            state: "approved",
+            category: "cash",
+            validation: { violations: [], warnings: [], numbers: {} },
+            steps: [
+              { text: "Open the account on the bank's site", by: "agent" },
+              { text: "Move the bills", by: "agent" },
+            ],
+          })
+          .returning({ id: proposal.id });
+      const [a] = await insert("Open a high-yield savings account");
+      const [other] = await insert("Switch the bills");
+      if (!a || !other) throw new Error("no proposal");
+      expect(await actionLog(db, a.id)).toEqual([]);
+
+      // Last week: handed over, nothing came back.
+      await owner.db.insert(auditEvent).values({
+        userId: u.id,
+        at: new Date("2026-11-26T17:03:00Z"),
+        actor: "tidysum",
+        event: "proposal.dispatched",
+        proposalId: a.id,
+        data: { day: "2026-11-26", run: 1 },
+      });
+      // Today: the owner wakes it, it reports, and the run ends.
+      await owner.db.insert(auditEvent).values({
+        userId: u.id,
+        actor: "admin",
+        event: "proposal.dispatched",
+        proposalId: a.id,
+        data: { day: "2026-12-02", run: 2, by: "owner" },
+      });
+      await startAction(db, prop, a.id, "mcp:claude-code");
+      await reportStep(
+        db,
+        prop,
+        {
+          id: a.id,
+          step: 1,
+          status: "your_turn",
+          note: "The bank wants a code sent to your phone",
+        },
+        "mcp:claude-code",
+      );
+      const record: AgentRunRecord = {
+        action_ids: [a.id, other.id],
+        started_at: new Date().toISOString(),
+        seconds: 240,
+        ok: true,
+        timed_out: false,
+        exit_code: 0,
+        output: "Handed step 1 to you.",
+      };
+      await saveRun(owner.db, u.id)(record);
+      // A run on another action only doesn't show here.
+      await saveRun(owner.db, u.id)({ ...record, action_ids: [other.id], output: "Other." });
+
+      const log = await actionLog(db, a.id);
+      expect(log.map((e) => e.event)).toEqual([
+        "proposal.dispatched",
+        "proposal.dispatched",
+        "action.started",
+        "action.your_turn",
+        "agent.run_ended",
+      ]);
+      expect(log[0]).toMatchObject({
+        at: "2026-11-26T17:03:00.000Z",
+        actor: "tidysum",
+        by_owner: false,
+        run: null,
+      });
+      expect(log[1]).toMatchObject({ by_owner: true });
+      expect(log[3]).toMatchObject({
+        actor: "mcp:claude-code",
+        step: 1,
+        note: "The bank wants a code sent to your phone",
+      });
+      expect(log[4]?.run).toEqual({
+        actions: 2,
+        seconds: 240,
+        ok: true,
+        timed_out: false,
+        exit_code: 0,
+        output: "Handed step 1 to you.",
+      });
+      expect((await actionLog(db, other.id)).map((e) => e.run?.output)).toEqual([
+        "Handed step 1 to you.",
+        "Other.",
+      ]);
+    } finally {
+      await db.end();
+      await prop.end();
     }
   });
 });

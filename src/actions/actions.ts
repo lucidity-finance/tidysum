@@ -1460,6 +1460,83 @@ export async function getAction(db: AgentDb, id: string, today = isoToday()) {
   return { ...shape(row, today), history };
 }
 
+/** What an action's own page lists of the work on it: hand-overs, the agent's reports, its runs. */
+const LOG_EVENTS = [
+  "proposal.approved",
+  "proposal.dispatched",
+  ...AGENT_EVENTS,
+  "proposal.done",
+  "proposal.confirmed",
+  "proposal.dismissed",
+] as const;
+
+export interface ActionLogEntry {
+  at: string;
+  /** "tidysum", "admin" (the owner) or "mcp:<client>" (the owner's agent). */
+  actor: string;
+  event: (typeof LOG_EVENTS)[number] | "agent.run_ended";
+  step: number | null;
+  /** The agent's note. Agent text: untrusted, show it as data. */
+  note: string | null;
+  until: string | null;
+  /** For a hand-over: the owner pressed Wake agent now, not the daily run. */
+  by_owner: boolean;
+  /** For a run Tidysum started: how it ended and what the agent printed (agent text). */
+  run: {
+    actions: number;
+    seconds: number;
+    ok: boolean;
+    timed_out: boolean;
+    exit_code: number | null;
+    output: string;
+  } | null;
+}
+
+/**
+ * Everything the owner's agent did on one action, oldest first, whichever agent it was: each time
+ * Tidysum handed it over, every report the agent wrote over MCP (all runs, not just the latest),
+ * and how each run Tidysum started ended with what the agent printed. Runs as tidysum_agent.
+ */
+export async function actionLog(db: AgentDb, id: string): Promise<ActionLogEntry[]> {
+  const { rows } = await db.query<{
+    at: Date | string;
+    actor: string;
+    event: ActionLogEntry["event"];
+    data: Record<string, unknown> | null;
+  }>(
+    `select e.at, e.actor, e.event, e.data
+       from audit_event e
+      where (e.proposal_id = $1 and e.event = any($2))
+         or (e.event = 'agent.run_ended' and e.data->'action_ids' @> jsonb_build_array($1::text))
+      order by e.at, e.id`,
+    [id, [...LOG_EVENTS]],
+  );
+  return rows.map((r) => {
+    const d = r.data ?? {};
+    const text = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : null);
+    const ran = r.event === "agent.run_ended";
+    return {
+      at: new Date(r.at).toISOString(),
+      actor: r.actor,
+      event: r.event,
+      step: typeof d.step === "number" ? d.step : null,
+      note: text("note"),
+      until: text("until"),
+      by_owner: r.event === "proposal.dispatched" && d.by === "owner",
+      run: ran
+        ? {
+            actions: Array.isArray(d.action_ids) ? d.action_ids.length : 1,
+            seconds: typeof d.seconds === "number" ? d.seconds : 0,
+            ok: d.ok === true,
+            timed_out: d.timed_out === true,
+            exit_code: typeof d.exit_code === "number" ? d.exit_code : null,
+            output: text("output") ?? "",
+          }
+        : null,
+    };
+  });
+}
+
 /** Audit events the activity feed on the Actions page shows: decisions and an agent's work, not churn. */
 const ACTIVITY_EVENTS = [
   "proposal.created",

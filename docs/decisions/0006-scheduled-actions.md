@@ -100,6 +100,15 @@ actions a day when the fix has one.
    Tidysum next starts it, and the owner can wake it on everything ready with one button (owner,
    2026-12-02: "if i want to do it now, i should be able to just click a button there"); that
    hand-over is marked as the owner's and doesn't count toward the three.
+9. **What the agent did, under each action** (owner, 2026-12-02, after three runs on an action
+   left nothing to look at: "you bring your own agent but you should be able to see it's stuff in
+   the tidysum UI along with whatever other UI you use for it"). An approved action's card has
+   "What your agent did": every hand-over, every report the agent sent over MCP (all its runs,
+   not just the latest), and how each run Tidysum started ended (`agent.run_ended`: how long, ok,
+   failed or stopped at the time limit, and the end of what it printed, digit runs masked). It's
+   the same for any agent: reports come over MCP whatever the harness, and Tidysum keeps the
+   output of the command it ran without reading the agent's own history. A hand-over nothing came
+   back from says so. `GET /api/actions/:id/log` serves it.
 
 ## Not chosen
 
