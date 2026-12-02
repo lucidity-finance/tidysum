@@ -1566,7 +1566,8 @@ function needsYouRow(href, art, title, sub, cta, warn) {
   );
 }
 
-function needsYou() {
+/** What's stuck until the owner acts: a broken connection, a card to identify, a step handed back. */
+function stuckRows() {
   const items = ok("items")?.items || [];
   const cards = ok("cards");
   const skip = notListed();
@@ -1615,13 +1616,7 @@ function needsYou() {
   }
   // Only what's blocked on the owner. Where new money goes is a standing rule, not a task: the
   // Investments page leads with it, and the new-money action asks for approval on its own.
-  if (!rows.length) return null;
-  return h(
-    "section",
-    { class: "section" },
-    sectionHead("Needs you"),
-    h("div", { class: "tasks" }, rows),
-  );
+  return rows;
 }
 
 // Actions: the home page (decisions 0003 and 0005) ---------------------------------------------
@@ -2156,11 +2151,11 @@ function queueList(queue, current) {
   sortable(list, "queue");
   return h(
     "nav",
-    { class: "queue", "aria-label": "Waiting for you" },
+    { class: "queue", "aria-label": "To approve" },
     h(
       "div",
       { class: "queue-head" },
-      h("span", null, "Waiting for you"),
+      h("span", null, "To approve"),
       h("span", { class: "num" }, String(queue.length)),
     ),
     list,
@@ -2170,7 +2165,7 @@ function queueList(queue, current) {
 
 // Drag to reorder --------------------------------------------------------------------------
 // The owner puts waiting and in-progress actions in their own order, kept per user on the
-// server: Up next follows it, and so does their agent. A mouse drags a whole row; a finger drags
+// server: Your turn follows it, and so does their agent. A mouse drags a whole row; a finger drags
 // by the grip, so the page still scrolls under it. The grip's up and down arrows move a row too.
 
 let sorting = false;
@@ -2891,21 +2886,27 @@ function renderActions() {
       !isCardQuestion(w) && !(isConnectionStale(w) && items.some((it) => it.status !== "active")),
   );
 
+  // One place for everything that's the owner's turn: what's stuck until they act comes first,
+  // then the actions to approve, one card at a time.
+  const stuck = stuckRows();
+
   fill(
     root,
     hero(mis, r),
-    needsYou(),
-    current
+    stuck.length || current
       ? h(
           "section",
           { class: "section decide-wrap" },
-          sectionHead("Up next", queue.length > 1 ? "← → to look through them" : null),
-          h(
-            "div",
-            { class: `decide ${queue.length > 1 ? "has-queue" : ""}` },
-            actionCard(current, at, queue.length),
-            queue.length > 1 ? queueList(queue, current) : null,
-          ),
+          sectionHead("Your turn", queue.length > 1 ? "← → to look through them" : null),
+          stuck.length ? h("div", { class: "tasks" }, stuck) : null,
+          current
+            ? h(
+                "div",
+                { class: `decide ${queue.length > 1 ? "has-queue" : ""}` },
+                actionCard(current, at, queue.length),
+                queue.length > 1 ? queueList(queue, current) : null,
+              )
+            : null,
           r.snoozed
             ? h(
                 "p",
@@ -2919,7 +2920,7 @@ function renderActions() {
           { class: "section", id: "decide" },
           empty(
             "check",
-            "Nothing to decide",
+            "Nothing needs you",
             going.length || scheduled.length
               ? "Everything waiting has a decision. What's in progress and scheduled is below."
               : r.snoozed
@@ -5215,9 +5216,9 @@ function renderBadges() {
         : "Connections";
   sync.title = "Connections";
   const actions = ok("actions");
+  // Everything in Your turn: what's stuck until the owner acts, and the actions to approve.
   const waiting =
-    (actions?.queue || []).filter((a) => a.state === "proposed").length +
-    (actions?.in_progress || []).filter((a) => a.progress?.status === "your_turn").length;
+    stuckRows().length + (actions?.queue || []).filter((a) => a.state === "proposed").length;
   const badge = $("#badge-actions");
   badge.hidden = waiting === 0;
   badge.textContent = String(waiting);

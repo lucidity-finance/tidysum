@@ -3696,6 +3696,10 @@ a.task:hover .task-cta svg {
 
 /* Actions home: the decision with its queue, hand-off to the agent ---------------------------- */
 
+.tasks + .decide {
+  margin-top: 18px;
+}
+
 .decide {
   display: grid;
   gap: 18px;

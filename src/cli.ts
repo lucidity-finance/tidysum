@@ -652,7 +652,7 @@ async function runActions(h: DbHandle) {
       return `  ${a.id}  ${a.title}${when ? `  (${when}${a.timing === "overdue" ? ", overdue" : ""})` : ""}${next}`;
     };
     for (const [label, list] of [
-      ["Waiting for you", r.queue],
+      ["To approve", r.queue],
       ["In progress", r.in_progress],
       ["Scheduled", r.scheduled],
     ] as const) {
