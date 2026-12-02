@@ -448,6 +448,25 @@ export interface ScheduleOptions {
 /** How many runs Tidysum starts the owner's agent on for one action before leaving it to them. */
 const MAX_DISPATCHES = 3;
 
+/**
+ * Whether Tidysum may still hand an action to the owner's agent by itself: fewer than three
+ * hand-overs since its agent last paused it. The owner's own "wake it now" doesn't count.
+ */
+function triesLeft(
+  a: Action,
+  events: { at: Date; proposalId: string | null; event: string; data: unknown }[],
+): boolean {
+  const pausedAt = a.progress?.paused ? Date.parse(a.progress.paused.at) : Number.NEGATIVE_INFINITY;
+  const tries = events.filter(
+    (e) =>
+      e.proposalId === a.id &&
+      e.event === "proposal.dispatched" &&
+      e.at.getTime() > pausedAt &&
+      (e.data as { by?: string } | null)?.by !== "owner",
+  );
+  return tries.length < MAX_DISPATCHES;
+}
+
 const plusDays = (d: string, n: number) =>
   new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
@@ -546,14 +565,7 @@ export async function checkSchedule(
         e.event === "proposal.dispatched" &&
         (e.data as { day?: string } | null)?.day === day,
     );
-  // The owner's own "wake it now" doesn't use up Tidysum's tries.
-  const ready = work.filter(
-    (a) =>
-      since(a).filter(
-        (e) =>
-          e.event === "proposal.dispatched" && (e.data as { by?: string } | null)?.by !== "owner",
-      ).length < MAX_DISPATCHES,
-  );
+  const ready = work.filter((a) => triesLeft(a, seen));
   const waking =
     !!opts.wake &&
     !opts.busy?.() &&
@@ -663,6 +675,11 @@ export interface AgentRunStatus {
   running: boolean;
   /** Approved actions ready for the agent now. */
   ready: number;
+  /**
+   * Of those, how many Tidysum stopped handing over by itself after three tries: they go to the
+   * agent again only when the owner wakes it.
+   */
+  gave_up: number;
   /** The last time the agent was handed work, for how many actions, and who woke it. */
   last: { at: string; actions: number; by: "tidysum" | "owner" } | null;
   /**
@@ -710,11 +727,17 @@ export class AgentRuns {
       .limit(1);
     const lastData = (last?.data ?? {}) as { run?: number; by?: string };
     let next: string | null = null;
+    let gaveUp = 0;
     if (command) {
       const day = localDay(now);
       const handed = work.length
         ? await this.db
-            .select({ id: auditEvent.proposalId })
+            .select({
+              at: auditEvent.at,
+              proposalId: auditEvent.proposalId,
+              event: auditEvent.event,
+              data: auditEvent.data,
+            })
             .from(auditEvent)
             .where(
               and(
@@ -724,19 +747,31 @@ export class AgentRuns {
                   auditEvent.proposalId,
                   work.map((a) => a.id),
                 ),
-                sql`${auditEvent.data}->>'day' = ${day}`,
               ),
             )
         : [];
-      const fresh = work.some((a) => !handed.some((h) => h.id === a.id));
+      // What the hourly check would still hand over by itself, and whether any of it is new today.
+      const ready = work.filter((a) => triesLeft(a, handed));
+      gaveUp = work.length - ready.length;
+      const fresh = ready.some(
+        (a) =>
+          !handed.some(
+            (e) => e.proposalId === a.id && (e.data as { day?: string } | null)?.day === day,
+          ),
+      );
       const from =
         this.nextCheck && this.nextCheck > now ? this.nextCheck : new Date(now.getTime() + 60_000);
-      next = nextRun(from, hours, fresh ? null : day).toISOString();
+      // Nothing left it would start by itself: no next run until something new is ready.
+      next =
+        ready.length || !work.length
+          ? nextRun(from, hours, fresh ? null : day).toISOString()
+          : null;
     }
     return {
       set_up: !!command,
       running: this.runner.busy(),
       ready: work.length,
+      gave_up: gaveUp,
       last: last
         ? {
             at: last.at.toISOString(),
