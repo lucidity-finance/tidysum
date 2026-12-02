@@ -445,6 +445,13 @@ export const proposalCategory = ["cash", "card", "debt", "securities"] as const;
  * a hard limit. The owner can approve an open one, which checks it again first. Nothing executes
  * a proposal yet; execution comes in Phase 4, which must re-check it against the data then.
  */
+/** The parts of a finding an action's steps are drawn from (see `proposal.drafted_from`). */
+export interface DraftedFrom {
+  action: string;
+  inputs: unknown;
+  account_ids: string[];
+}
+
 export const proposal = pgTable(
   "proposal",
   {
@@ -487,6 +494,12 @@ export const proposal = pgTable(
      * quiet stretch.
      */
     waitFor: text("wait_for", { enum: proposalWaitFor }),
+    /**
+     * For an action Tidysum drafted: the finding as it stood when the owner was last asked (its
+     * action, inputs and accounts), so what they approved can be redrawn in today's wording and
+     * compared with what the data asks for now (decision 0014). Set by Tidysum only.
+     */
+    draftedFrom: jsonb("drafted_from").$type<DraftedFrom>(),
     createdAt: tstz("created_at").notNull().defaultNow(),
     decidedAt: tstz("decided_at"),
   },

@@ -579,6 +579,13 @@ describe("the daily run", () => {
       // the owner now.
       expect(quiet.dispatched).not.toContain(due);
       expect(runs).toHaveLength(4);
+      // Approved again (its numbers changed and the owner said yes to the new ones): it has
+      // fresh tries.
+      await owner.db.update(proposal).set({ decidedAt: hoursLater }).where(eq(proposal.id, due));
+      const reapproved = await pass("2026-12-05", 8, {
+        now: new Date(hoursLater.getTime() + 3_600_000),
+      });
+      expect(reapproved.dispatched).toContain(due);
     } finally {
       await db.end();
       await prop.end();

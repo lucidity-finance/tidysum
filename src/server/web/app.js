@@ -1980,6 +1980,12 @@ function actionCard(a, position, count) {
     ),
     h("h2", { class: "action-title" }, newMoney ? "Invest new money toward your mix" : title),
     whenLine(a),
+    a.revised_at
+      ? notice(
+          "info",
+          "You approved this before, but its numbers have changed since, so it needs your yes again.",
+        )
+      : null,
     value > 0n
       ? h(
           "p",
@@ -3212,6 +3218,10 @@ function activityText(e, count) {
       return `moved ${t} up to today`;
     case "proposal.withdrawn":
       return `withdrew ${t}: the problem went away`;
+    case "proposal.revised":
+      return `sent ${t} back to you: its numbers changed after you approved it`;
+    case "proposal.refreshed":
+      return `brought ${t} up to date: its numbers moved a little`;
     case "proposal.due":
       return `says ${t} is due now`;
     case "proposal.due_soon":

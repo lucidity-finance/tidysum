@@ -7,6 +7,7 @@ import {
   account,
   actionOrder,
   auditEvent,
+  type DraftedFrom,
   misallocation,
   policyVersion,
   proposal,
@@ -24,7 +25,13 @@ import {
   planFundsFor,
   type StoredPlan,
 } from "../retirement/workplace.js";
-import { type ActionProgress, AGENT_EVENTS, type ProgressEvent, progressFrom } from "./progress.js";
+import {
+  type ActionProgress,
+  AGENT_EVENTS,
+  type ProgressEvent,
+  progressFrom,
+  RUN_RESET,
+} from "./progress.js";
 
 // The Actions queue (decision 0005). Every open finding gets an action Tidysum drafts for it,
 // with the steps that fix it; an agent's own proposal for the same finding replaces the draft.
@@ -570,6 +577,103 @@ export function windowOf(f: Pick<Finding, "inputs">): {
 // jsonb doesn't keep key order, so compare canonical forms.
 const sameJson = (a: unknown, b: unknown) => canonical(a ?? null) === canonical(b ?? null);
 
+/** How long a finding the data withdrew stays away before its approved action is withdrawn too. */
+const RETIRE_AFTER_MS = 24 * 3_600_000;
+
+/** An amount in step text, as `dollars` writes it: "$1,234", "US$1,234", "£1,234", "€1,234". */
+const AMOUNT = /[$£€](\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/g;
+/** Within this share of the approved amount, an amount hasn't really moved. */
+const AMOUNT_NOISE = new Big("0.05");
+/** More than this share above the approved amount, the owner hasn't approved it. */
+const AMOUNT_RAISE = new Big("0.10");
+
+/** The amounts in steps' text, in order. */
+const amountsIn = (text: string) =>
+  [...text.matchAll(AMOUNT)].map((m) => new Big(m[0].slice(1).replace(/,/g, "")));
+
+/**
+ * How the steps the owner approved compare with the steps the data asks for now: the same,
+ * `minor` (only amounts moved, none of them up by more than a tenth), or `material` (anything
+ * else: a percent, a year, a fund, a product, an account, a step, or much more money). Amounts
+ * within a twentieth of the approved ones count as the same.
+ */
+export function numbersChange(approved: unknown, now: unknown): "same" | "minor" | "material" {
+  const before = canonical(approved ?? null);
+  const after = canonical(now ?? null);
+  if (before === after) return "same";
+  const mask = (s: string) => s.replace(AMOUNT, "¤");
+  if (mask(before) !== mask(after)) return "material";
+  const is = amountsIn(after);
+  let moved = false;
+  for (const [i, a] of amountsIn(before).entries()) {
+    const b = is[i] ?? a;
+    if (b.gt(a.times(new Big(1).plus(AMOUNT_RAISE)))) return "material";
+    if (b.minus(a).abs().gt(a.times(AMOUNT_NOISE))) moved = true;
+  }
+  return moved ? "minor" : "same";
+}
+
+/** Whether the steps hold the same numbers other than amounts (percents, years, counts). */
+function sameNumbers(before: unknown, after: unknown): boolean {
+  const numbers = (v: unknown) =>
+    canonical(v ?? null)
+      .replace(AMOUNT, "")
+      .match(/\d+(?:[.,]\d+)*/g)
+      ?.join(" ") ?? "";
+  return numbers(before) === numbers(after);
+}
+
+/** Whether any amount in the steps moved past the noise, or amounts came or went. */
+function amountsMoved(before: unknown, after: unknown): boolean {
+  const was = amountsIn(canonical(before ?? null));
+  const is = amountsIn(canonical(after ?? null));
+  if (was.length !== is.length) return true;
+  return was.some((a, i) => (is[i] ?? a).minus(a).abs().gt(a.times(AMOUNT_NOISE)));
+}
+
+/**
+ * Of these approved actions, the ones an agent is part way through (`inHand`), and the ones whose
+ * last run an agent stopped before doing any step (`stopped`), from the agents' reports.
+ */
+async function runsOf(tx: Tx, userId: string, ids: string[]) {
+  const inHand = new Set<string>();
+  const stopped = new Set<string>();
+  if (!ids.length) return { inHand, stopped };
+  const events = await tx
+    .select({
+      proposalId: auditEvent.proposalId,
+      at: auditEvent.at,
+      actor: auditEvent.actor,
+      event: auditEvent.event,
+      data: auditEvent.data,
+    })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.userId, userId),
+        inArray(auditEvent.proposalId, ids),
+        inArray(auditEvent.event, [...AGENT_EVENTS, RUN_RESET]),
+      ),
+    )
+    .orderBy(auditEvent.id);
+  for (const id of ids) {
+    const progress = progressFrom(
+      events
+        .filter((e) => e.proposalId === id)
+        .map((e) => ({
+          at: e.at.toISOString(),
+          actor: e.actor,
+          event: e.event as ProgressEvent["event"],
+          data: e.data as ProgressEvent["data"],
+        })),
+    );
+    if (!progress) continue;
+    if (progress.status === "stopped" && progress.done.length === 0) stopped.add(id);
+    else inHand.add(id);
+  }
+  return { inHand, stopped };
+}
+
 /**
  * Brings the actions in line with the finding ledger, after each detection: an open finding with
  * no action gets a draft; a draft not yet decided follows its finding's latest numbers; a draft
@@ -613,11 +717,20 @@ export async function draftActions(
         notBefore: proposal.notBefore,
         dueBy: proposal.dueBy,
         waitFor: proposal.waitFor,
+        draftedFrom: proposal.draftedFrom,
       })
       .from(proposal)
       .where(and(eq(proposal.userId, userId), isNotNull(proposal.findingKey)))
       .for("update");
     await markAgentFinished(tx, userId, now, proposals);
+    // Which approved actions an agent is part way through: those keep what was approved. A run
+    // stopped before any step was done doesn't count (an agent that saw different numbers on the
+    // site stops there, so Tidysum can redo the action).
+    const { inHand, stopped } = await runsOf(
+      tx,
+      userId,
+      proposals.filter((p) => p.state === "approved").map((p) => p.id),
+    );
     const accounts = await tx
       .select({ id: account.id, name: account.name, officialName: account.officialName })
       .from(account)
@@ -675,6 +788,21 @@ export async function draftActions(
           .map((p) => p.id);
         await close(waiting, "dismissed", "withdrawn", { ...ref, finding_state: f.state });
         result.withdrawn += waiting.length;
+        // So does an approved one no agent is carrying out: what it fixes isn't there any more.
+        // A finding the data withdrew must stay away a day first, so one that flickers (a balance
+        // just under the line for a night) doesn't cost the owner a fresh approval.
+        const settled =
+          f.state === "dismissed" ||
+          (!!f.decidedAt && now.getTime() - f.decidedAt.getTime() >= RETIRE_AFTER_MS);
+        const retired = settled
+          ? live.filter((p) => p.state === "approved" && !inHand.has(p.id)).map((p) => p.id)
+          : [];
+        await close(retired, "dismissed", "withdrawn", {
+          ...ref,
+          finding_state: f.state,
+          why: "What it fixes isn't there any more, so the approved action no longer applies.",
+        });
+        result.withdrawn += retired.length;
         continue;
       }
 
@@ -699,6 +827,7 @@ export async function draftActions(
         steps: stepsFor(f, accountName),
         ...windowOf(f),
       };
+      const from: DraftedFrom = { action: f.action, inputs: f.inputs, account_ids: f.accountIds };
       if (ours.length === 0) {
         if (!policy) continue;
         const [created] = await tx
@@ -713,6 +842,7 @@ export async function draftActions(
             validation: { violations: [], warnings: [], numbers: {} },
             createdAt: now,
             ...draft,
+            draftedFrom: from,
           })
           .returning({ id: proposal.id });
         if (!created) throw new Error("insert returned nothing");
@@ -726,33 +856,46 @@ export async function draftActions(
         result.drafted++;
         continue;
       }
-      // A contribution percent the owner approved is that number. When the data now asks for a
-      // different one and no agent has started on it, the approval doesn't cover the new number:
-      // the action goes back to the owner with it, rather than an agent setting the old one.
-      if (f.detector === "retirement_rate") {
-        const stale = ours.filter(
-          (p) =>
-            p.state === "approved" && (p.title !== draft.title || !sameJson(p.steps, draft.steps)),
-        );
-        const started = stale.length
-          ? await tx
-              .select({ id: auditEvent.proposalId })
-              .from(auditEvent)
-              .where(
-                and(
-                  inArray(
-                    auditEvent.proposalId,
-                    stale.map((p) => p.id),
-                  ),
-                  eq(auditEvent.event, "action.started"),
+      // An approved action follows its finding's latest numbers too (owner, 2026-12-02: "the
+      // action items should be refreshed regularly and checked to see whether they still apply
+      // or need to be altered"; decision 0014). The owner's yes was for what it said then, so
+      // that is redrawn from the finding as it stood (in today's wording: a reworded step in a
+      // new version of Tidysum is not a change) and compared with what the data asks for now.
+      // Amounts that drifted a little, the price and the days follow quietly; any other change
+      // (a different percent, fund, product or step, or much more money) is something they
+      // haven't approved, so the action goes back to them rather than an agent carrying out the
+      // old one. Not while an agent is part way through it: that run goes on, and the agent
+      // checks the numbers against the site each time it starts (AGENT_RULES).
+      for (const p of ours.filter((x) => x.state === "approved" && !inHand.has(x.id))) {
+        // What the owner approved: redrawn from the finding as it stood then. An action approved
+        // before Tidysum kept that has only its own steps; where they hold the same numbers as
+        // today's (no amount past the noise, every other number equal), the difference is
+        // Tidysum's wording, and today's steps stand for what was approved.
+        const legacyWording =
+          !p.draftedFrom &&
+          !amountsMoved(p.steps ?? [], draft.steps) &&
+          sameNumbers(p.steps ?? [], draft.steps);
+        const yes = legacyWording
+          ? { title: draft.title, steps: draft.steps }
+          : p.draftedFrom
+            ? {
+                title: p.draftedFrom.action,
+                steps: stepsFor(
+                  {
+                    ...f,
+                    action: p.draftedFrom.action,
+                    inputs: p.draftedFrom.inputs,
+                    accountIds: p.draftedFrom.account_ids,
+                  },
+                  accountName,
                 ),
-              )
-          : [];
-        const begun = new Set(started.map((r) => r.id));
-        for (const p of stale.filter((x) => !begun.has(x.id))) {
+              }
+            : { title: p.title, steps: p.steps ?? [] };
+        const change = numbersChange(yes.steps, draft.steps);
+        if (change === "material") {
           await tx
             .update(proposal)
-            .set({ ...draft, state: "proposed", decidedAt: null })
+            .set({ ...draft, draftedFrom: from, state: "proposed", decidedAt: null })
             .where(eq(proposal.id, p.id));
           await audit("revised", p.id, {
             ...ref,
@@ -763,6 +906,82 @@ export async function draftActions(
             from_steps: p.steps,
             to_steps: draft.steps,
             evidence: { finding_inputs: f.inputs },
+          });
+          // A run an agent stopped before doing any step was for the old numbers: once the owner
+          // approves the new ones, the next run starts afresh.
+          if (stopped.has(p.id)) {
+            await tx.insert(auditEvent).values({
+              userId,
+              at: now,
+              actor: TIDYSUM_SOURCE,
+              event: RUN_RESET,
+              proposalId: p.id,
+              data: { finding_key: f.key },
+            });
+          }
+          result.updated++;
+          continue;
+        }
+        // What the card shows: the approved numbers while the data is within a few percent of
+        // them (a balance moves a little with every sync, and the steps say "about"), the new
+        // ones once they moved further. Shown amounts change only past that noise, so a drifting
+        // balance doesn't rewrite the steps every hour.
+        const shown =
+          change === "same"
+            ? yes
+            : numbersChange(p.steps ?? [], draft.steps) === "same"
+              ? { title: p.title, steps: p.steps ?? [] }
+              : { title: draft.title, steps: draft.steps };
+        const moved = amountsMoved(p.steps ?? [], shown.steps);
+        const days =
+          p.notBefore !== draft.notBefore || p.dueBy !== draft.dueBy || p.waitFor !== draft.waitFor;
+        const rest = {
+          rationale: draft.rationale,
+          category: draft.category,
+          expectedAnnualValue: draft.expectedAnnualValue,
+          notBefore: draft.notBefore,
+          dueBy: draft.dueBy,
+          waitFor: draft.waitFor,
+        };
+        // An action approved before Tidysum kept what it was drawn from adopts today's finding,
+        // once that matches what was approved.
+        const adopt = !p.draftedFrom && change === "same";
+        const unchanged =
+          p.title === shown.title &&
+          sameJson(p.steps, shown.steps) &&
+          p.rationale === rest.rationale &&
+          p.category === rest.category &&
+          sameValue(p.expectedAnnualValue, rest.expectedAnnualValue) &&
+          !days &&
+          !adopt;
+        if (unchanged) continue;
+        await tx
+          .update(proposal)
+          .set({
+            ...rest,
+            title: shown.title,
+            steps: shown.steps,
+            ...(adopt && { draftedFrom: from }),
+          })
+          .where(eq(proposal.id, p.id));
+        if (moved || days) {
+          await audit("refreshed", p.id, {
+            ...ref,
+            why: "Its numbers moved a little since it was approved; the approval still covers them.",
+            ...(moved && {
+              from_title: p.title,
+              to_title: shown.title,
+              from_steps: p.steps,
+              to_steps: shown.steps,
+            }),
+            ...(days && {
+              from_days: { not_before: p.notBefore, due_by: p.dueBy, wait_for: p.waitFor },
+              to_days: {
+                not_before: draft.notBefore,
+                due_by: draft.dueBy,
+                wait_for: draft.waitFor,
+              },
+            }),
           });
           result.updated++;
         }
@@ -777,9 +996,13 @@ export async function draftActions(
           p.notBefore === draft.notBefore &&
           p.dueBy === draft.dueBy &&
           p.waitFor === draft.waitFor;
-        if (unchanged) continue;
-        await tx.update(proposal).set(draft).where(eq(proposal.id, p.id));
-        result.updated++;
+        // What the owner will be approving is drawn from the finding as it is now.
+        if (unchanged && sameJson(p.draftedFrom, from)) continue;
+        await tx
+          .update(proposal)
+          .set({ ...draft, draftedFrom: from })
+          .where(eq(proposal.id, p.id));
+        if (!unchanged) result.updated++;
       }
     }
 
@@ -1138,6 +1361,11 @@ export interface Action {
   actions: ActionRow[];
   /** The owner's agent's progress on it, once one has started it (decision 0005). */
   progress: ActionProgress | null;
+  /**
+   * When Tidysum last sent it back to the owner because its numbers changed after they approved
+   * it (`proposal.revised`), or null.
+   */
+  revised_at: string | null;
   /** Who carries it out once approved: see `carriedBy`. */
   carried_by: CarriedBy;
   /** The agent's reports, as stored; `progress` is what they add up to. */
@@ -1166,6 +1394,8 @@ const ACTION_SELECT = `
     p.source, p.validation, p.steps, p.snoozed_until::text as snoozed_until,
     p.not_before::text as not_before, p.due_by::text as due_by, p.follow_up_of, p.wait_for,
     p.created_at, p.decided_at,
+    (select max(r.at) from audit_event r
+      where r.proposal_id = p.id and r.event = 'proposal.revised') as revised_at,
     (select o.position from action_order o
       where o.user_id = p.user_id and o.key = coalesce(p.finding_key, p.id::text)) as position,
     coalesce((
@@ -1548,6 +1778,8 @@ const ACTIVITY_EVENTS = [
   "proposal.snoozed",
   "proposal.started_early",
   "proposal.withdrawn",
+  "proposal.revised",
+  "proposal.refreshed",
   "proposal.due",
   "proposal.due_soon",
   "proposal.overdue",

@@ -12,10 +12,17 @@ export const AGENT_EVENTS = [
 ] as const;
 export type AgentEvent = (typeof AGENT_EVENTS)[number];
 
+/**
+ * Written by Tidysum, not an agent: the action's numbers changed before any step was done, and it
+ * went back to the owner with the new ones (draftActions). The run so far was for the old numbers,
+ * so it no longer counts: the next start begins afresh.
+ */
+export const RUN_RESET = "action.revised";
+
 export interface ProgressEvent {
   at: string;
   actor: string;
-  event: AgentEvent;
+  event: AgentEvent | typeof RUN_RESET;
   data: {
     step?: number;
     note?: string | null;
@@ -66,6 +73,10 @@ export function progressFrom(events: ProgressEvent[] | null | undefined): Action
   if (!events?.length) return null;
   let progress: ActionProgress | null = null;
   for (const e of events) {
+    if (e.event === RUN_RESET) {
+      progress = null;
+      continue;
+    }
     if (e.event === "action.started") {
       const resumed: number[] = progress?.status === "paused" ? progress.done : [];
       progress = {

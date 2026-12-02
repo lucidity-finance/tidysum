@@ -524,18 +524,21 @@ const MAX_DISPATCHES = 3;
 
 /**
  * Whether Tidysum may still hand an action to the owner's agent by itself: fewer than three
- * hand-overs since its agent last paused it. The owner's own "wake it now" doesn't count.
+ * hand-overs since its agent last paused it, or since the owner last approved it (an action that
+ * went back to them with new numbers starts over). The owner's own "wake it now" doesn't count.
  */
 function triesLeft(
   a: Action,
   events: { at: Date; proposalId: string | null; event: string; data: unknown }[],
 ): boolean {
   const pausedAt = a.progress?.paused ? Date.parse(a.progress.paused.at) : Number.NEGATIVE_INFINITY;
+  const approvedAt = a.decided_at ? new Date(a.decided_at).getTime() : Number.NEGATIVE_INFINITY;
+  const since = Math.max(pausedAt, approvedAt);
   const tries = events.filter(
     (e) =>
       e.proposalId === a.id &&
       e.event === "proposal.dispatched" &&
-      e.at.getTime() > pausedAt &&
+      e.at.getTime() > since &&
       (e.data as { by?: string } | null)?.by !== "owner",
   );
   return tries.length < MAX_DISPATCHES;

@@ -126,6 +126,27 @@ and as the MCP prompt `carry_out_action` for agents without skills. For Claude C
 Then ask it to "carry out my approved Tidysum actions", or let Tidysum start it once a day
 ([the daily run](#the-daily-run)).
 
+### Actions stay current
+
+Every action Tidysum drafts is checked against fresh data after each sync and every hour
+([decision 0014](decisions/0014-actions-stay-current.md)), approved ones too, as long as no agent
+is part way through them. What the owner approved is redrawn from the finding as it stood then
+(`proposal.drafted_from`), so a reworded step in a new version isn't a change:
+
+- **Still the same, or amounts within 5%:** nothing changes. The yearly value always follows.
+- **Amounts moved further, but none up by more than 10%:** the steps follow and the approval
+  holds (`proposal.refreshed`). So do new days.
+- **Anything else** (a different percent, fund, product or step, or much more money): the action
+  goes back to the owner with the new numbers and says so on its card (`proposal.revised`). A run
+  an agent stopped before doing any step starts over once it's approved again.
+- **What it fixes went away** for a day (or the owner dismissed it): the approved action is
+  withdrawn.
+
+Figures recorded by hand (a 401(k) year-to-date total, an IRA year) can only be as fresh as the
+last time someone recorded them, so the agent checks what an action rests on against the site
+each time it starts one. If something changed, it records the fresh figure and stops, and the
+hourly pass redoes the action from it.
+
 ## Actions with a day
 
 Some fixes have a date ([decision 0006](decisions/0006-scheduled-actions.md)): next year's

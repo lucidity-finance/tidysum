@@ -8,6 +8,7 @@ import {
   listActions,
   listActivity,
   NEW_MONEY_KEY,
+  numbersChange,
   setActionOrder,
 } from "../src/actions/actions.js";
 import { connect } from "../src/db/client.js";
@@ -606,5 +607,229 @@ describe("approved 401(k) percent", () => {
       state: "approved",
       title: "Set your Acme 401(k) contributions to 43% for the rest of 2026",
     });
+  });
+});
+
+describe("approved actions follow fresh numbers", () => {
+  it("tells a small drift, a material change and no change apart", () => {
+    const a = (_title: string, ...steps: string[]) => steps.map((text) => ({ text, by: "agent" }));
+    const was = a("Move cash", "Move about $10,000 from Checking into it");
+    expect(numbersChange(was, a("Move cash", "Move about $10,300 from Checking into it"))).toBe(
+      "same",
+    );
+    expect(numbersChange(was, a("Move cash", "Move about $8,000 from Checking into it"))).toBe(
+      "minor",
+    );
+    expect(numbersChange(was, a("Move cash", "Move about $10,900 from Checking into it"))).toBe(
+      "minor",
+    );
+    expect(numbersChange(was, a("Move cash", "Move about $11,500 from Checking into it"))).toBe(
+      "material",
+    );
+    expect(numbersChange(was, a("Move cash", "Move about $10,000 from Savings into it"))).toBe(
+      "material",
+    );
+    expect(
+      numbersChange(was, a("Move cash", "Move about $10,000 from Checking into it", "Check it")),
+    ).toBe("material");
+    // A percent or a year isn't an amount: any change is the owner's to approve.
+    expect(numbersChange(a("Set 43%", "Set it to 43%"), a("Set 29%", "Set it to 29%"))).toBe(
+      "material",
+    );
+    expect(numbersChange(a("x", "For 2026: $7,000"), a("x", "For 2027: $7,000"))).toBe("material");
+    expect(numbersChange(a("x", "Pay £1,000"), a("x", "Pay £900"))).toBe("minor");
+  });
+
+  let n = 0;
+  async function approvedPayment(amount: string, decidedAt: Date | null = null) {
+    const k = `extra_payment:fresh-${++n}`;
+    const [f] = await owner.db
+      .insert(misallocation)
+      .values({
+        userId,
+        key: k,
+        category: "debt",
+        detector: "extra_payment",
+        summary: "The loan costs more than the cash earns.",
+        annualCost: "100.00",
+        accountIds: [ids.checking],
+        action: `Pay an extra ${amount} on the loan`,
+        inputs: {},
+      })
+      .returning({ id: misallocation.id });
+    if (!f) throw new Error("no finding");
+    await draftActions(owner.db, userId);
+    const [p] = await owner.db
+      .update(proposal)
+      .set({ state: "approved", decidedAt: decidedAt ?? new Date() })
+      .where(and(eq(proposal.userId, userId), eq(proposal.findingKey, k)))
+      .returning({ id: proposal.id });
+    if (!p) throw new Error("no action");
+    return { finding: f.id, action: p.id };
+  }
+  const setAmount = (id: string, amount: string, annualCost = "100.00") =>
+    owner.db
+      .update(misallocation)
+      .set({ action: `Pay an extra ${amount} on the loan`, annualCost })
+      .where(eq(misallocation.id, id));
+  const agentReport = (action: string, event: string, data: object = {}) =>
+    owner.db
+      .insert(auditEvent)
+      .values({ userId, actor: "mcp:test", event, proposalId: action, data });
+
+  it("keeps the approved words when amounts barely move, and follows the price", async () => {
+    const { finding, action } = await approvedPayment("$1,000");
+    await setAmount(finding, "$1,020", "120.00");
+    await draftActions(owner.db, userId);
+    expect(await getAction(agentDb, action, TODAY)).toMatchObject({
+      state: "approved",
+      title: "Pay an extra $1,000 on the loan",
+      expected_annual_value: "120.00",
+    });
+    expect(await events(action)).toEqual(["proposal.created"]);
+  });
+
+  it("follows amounts that moved a little and stays approved, saying so", async () => {
+    const { finding, action } = await approvedPayment("$1,000");
+    await setAmount(finding, "$900");
+    expect(await draftActions(owner.db, userId)).toMatchObject({ updated: 1 });
+    const now = await getAction(agentDb, action, TODAY);
+    expect(now).toMatchObject({ state: "approved", title: "Pay an extra $900 on the loan" });
+    expect(now?.steps[0]?.text).toBe("Pay an extra $900 on the loan");
+    expect(await events(action)).toEqual(["proposal.created", "proposal.refreshed"]);
+    expect(await draftActions(owner.db, userId)).toMatchObject({ updated: 0 });
+    const feed = await listActivity(agentDb, 200);
+    expect(feed.some((e) => e.event === "proposal.refreshed" && e.proposal_id === action)).toBe(
+      true,
+    );
+  });
+
+  it("goes back to the owner when it would move much more money than they approved", async () => {
+    const { finding, action } = await approvedPayment("$1,000");
+    await setAmount(finding, "$2,000");
+    expect(await draftActions(owner.db, userId)).toMatchObject({ updated: 1 });
+    const back = await getAction(agentDb, action, TODAY);
+    expect(back).toMatchObject({ state: "proposed", title: "Pay an extra $2,000 on the loan" });
+    expect(back?.revised_at).toBeTruthy();
+    expect(await events(action)).toEqual(["proposal.created", "proposal.revised"]);
+  });
+
+  it("starts over a run an agent stopped before any step, once it goes back", async () => {
+    const { finding, action } = await approvedPayment("$1,000");
+    await agentReport(action, "action.started");
+    await agentReport(action, "action.stopped", { note: "The site shows a different balance" });
+    expect((await getAction(agentDb, action, TODAY))?.progress?.status).toBe("stopped");
+    await setAmount(finding, "$2,500");
+    await draftActions(owner.db, userId);
+    const back = await getAction(agentDb, action, TODAY);
+    expect(back).toMatchObject({ state: "proposed", progress: null });
+    expect(await events(action)).toEqual([
+      "proposal.created",
+      "action.started",
+      "action.stopped",
+      "proposal.revised",
+      "action.revised",
+    ]);
+    // Approved again, it is ready for the owner's agent like a new one.
+    await owner.db
+      .update(proposal)
+      .set({ state: "approved", decidedAt: new Date() })
+      .where(eq(proposal.id, action));
+    const queue = await listActions(agentDb, TODAY);
+    expect(queue.in_progress.find((a) => a.id === action)?.progress).toBeNull();
+  });
+
+  it("leaves a run an agent is part way through as it is", async () => {
+    const { finding, action } = await approvedPayment("$1,000");
+    await agentReport(action, "action.started");
+    await agentReport(action, "action.step_done", { step: 1 });
+    await agentReport(action, "action.stopped", { note: "Waiting on the bank" });
+    await setAmount(finding, "$2,500");
+    await draftActions(owner.db, userId);
+    expect(await getAction(agentDb, action, TODAY)).toMatchObject({
+      state: "approved",
+      title: "Pay an extra $1,000 on the loan",
+    });
+  });
+
+  it("doesn't ask again when only Tidysum's wording changed", async () => {
+    const { action } = await approvedPayment("$1,000");
+    // An older version of Tidysum wrote the step differently, from the same finding.
+    await owner.db
+      .update(proposal)
+      .set({ steps: [{ text: "Make an extra payment of $1,000 on the loan", by: "agent" }] })
+      .where(eq(proposal.id, action));
+    await draftActions(owner.db, userId);
+    const now = await getAction(agentDb, action, TODAY);
+    expect(now).toMatchObject({ state: "approved" });
+    expect(now?.steps[0]?.text).toBe("Pay an extra $1,000 on the loan");
+    expect(await events(action)).toEqual(["proposal.created"]);
+  });
+
+  it("goes back from a quiet refresh to what was approved when the numbers return", async () => {
+    const { finding, action } = await approvedPayment("$1,000");
+    await setAmount(finding, "$900");
+    await draftActions(owner.db, userId);
+    await setAmount(finding, "$990");
+    await draftActions(owner.db, userId);
+    expect((await getAction(agentDb, action, TODAY))?.steps[0]?.text).toBe(
+      "Pay an extra $1,000 on the loan",
+    );
+    // Measured against what was approved, not the last refresh: no creeping up 10% at a time.
+    await setAmount(finding, "$1,080");
+    await draftActions(owner.db, userId);
+    await setAmount(finding, "$1,150");
+    await draftActions(owner.db, userId);
+    expect((await getAction(agentDb, action, TODAY))?.state).toBe("proposed");
+  });
+
+  it("takes an older wording with the same numbers as what was approved, for an older action", async () => {
+    const { action } = await approvedPayment("$1,000");
+    await owner.db
+      .update(proposal)
+      .set({
+        draftedFrom: null,
+        steps: [{ text: "Make an extra payment of $1,000 on the loan", by: "agent" }],
+      })
+      .where(eq(proposal.id, action));
+    await draftActions(owner.db, userId);
+    const now = await getAction(agentDb, action, TODAY);
+    expect(now?.state).toBe("approved");
+    expect(now?.steps[0]?.text).toBe("Pay an extra $1,000 on the loan");
+    expect(await events(action)).toEqual(["proposal.created"]);
+  });
+
+  it("compares an action approved before Tidysum kept its finding with its own steps", async () => {
+    const { finding, action } = await approvedPayment("$1,000");
+    await owner.db.update(proposal).set({ draftedFrom: null }).where(eq(proposal.id, action));
+    await draftActions(owner.db, userId);
+    const [row] = await owner.db.select().from(proposal).where(eq(proposal.id, action));
+    expect(row?.draftedFrom).toMatchObject({ action: "Pay an extra $1,000 on the loan" });
+    await owner.db.update(proposal).set({ draftedFrom: null }).where(eq(proposal.id, action));
+    await setAmount(finding, "$3,000");
+    await draftActions(owner.db, userId);
+    expect((await getAction(agentDb, action, TODAY))?.state).toBe("proposed");
+  });
+
+  it("withdraws an approved action a day after what it fixes went away", async () => {
+    const { finding, action } = await approvedPayment("$1,000");
+    const busy = await approvedPayment("$1,000");
+    await agentReport(busy.action, "action.started");
+    const gone = (id: string, at: Date) =>
+      owner.db
+        .update(misallocation)
+        .set({ state: "withdrawn", decidedAt: at })
+        .where(eq(misallocation.id, id));
+    await gone(finding, new Date(Date.now() - 3_600_000));
+    await gone(busy.finding, new Date(Date.now() - 3 * 86_400_000));
+    await draftActions(owner.db, userId);
+    // An hour isn't long enough: a finding can flicker.
+    expect((await getAction(agentDb, action, TODAY))?.state).toBe("approved");
+    await gone(finding, new Date(Date.now() - 2 * 86_400_000));
+    expect(await draftActions(owner.db, userId)).toMatchObject({ withdrawn: 1 });
+    expect((await getAction(agentDb, action, TODAY))?.state).toBe("dismissed");
+    expect(await events(action)).toEqual(["proposal.created", "proposal.withdrawn"]);
+    // One an agent is carrying out stays: the agent checks the site and stops if it's moot.
+    expect((await getAction(agentDb, busy.action, TODAY))?.state).toBe("approved");
   });
 });

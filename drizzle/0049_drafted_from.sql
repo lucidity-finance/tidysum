@@ -1,0 +1,1 @@
+ALTER TABLE "proposal" ADD COLUMN "drafted_from" jsonb;
