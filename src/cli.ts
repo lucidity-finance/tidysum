@@ -7,9 +7,10 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { decideAction, draftActions, listActions } from "./actions/actions.js";
 import {
-  agentRunner,
+  AgentRuns,
   agentWork,
   checkSchedule,
+  localDay,
   logNotify,
   macNotify,
   type Notify,
@@ -334,12 +335,15 @@ async function runServer(h: DbHandle) {
           })
           .catch((err) => console.error("research import failed:", err))
     : undefined;
+  // The owner's daily agent run: started by the hourly check below, or now from the Actions page.
+  const runs = agentRuns(h.db, agentDb, userId);
   const app = createApp({
     db: h.db,
     plaid,
     cipher,
     scheduler,
     verifier: new PlaidWebhookVerifier(plaid),
+    agentRuns: runs,
     // On loopback the page is open to this machine; a password only guards a wider bind.
     ...(isLoopbackHost(server.HOST) ? {} : { adminToken: server.TIDYSUM_ADMIN_TOKEN }),
     ...(server.TIDYSUM_PUBLIC_URL
@@ -417,7 +421,7 @@ async function runServer(h: DbHandle) {
   // Scheduled actions (decision 0006): every hour, see what came due and tell the owner. Data
   // recorded by hand (a workplace plan, an IRA year) and agents' finished actions count then too,
   // without waiting for the next sync.
-  const schedule = scheduleRunner(h.db, agentDb, userId);
+  const schedule = scheduleRunner(h.db, agentDb, userId, runs);
   void schedule();
   setInterval(async () => {
     await reassess();
@@ -539,21 +543,27 @@ function notifier(): Notify | undefined {
  * when they set one up; what `serve` runs every hour and `due` once. The agent settings are read
  * from .env afresh each pass, so `tidysum agent setup` takes effect without a restart.
  */
-function scheduleRunner(db: DbHandle["db"], agentDb: AgentDb, userId: string) {
+function scheduleRunner(
+  db: DbHandle["db"],
+  agentDb: AgentDb,
+  userId: string,
+  runs = agentRuns(db, agentDb, userId),
+) {
   const notify = notifier();
-  const runner = agentRunner();
   return async () => {
-    const env = liveEnv();
-    const command = agentCommand(env);
+    const { command, hours } = agentSettings();
     // Calm markets (decision 0008): today's VIX, before the actions are looked at.
     await refreshVix(db, today()).catch((err) =>
       console.error("VIX fetch failed:", (err as Error).message),
     );
+    const now = new Date();
     return checkSchedule(db, agentDb, userId, today(), {
       ...(notify ? { notify } : {}),
-      ...(command ? { wake: runner.wake(command), busy: runner.busy } : {}),
-      hour: new Date().getHours(),
-      hours: agentHours(env),
+      ...(command ? { wake: runs.runner.wake(command), busy: runs.runner.busy } : {}),
+      hour: now.getHours(),
+      hours,
+      day: localDay(now),
+      now,
     })
       .then((r) => {
         const n = r.due.length + r.due_soon.length + r.overdue.length + r.dispatched.length;
@@ -568,9 +578,21 @@ function scheduleRunner(db: DbHandle["db"], agentDb: AgentDb, userId: string) {
       .catch((err) => {
         console.error("schedule pass failed:", err);
         return null;
+      })
+      .finally(() => {
+        runs.nextCheck = new Date(Date.now() + 60 * 60_000);
       });
   };
 }
+
+/** The agent settings as .env has them now (see `liveEnv`). */
+function agentSettings() {
+  const env = liveEnv();
+  return { command: agentCommand(env), hours: agentHours(env) };
+}
+
+const agentRuns = (db: DbHandle["db"], agentDb: AgentDb, userId: string) =>
+  new AgentRuns(db, agentDb, userId, agentSettings);
 
 async function runDue(h: DbHandle) {
   const userId = await resolveUserId(h.db);

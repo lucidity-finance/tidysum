@@ -1,13 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, inject, it } from "vitest";
+import { ScheduleRefused } from "../src/actions/schedule.js";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
 import { connect } from "../src/db/client.js";
 import { appUser, financialPlan, item, policyVersion, transaction } from "../src/db/schema.js";
 import { connectAgent } from "../src/mcp/agentDb.js";
 import { PlaidWebhookVerifier } from "../src/plaid/webhookVerifier.js";
 import { setPlan } from "../src/plan/plan.js";
-import { createApp } from "../src/server/app.js";
+import { type AppDeps, createApp } from "../src/server/app.js";
 import { linkItem } from "../src/sync/items.js";
 import { SyncScheduler } from "../src/sync/scheduler.js";
 import { createUser } from "../src/users.js";
@@ -37,7 +38,13 @@ beforeEach(async () => {
   await db.update(appUser).set({ plaidUserId: null, phoneNumber: null });
 });
 
-function setup({ open = false, user = userId, agent = agentDb, plaidEurope = false } = {}) {
+function setup({
+  open = false,
+  user = userId,
+  agent = agentDb,
+  plaidEurope = false,
+  agentRuns = undefined as AppDeps["agentRuns"],
+} = {}) {
   const plaid = new FakePlaid();
   plaid.accounts = [checking("100.00")];
   const signer = webhookSigner();
@@ -56,6 +63,7 @@ function setup({ open = false, user = userId, agent = agentDb, plaidEurope = fal
     plaidEurope,
     userId: user,
     agentDb: agent,
+    ...(agentRuns ? { agentRuns } : {}),
   });
   return { plaid, app, scheduler, signer };
 }
@@ -364,6 +372,48 @@ describe("action order", () => {
     const res = await order({ ids: [crypto.randomUUID()] });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ placed: 0 });
+  });
+});
+
+describe("the owner's agent", () => {
+  it("says when it ran and runs next, and wakes it on the owner's word", async () => {
+    expect((await setup().app.request("/api/agent")).status).toBe(401);
+    const none = await setup().app.request("/api/agent", { headers: auth });
+    expect(await none.json()).toEqual({
+      set_up: false,
+      running: false,
+      ready: 0,
+      last: null,
+      next: null,
+    });
+    const status = {
+      set_up: true,
+      running: false,
+      ready: 2,
+      last: { at: "2026-12-02T14:05:00.000Z", actions: 2, by: "tidysum" as const },
+      next: "2026-12-03T14:05:00.000Z",
+    };
+    let ready = 2;
+    const { app } = setup({
+      agentRuns: {
+        status: async () => status,
+        wakeNow: async () => {
+          if (!ready) throw new ScheduleRefused("Nothing is ready for your agent right now.");
+          const started = ready;
+          ready = 0;
+          return { started };
+        },
+      },
+    });
+    expect(await (await app.request("/api/agent", { headers: auth })).json()).toEqual(status);
+    const wake = () =>
+      app.request("/api/agent/wake", { method: "POST", headers: json, body: "{}" });
+    const first = await wake();
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ started: 2 });
+    const again = await wake();
+    expect(again.status).toBe(409);
+    expect(await again.json()).toEqual({ error: "Nothing is ready for your agent right now." });
   });
 });
 

@@ -166,7 +166,9 @@ ones back from a pause, and ones a run left part done. `pnpm tidysum work` (or t
 `todays_work`) shows that list. The run starts in the first of `TIDYSUM_AGENT_HOURS` (default 8 to
 21) while Tidysum is running, and again that day only when something new is ready (an action
 approved or come due since), never while its last run is still going, and at most three times for
-one action between pauses. Nothing ready, no run.
+one action between pauses. Nothing ready, no run. The Actions page shows what's ready, when the agent last ran and
+when it runs next, with a **Wake agent now** button that starts it on everything ready at once,
+whatever the hour (`POST /api/agent/wake`; it doesn't use up the three tries).
 
 The command is any agent's: Tidysum runs it with `/bin/sh` and passes the request in
 `TIDYSUM_AGENT_PROMPT` and the actions' ids in `TIDYSUM_ACTION_IDS`. The request asks for today's

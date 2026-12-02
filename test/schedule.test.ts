@@ -18,11 +18,15 @@ import {
 } from "../src/actions/actions.js";
 import { endAction, pauseAction, reportStep, startAction } from "../src/actions/agentRun.js";
 import {
+  AgentRuns,
   agentPrompt,
   agentWork,
   checkSchedule,
+  localDay,
   type Notify,
+  nextRun,
   parseSchedule,
+  type Runner,
   ScheduleRefused,
   scheduleAction,
   type Wake,
@@ -572,6 +576,102 @@ describe("the daily run", () => {
     } finally {
       await db.end();
       await prop.end();
+    }
+  });
+});
+
+describe("the daily run on the Actions page", () => {
+  it("finds the next check in the agent's hours, skipping a day already done", () => {
+    const at = (d: number, h: number) => new Date(2026, 11, d, h, 5);
+    expect(nextRun(at(2, 10), [8, 21], null)).toEqual(at(2, 10));
+    expect(nextRun(at(2, 22), [8, 21], null)).toEqual(at(3, 8));
+    expect(nextRun(at(2, 10), [8, 21], localDay(at(2, 10)))).toEqual(at(3, 8));
+    expect(localDay(new Date(2026, 0, 4, 23, 59))).toBe("2026-01-04");
+  });
+
+  it("says when the agent ran and runs next, and wakes it on the owner's word", async () => {
+    const [u] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Wake now test" })
+      .returning({ id: appUser.id });
+    if (!u) throw new Error("no user");
+    await activatePolicy(owner.db, u.id, policy);
+    const [pv] = await owner.db
+      .select({ id: policyVersion.id })
+      .from(policyVersion)
+      .where(eq(policyVersion.userId, u.id));
+    if (!pv) throw new Error("no policy");
+    const db = connectAgent(inject("databaseUrl"), u.id);
+    try {
+      const [row] = await owner.db
+        .insert(proposal)
+        .values({
+          id: crypto.randomUUID(),
+          userId: u.id,
+          policyVersionId: pv.id,
+          source: "tidysum",
+          title: "Open a high-yield savings account",
+          rationale: "Checking pays nothing.",
+          state: "approved",
+          category: "cash",
+          validation: { violations: [], warnings: [], numbers: {} },
+          steps: [{ text: "Open the account on the bank's site", by: "agent" }],
+        })
+        .returning({ id: proposal.id });
+      if (!row) throw new Error("no proposal");
+      const woke: string[][] = [];
+      let busy = false;
+      let command: string | undefined;
+      const runner: Runner = {
+        busy: () => busy,
+        wake: () => async (work) => void woke.push(work.map((a) => a.id)),
+      };
+      const runs = new AgentRuns(owner.db, db, u.id, () => ({ command, hours: [8, 21] }), runner);
+      const day = "2026-12-02";
+      const now = new Date(2026, 11, 2, 9, 30);
+
+      expect(await runs.status(day, now)).toEqual({
+        set_up: false,
+        running: false,
+        ready: 1,
+        last: null,
+        next: null,
+      });
+      await expect(runs.wakeNow(day, now)).rejects.toThrow(/No agent is set up/);
+
+      command = "my-agent";
+      runs.nextCheck = new Date(2026, 11, 2, 10, 5);
+      // Ready and not handed over today: the next hourly check starts it.
+      expect((await runs.status(day, now)).next).toBe(runs.nextCheck.toISOString());
+      busy = true;
+      expect((await runs.status(day, now)).running).toBe(true);
+      await expect(runs.wakeNow(day, now)).rejects.toThrow(/still on its last run/);
+      busy = false;
+
+      expect(await runs.wakeNow(day, now)).toEqual({ started: 1 });
+      expect(woke).toEqual([[row.id]]);
+      const after = await runs.status(day, now);
+      expect(after.last).toEqual({ at: now.toISOString(), actions: 1, by: "owner" });
+      // All of it went to the agent today: next is tomorrow's first check in its hours.
+      expect(after.next).toBe(new Date(2026, 11, 3, 8, 5).toISOString());
+      // Nor does the hourly check hand it over again that day.
+      const ran: string[] = [];
+      const pass = await checkSchedule(owner.db, db, u.id, day, {
+        wake: async (work) => void ran.push(...work.map((a) => a.id)),
+        hour: 11,
+        hours: [8, 21],
+        day: localDay(now),
+        now,
+      });
+      expect(pass.dispatched).toEqual([]);
+      await expect(
+        new AgentRuns(owner.db, db, u.id, () => ({ command, hours: [8, 21] }), runner).wakeNow(
+          day,
+          now,
+        ),
+      ).resolves.toEqual({ started: 1 });
+    } finally {
+      await db.end();
     }
   });
 });

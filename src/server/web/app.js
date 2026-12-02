@@ -453,6 +453,7 @@ const SOURCES = {
   plan: "/api/plan",
   styles: () => `/api/styles${styleAge ? `?age=${styleAge}` : ""}`,
   activity: "/api/activity",
+  agent: "/api/agent",
 };
 
 /** The age typed for a style whose mix depends on it, so what it would change can be shown. */
@@ -2613,12 +2614,77 @@ function copyButton(text, label) {
   );
 }
 
-/** Approved work no agent has picked up yet: one line to hand it over. */
+/** "today at 8:14 AM", "tomorrow at 8:14 AM", or "Dec 4 at 8:14 AM". */
+function dayAndTime(s) {
+  const d = toDate(s);
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((start(d) - start(new Date())) / 86_400_000);
+  const when =
+    days === 0 ? "today" : days === 1 ? "tomorrow" : days === -1 ? "yesterday" : dayShort(s);
+  return `${when} at ${time}`;
+}
+
+/** While the agent's run goes on, look again now and then so its progress shows. */
+let agentPoll;
+let agentSeen;
+function pollAgent(st) {
+  if (st === agentSeen) return;
+  agentSeen = st;
+  clearTimeout(agentPoll);
+  if (st?.running) agentPoll = setTimeout(() => load("agent", "actions"), 30_000);
+}
+
+/**
+ * The owner's agent: what's ready for it, when Tidysum last handed it work and next will (the
+ * daily run, decision 0006), and a button to wake it now. Without a daily run set up, one line to
+ * hand the work over by hand.
+ */
 function agentHandoff(going) {
-  const ready = going.filter(
-    (a) => carriedBy(a) === "agent" && (!a.progress || a.progress.status === "paused"),
-  );
-  if (!ready.length) return null;
+  const st = ok("agent");
+  pollAgent(st);
+  const ready = st
+    ? st.ready
+    : going.filter(
+        (a) => carriedBy(a) === "agent" && (!a.progress || a.progress.status === "paused"),
+      ).length;
+  if (!ready && !(st?.set_up && st.last)) return null;
+  const title = !ready
+    ? "Nothing is waiting for your agent"
+    : ready === 1
+      ? "1 approved action is ready for your agent"
+      : `${ready} approved actions are ready for your agent`;
+  if (!st?.set_up) {
+    return h(
+      "div",
+      { class: "handoff" },
+      h("span", { class: "handoff-icon" }, icon("sparkle")),
+      h(
+        "div",
+        { class: "handoff-text" },
+        h("strong", null, title),
+        h("span", null, "Ask your AI agent: ", h("q", null, AGENT_ASK)),
+        st
+          ? h(
+              "span",
+              { class: "handoff-note" },
+              "Or have Tidysum wake it every day: run ",
+              h("code", null, "tidysum agent setup"),
+              ".",
+            )
+          : null,
+      ),
+      copyButton(AGENT_ASK, "Copy"),
+    );
+  }
+  const last = st.last
+    ? `Last run ${dayAndTime(st.last.at)}${st.last.by === "owner" ? ", when you woke it" : ""}.`
+    : "It hasn't run yet.";
+  const next = st.running
+    ? "It's working on them now."
+    : st.next
+      ? `Next run ${dayAndTime(st.next)}${ready ? "" : ", if anything is ready then"}.`
+      : "";
   return h(
     "div",
     { class: "handoff" },
@@ -2626,16 +2692,30 @@ function agentHandoff(going) {
     h(
       "div",
       { class: "handoff-text" },
-      h(
-        "strong",
-        null,
-        ready.length === 1
-          ? "1 approved action is ready for your agent"
-          : `${ready.length} approved actions are ready for your agent`,
-      ),
-      h("span", null, "Ask your AI agent: ", h("q", null, AGENT_ASK)),
+      h("strong", null, title),
+      h("span", null, `${last} ${next}`.trim()),
     ),
-    copyButton(AGENT_ASK, "Copy"),
+    h(
+      "button",
+      {
+        class: "btn btn-primary btn-sm",
+        type: "button",
+        disabled: !ready || st.running,
+        title: st.running
+          ? "Your agent is still on its last run"
+          : ready
+            ? "Start your agent on these now"
+            : "Nothing is ready for it",
+        onclick: (ev) =>
+          act(
+            ev.currentTarget,
+            () => api("/api/agent/wake", {}),
+            "Your agent is starting. Anything that needs you will show here.",
+            ["agent", "actions", "activity"],
+          ),
+      },
+      "Wake agent now",
+    ),
   );
 }
 
@@ -2782,6 +2862,8 @@ function renderActions() {
   const loose = mis.items.filter((m) => m.state !== "dismissed" && !drafted.has(m.key));
   const dismissed = mis.items.filter((m) => m.state === "dismissed");
   const items = ok("items")?.items || [];
+  // With nothing in progress, the agent's runs still show: when it ran, and when it runs next.
+  const agentAlone = going.length ? null : agentHandoff(going);
   const notes = mis.warnings.filter(
     (w) =>
       !isCardQuestion(w) && !(isConnectionStale(w) && items.some((it) => it.status !== "active")),
@@ -2859,6 +2941,7 @@ function renderActions() {
               ),
         )
       : null,
+    agentAlone ? h("section", { class: "section" }, agentAlone) : null,
     scheduled.length
       ? h(
           "section",

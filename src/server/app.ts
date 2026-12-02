@@ -15,6 +15,7 @@ import {
   setActionOrder,
   settleFinished,
 } from "../actions/actions.js";
+import { type AgentRuns, ScheduleRefused } from "../actions/schedule.js";
 import { isLoopbackHost } from "../config.js";
 import type { TokenCipher } from "../crypto/tokenCipher.js";
 import type { Db } from "../db/client.js";
@@ -107,6 +108,8 @@ export interface AppDeps {
   agentDb: AgentDb;
   /** Starts investment-miner scans and imports what they produce; unset when it isn't set up. */
   research?: Pick<ResearchScanner, "start" | "status">;
+  /** The owner's daily agent run (decision 0006): its last and next run, and "wake it now". */
+  agentRuns?: Pick<AgentRuns, "status" | "wakeNow">;
   /** Serve the agent MCP endpoint at /mcp, behind its own bearer token. */
   mcp?: { token: string; policy?: PolicyTools; products?: ProductTools };
   /** Product catalog for the "better accounts" view; omitted means no such view. */
@@ -723,6 +726,24 @@ export function createApp(deps: AppDeps) {
       return c.json({ ok: true });
     });
   }
+
+  // The owner's agent: when Tidysum last handed it work and next will, and waking it now.
+  app.get("/api/agent", async (c) =>
+    c.json(
+      deps.agentRuns
+        ? await deps.agentRuns.status(today())
+        : { set_up: false, running: false, ready: 0, last: null, next: null },
+    ),
+  );
+  app.post("/api/agent/wake", async (c) => {
+    if (!deps.agentRuns) return c.json({ error: "Tidysum can't start an agent here." }, 404);
+    try {
+      return c.json(await deps.agentRuns.wakeNow(today()));
+    } catch (err) {
+      if (err instanceof ScheduleRefused) return c.json({ error: err.message }, 409);
+      throw err;
+    }
+  });
 
   // The owner's own order for a list of actions, dragged into place on the Actions page.
   app.post("/api/actions/order", async (c) => {

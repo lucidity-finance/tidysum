@@ -96,7 +96,10 @@ actions a day when the fix has one.
    and Tidysum's own tools and skill. So it works out of the box, `tidysum agent setup` sets the
    command for Claude Code (its full path, `-p` with only Tidysum's and its browser's tools
    allowed) when none is set, and serve reads the agent settings from `.env` afresh every hour,
-   so neither setup nor an edit needs a restart.
+   so neither setup nor an edit needs a restart. The Actions page shows when the agent last ran and when
+   Tidysum next starts it, and the owner can wake it on everything ready with one button (owner,
+   2026-12-02: "if i want to do it now, i should be able to just click a button there"); that
+   hand-over is marked as the owner's and doesn't count toward the three.
 
 ## Not chosen
 

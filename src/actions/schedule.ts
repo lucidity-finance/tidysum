@@ -438,6 +438,11 @@ export interface ScheduleOptions {
   /** Local hours the owner's agent may be started in, [from, to). */
   hours?: [number, number];
   now?: Date;
+  /**
+   * The owner's own date today, which "once a day" counts in: the agent's hours are local, so the
+   * day is too. Defaults to `today`.
+   */
+  day?: string;
 }
 
 /** How many runs Tidysum starts the owner's agent on for one action before leaving it to them. */
@@ -533,15 +538,21 @@ export async function checkSchedule(
 
   // The agent's work: what it hasn't had too often since its last pause, all of it in one run,
   // started when some of it hasn't gone to the agent today.
+  const day = opts.day ?? today;
   const handedToday = (a: Action) =>
     seen.some(
       (e) =>
         e.proposalId === a.id &&
         e.event === "proposal.dispatched" &&
-        (e.data as { day?: string } | null)?.day === today,
+        (e.data as { day?: string } | null)?.day === day,
     );
+  // The owner's own "wake it now" doesn't use up Tidysum's tries.
   const ready = work.filter(
-    (a) => since(a).filter((e) => e.event === "proposal.dispatched").length < MAX_DISPATCHES,
+    (a) =>
+      since(a).filter(
+        (e) =>
+          e.event === "proposal.dispatched" && (e.data as { by?: string } | null)?.by !== "owner",
+      ).length < MAX_DISPATCHES,
   );
   const waking =
     !!opts.wake &&
@@ -616,7 +627,7 @@ export async function checkSchedule(
   }
 
   if (waking && opts.wake) {
-    for (const a of ready) await note(a.id, "dispatched", { day: today, run: ready.length });
+    for (const a of ready) await note(a.id, "dispatched", { day, run: ready.length });
     result.dispatched = ready.map((a) => a.id);
     // The ones that came due were named above; say once that the agent is on the rest.
     const unnamed = ready.filter((a) => !result.due.includes(a.id)).length;
@@ -634,4 +645,144 @@ export async function checkSchedule(
 function inHours(hour: number | undefined, hours: [number, number] | undefined): boolean {
   if (hour === undefined || !hours) return true;
   return hour >= hours[0] && hour < hours[1];
+}
+
+// The daily run, for the Actions page ------------------------------------------------------------
+
+/** A day as the owner's computer reads it, YYYY-MM-DD: the agent's hours are local. */
+export function localDay(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** What the Actions page says about the owner's agent. */
+export interface AgentRunStatus {
+  /** Whether the owner set up an agent for Tidysum to start (TIDYSUM_AGENT_COMMAND). */
+  set_up: boolean;
+  /** A run Tidysum started is still going. */
+  running: boolean;
+  /** Approved actions ready for the agent now. */
+  ready: number;
+  /** The last time the agent was handed work, for how many actions, and who woke it. */
+  last: { at: string; actions: number; by: "tidysum" | "owner" } | null;
+  /**
+   * When Tidysum next starts the agent, if anything is ready then: the first hourly check in the
+   * agent's hours, today only if something ready hasn't gone to it today. Null when not set up.
+   */
+  next: string | null;
+}
+
+export interface AgentRunSettings {
+  command: string | undefined;
+  hours: [number, number];
+}
+
+/** Starts one agent run at a time: `agentRunner`, or a stand-in in tests. */
+export interface Runner {
+  busy(): boolean;
+  wake(command: string): Wake;
+}
+
+/**
+ * The owner's daily run, shared by serve's hourly check and the Actions page: one run at a time,
+ * when the next check comes, when the agent last got work, and the owner's "wake it now".
+ */
+export class AgentRuns {
+  /** When serve's hourly check next runs; the check sets it. */
+  nextCheck: Date | null = null;
+
+  constructor(
+    private readonly db: Db,
+    private readonly agentDb: AgentDb,
+    private readonly userId: string,
+    private readonly settings: () => AgentRunSettings,
+    readonly runner: Runner = agentRunner(),
+  ) {}
+
+  async status(today: string, now = new Date()): Promise<AgentRunStatus> {
+    const { command, hours } = this.settings();
+    const work = agentWork(await listActions(this.agentDb, today), now);
+    const [last] = await this.db
+      .select({ at: auditEvent.at, data: auditEvent.data })
+      .from(auditEvent)
+      .where(and(eq(auditEvent.userId, this.userId), eq(auditEvent.event, "proposal.dispatched")))
+      .orderBy(desc(auditEvent.id))
+      .limit(1);
+    const lastData = (last?.data ?? {}) as { run?: number; by?: string };
+    let next: string | null = null;
+    if (command) {
+      const day = localDay(now);
+      const handed = work.length
+        ? await this.db
+            .select({ id: auditEvent.proposalId })
+            .from(auditEvent)
+            .where(
+              and(
+                eq(auditEvent.userId, this.userId),
+                eq(auditEvent.event, "proposal.dispatched"),
+                inArray(
+                  auditEvent.proposalId,
+                  work.map((a) => a.id),
+                ),
+                sql`${auditEvent.data}->>'day' = ${day}`,
+              ),
+            )
+        : [];
+      const fresh = work.some((a) => !handed.some((h) => h.id === a.id));
+      const from =
+        this.nextCheck && this.nextCheck > now ? this.nextCheck : new Date(now.getTime() + 60_000);
+      next = nextRun(from, hours, fresh ? null : day).toISOString();
+    }
+    return {
+      set_up: !!command,
+      running: this.runner.busy(),
+      ready: work.length,
+      last: last
+        ? {
+            at: last.at.toISOString(),
+            actions: lastData.run ?? 1,
+            by: lastData.by === "owner" ? "owner" : "tidysum",
+          }
+        : null,
+      next,
+    };
+  }
+
+  /** The owner's "wake it now": everything ready, at once, whatever the hour. */
+  async wakeNow(today: string, now = new Date()): Promise<{ started: number }> {
+    const { command } = this.settings();
+    if (!command) {
+      throw new ScheduleRefused(
+        "No agent is set up yet: run `tidysum agent setup`, or set TIDYSUM_AGENT_COMMAND.",
+      );
+    }
+    if (this.runner.busy()) throw new ScheduleRefused("Your agent is still on its last run.");
+    const work = agentWork(await listActions(this.agentDb, today), now);
+    if (!work.length) throw new ScheduleRefused("Nothing is ready for your agent right now.");
+    for (const a of work) {
+      await this.db.insert(auditEvent).values({
+        userId: this.userId,
+        at: now,
+        actor: "admin",
+        event: "proposal.dispatched",
+        proposalId: a.id,
+        data: { day: localDay(now), run: work.length, by: "owner" },
+      });
+    }
+    await this.runner.wake(command)(work);
+    return { started: work.length };
+  }
+}
+
+/**
+ * The first hourly check from `from` that falls in the agent's hours, skipping the day `skip`
+ * (today, when everything ready already went to the agent).
+ */
+export function nextRun(from: Date, hours: [number, number], skip: string | null): Date {
+  let t = from;
+  for (let i = 0; i < 24 * 3; i++, t = new Date(t.getTime() + 3_600_000)) {
+    const hour = t.getHours();
+    if (hour >= hours[0] && hour < hours[1] && localDay(t) !== skip) return t;
+  }
+  return t;
 }
