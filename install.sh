@@ -285,7 +285,7 @@ offer_agent() {
   command -v claude >/dev/null 2>&1 || return 0
   # Ask only when there is a terminal to answer in (not under CI, or with no terminal attached).
   (: </dev/tty) 2>/dev/null || return 0
-  printf '\nConnect Claude Code to Tidysum now (its MCP server, skill and permissions; nothing that can move money)? [Y/n] '
+  printf '\nConnect Claude Code to Tidysum now (its MCP server, skill and permissions, and a daily run on what you approve; nothing that can move money)? [Y/n] '
   answer=""
   { read -r answer </dev/tty; } 2>/dev/null || answer=n
   case "$answer" in

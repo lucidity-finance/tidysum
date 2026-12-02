@@ -271,6 +271,7 @@ describe("MCP tools", () => {
       "schedule_action",
       "start_action",
       "stop_action",
+      "todays_work",
     ]);
     for (const t of tools) {
       expect(t.annotations?.readOnlyHint, t.name).toBe(!writes.includes(t.name));

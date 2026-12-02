@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
 import { z } from "zod";
 
 const base64Key = z
@@ -148,9 +151,9 @@ export const notifyMode = (env = process.env, platform = process.platform) => {
 };
 
 /**
- * The owner's own agent, as a shell command, which Tidysum starts on an approved action when it
- * comes due (decision 0006), with TIDYSUM_ACTION_ID and TIDYSUM_ACTION_PROMPT set. Unset: Tidysum
- * only tells the owner, and their agent picks it up when they ask it to.
+ * The owner's own agent, as a shell command, which Tidysum starts once a day on everything they
+ * approved that is ready for it (decision 0006), with TIDYSUM_AGENT_PROMPT and TIDYSUM_ACTION_IDS
+ * set. Unset: Tidysum only tells the owner, and their agent picks it up when they ask it to.
  */
 export const agentCommand = (env = process.env) => env.TIDYSUM_AGENT_COMMAND?.trim() || undefined;
 
@@ -161,3 +164,26 @@ export const agentHours = (env = process.env): [number, number] => {
   const to = m ? Number(m[2]) : 21;
   return from >= 0 && to <= 24 && from < to ? [from, to] : [8, 21];
 };
+
+/** The .env file Tidysum reads: an installed one's in TIDYSUM_HOME, else the checkout's. */
+export const envFile = (env = process.env, cwd = process.cwd()) =>
+  env.TIDYSUM_HOME && env.TIDYSUM_LAUNCHER ? join(env.TIDYSUM_HOME, ".env") : join(cwd, ".env");
+
+/** The settings a running `serve` reads afresh each hour, so a change needs no restart. */
+const LIVE = ["TIDYSUM_AGENT_COMMAND", "TIDYSUM_AGENT_HOURS"] as const;
+
+/**
+ * The environment with the .env file's current values of the agent settings over it: `tidysum
+ * agent setup` (or an edit) turns the daily agent run on or off without restarting the service.
+ */
+export function liveEnv(file = envFile(), env = process.env): NodeJS.ProcessEnv {
+  let read: Record<string, string>;
+  try {
+    read = parseEnv(readFileSync(file, "utf8")) as Record<string, string>;
+  } catch {
+    return env;
+  }
+  const out = { ...env };
+  for (const k of LIVE) if (k in read) out[k] = read[k];
+  return out;
+}

@@ -7,8 +7,9 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { decideAction, draftActions, listActions } from "./actions/actions.js";
 import {
+  agentRunner,
+  agentWork,
   checkSchedule,
-  commandDispatch,
   logNotify,
   macNotify,
   type Notify,
@@ -20,7 +21,9 @@ import {
   agentCommand,
   agentHours,
   cardsPath,
+  envFile,
   isLoopbackHost,
+  liveEnv,
   loadConnectionConfig,
   loadDbConfig,
   loadServerConfig,
@@ -155,10 +158,13 @@ const USAGE = `tidysum <command>
   logs [-f]                        installed: serve's log (-f: keep following it)
   upgrade                          installed: update to the newest Tidysum and restart
   uninstall                        installed: remove Tidysum but keep your data (TIDYSUM_HOME)
-  agent setup [--dry-run]          connect your own Claude Code to Tidysum, once: adds the MCP
+  agent setup [--dry-run] [--no-daily]
+                                   connect your own Claude Code to Tidysum, once: adds the MCP
                                    server and the tidysum-actions skill, and allows Tidysum's MCP
                                    tools and its command line in this repo so the agent isn't
-                                   stopped at every step (neither can move money)
+                                   stopped at every step (neither can move money); and sets it as
+                                   TIDYSUM_AGENT_COMMAND, so Tidysum starts it once a day on what
+                                   you approved (--no-daily leaves that out)
   mcp                              MCP server for agents, over stdio: read tools, policy checks,
                                    and create_proposal (which never executes anything)
   policy set <file> [--if-missing] make a policy file the user's active policy (stored in the
@@ -225,8 +231,10 @@ const USAGE = `tidysum <command>
   action start-now <id>            start a scheduled action today instead of on its day, when
                                    what it waited for came early
   due                              check the actions' days now (serve does it every hour): note
-                                   and tell you what came due, and start your agent on approved
-                                   ones when TIDYSUM_AGENT_COMMAND is set
+                                   and tell you what came due, and start your agent on the day's
+                                   work when TIDYSUM_AGENT_COMMAND is set
+  work                             what your agent is handed now (approved actions ready for
+                                   it), and whether Tidysum starts it by itself once a day
   misallocations                   find and record everything costing you money, ranked by
                                    cost per year, and what acting on past findings gained
   misallocation dismiss|undismiss <id>
@@ -526,20 +534,26 @@ function notifier(): Notify | undefined {
   return mode === "macos" ? macNotify : mode === "log" ? logNotify : undefined;
 }
 
-/** One pass over the actions' days, logged; what `serve` runs every hour and `due` once. */
+/**
+ * One pass over the actions' days, logged, which also starts the owner's agent on the day's work
+ * when they set one up; what `serve` runs every hour and `due` once. The agent settings are read
+ * from .env afresh each pass, so `tidysum agent setup` takes effect without a restart.
+ */
 function scheduleRunner(db: DbHandle["db"], agentDb: AgentDb, userId: string) {
-  const command = agentCommand();
   const notify = notifier();
+  const runner = agentRunner();
   return async () => {
+    const env = liveEnv();
+    const command = agentCommand(env);
     // Calm markets (decision 0008): today's VIX, before the actions are looked at.
     await refreshVix(db, today()).catch((err) =>
       console.error("VIX fetch failed:", (err as Error).message),
     );
     return checkSchedule(db, agentDb, userId, today(), {
       ...(notify ? { notify } : {}),
-      ...(command ? { dispatch: commandDispatch(command) } : {}),
+      ...(command ? { wake: runner.wake(command), busy: runner.busy } : {}),
       hour: new Date().getHours(),
-      hours: agentHours(),
+      hours: agentHours(env),
     })
       .then((r) => {
         const n = r.due.length + r.due_soon.length + r.overdue.length + r.dispatched.length;
@@ -565,6 +579,29 @@ async function runDue(h: DbHandle) {
     const r = await scheduleRunner(h.db, agentDb, userId)();
     if (r && !r.due.length && !r.due_soon.length && !r.overdue.length && !r.dispatched.length)
       console.log("Nothing new came due.");
+  } finally {
+    await agentDb.end();
+  }
+}
+
+/** `tidysum work`: what the owner's agent would be handed now, and whether the daily run is on. */
+async function runWork(h: DbHandle) {
+  const userId = await resolveUserId(h.db);
+  const agentDb = connectAgent(loadDbConfig().DATABASE_URL, userId);
+  try {
+    const work = agentWork(await listActions(agentDb, today()));
+    console.log(`Ready for your agent: ${work.length ? "" : "nothing"}`);
+    for (const a of work) {
+      const when = a.due_by ? `  (due by ${a.due_by})` : "";
+      console.log(`  ${a.id}  ${a.title}${when}${a.next_step ? `  next: ${a.next_step}` : ""}`);
+    }
+    const env = liveEnv();
+    const [from, to] = agentHours(env);
+    console.log(
+      agentCommand(env)
+        ? `Daily run: on. While Tidysum runs, it starts your agent (TIDYSUM_AGENT_COMMAND) on this once a day, between ${from}:00 and ${to}:00.`
+        : `Daily run: off. Run \`tidysum agent setup\` (Claude Code), or set TIDYSUM_AGENT_COMMAND in ${envFile()} to your agent's command.`,
+    );
   } finally {
     await agentDb.end();
   }
@@ -1399,7 +1436,11 @@ async function main(argv: string[]) {
     return;
   }
   if (command === "agent" && arg === "setup") {
-    for (const line of await setupAgent({ dryRun: argv.includes("--dry-run") })) console.log(line);
+    for (const line of await setupAgent({
+      dryRun: argv.includes("--dry-run"),
+      daily: !argv.includes("--no-daily"),
+    }))
+      console.log(line);
     return;
   }
   if (await runService(command, argv.slice(1))) return;
@@ -1583,6 +1624,9 @@ async function main(argv: string[]) {
       }
       case "due":
         await runDue(h);
+        break;
+      case "work":
+        await runWork(h);
         break;
       case "ira":
         await runIra(h, argv.slice(1));

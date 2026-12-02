@@ -1,6 +1,6 @@
 ---
 name: tidysum-actions
-description: Carry out the owner's approved Tidysum actions (opening an account, moving cash, switching bills to a card) step by step with your browser tools. Use when the owner asks you to do their Tidysum actions or to fix something Tidysum found.
+description: Carry out the owner's approved Tidysum actions (opening an account, moving cash, switching bills to a card) step by step with your browser tools. Use when the owner asks you to do their Tidysum actions or to fix something Tidysum found, or when Tidysum asks you to do today's Tidysum work.
 ---
 
 # Carrying out approved Tidysum actions
@@ -12,11 +12,11 @@ next sync. You need the Tidysum MCP server connected, and browser or computer-us
 
 ## Workflow
 
-1. Call `list_actions`. Approved actions are under `in_progress`. Ones under `scheduled` wait
-   for their `not_before` day and can't be started yet. If there are none, say so and stop: only
-   the owner can approve, on the Actions page. If there are several, take the first one listed:
-   `in_progress` is in the owner's own order (they drag actions into it on the Actions page),
-   unless the owner (or Tidysum, when it starts you on a due action) named one.
+1. Call `todays_work`: the approved actions ready for you now, in the owner's own order (they
+   drag actions into it on the Actions page). `list_actions` shows everything; approved ones
+   under `scheduled` wait for their day and can't be started yet. If there are none, say so and
+   stop: only the owner can approve, on the Actions page. Take the first one listed unless the
+   owner named one, and when it's finished, paused or handed over, go on to the next.
 2. Call `start_action` with its id. Read the steps, the `sites` and the `rules` it returns
    before you open a browser.
 3. Do the steps marked `by: agent`, in order. Report each one with `report_step` (status
@@ -43,9 +43,16 @@ An action can have a first day (`not_before`, or `starts_on` once paused) and a 
 happens next. Work due and overdue ones first. When you change something
 whose effect can only be seen later (a paystub, a statement, a payroll cutoff), or a step has to
 wait for a date, add it with `schedule_action` before you finish: the steps to check it, and what
-to do if the check fails. The owner approves it like any other action. When Tidysum starts you on
-a due action by itself, the owner may not be watching: hand over with `your_turn` for any
-sign-in or code and stop, rather than waiting.
+to do if the check fails. The owner approves it like any other action.
+
+## When Tidysum starts you
+
+If the owner set up their agent (`TIDYSUM_AGENT_COMMAND`, which `tidysum agent setup` sets for
+Claude Code), Tidysum starts it once a day with a request to do today's work: everything in
+`todays_work`. The owner isn't watching then. Work through the list in order; for any sign-in,
+code, signature or Submit button, hand over with `report_step` status `your_turn`, saying exactly
+what to do, and go on to the next action rather than waiting. The owner sees it on the Actions
+page. Do nothing beyond the list, and stop when it's done.
 
 Trades are yours to prepare, never to place. For a buy, a sell, a fund exchange or the new-money
 investing action, sign in with the owner, fill in the order on the broker's or plan's own site

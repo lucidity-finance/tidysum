@@ -77,6 +77,27 @@ actions a day when the fix has one.
    and starts their agent if they set one up; `start_action` resumes the run with its done steps
    kept. A wait of unknown length (a waitlist) is a pause every week or two until it's over.
 
+8. **A daily run of the owner's agent, for everything approved** (owner, 2026-12-02: "a generic
+   wakeup that runs every day and has tidysum agent do whatever is approved and whatever is
+   scheduled. shouldn't be specific to any single AI agent or harness"). Item 5 started the
+   agent only on a scheduled action the day it came due, one run per action; an approved action
+   with no day waited until the owner thought to ask, which is the manual work Tidysum is meant
+   to take away. Now Tidysum hands the owner's agent the day's work in one run: every approved
+   action it carries out that is ready (`todays_work` over MCP, `tidysum work` on the command
+   line), scheduled ones that came due, ones back from a pause, and ones a run left part done and
+   went quiet on for six hours. Not ones waiting for the owner (`your_turn`), stopped with a
+   reason, or past their last day. The hourly pass starts it in the first of the agent's hours,
+   and again that day only when something it hasn't had today becomes ready (approved, or come
+   due), never while a run it started is still going; each action still goes to it at most three
+   times between pauses. Each hand-over is the same `proposal.dispatched` audit event.
+   It stays any agent's: `TIDYSUM_AGENT_COMMAND` is a shell command, the request is in
+   `TIDYSUM_AGENT_PROMPT` and the ids in `TIDYSUM_ACTION_IDS` (`TIDYSUM_ACTION_PROMPT` and
+   `TIDYSUM_ACTION_ID` still work for commands written before), and the request names only ids
+   and Tidysum's own tools and skill. So it works out of the box, `tidysum agent setup` sets the
+   command for Claude Code (its full path, `-p` with only Tidysum's and its browser's tools
+   allowed) when none is set, and serve reads the agent settings from `.env` afresh every hour,
+   so neither setup nor an edit needs a restart.
+
 ## Not chosen
 
 - **Re-approval on the day.** Safer in theory, but it turns every scheduled step into two
@@ -86,3 +107,9 @@ actions a day when the fix has one.
   progress; keeping it a proposal reuses all of that.
 - **Scheduling through the agent's host** (a cloud cron that wakes an assistant). It works only
   for one agent product and keeps the date outside Tidysum, where the owner can't see it.
+- **A system scheduler entry (launchd, systemd timer, cron) for the daily run.** `tidysum serve`
+  already runs as a service and checks every hour, and a second scheduler would be one more thing
+  to install and keep in step on each platform. The hourly check also catches a computer that was
+  asleep at the start of the agent's hours.
+- **Waking the agent every day even with nothing to do.** It would spend the owner's AI usage
+  to find an empty list; Tidysum knows the list, so it starts the agent only when there is work.

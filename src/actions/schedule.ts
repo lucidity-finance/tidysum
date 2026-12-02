@@ -13,7 +13,7 @@ import {
 } from "../db/schema.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import type { LoadedPolicy } from "../policy/policy.js";
-import { type Action, listActions } from "./actions.js";
+import { type Action, type ActionQueue, listActions } from "./actions.js";
 import { checkNote } from "./agentRun.js";
 
 // Scheduled actions (decision 0006). Some fixes have a day: next year's 401(k) percent can only be
@@ -26,7 +26,8 @@ import { checkNote } from "./agentRun.js";
 // Agents act only when asked, so Tidysum itself watches the days: `checkSchedule` runs every hour
 // while `tidysum serve` runs. It notes in the audit log when an action comes due, is about to
 // run out of time, or did; tells the owner (a notification on their computer); and, if the owner
-// set TIDYSUM_AGENT_COMMAND, starts their own agent on an approved action that's due.
+// set TIDYSUM_AGENT_COMMAND, starts their own agent once a day on everything they approved that is
+// ready for it, scheduled actions that came due included.
 
 const day = z.iso.date();
 const money = z.string().regex(/^\d{1,15}(\.\d{1,4})?$/, "must be a decimal string like 120.00");
@@ -331,48 +332,96 @@ export const logNotify: Notify = async (title, body) => {
   console.log(`${title}: ${body}`);
 };
 
-/** Starts the owner's agent on one action; resolves when it has been started (not finished). */
-export type Dispatch = (action: Action) => Promise<void>;
+/**
+ * Starts the owner's agent on the day's work: the approved actions it can carry out now, in the
+ * order to do them. Resolves once it has been started, not when it finishes.
+ */
+export type Wake = (work: Action[]) => Promise<void>;
+
+/** How long an agent's run may go without a report before Tidysum counts it as dropped. */
+const DROPPED_AFTER_MS = 6 * 3_600_000;
 
 /**
- * Runs the owner's own agent command (TIDYSUM_AGENT_COMMAND) for one approved, due action, with
- * its id in TIDYSUM_ACTION_ID and the request in TIDYSUM_ACTION_PROMPT. The command is the owner's
- * own configuration, run by their shell; Tidysum passes it nothing else.
+ * The owner's agent's work, today (decision 0006, item 8): every approved action it carries out
+ * that is ready now, in the owner's order. Ready means not started yet, back from a pause, or
+ * started by a run that went quiet hours ago (a crash, a timeout). Not ones waiting for the
+ * owner (your_turn), ones an agent stopped with a reason for them, or ones past their last day.
  */
-export function commandDispatch(command: string, timeoutMinutes = 30): Dispatch {
-  return async (action) => {
-    const child = execFile(
-      "/bin/sh",
-      ["-c", command],
-      {
-        timeout: timeoutMinutes * 60_000,
-        maxBuffer: 4 * 1024 * 1024,
-        env: {
-          ...process.env,
-          TIDYSUM_ACTION_ID: action.id,
-          TIDYSUM_ACTION_PROMPT: agentPrompt(action),
-        },
+export function agentWork(queue: Pick<ActionQueue, "in_progress">, now = new Date()): Action[] {
+  return queue.in_progress.filter((a) => {
+    if (a.carried_by !== "agent" || a.timing === "overdue") return false;
+    const p = a.progress;
+    if (!p || p.status === "paused") return true;
+    return p.status === "working" && now.getTime() - Date.parse(p.updated_at) >= DROPPED_AFTER_MS;
+  });
+}
+
+/**
+ * The owner's own agent, as a shell command (TIDYSUM_AGENT_COMMAND), started once for the day's
+ * work. Any agent or harness works: the request is in TIDYSUM_AGENT_PROMPT, and the actions' ids
+ * in TIDYSUM_ACTION_IDS. TIDYSUM_ACTION_PROMPT and TIDYSUM_ACTION_ID (the first action) are the
+ * same for commands written before the daily run. The command is the owner's own configuration,
+ * run by their shell; Tidysum passes it nothing else. One run at a time: `busy` says one is
+ * still going.
+ */
+export function agentRunner(timeoutMinutes = 60) {
+  let running = 0;
+  return {
+    busy: () => running > 0,
+    wake:
+      (command: string): Wake =>
+      async (work) => {
+        const ids = work.map((a) => a.id);
+        const prompt = agentPrompt(work);
+        running++;
+        const child = execFile(
+          "/bin/sh",
+          ["-c", command],
+          {
+            timeout: timeoutMinutes * 60_000,
+            maxBuffer: 4 * 1024 * 1024,
+            env: {
+              ...process.env,
+              TIDYSUM_AGENT_PROMPT: prompt,
+              TIDYSUM_ACTION_IDS: ids.join(" "),
+              TIDYSUM_ACTION_PROMPT: prompt,
+              TIDYSUM_ACTION_ID: ids[0] ?? "",
+            },
+          },
+          (err, stdout, stderr) => {
+            running--;
+            const tail = (s: string) => s.trim().split("\n").slice(-5).join("\n");
+            if (err) console.error(`agent run failed: ${err.message}\n${tail(stderr)}`);
+            else console.log(`agent run ended:\n${tail(stdout)}`);
+          },
+        );
+        child.stdin?.end();
       },
-      (err, stdout, stderr) => {
-        const tail = (s: string) => s.trim().split("\n").slice(-5).join("\n");
-        if (err)
-          console.error(`agent run for ${action.id} failed: ${err.message}\n${tail(stderr)}`);
-        else console.log(`agent run for ${action.id} ended:\n${tail(stdout)}`);
-      },
-    );
-    child.stdin?.end();
   };
 }
 
-/** What the owner's agent is asked to do when Tidysum starts it. Matches the skill's trigger. */
-export function agentPrompt(action: Pick<Action, "id">): string {
-  return `Carry out my approved Tidysum action ${action.id}: it is due today. Use the tidysum-actions skill (or the carry_out_action prompt), start it with start_action, and report every step. If a step needs me, report it as your_turn and stop.`;
+/**
+ * What the owner's agent is asked to do when Tidysum starts it: the day's work, by id only (an
+ * action's title can be an agent's text, so it stays out of the request). Matches the skill.
+ */
+export function agentPrompt(work: Pick<Action, "id">[]): string {
+  const ids = work.map((a) => a.id).join(", ");
+  return (
+    `Do today's Tidysum work: carry out the actions I approved that are ready for you (${ids}). ` +
+    "Call todays_work on the Tidysum MCP server for the list, in order, then carry out each one " +
+    "as the tidysum-actions skill (or the carry_out_action prompt) says: start_action, report " +
+    "every step, finish_action. I'm not watching: when a step needs me (a sign-in, a code, a " +
+    "signature, the Submit button on a trade), report it with report_step status your_turn, " +
+    "saying exactly what to do, and go on to the next action instead of waiting. If one can't go " +
+    "on, call stop_action with why. Do nothing else, and stop when the list is done."
+  );
 }
 
 export interface ScheduleCheck {
   due: string[];
   due_soon: string[];
   overdue: string[];
+  /** The actions handed to the owner's agent in this pass, in the order it got them. */
   dispatched: string[];
   /** Due once markets were calm, waiting again since they turned jumpy (decision 0008). */
   waiting: string[];
@@ -380,7 +429,10 @@ export interface ScheduleCheck {
 
 export interface ScheduleOptions {
   notify?: Notify;
-  dispatch?: Dispatch;
+  /** Starts the owner's agent on the day's work; unset, the owner is only told. */
+  wake?: Wake;
+  /** True while an agent run Tidysum started is still going: it isn't started twice. */
+  busy?: () => boolean;
   /** The local hour now, 0-23: the agent is only started inside `hours`. */
   hour?: number;
   /** Local hours the owner's agent may be started in, [from, to). */
@@ -388,7 +440,7 @@ export interface ScheduleOptions {
   now?: Date;
 }
 
-/** How many times Tidysum starts the owner's agent on one action before leaving it to them. */
+/** How many runs Tidysum starts the owner's agent on for one action before leaving it to them. */
 const MAX_DISPATCHES = 3;
 
 const plusDays = (d: string, n: number) =>
@@ -402,9 +454,11 @@ const short = (d: string) =>
   });
 
 /**
- * Watches the days of the owner's actions, once an hour: notes each that comes due, is due
- * tomorrow, or ran out of time while still not done, telling the owner once for each; and starts
- * the owner's agent (when they set one up) on an approved, due action no agent has started yet.
+ * Watches the owner's actions, once an hour: notes each that comes due, is due tomorrow, or ran
+ * out of time while still not done, telling the owner once for each. And once a day, when the
+ * owner set up their agent, starts it on everything it can carry out now (`agentWork`): the
+ * first pass in the agent's hours hands it the day's work, and a later pass only when something
+ * new is ready that it hasn't had today (an action approved or come due since).
  */
 export async function checkSchedule(
   db: Db,
@@ -427,8 +481,9 @@ export async function checkSchedule(
   );
   // Waiting for calm markets again after being told they were calm.
   const held = [...queue, ...scheduled].filter((a) => a.wait_for && a.timing === "waiting");
-  if (!open.length && !held.length) return result;
-  const ids = [...open, ...held].map((a) => a.id);
+  const work = opts.wake ? agentWork({ in_progress }, now) : [];
+  if (!open.length && !held.length && !work.length) return result;
+  const ids = [...new Set([...open, ...held, ...work].map((a) => a.id))];
   const seen = await db
     .select({
       id: auditEvent.id,
@@ -476,6 +531,25 @@ export async function checkSchedule(
       data,
     });
 
+  // The agent's work: what it hasn't had too often since its last pause, all of it in one run,
+  // started when some of it hasn't gone to the agent today.
+  const handedToday = (a: Action) =>
+    seen.some(
+      (e) =>
+        e.proposalId === a.id &&
+        e.event === "proposal.dispatched" &&
+        (e.data as { day?: string } | null)?.day === today,
+    );
+  const ready = work.filter(
+    (a) => since(a).filter((e) => e.event === "proposal.dispatched").length < MAX_DISPATCHES,
+  );
+  const waking =
+    !!opts.wake &&
+    !opts.busy?.() &&
+    inHours(opts.hour, opts.hours) &&
+    ready.some((a) => !handedToday(a));
+  const handing = new Set(waking ? ready.map((a) => a.id) : []);
+
   for (const a of held) {
     if (!dueNoted(a)) continue;
     await note(a.id, "waiting", { wait_for: a.wait_for, market: a.market });
@@ -506,19 +580,6 @@ export async function checkSchedule(
       continue;
     }
     // Due: say so once, on the first day.
-    // Not started, or paused and its day has come (it's due, so the pause is over).
-    const dispatching =
-      agentCan &&
-      !!opts.dispatch &&
-      (!a.progress || a.progress.status === "paused") &&
-      inHours(opts.hour, opts.hours) &&
-      since(a).filter((e) => e.event === "proposal.dispatched").length < MAX_DISPATCHES &&
-      !seen.some(
-        (e) =>
-          e.proposalId === a.id &&
-          e.event === "proposal.dispatched" &&
-          (e.data as { day?: string } | null)?.day === today,
-      );
     if (!dueNoted(a)) {
       await note(
         a.id,
@@ -528,7 +589,7 @@ export async function checkSchedule(
       result.due.push(a.id);
       const what = !approved
         ? "Approve it on the Actions page."
-        : dispatching
+        : handing.has(a.id)
           ? "Your agent is starting on it."
           : agentCan
             ? "It's ready for your agent."
@@ -552,11 +613,20 @@ export async function checkSchedule(
         `${name} is due ${a.due_by === today ? "today" : "tomorrow"} and isn't done yet.`,
       );
     }
-    if (dispatching && opts.dispatch) {
-      await note(a.id, "dispatched", { day: today });
-      result.dispatched.push(a.id);
-      await opts.dispatch(a);
+  }
+
+  if (waking && opts.wake) {
+    for (const a of ready) await note(a.id, "dispatched", { day: today, run: ready.length });
+    result.dispatched = ready.map((a) => a.id);
+    // The ones that came due were named above; say once that the agent is on the rest.
+    const unnamed = ready.filter((a) => !result.due.includes(a.id)).length;
+    if (unnamed > 0) {
+      await opts.notify?.(
+        "Tidysum: your agent is on it",
+        `It's carrying out ${ready.length === 1 ? "an approved action" : `${ready.length} approved actions`}. Anything that needs you shows on the Actions page.`,
+      );
     }
+    await opts.wake(ready);
   }
   return result;
 }

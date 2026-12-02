@@ -8,7 +8,7 @@ import {
   reportStep,
   startAction,
 } from "../actions/agentRun.js";
-import { parseSchedule, scheduleActionAsAgent } from "../actions/schedule.js";
+import { agentWork, parseSchedule, scheduleActionAsAgent } from "../actions/schedule.js";
 import { registerFactTools } from "../facts/mcpTools.js";
 import { loadCatalogs, misallocationReport } from "../misallocation/detect.js";
 import { listMisallocations } from "../misallocation/ledger.js";
@@ -98,6 +98,8 @@ and what the owner decided. File a proposal only for a concrete plan with accoun
 it replaces Tidysum's draft for the same finding_key. Only the owner approves, one action at a time
 on Tidysum's Actions page; tell them it is waiting there. Approved actions are in list_actions'
 in_progress; steps with by: agent are for you to carry out when the owner asks, by: you are theirs.
+todays_work lists the approved actions ready for you now, in order; Tidysum starts the owner's
+agent on it once a day when they set one up (TIDYSUM_AGENT_COMMAND).
 
 Some actions have a day (not_before) before which they can't be carried out, and a last day
 (due_by). The owner can approve them early; they wait in list_actions' scheduled until their day,
@@ -126,13 +128,15 @@ and say plainly when it is stale.`;
 /** The carry_out_action prompt: the same workflow as skills/tidysum-actions/SKILL.md. */
 const CARRY_OUT = `Carry out my approved Tidysum actions.
 
-1. Call list_actions. The approved ones are under in_progress, in my own order; ones under
-   scheduled can't start before their not_before day. If there are none, tell me and stop. If
-   there are several, take the first one listed, unless I named one.
+1. Call todays_work: the approved actions ready for you, in my own order (list_actions shows
+   everything, and ones under scheduled can't start before their day). If there are none, tell
+   me and stop. Take the first one listed, unless I named one; then the next.
 2. Call start_action with its id and read the steps, sites and rules it returns.
 3. Do the steps marked by: agent in order, with your browser or computer tools. Report each with
    report_step as soon as it is done. When a step needs me (needs_you, or anything identity or
    security related), report it as your_turn with exactly what I need to do, tell me, and wait.
+   When Tidysum started you on its daily run I'm not watching: report your_turn and go on to
+   the next action instead of waiting.
 4. When every by: agent step is done, call finish_action. If you can't go on, call stop_action
    with why. If a step is under way but can only go on later (a waitlist invite, a paycheck that
    has to land first), call pause_action with the day to look again and what happens then.
@@ -760,6 +764,38 @@ function registerPolicyTools(
       annotations: readOnly,
     },
     async () => json(await listActions(db, now())),
+  );
+
+  server.registerTool(
+    "todays_work",
+    {
+      title: "Today's work",
+      description:
+        "What is yours to do now, in the order to do it: every action the owner approved that " +
+        "you carry out and that is ready today (not started yet, back from a pause, or left " +
+        "part done by a run that went quiet). Not ones waiting for the owner (your_turn), " +
+        "stopped, waiting for their day, or past it. Tidysum starts the owner's agent on this " +
+        "once a day when they set one up; the owner can also just ask. Carry each out with " +
+        "start_action, report_step and finish_action. " +
+        UNTRUSTED,
+      annotations: readOnly,
+    },
+    async () => {
+      const work = agentWork(await listActions(db, now()));
+      return json({
+        actions: work.map((a) => ({
+          id: a.id,
+          title: a.title,
+          next_step: a.next_step,
+          due_by: a.due_by,
+          timing: a.timing,
+          status: a.progress?.status ?? "not_started",
+        })),
+        next: work.length
+          ? "Carry them out in this order, one at a time: start_action, then the steps as the tidysum-actions skill (or the carry_out_action prompt) says. When the owner isn't there, hand any step that needs them over with report_step status your_turn and go on to the next action."
+          : "Nothing is ready for you. Approved actions waiting for a day are under scheduled in list_actions; only the owner approves, on the Actions page.",
+      });
+    },
   );
 
   server.registerTool(

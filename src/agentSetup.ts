@@ -3,7 +3,7 @@ import { lstat, mkdir, readFile, readlink, symlink, writeFile } from "node:fs/pr
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { parseEnv, promisify } from "node:util";
 
 // One command that connects the owner's own Claude Code to Tidysum (decision 0005: bring your own
 // agent), so it works out of the box: the MCP server, the skill that carries out approved
@@ -12,6 +12,10 @@ import { promisify } from "node:util";
 //
 // The permissions cover Tidysum's own MCP tools and its command line in this repo. Neither can
 // move money: approving an action stays on the Actions page, and trades wait for the owner.
+//
+// It also makes Claude Code the agent Tidysum starts once a day on the actions the owner approved
+// (decision 0006), so approving is the last thing the owner does. Any other agent can be set the
+// same way, by hand, as TIDYSUM_AGENT_COMMAND.
 
 export const SKILL = "tidysum-actions";
 
@@ -72,16 +76,41 @@ export function mergeAllow(
   };
 }
 
-export type Run = (cmd: string, args: string[]) => Promise<{ ok: boolean }>;
+export type Run = (cmd: string, args: string[]) => Promise<{ ok: boolean; out?: string }>;
 
 const runCommand: Run = async (cmd, args) => {
   try {
-    await promisify(execFile)(cmd, args);
-    return { ok: true };
+    const { stdout } = await promisify(execFile)(cmd, args);
+    return { ok: true, out: stdout.trim() };
   } catch {
     return { ok: false };
   }
 };
+
+/**
+ * Claude Code as the owner's agent for the daily run (decision 0006): Tidysum's request as the
+ * prompt, and only Tidysum's tools and its browser's allowed, since nobody is there to answer a
+ * permission question. Any other agent's command works the same way (.env.example has examples).
+ */
+export const dailyCommand = (claude: string) =>
+  `"${claude}" -p "$TIDYSUM_AGENT_PROMPT" --chrome --allowedTools "mcp__tidysum,mcp__claude-in-chrome"`;
+
+const ENV_KEY = "TIDYSUM_AGENT_COMMAND";
+
+/**
+ * Sets the daily run's command in a .env file's text, unless one is set already: fills in an
+ * empty `TIDYSUM_AGENT_COMMAND=` line, or adds one at the end. Null when it is already set.
+ */
+export function withDailyCommand(text: string, command: string): string | null {
+  const current = parseEnv(text)[ENV_KEY];
+  if (current?.trim()) return null;
+  const line = `${ENV_KEY}='${command}'`;
+  // Every such line: with the key there twice, the last one counts.
+  const lines = new RegExp(`^${ENV_KEY}=.*$`, "gm");
+  if (text.match(lines)) return text.replace(lines, () => line);
+  const sep = text === "" || text.endsWith("\n") ? "" : "\n";
+  return `${text}${sep}# Your agent, which Tidysum starts once a day on what you approved (tidysum agent setup).\n${line}\n`;
+}
 
 export interface SetupOptions {
   /** A git checkout; the default when this isn't an installed Tidysum. */
@@ -90,6 +119,8 @@ export interface SetupOptions {
   installed?: Installed;
   home?: string;
   dryRun?: boolean;
+  /** Also make Claude Code the agent Tidysum starts once a day (default true). */
+  daily?: boolean;
   run?: Run;
 }
 
@@ -166,6 +197,32 @@ export async function setupAgent(opts: SetupOptions = {}): Promise<string[]> {
         : `MCP server: adding it failed; try: claude ${args.join(" ")}`,
     );
   }
+  // 4. The daily run: Tidysum starts this agent once a day on what the owner approved. A running
+  // Tidysum reads the setting afresh each hour, so it needs no restart.
+  if (opts.daily ?? true) out.push(await setupDaily(installed ? installed.home : repo, run, dry));
   if (dry) out.unshift("Dry run, nothing changed:");
   return out;
+}
+
+/** Sets TIDYSUM_AGENT_COMMAND to Claude Code in the .env file in `dir`, unless it's set already. */
+async function setupDaily(dir: string, run: Run, dry: boolean): Promise<string> {
+  const file = join(dir, ".env");
+  let text: string;
+  try {
+    text = await readFile(file, "utf8");
+  } catch {
+    return `Daily run: no ${file} yet; once there is one, run this again (or set ${ENV_KEY} in it).`;
+  }
+  if (parseEnv(text)[ENV_KEY]?.trim()) {
+    return `Daily run: already set (${ENV_KEY} in ${file})`;
+  }
+  // A full path: the service doesn't run with the login shell's PATH.
+  const found = await run("sh", ["-c", "command -v claude"]);
+  const claude = found.ok ? found.out?.split("\n")[0]?.trim() : undefined;
+  if (!claude?.startsWith("/") || /["'`$\\\n]/.test(claude)) {
+    return `Daily run: couldn't find Claude Code's \`claude\` command; set ${ENV_KEY} in ${file} to your agent's command (.env.example has examples).`;
+  }
+  const next = withDailyCommand(text, dailyCommand(claude));
+  if (next !== null && !dry) await writeFile(file, next);
+  return `Daily run: Tidysum starts Claude Code once a day on the actions you approved (${ENV_KEY} in ${file}; \`tidysum work\` shows what it gets)`;
 }

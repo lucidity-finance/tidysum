@@ -7,6 +7,7 @@ import {
   type Notify,
   parseSchedule,
   scheduleAction,
+  type Wake,
 } from "../src/actions/schedule.js";
 import { connect } from "../src/db/client.js";
 import { appUser, marketReading } from "../src/db/schema.js";
@@ -210,8 +211,8 @@ describe("calm markets", () => {
     // Three quiet weeks: due, told, and handed to the agent.
     await recordReadings(owner.db, VIX_SERIES, run("2031-03-07", Array(15).fill("17.7")));
     const started: string[] = [];
-    const dispatch = async (a: { id: string }) => void started.push(a.id);
-    const calm = await checkSchedule(owner.db, agentDb, userId, "2031-03-21", { notify, dispatch });
+    const wake: Wake = async (work) => void started.push(...work.map((a) => a.id));
+    const calm = await checkSchedule(owner.db, agentDb, userId, "2031-03-21", { notify, wake });
     expect(calm.due).toContain(r.id);
     expect(started).toContain(r.id);
     expect(told).toContain(
@@ -238,7 +239,7 @@ describe("calm markets", () => {
     await recordReadings(owner.db, VIX_SERIES, run("2031-03-23", Array(5).fill("18")));
     const again = await checkSchedule(owner.db, agentDb, userId, "2031-03-27", {
       notify,
-      dispatch,
+      wake,
     });
     expect(again.due).toContain(r.id);
     expect(told.filter((t) => t.startsWith("Tidysum: markets are calm"))).toHaveLength(2);

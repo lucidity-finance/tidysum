@@ -1,8 +1,12 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
+  type Action,
   carriedBy,
   decideAction,
   draftActions,
@@ -15,16 +19,17 @@ import {
 import { endAction, pauseAction, reportStep, startAction } from "../src/actions/agentRun.js";
 import {
   agentPrompt,
+  agentWork,
   checkSchedule,
-  type Dispatch,
   type Notify,
   parseSchedule,
   ScheduleRefused,
   scheduleAction,
+  type Wake,
 } from "../src/actions/schedule.js";
-import { agentCommand, agentHours, notifyMode } from "../src/config.js";
+import { agentCommand, agentHours, envFile, liveEnv, notifyMode } from "../src/config.js";
 import { connect } from "../src/db/client.js";
-import { appUser, auditEvent, misallocation, proposal } from "../src/db/schema.js";
+import { appUser, auditEvent, misallocation, policyVersion, proposal } from "../src/db/schema.js";
 import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
 import { createTidysumMcpServer } from "../src/mcp/server.js";
 import { type LoadedPolicy, parsePolicy } from "../src/policy/policy.js";
@@ -69,10 +74,10 @@ const check = {
   finding_key: `retirement_rate:${PLAN}:2026:check`,
 };
 
-async function agent(name: string, today: string) {
+async function agent(name: string, today: string, db = agentDb, prop = proposer) {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await createTidysumMcpServer(agentDb, {
-    proposer,
+  await createTidysumMcpServer(db, {
+    proposer: prop,
     loadPolicy: async () => loaded,
     today: () => today,
   }).connect(serverSide);
@@ -210,12 +215,12 @@ describe("a scheduled action", () => {
     const told: string[] = [];
     const notify: Notify = async (title, body) => void told.push(`${title}: ${body}`);
     const started: string[] = [];
-    const dispatch: Dispatch = async (a) => void started.push(a.id);
+    const wake: Wake = async (work) => void started.push(...work.map((a) => a.id));
 
     // Too early in the day: told, but the agent waits for waking hours.
     const early = await checkSchedule(owner.db, agentDb, userId, "2026-11-28", {
       notify,
-      dispatch,
+      wake,
       hour: 6,
       hours: [8, 21],
     });
@@ -227,7 +232,7 @@ describe("a scheduled action", () => {
 
     const later = await checkSchedule(owner.db, agentDb, userId, "2026-11-28", {
       notify,
-      dispatch,
+      wake,
       hour: 9,
       hours: [8, 21],
     });
@@ -237,7 +242,7 @@ describe("a scheduled action", () => {
     // Once a day at most.
     const again = await checkSchedule(owner.db, agentDb, userId, "2026-11-28", {
       notify,
-      dispatch,
+      wake,
       hour: 10,
       hours: [8, 21],
     });
@@ -258,7 +263,7 @@ describe("a scheduled action", () => {
       "proposal.due_soon",
       "proposal.overdue",
     ]);
-    expect(agentPrompt({ id: r.id })).toContain(r.id);
+    expect(agentPrompt([{ id: r.id }])).toContain(r.id);
   });
 
   it("comes due again when an agent's pause ends, and goes back to the agent", async () => {
@@ -282,7 +287,7 @@ describe("a scheduled action", () => {
     const started: string[] = [];
     const opts = {
       notify: (async (_t, b) => void told.push(b)) satisfies Notify,
-      dispatch: (async (a) => void started.push(a.id)) satisfies Dispatch,
+      wake: (async (work) => void started.push(...work.map((a) => a.id))) satisfies Wake,
     };
     expect((await checkSchedule(owner.db, agentDb, userId, today, opts)).dispatched).toContain(
       r.id,
@@ -336,7 +341,7 @@ describe("a scheduled action", () => {
     });
     const started: string[] = [];
     const out = await checkSchedule(owner.db, agentDb, userId, "2026-12-03", {
-      dispatch: async (a) => void started.push(a.id),
+      wake: async (work) => void started.push(...work.map((a) => a.id)),
     });
     expect(out.dispatched).toContain(r.id);
     const [logged] = await owner.db
@@ -359,7 +364,7 @@ describe("a scheduled action", () => {
     const started: string[] = [];
     const out = await checkSchedule(owner.db, agentDb, userId, "2026-11-29", {
       notify: async (_t, b) => void told.push(b),
-      dispatch: async (a) => void started.push(a.id),
+      wake: async (work) => void started.push(...work.map((a) => a.id)),
     });
     expect(out.due).toContain(r.id);
     expect(started).not.toContain(r.id);
@@ -409,6 +414,165 @@ describe("a scheduled action", () => {
     await expect(
       proposer.query("update proposal set state = 'approved' where id = $1", [r.id]),
     ).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("the daily run", () => {
+  /** An action as listActions shapes it, with only what agentWork reads. */
+  const shaped = (over: Partial<Action>) =>
+    ({ id: "x", carried_by: "agent", timing: null, progress: null, ...over }) as Action;
+  const progress = (status: string, updated_at = "2026-12-02T08:00:00Z") =>
+    ({ status, updated_at }) as Action["progress"];
+
+  it("is everything approved the agent carries out and can do now", () => {
+    const at = new Date("2026-12-02T10:00:00Z");
+    const work = agentWork(
+      {
+        in_progress: [
+          shaped({ id: "new" }),
+          shaped({ id: "due", timing: "due" }),
+          shaped({ id: "back", progress: progress("paused") }),
+          shaped({ id: "quiet", progress: progress("working", "2026-12-02T03:00:00Z") }),
+          shaped({ id: "busy", progress: progress("working") }),
+          shaped({ id: "yours", progress: progress("your_turn") }),
+          shaped({ id: "stopped", progress: progress("stopped") }),
+          shaped({ id: "done", progress: progress("finished") }),
+          shaped({ id: "late", timing: "overdue" }),
+          shaped({ id: "owner", carried_by: "owner" }),
+        ],
+      },
+      at,
+    );
+    expect(work.map((a) => a.id)).toEqual(["new", "due", "back", "quiet"]);
+  });
+
+  it("asks for the day's work by id, through Tidysum's own tools", () => {
+    const prompt = agentPrompt([{ id: "a1" }, { id: "b2" }]);
+    expect(prompt).toContain("(a1, b2)");
+    expect(prompt).toMatch(/todays_work.*tidysum-actions.*your_turn/s);
+  });
+
+  it("reads the agent settings from .env afresh, over the environment", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "tidysum-env-"));
+    try {
+      const file = join(dir, ".env");
+      const env = { TIDYSUM_AGENT_COMMAND: "old", PORT: "1" };
+      expect(liveEnv(file, env)).toBe(env);
+      await writeFile(file, "PORT=2\nTIDYSUM_AGENT_COMMAND='agent -p \"$TIDYSUM_AGENT_PROMPT\"'\n");
+      expect(liveEnv(file, env)).toEqual({
+        TIDYSUM_AGENT_COMMAND: 'agent -p "$TIDYSUM_AGENT_PROMPT"',
+        PORT: "1",
+      });
+      await writeFile(file, "TIDYSUM_AGENT_COMMAND=\n");
+      expect(agentCommand(liveEnv(file, env))).toBeUndefined();
+      expect(envFile({}, "/repo")).toBe("/repo/.env");
+      expect(envFile({ TIDYSUM_HOME: "/h", TIDYSUM_LAUNCHER: "/h/bin/tidysum" }, "/x")).toBe(
+        "/h/.env",
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("hands the agent all of it once a day, and again only for something new", async () => {
+    const [u] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Daily run test", investingEnabled: true })
+      .returning({ id: appUser.id });
+    if (!u) throw new Error("no user");
+    await activatePolicy(owner.db, u.id, policy);
+    const [pv] = await owner.db
+      .select({ id: policyVersion.id })
+      .from(policyVersion)
+      .where(eq(policyVersion.userId, u.id));
+    if (!pv) throw new Error("no policy");
+    const db = connectAgent(inject("databaseUrl"), u.id);
+    const prop = connectProposer(inject("databaseUrl"), u.id);
+    try {
+      const add = async (over: Partial<typeof proposal.$inferInsert>) => {
+        const [row] = await owner.db
+          .insert(proposal)
+          .values({
+            id: crypto.randomUUID(),
+            userId: u.id,
+            policyVersionId: pv.id,
+            source: "tidysum",
+            title: "Open a high-yield savings account",
+            rationale: "Checking pays nothing.",
+            state: "approved",
+            category: "cash",
+            validation: { violations: [], warnings: [], numbers: {} },
+            steps: [{ text: "Open the account on the bank's site", by: "agent" }],
+            ...over,
+          })
+          .returning({ id: proposal.id });
+        if (!row) throw new Error("no proposal");
+        return row.id;
+      };
+      const day = "2026-12-02";
+      const undated = await add({});
+      const due = await add({ title: "Check the paystub", notBefore: day, dueBy: "2026-12-09" });
+      const later = await add({ title: "Later", notBefore: "2026-12-20" });
+      const yours = await add({ title: "Yours", steps: [{ text: "Call the bank", by: "you" }] });
+      const asked = await add({ title: "Not approved", state: "proposed" });
+      const late = await add({ title: "Too late", notBefore: "2026-11-01", dueBy: "2026-11-30" });
+
+      const runs: string[][] = [];
+      const told: string[] = [];
+      const opts = {
+        wake: (async (work) => void runs.push(work.map((a) => a.id))) satisfies Wake,
+        notify: (async (t, b) => void told.push(`${t}: ${b}`)) satisfies Notify,
+        hours: [8, 21] as [number, number],
+      };
+      const pass = (today: string, hour: number, more: object = {}) =>
+        checkSchedule(owner.db, db, u.id, today, { ...opts, hour, ...more });
+
+      expect((await pass(day, 7)).dispatched).toEqual([]);
+      const first = await pass(day, 8);
+      expect(new Set(first.dispatched)).toEqual(new Set([undated, due]));
+      expect(runs).toEqual([first.dispatched]);
+      for (const id of [later, yours, asked, late]) expect(first.dispatched).not.toContain(id);
+      // Told it came due before the agent's hours, then once that the agent is on the day's work.
+      expect(told).toContain("Tidysum: due now: Check the paystub. It's ready for your agent.");
+      expect(told).toContain(
+        "Tidysum: your agent is on it: It's carrying out 2 approved actions. Anything that needs you shows on the Actions page.",
+      );
+      // Once that day, and the MCP tool lists the same work.
+      expect((await pass(day, 9)).dispatched).toEqual([]);
+      const call = await agent("claude-code", day, db, prop);
+      const listed = await call("todays_work");
+      expect(listed.actions.map((a: { id: string }) => a.id).sort()).toEqual([undated, due].sort());
+      expect(listed.actions[0]).toMatchObject({ status: "not_started" });
+
+      // Approved later that day: a second run, but never over one still going.
+      const fresh = await add({ title: "Switch bills to the card" });
+      expect((await pass(day, 10, { busy: () => true })).dispatched).toEqual([]);
+      expect((await pass(day, 10)).dispatched).toContain(fresh);
+      expect(runs).toHaveLength(2);
+
+      // Waiting for the owner: not the agent's until they're done.
+      await startAction(db, prop, undated, "mcp:test");
+      await reportStep(
+        db,
+        prop,
+        { id: undated, step: 1, status: "your_turn", note: "Sign in" },
+        "mcp:test",
+      );
+      // A run that went quiet hours ago is picked up again; a lively one isn't.
+      await startAction(db, prop, fresh, "mcp:test");
+      const next = "2026-12-03";
+      expect((await pass(next, 8)).dispatched).toEqual([due]);
+      const hoursLater = new Date(Date.now() + 7 * 3_600_000);
+      const quiet = await pass("2026-12-04", 8, { now: hoursLater });
+      expect(new Set(quiet.dispatched)).toEqual(new Set([fresh]));
+      // `due` went to the agent three times (two runs on the 2nd, one on the 3rd): it's left to
+      // the owner now.
+      expect(quiet.dispatched).not.toContain(due);
+      expect(runs).toHaveLength(4);
+    } finally {
+      await db.end();
+      await prop.end();
+    }
   });
 });
 
