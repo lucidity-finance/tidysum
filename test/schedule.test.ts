@@ -634,6 +634,7 @@ describe("the daily run on the Actions page", () => {
         set_up: false,
         running: false,
         ready: 1,
+        gave_up: 0,
         last: null,
         next: null,
       });
@@ -670,6 +671,17 @@ describe("the daily run on the Actions page", () => {
           now,
         ),
       ).resolves.toEqual({ started: 1 });
+      // Tidysum's own three tries used up: no next run until the owner wakes it.
+      for (const d of ["2026-11-20", "2026-11-21", "2026-11-22"]) {
+        await owner.db.insert(auditEvent).values({
+          userId: u.id,
+          actor: "tidysum",
+          event: "proposal.dispatched",
+          proposalId: row.id,
+          data: { day: d, run: 1 },
+        });
+      }
+      expect(await runs.status(day, now)).toMatchObject({ ready: 1, gave_up: 1, next: null });
     } finally {
       await db.end();
     }

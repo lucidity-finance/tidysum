@@ -2704,7 +2704,9 @@ function agentHandoff(going) {
     ? "It's working on them now."
     : st.next
       ? `Next run ${dayAndTime(st.next)}${ready ? "" : ", if anything is ready then"}.`
-      : "";
+      : st.gave_up
+        ? `Tidysum started it ${st.gave_up === 1 ? "on this" : "on these"} 3 times without ${st.gave_up === 1 ? "it" : "them"} getting done, so it waits for you to wake it.`
+        : "";
   return h(
     "div",
     { class: "handoff" },
