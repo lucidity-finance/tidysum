@@ -198,7 +198,42 @@ const PERIODS = { month: 12, quarter: 4, year: 1 } as const;
  * cardholder picks between (choose_one) are included, marked chosen; bestRewards instead tries
  * each pick as its own card (withPick), so they never add up.
  */
-function optionsFor(catalog: CardCatalog, card: Card, category: string, merchant: string | null) {
+function optionsFor(
+  catalog: CardCatalog,
+  card: Card,
+  category: string,
+  merchant: string | null,
+): readonly Option[] {
+  // bestRewards asks for the same card, category and merchant thousands of times while it builds
+  // a wallet, so each answer is worked out once per catalog. Callers only read the options.
+  const byCard = cached(optionsMemo, catalog, () => new WeakMap());
+  const byRow = cached(byCard, card, () => new Map());
+  const key = `${category}\u0000${merchant ?? ""}\u0000${merchant === null ? 0 : 1}`;
+  return cached(byRow, key, () => computeOptions(catalog, card, category, merchant));
+}
+
+/** The value `map` holds for `key`, made and kept the first time. */
+function cached<K, V>(
+  map: { get(k: K): V | undefined; set(k: K, v: V): unknown },
+  key: K,
+  make: () => V,
+): V {
+  let value = map.get(key);
+  if (value === undefined) {
+    value = make();
+    map.set(key, value);
+  }
+  return value;
+}
+
+const optionsMemo = new WeakMap<CardCatalog, WeakMap<Card, Map<string, readonly Option[]>>>();
+
+function computeOptions(
+  catalog: CardCatalog,
+  card: Card,
+  category: string,
+  merchant: string | null,
+): Option[] {
   const out: Option[] = [];
   const add = (r: Card["rates"][number], i: number, chosen: boolean) => {
     const hit = r.merchants
@@ -268,10 +303,19 @@ function withPick(card: Card, pick: Card["rates"][number]): Card {
 }
 
 /** Each card's possible picks, or the card alone when it has none to make. */
-const picksOf = (card: Card) =>
-  card.choose_one
-    ? card.choose_one.rates.map((r) => ({ card: withPick(card, r), pick: r }))
-    : [{ card, pick: null }];
+function picksOf(card: Card): readonly { card: Card; pick: Card["rates"][number] | null }[] {
+  // The same card objects each time, so optionsFor's memo holds for a picked card too.
+  return cached(picksMemo, card, () =>
+    card.choose_one
+      ? card.choose_one.rates.map((r) => ({ card: withPick(card, r), pick: r }))
+      : [{ card, pick: null }],
+  );
+}
+
+const picksMemo = new WeakMap<
+  Card,
+  readonly { card: Card; pick: Card["rates"][number] | null }[]
+>();
 
 /** Past this many pick combinations, cards beyond the first pick-based ones keep their first. */
 const MAX_PICK_COMBOS = 64;
@@ -307,21 +351,49 @@ export function bestRewards(catalog: CardCatalog, cards: Card[], rows: RewardRow
   return best ?? { ...allocate(catalog, [], rows), picks: new Map() as Picks };
 }
 
-function allocate(catalog: CardCatalog, cards: Card[], rows: RewardRow[]) {
-  const segments: { row: number; option: Option }[] = [];
-  rows.forEach((r, row) => {
-    for (const card of cards) {
-      if (!accepts(r.networks, card)) continue;
-      for (const option of optionsFor(catalog, card, r.category, r.merchant)) {
-        segments.push({ row, option });
-      }
-    }
+/** One way `option` could earn on spending row `row`; `rank` is its place among the row's options. */
+interface Segment {
+  row: number;
+  option: Option;
+  rank: number;
+}
+
+/** Every way one card could earn on `rows`, worked out once per rows, catalog and card. */
+function segmentsFor(catalog: CardCatalog, card: Card, rows: readonly RewardRow[]) {
+  const byCatalog = cached(segmentsMemo, rows, () => new WeakMap());
+  const byCard = cached(byCatalog, catalog, () => new WeakMap());
+  return cached(byCard, card, () => {
+    const out: Segment[] = [];
+    rows.forEach((r, row) => {
+      if (!accepts(r.networks, card)) return;
+      optionsFor(catalog, card, r.category, r.merchant).forEach((option, rank) => {
+        out.push({ row, option, rank });
+      });
+    });
+    return out;
   });
-  segments.sort((a, b) => b.option.percent.cmp(a.option.percent));
+}
+
+const segmentsMemo = new WeakMap<
+  readonly RewardRow[],
+  WeakMap<CardCatalog, WeakMap<Card, readonly Segment[]>>
+>();
+
+function allocate(catalog: CardCatalog, cards: Card[], rows: RewardRow[]) {
+  // Highest rate first; equal rates go by row, then the card's place in `cards`, then the
+  // option's rank, the order a stable sort of every row's options by rate would give.
+  const segments = cards.flatMap((card, c) =>
+    segmentsFor(catalog, card, rows).map((s) => ({ ...s, card: c })),
+  );
+  segments.sort(
+    (a, b) =>
+      b.option.percent.cmp(a.option.percent) || a.row - b.row || a.card - b.card || a.rank - b.rank,
+  );
   const left = rows.map((r) => r.amount);
   const capLeft = new Map<string, Big>();
   const allocations: Allocation[][] = rows.map(() => []);
-  let total = new Big(0);
+  // Summed in percent and divided once: dividing by 100 is exact, so this is the same total.
+  let earned = new Big(0);
   for (const { row, option } of segments) {
     let take = left[row] ?? new Big(0);
     if (take.lte(0)) continue;
@@ -332,7 +404,7 @@ function allocate(catalog: CardCatalog, cards: Card[], rows: RewardRow[]) {
       capLeft.set(option.capKey, cap.minus(take));
     }
     left[row] = (left[row] ?? new Big(0)).minus(take);
-    total = total.plus(take.times(option.percent).div(100));
+    earned = earned.plus(take.times(option.percent));
     allocations[row]?.push({
       card_id: option.card.id,
       amount: take,
@@ -340,7 +412,7 @@ function allocate(catalog: CardCatalog, cards: Card[], rows: RewardRow[]) {
       label: option.label,
     });
   }
-  return { total, allocations };
+  return { total: earned.div(100), allocations };
 }
 
 /**

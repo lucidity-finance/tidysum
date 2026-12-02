@@ -70,7 +70,9 @@ export function launchdPlist(ctx: ServiceContext): string {
   <key>ThrottleInterval</key><integer>30</integer>
   <!-- Postgres runs on in its own session when serve restarts; tidysum stop stops it. -->
   <key>AbandonProcessGroup</key><true/>
-  <key>ProcessType</key><string>Background</string>
+  <!-- Interactive: a Background job runs at low priority, mostly on the efficiency cores on
+       Apple Silicon, and the page then loads about five times slower. -->
+  <key>ProcessType</key><string>Interactive</string>
   <key>StandardOutPath</key><string>${xml(logFile(ctx))}</string>
   <key>StandardErrorPath</key><string>${xml(logFile(ctx))}</string>
 </dict>
