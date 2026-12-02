@@ -463,6 +463,7 @@ describe("the owner's agent", () => {
     let ready = 2;
     const { app } = setup({
       agentRuns: {
+        afterApproval: () => null,
         status: async () => status,
         wakeNow: async () => {
           if (!ready) throw new ScheduleRefused("Nothing is ready for your agent right now.");

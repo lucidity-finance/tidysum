@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { and, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import {
   type Action,
   actionLog,
@@ -27,6 +27,7 @@ import {
 import {
   type AgentRunRecord,
   AgentRuns,
+  APPROVAL_DELAY_MS,
   agentPrompt,
   agentRunner,
   agentWork,
@@ -41,6 +42,7 @@ import {
   ScheduleRefused,
   saveRun,
   scheduleAction,
+  sleepWatch,
   type Wake,
 } from "../src/actions/schedule.js";
 import { agentCommand, agentHours, envFile, liveEnv, notifyMode } from "../src/config.js";
@@ -780,6 +782,47 @@ describe("the daily check-in", () => {
     } finally {
       await db.end();
     }
+  });
+
+  it("gets to what the owner approves a few minutes later, once for several approvals", async () => {
+    vi.useFakeTimers();
+    try {
+      let command: string | undefined;
+      const runs = new AgentRuns(owner.db, agentDb, userId, () => ({ command, hours: [0, 24] }), {
+        busy: () => false,
+        wake: () => async () => {},
+      });
+      let passes = 0;
+      runs.pass = async () => void passes++;
+      // No agent set up: nothing to wake.
+      expect(runs.afterApproval()).toBeNull();
+      command = "my-agent";
+      const t0 = new Date();
+      expect(runs.afterApproval(APPROVAL_DELAY_MS, t0)).toEqual(
+        new Date(t0.getTime() + APPROVAL_DELAY_MS),
+      );
+      await vi.advanceTimersByTimeAsync(APPROVAL_DELAY_MS - 60_000);
+      // Another approval pushes it back.
+      runs.afterApproval();
+      await vi.advanceTimersByTimeAsync(APPROVAL_DELAY_MS - 60_000);
+      expect(passes).toBe(0);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(passes).toBe(1);
+      expect(runs.soonAt).toBeNull();
+      await vi.advanceTimersByTimeAsync(APPROVAL_DELAY_MS * 3);
+      expect(passes).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("notices the computer slept, so a missed check-in runs on waking", () => {
+    const slept = sleepWatch(5 * 60_000, 0);
+    expect(slept(60_000)).toBe(false);
+    expect(slept(120_000)).toBe(false);
+    // Asleep from minute 2 to minute 70.
+    expect(slept(70 * 60_000)).toBe(true);
+    expect(slept(71 * 60_000)).toBe(false);
   });
 
   it("lets the agent put what waits for approval in order", async () => {

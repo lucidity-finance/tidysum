@@ -122,6 +122,17 @@ actions a day when the fix has one.
     audit event; the agent card shows the last check-in, what the agent printed, and the next
     one, and Wake agent now works with nothing ready. The "Ask your agent which first" button is
     gone.
+11. **Soon after an approval, and after a sleep** (owner, 2026-12-02, asked whether to run more
+    often: one check-in each morning plus a run soon after an approval; "if the mac was asleep
+    during the scheduled run, it should just run for that day once the mac wakes up"). Approving
+    an action, or moving one up to today, starts a schedule pass five minutes later, pushed back
+    by each further approval so several in a row make one run; the pass keeps every rule (the
+    agent's hours, one run at a time, three tries), and the page says when the agent starts. The
+    check-in was already the first pass in the agent's hours on a day without one, so a morning
+    the computer slept through is caught up that day; serve now notices a sleep (a minute timer
+    that finds far more than a minute passed) and runs the pass at once instead of up to an hour
+    later. Not chosen: several fixed check-ins a day (each costs a full look-over, and nothing
+    changes between them that an approval or a sync doesn't already start).
 
 ## Not chosen
 

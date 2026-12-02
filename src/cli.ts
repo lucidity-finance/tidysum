@@ -16,7 +16,9 @@ import {
   macNotify,
   type Notify,
   parseSchedule,
+  type ScheduleCheck,
   scheduleAction,
+  sleepWatch,
 } from "./actions/schedule.js";
 import { setupAgent } from "./agentSetup.js";
 import {
@@ -431,11 +433,24 @@ async function runServer(h: DbHandle) {
   // recorded by hand (a workplace plan, an IRA year) and agents' finished actions count then too,
   // without waiting for the next sync.
   const schedule = scheduleRunner(h.db, agentDb, userId, runs);
+  runs.pass = schedule;
+  const hourly = () => {
+    runs.nextCheck = new Date(Date.now() + 60 * 60_000);
+  };
+  hourly();
   void schedule();
   setInterval(async () => {
+    hourly();
     await reassess();
     await schedule();
   }, 60 * 60_000);
+  // A check-in the computer slept through happens as it wakes, not up to an hour later.
+  const slept = sleepWatch();
+  setInterval(() => {
+    if (!slept()) return;
+    console.log("schedule: the computer was asleep; checking now");
+    void reassess().then(schedule);
+  }, 60_000);
   // Public product facts (SEC fund fees, CFPB card terms, the Treasury yield): each source
   // fetches itself when it's due, so checking every hour costs a few queries.
   const facts = () =>
@@ -559,7 +574,9 @@ function scheduleRunner(
   runs = agentRuns(db, agentDb, userId),
 ) {
   const notify = notifier();
-  return async () => {
+  // One pass at a time: the hourly one, one after an approval and one on waking can meet.
+  let going: Promise<ScheduleCheck | null> | null = null;
+  const pass = async () => {
     const { command, hours } = agentSettings();
     // Calm markets (decision 0008): today's VIX, before the actions are looked at.
     await refreshVix(db, today()).catch((err) =>
@@ -587,10 +604,13 @@ function scheduleRunner(
       .catch((err) => {
         console.error("schedule pass failed:", err);
         return null;
-      })
-      .finally(() => {
-        runs.nextCheck = new Date(Date.now() + 60 * 60_000);
       });
+  };
+  return () => {
+    going ??= pass().finally(() => {
+      going = null;
+    });
+    return going;
   };
 }
 
