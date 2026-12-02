@@ -1,6 +1,6 @@
 import { CALM_CLOSES, CALM_VIX, SPIKE_VIX } from "../market/calm.js";
 import type { AgentDb } from "../mcp/agentDb.js";
-import { type Action, carriedBy, getAction, isoToday } from "./actions.js";
+import { type Action, carriedBy, getAction, isoToday, listActions } from "./actions.js";
 import type { ActionProgress, AgentEvent } from "./progress.js";
 
 // Agent-carried actions (decision 0005, build step 2). There is no Tidysum agent: the owner's own
@@ -297,4 +297,44 @@ export function sitesFor(action: Action): string[] {
   };
   visit(action.finding?.inputs, 0);
   return [...hosts].sort();
+}
+
+/**
+ * The owner's agent puts the actions waiting for approval in the order the owner should decide
+ * them, on its daily run (decision 0006, item 10): the owner approves, the agent drives. `ids`
+ * come first, in that order; the rest of the list keeps its order after them. Ids not waiting
+ * for approval are ignored. The owner can still drag them; the agent's next run reorders.
+ */
+export async function orderActions(
+  db: AgentDb,
+  proposer: AgentDb,
+  input: { ids: string[]; note?: string | undefined },
+  actor: string,
+  today = isoToday(),
+): Promise<{ order: { id: string; title: string }[] }> {
+  const note = checkNote(input.note);
+  const { queue } = await listActions(db, today);
+  const byId = new Map(queue.map((a) => [a.id, a]));
+  const first = [...new Set(input.ids)].flatMap((id) => {
+    const a = byId.get(id);
+    return a ? [a] : [];
+  });
+  if (!first.length) {
+    throw new ActionRefused(
+      "None of those ids is waiting for the owner's approval. Use the ids under queue in list_actions.",
+    );
+  }
+  const order = [...first, ...queue.filter((a) => !first.includes(a))];
+  await proposer.query(
+    `insert into action_order (user_id, key, position, set_at)
+     select tidysum_session_user(), k, p, now() from unnest($1::text[], $2::int[]) as t(k, p)
+     on conflict (user_id, key) do update set position = excluded.position, set_at = excluded.set_at`,
+    [order.map((a) => a.finding_key ?? a.id), order.map((_, i) => i)],
+  );
+  await proposer.query(
+    `insert into audit_event (user_id, actor, event, proposal_id, data)
+     values (tidysum_session_user(), $1, 'actions.ordered', null, $2)`,
+    [actor, { ids: order.map((a) => a.id), note }],
+  );
+  return { order: order.map((a) => ({ id: a.id, title: a.title })) };
 }

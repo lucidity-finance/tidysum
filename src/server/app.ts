@@ -785,7 +785,16 @@ export function createApp(deps: AppDeps) {
     c.json(
       deps.agentRuns
         ? await deps.agentRuns.status(today())
-        : { set_up: false, running: false, ready: 0, gave_up: 0, last: null, next: null },
+        : {
+            set_up: false,
+            running: false,
+            ready: 0,
+            gave_up: 0,
+            last: null,
+            last_run: null,
+            ordered: null,
+            next: null,
+          },
     ),
   );
   app.post("/api/agent/wake", async (c) => {

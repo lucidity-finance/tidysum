@@ -446,6 +446,8 @@ describe("the owner's agent", () => {
       ready: 0,
       gave_up: 0,
       last: null,
+      last_run: null,
+      ordered: null,
       next: null,
     });
     const status = {
@@ -454,6 +456,8 @@ describe("the owner's agent", () => {
       ready: 2,
       gave_up: 0,
       last: { at: "2026-12-02T14:05:00.000Z", actions: 2, by: "tidysum" as const },
+      last_run: null,
+      ordered: null,
       next: "2026-12-03T14:05:00.000Z",
     };
     let ready = 2;

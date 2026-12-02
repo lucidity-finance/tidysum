@@ -49,8 +49,11 @@ to do if the check fails. The owner approves it like any other action.
 ## When Tidysum starts you
 
 If the owner set up their agent (`TIDYSUM_AGENT_COMMAND`, which `tidysum agent setup` sets for
-Claude Code), Tidysum starts it once a day with a request to do today's work: everything in
-`todays_work`. The owner isn't watching then. Work through the list in order; for any sign-in,
+Claude Code), Tidysum wakes it once a day for a check-in. You drive; the owner approves. First
+look everything over: check what `list_stale_facts` lists, then put the actions waiting for
+approval (`list_actions` queue) in the order the owner should decide them, most worth it first
+given their instructions, money and deadlines, with `order_actions` and a one-line reason. Then do today's
+work: everything in `todays_work`. The owner isn't watching then. Work through the list in order; for any sign-in,
 code, signature or Submit button, hand over with `report_step` status `your_turn`, saying exactly
 what to do, and go on to the next action rather than waiting. The owner sees it on the Actions
 page. Do nothing beyond the list, and stop when it's done. End with a short summary of what you

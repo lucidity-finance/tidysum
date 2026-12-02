@@ -17,7 +17,13 @@ import {
   timingOf,
   windowOf,
 } from "../src/actions/actions.js";
-import { endAction, pauseAction, reportStep, startAction } from "../src/actions/agentRun.js";
+import {
+  endAction,
+  orderActions,
+  pauseAction,
+  reportStep,
+  startAction,
+} from "../src/actions/agentRun.js";
 import {
   type AgentRunRecord,
   AgentRuns,
@@ -460,6 +466,12 @@ describe("the daily run", () => {
     const prompt = agentPrompt([{ id: "a1" }, { id: "b2" }]);
     expect(prompt).toContain("(a1, b2)");
     expect(prompt).toMatch(/todays_work.*tidysum-actions.*your_turn/s);
+    // Every day it looks everything over and orders what waits for approval, work or not.
+    expect(prompt).toMatch(/list_stale_facts.*list_actions.*order_actions/s);
+    const quiet = agentPrompt([]);
+    expect(quiet).toContain("order_actions");
+    expect(quiet).toContain("Nothing I approved is ready for you today");
+    expect(quiet).not.toContain("todays_work");
   });
 
   it("reads the agent settings from .env afresh, over the environment", async () => {
@@ -649,6 +661,8 @@ describe("the daily run on the Actions page", () => {
         ready: 1,
         gave_up: 0,
         last: null,
+        last_run: null,
+        ordered: null,
         next: null,
       });
       await expect(runs.wakeNow(day, now)).rejects.toThrow(/No agent is set up/);
@@ -684,7 +698,6 @@ describe("the daily run on the Actions page", () => {
           now,
         ),
       ).resolves.toEqual({ started: 1 });
-      // Tidysum's own three tries used up: no next run until the owner wakes it.
       for (const d of ["2026-11-20", "2026-11-21", "2026-11-22"]) {
         await owner.db.insert(auditEvent).values({
           userId: u.id,
@@ -694,9 +707,154 @@ describe("the daily run on the Actions page", () => {
           data: { day: d, run: 1 },
         });
       }
-      expect(await runs.status(day, now)).toMatchObject({ ready: 1, gave_up: 1, next: null });
+      // Tidysum's three tries are used up on it, but the daily check-in still comes tomorrow.
+      expect(await runs.status(day, now)).toMatchObject({
+        ready: 1,
+        gave_up: 1,
+        next: new Date(2026, 11, 3, 8, 5).toISOString(),
+      });
     } finally {
       await db.end();
+    }
+  });
+});
+
+describe("the daily check-in", () => {
+  it("wakes the agent once a day to look everything over, even with nothing to carry out", async () => {
+    const [u] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Check-in test" })
+      .returning({ id: appUser.id });
+    if (!u) throw new Error("no user");
+    await activatePolicy(owner.db, u.id, policy);
+    const db = connectAgent(inject("databaseUrl"), u.id);
+    try {
+      const runs: string[][] = [];
+      const pass = (hour: number, day: string) =>
+        checkSchedule(owner.db, db, u.id, day, {
+          wake: async (work) => void runs.push(work.map((a) => a.id)),
+          hour,
+          hours: [8, 21],
+          day,
+          now: new Date(`${day}T${String(hour).padStart(2, "0")}:05:00`),
+        });
+      // Before the agent's hours: nothing.
+      expect((await pass(7, "2026-12-02")).woke).toBe(false);
+      // The first pass in its hours: the check-in, with no work to hand over.
+      expect(await pass(8, "2026-12-02")).toMatchObject({ woke: true, dispatched: [] });
+      expect(runs).toEqual([[]]);
+      // Once that day.
+      expect((await pass(9, "2026-12-02")).woke).toBe(false);
+      expect((await pass(8, "2026-12-03")).woke).toBe(true);
+      expect(runs).toEqual([[], []]);
+
+      // The owner can wake it with nothing ready too: it still looks everything over.
+      const woke: string[][] = [];
+      const agentRuns = new AgentRuns(
+        owner.db,
+        db,
+        u.id,
+        () => ({ command: "my-agent", hours: [8, 21] }),
+        { busy: () => false, wake: () => async (work) => void woke.push(work.map((a) => a.id)) },
+      );
+      const now = new Date(2026, 11, 3, 15, 0);
+      expect(await agentRuns.wakeNow("2026-12-03", now)).toEqual({ started: 0 });
+      expect(woke).toEqual([[]]);
+      await saveRun(
+        owner.db,
+        u.id,
+      )({
+        action_ids: [],
+        started_at: now.toISOString(),
+        seconds: 75,
+        ok: true,
+        timed_out: false,
+        exit_code: 0,
+        output: "Put 3 actions in order. Nothing to carry out.",
+      });
+      const status = await agentRuns.status("2026-12-03", now);
+      expect(status.last).toEqual({ at: now.toISOString(), actions: 0, by: "owner" });
+      expect(status.last_run).toMatchObject({ ok: true, seconds: 75, output: /in order/ });
+      // Checked in today with nothing new: the next one is tomorrow's.
+      expect(status.next).toBe(new Date(2026, 11, 4, 8, 1).toISOString());
+    } finally {
+      await db.end();
+    }
+  });
+
+  it("lets the agent put what waits for approval in order", async () => {
+    const [u] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Order test" })
+      .returning({ id: appUser.id });
+    if (!u) throw new Error("no user");
+    await activatePolicy(owner.db, u.id, policy);
+    const [pv] = await owner.db
+      .select({ id: policyVersion.id })
+      .from(policyVersion)
+      .where(eq(policyVersion.userId, u.id));
+    if (!pv) throw new Error("no policy");
+    const db = connectAgent(inject("databaseUrl"), u.id);
+    const prop = connectProposer(inject("databaseUrl"), u.id);
+    try {
+      const add = async (title: string, value: string, state: "proposed" | "approved") => {
+        const [row] = await owner.db
+          .insert(proposal)
+          .values({
+            id: crypto.randomUUID(),
+            userId: u.id,
+            policyVersionId: pv.id,
+            source: "tidysum",
+            title,
+            rationale: "Money in the wrong place.",
+            state,
+            category: "cash",
+            expectedAnnualValue: value,
+            validation: { violations: [], warnings: [], numbers: {} },
+            steps: [{ text: "Do it", by: "agent" }],
+          })
+          .returning({ id: proposal.id });
+        if (!row) throw new Error("no proposal");
+        return row.id;
+      };
+      const big = await add("Big one", "500.00", "proposed");
+      const small = await add("Small one", "5.00", "proposed");
+      const urgent = await add("Urgent one", "50.00", "proposed");
+      const approved = await add("Already approved", "900.00", "approved");
+      const queue = async () => (await listActions(db, isoToday())).queue.map((a) => a.id);
+      expect(await queue()).toEqual([big, urgent, small]);
+
+      const r = await orderActions(
+        db,
+        prop,
+        { ids: [urgent, approved, crypto.randomUUID()], note: "The urgent one has a deadline" },
+        "mcp:claude-code",
+      );
+      // Only what waits for approval; the rest keep their order after it.
+      expect(r.order.map((a) => a.id)).toEqual([urgent, big, small]);
+      expect(await queue()).toEqual([urgent, big, small]);
+      await expect(orderActions(db, prop, { ids: [approved] }, "mcp:claude-code")).rejects.toThrow(
+        /waiting for the owner's approval/,
+      );
+      await expect(
+        orderActions(db, prop, { ids: [big], note: "code 1234567" }, "mcp:claude-code"),
+      ).rejects.toThrow(/codes/);
+      const [ordered] = await owner.db
+        .select({ actor: auditEvent.actor, data: auditEvent.data })
+        .from(auditEvent)
+        .where(and(eq(auditEvent.userId, u.id), eq(auditEvent.event, "actions.ordered")));
+      expect(ordered).toEqual({
+        actor: "mcp:claude-code",
+        data: { ids: [urgent, big, small], note: "The urgent one has a deadline" },
+      });
+      const status = await new AgentRuns(owner.db, db, u.id, () => ({
+        command: undefined,
+        hours: [8, 21],
+      })).status(isoToday());
+      expect(status.ordered?.note).toBe("The urgent one has a deadline");
+    } finally {
+      await db.end();
+      await prop.end();
     }
   });
 });

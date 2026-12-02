@@ -4,6 +4,7 @@ import { getAction, listActions } from "../actions/actions.js";
 import {
   AGENT_RULES,
   endAction,
+  orderActions,
   pauseAction,
   reportStep,
   startAction,
@@ -98,10 +99,12 @@ card_terms the fees and APRs of cards on the market (CFPB survey), and benchmark
 Tidysum drafts an action for every open finding itself, with its steps; list_actions shows them
 and what the owner decided. File a proposal only for a concrete plan with account ids and amounts:
 it replaces Tidysum's draft for the same finding_key. Only the owner approves, one action at a time
-on Tidysum's Actions page; tell them it is waiting there. Approved actions are in list_actions'
+on Tidysum's Actions page; tell them it is waiting there. You put the ones waiting in the order
+they should decide them (order_actions), most worth it first. Approved actions are in list_actions'
 in_progress; steps with by: agent are for you to carry out when the owner asks, by: you are theirs.
 todays_work lists the approved actions ready for you now, in order; Tidysum starts the owner's
-agent on it once a day when they set one up (TIDYSUM_AGENT_COMMAND).
+agent once a day when they set one up (TIDYSUM_AGENT_COMMAND), to look everything over and do
+that work.
 
 Some actions have a day (not_before) before which they can't be carried out, and a last day
 (due_by). The owner can approve them early; they wait in list_actions' scheduled until their day,
@@ -647,6 +650,25 @@ function registerPolicyTools(
         annotations: write,
       },
       async (a) => json(await pauseAction(db, p.proposer, a, agent())),
+    );
+
+    server.registerTool(
+      "order_actions",
+      {
+        title: "Order the actions waiting for approval",
+        description:
+          "Puts the actions waiting for the owner's approval (list_actions queue) in the order " +
+          "they should decide them, most worth it first given their instructions, money and deadlines: " +
+          "the Actions page shows them in this order. Do it on every daily run, and whenever the " +
+          "list changed. ids first, in order; the rest keep their order after them. note says " +
+          "why, in a line; the owner sees it.",
+        inputSchema: {
+          ids: z.array(z.uuid()).min(1).max(100).describe("queue ids, first to decide first"),
+          note: note.optional().describe("why this order, in a line"),
+        },
+        annotations: { ...write, idempotentHint: true },
+      },
+      async (a) => json(await orderActions(db, p.proposer, a, agent())),
     );
 
     server.registerTool(

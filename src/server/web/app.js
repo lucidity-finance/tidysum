@@ -2169,7 +2169,24 @@ function queueList(queue, current) {
       h("span", { class: "num" }, String(queue.length)),
     ),
     list,
-    h("div", { class: "queue-ask" }, copyButton(ASK_ORDER, "Ask your agent which first")),
+    queueOrder(),
+  );
+}
+
+/** Who put the list in order: the owner's agent on its check-in (decision 0006, item 10). */
+function queueOrder() {
+  const o = ok("agent")?.ordered;
+  if (!o) return null;
+  return h(
+    "p",
+    { class: "queue-order" },
+    icon("sparkle"),
+    h(
+      "span",
+      null,
+      `In your agent's order, ${dayAndTime(o.at)}`,
+      o.note ? `: ${prose(o.note).replace(/\.$/, "")}.` : ".",
+    ),
   );
 }
 
@@ -2764,8 +2781,6 @@ const AGENT_ASK = "Carry out my approved Tidysum actions.";
  */
 const askExplain = (a) =>
   `Look at my Tidysum action “${actionText(a).title}” (id ${a.id}). Is it right for me? Check it against my plan and tell me the catch, if any.`;
-const ASK_ORDER =
-  "Go through the Tidysum actions waiting for my approval and tell me which to approve first, and why.";
 
 function copyButton(text, label) {
   return h(
@@ -2827,9 +2842,11 @@ function agentHandoff(going) {
     : going.filter(
         (a) => carriedBy(a) === "agent" && (!a.progress || a.progress.status === "paused"),
       ).length;
-  if (!ready && !(st?.set_up && st.last)) return null;
+  if (!ready && !st?.set_up) return null;
   const title = !ready
-    ? "Nothing is waiting for your agent"
+    ? st?.set_up
+      ? "Your agent checks in every day"
+      : "Nothing is waiting for your agent"
     : ready === 1
       ? "1 approved action is ready for your agent"
       : `${ready} approved actions are ready for your agent`;
@@ -2857,15 +2874,16 @@ function agentHandoff(going) {
     );
   }
   const last = st.last
-    ? `Last run ${dayAndTime(st.last.at)}${st.last.by === "owner" ? ", when you woke it" : ""}.`
-    : "It hasn't run yet.";
+    ? `Last check-in ${dayAndTime(st.last.at)}${st.last.by === "owner" ? ", when you woke it" : ""}.`
+    : "It hasn't checked in yet.";
   const next = st.running
-    ? "It's working on them now."
+    ? "It's looking everything over now."
     : st.next
-      ? `Next run ${dayAndTime(st.next)}${ready ? "" : ", if anything is ready then"}.`
-      : st.gave_up
-        ? `Tidysum started it ${st.gave_up === 1 ? "on this" : "on these"} 3 times without ${st.gave_up === 1 ? "it" : "them"} getting done, so it waits for you to wake it.`
-        : "";
+      ? `Next ${dayAndTime(st.next)}.`
+      : "";
+  const gaveUp = st.gave_up
+    ? `Tidysum started it on ${st.gave_up === 1 ? "one action" : `${st.gave_up} actions`} 3 times without ${st.gave_up === 1 ? "it" : "them"} getting done, so ${st.gave_up === 1 ? "that one waits" : "those wait"} for you to wake it.`
+    : null;
   return h(
     "div",
     { class: "handoff" },
@@ -2875,28 +2893,48 @@ function agentHandoff(going) {
       { class: "handoff-text" },
       h("strong", null, title),
       h("span", null, `${last} ${next}`.trim()),
+      gaveUp ? h("span", { class: "handoff-note" }, gaveUp) : null,
+      lastRun(st.last_run),
     ),
     h(
       "button",
       {
         class: "btn btn-primary btn-sm",
         type: "button",
-        disabled: !ready || st.running,
+        disabled: st.running,
         title: st.running
           ? "Your agent is still on its last run"
           : ready
-            ? "Start your agent on these now"
-            : "Nothing is ready for it",
+            ? "Have your agent look everything over and start on these now"
+            : "Have your agent look everything over now",
         onclick: (ev) =>
           act(
             ev.currentTarget,
             () => api("/api/agent/wake", {}),
-            "Your agent is starting. Anything that needs you will show here.",
+            "Your agent is starting. What it does shows here.",
             ["agent", "actions", "activity"],
           ),
       },
       "Wake agent now",
     ),
+  );
+}
+
+/** What the agent printed when its last run ended: its own summary, for most agents. */
+function lastRun(run) {
+  if (!run) return null;
+  const how = run.timed_out
+    ? `It was stopped after ${runLength(run.seconds)}, at the time limit.`
+    : run.ok
+      ? `It took ${runLength(run.seconds)}.`
+      : `It failed after ${runLength(run.seconds)}.`;
+  return fold(
+    "agent-last-run",
+    "What it said last time",
+    h("p", { class: "muted small" }, `${dayAndTime(run.at)}. ${how}`),
+    run.output
+      ? h("pre", { class: "run-text" }, run.output)
+      : h("p", { class: "muted small" }, "It printed nothing."),
   );
 }
 

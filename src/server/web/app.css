@@ -4403,15 +4403,23 @@ body.is-sorting * {
   flex: 1 1 220px;
 }
 
-.queue-ask {
+.queue-order {
+  display: flex;
+  gap: 6px;
   margin: 6px 0 0;
-  padding: 8px 4px 2px;
+  padding: 10px 6px 2px;
   border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
-.queue-ask .btn {
-  width: 100%;
-  justify-content: center;
+.queue-order svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  margin-top: 2px;
+  color: var(--brand);
 }
 
 /* Activity feed */
@@ -5077,6 +5085,28 @@ body.is-sorting * {
   font-weight: 560;
 }
 
+.handoff .fold {
+  margin-top: 6px;
+}
+
+.handoff .fold > summary {
+  padding: 2px 0;
+  font-size: 13px;
+}
+
+.handoff:has(.fold[open]) {
+  align-items: flex-start;
+}
+
+.handoff .fold-body {
+  padding-top: 2px;
+}
+
+.handoff .fold-body p {
+  margin: 0;
+}
+
+.run-text,
 .run-output pre {
   margin: 6px 0 0;
   padding: 8px 10px;

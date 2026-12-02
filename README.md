@@ -274,9 +274,11 @@ at every step. None of that lets it move money: approvals stay with you.
 Then ask it things like _"What is my money costing me?"_ or _"Carry out my approved Tidysum
 actions."_ For browser steps, give it a browser tool such as Claude in Chrome.
 
-You don't have to ask, either. Setup also makes it the agent Tidysum starts **once a day** on
+You don't have to ask, either. Setup also makes it the agent Tidysum wakes **once a day** to look
+everything over: it puts what waits for your approval in the order to decide it, and carries out
 everything you approved that is ready, scheduled steps included (`tidysum work` shows the list).
-Anything that needs you, like a sign-in or a Submit button, waits for you on the Actions page.
+You approve; it drives. Anything that needs you, like a sign-in or a Submit button, waits for you
+on the Actions page.
 
 Tidysum doesn't care which agent or model you use. Any other MCP client works the same way: run
 `tidysum mcp` as a stdio server, or set `TIDYSUM_MCP_TOKEN` and use the Streamable HTTP endpoint

@@ -181,15 +181,19 @@ due, the day before its last day, and when it's past due.
 
 ### The daily run
 
-If `TIDYSUM_AGENT_COMMAND` is set, Tidysum also starts the owner's own agent once a day on
-everything they approved that is ready for it: actions with no day, scheduled ones that came due,
-ones back from a pause, and ones a run left part done. `pnpm tidysum work` (or the MCP tool
-`todays_work`) shows that list. The run starts in the first of `TIDYSUM_AGENT_HOURS` (default 8 to
-21) while Tidysum is running, and again that day only when something new is ready (an action
-approved or come due since), never while its last run is still going, and at most three times for
-one action between pauses. Nothing ready, no run. The Actions page shows what's ready, when the agent last ran and
-when it runs next, with a **Wake agent now** button that starts it on everything ready at once,
-whatever the hour (`POST /api/agent/wake`; it doesn't use up the three tries).
+If `TIDYSUM_AGENT_COMMAND` is set, Tidysum also wakes the owner's own agent once a day for a
+check-in: the agent drives, the owner approves. It looks everything over (stale product facts,
+then the actions), puts the actions waiting for approval in the order the owner should decide
+them (the MCP tool `order_actions`; the Actions page says so under the list, with the agent's
+reason), and carries out everything they approved that is ready for it: actions with no day,
+scheduled ones that came due, ones back from a pause, and ones a run left part done. `pnpm tidysum
+work` (or the MCP tool `todays_work`) shows that list. The check-in starts in the first of
+`TIDYSUM_AGENT_HOURS` (default 8 to 21) while Tidysum is running, every day, ready work or not; it
+runs again that day only when something new is ready (an action approved or come due since),
+never while its last run is still going, and hands one action over at most three times between
+pauses. The Actions page shows when the agent last checked in and checks in next, what it said
+last time, and a **Wake agent now** button that starts a check-in at once, whatever the hour
+(`POST /api/agent/wake`; it doesn't use up the three tries).
 
 The command is any agent's: Tidysum runs it with `/bin/sh` and passes the request in
 `TIDYSUM_AGENT_PROMPT` and the actions' ids in `TIDYSUM_ACTION_IDS`. The request asks for today's

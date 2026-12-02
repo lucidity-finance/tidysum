@@ -109,6 +109,19 @@ actions a day when the fix has one.
    the same for any agent: reports come over MCP whatever the harness, and Tidysum keeps the
    output of the command it ran without reading the agent's own history. A hand-over nothing came
    back from says so. `GET /api/actions/:id/log` serves it.
+10. **The agent drives, the owner approves** (owner, 2026-12-02: "my agent should automatically
+    order the actions list. there shouldn't be an 'ask your agent which first' button. we are
+    moving to this concept of the agent being woken up regularly to take a look at everything
+    and update things as needed"; "the agent drives everything and the human just approves stuff
+    and can ask the agent clarifying questions and communicate with them if something is
+    uncertain"). The daily run is now a check-in that happens every day, work or not: the agent
+    looks everything over, checks stale facts, puts the actions waiting for approval in order
+    with `order_actions` (it writes `action_order` as the proposer role, the same table the
+    owner's drags write, and an `actions.ordered` audit event with its reason), carries out
+    what's ready, and says in its summary what it's unsure of. Each start is an `agent.woken`
+    audit event; the agent card shows the last check-in, what the agent printed, and the next
+    one, and Wake agent now works with nothing ready. The "Ask your agent which first" button is
+    gone.
 
 ## Not chosen
 

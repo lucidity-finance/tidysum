@@ -474,20 +474,29 @@ export const saveRun =
   };
 
 /**
- * What the owner's agent is asked to do when Tidysum starts it: the day's work, by id only (an
- * action's title can be an agent's text, so it stays out of the request). Matches the skill.
+ * What the owner's agent is asked to do when Tidysum starts it (decision 0006, items 8 and 10):
+ * look everything over and keep it in order, then the day's work, by id only (an action's title
+ * can be an agent's text, so it stays out of the request). Matches the skill.
  */
 export function agentPrompt(work: Pick<Action, "id">[]): string {
   const ids = work.map((a) => a.id).join(", ");
   return (
-    `Do today's Tidysum work: carry out the actions I approved that are ready for you (${ids}). ` +
-    "Call todays_work on the Tidysum MCP server for the list, in order, then carry out each one " +
-    "as the tidysum-actions skill (or the carry_out_action prompt) says: start_action, report " +
-    "every step, finish_action. I'm not watching: when a step needs me (a sign-in, a code, a " +
-    "signature, the Submit button on a trade), report it with report_step status your_turn, " +
-    "saying exactly what to do, and go on to the next action instead of waiting. If one can't go " +
-    "on, call stop_action with why. Do nothing else, and stop when the list is done. End with a " +
-    "short summary of what you did on each action and what's left: I read it in Tidysum."
+    "This is Tidysum's daily check-in. You drive; I only approve, and I'm not watching now. " +
+    "1. Look everything over: call list_stale_facts and check any it lists (submit_fact_check), " +
+    "then list_actions, and put the actions waiting for my approval in the order I should " +
+    "decide them, most worth it first given my instructions (get_instructions), money and deadlines (order_actions). " +
+    (work.length
+      ? `2. Carry out the actions I approved that are ready for you (${ids}): call todays_work ` +
+        "for the list, in order, and carry out each one as the tidysum-actions skill (or the " +
+        "carry_out_action prompt) says: start_action, report every step, finish_action. When a " +
+        "step needs me (a sign-in, a code, a signature, the Submit button on a trade), report it " +
+        "with report_step status your_turn, saying exactly what to do, and go on to the next " +
+        "action instead of waiting. If one can't go on, call stop_action with why. "
+      : "2. Nothing I approved is ready for you today, so there's nothing to carry out. ") +
+    "3. Don't guess: if something looks wrong or you're unsure (a number that doesn't match, " +
+    "an action that no longer makes sense), stop that action with why, or say it in your " +
+    "summary. Do nothing else. End with a short summary: the order you set and why, what you " +
+    "did on each action, what's left, and any question for me. I read it in Tidysum."
   );
 }
 
@@ -499,6 +508,8 @@ export interface ScheduleCheck {
   dispatched: string[];
   /** Due once markets were calm, waiting again since they turned jumpy (decision 0008). */
   waiting: string[];
+  /** Whether this pass started the owner's agent: its daily check-in, with or without work. */
+  woke: boolean;
 }
 
 export interface ScheduleOptions {
@@ -574,6 +585,7 @@ export async function checkSchedule(
     overdue: [],
     dispatched: [],
     waiting: [],
+    woke: false,
   };
   const now = opts.now ?? new Date();
   const { queue, in_progress, scheduled } = await listActions(agentDb, today);
@@ -583,7 +595,11 @@ export async function checkSchedule(
   // Waiting for calm markets again after being told they were calm.
   const held = [...queue, ...scheduled].filter((a) => a.wait_for && a.timing === "waiting");
   const work = opts.wake ? agentWork({ in_progress }, now) : [];
-  if (!open.length && !held.length && !work.length) return result;
+  // The daily check-in (item 10): once a day the agent looks everything over, work or not.
+  const day = opts.day ?? today;
+  const canWake = !!opts.wake && !opts.busy?.() && inHours(opts.hour, opts.hours);
+  const checkedIn = canWake ? await wokenOn(db, userId, day) : true;
+  if (!open.length && !held.length && !work.length && checkedIn) return result;
   const ids = [...new Set([...open, ...held, ...work].map((a) => a.id))];
   const seen = await db
     .select({
@@ -633,8 +649,7 @@ export async function checkSchedule(
     });
 
   // The agent's work: what it hasn't had too often since its last pause, all of it in one run,
-  // started when some of it hasn't gone to the agent today.
-  const day = opts.day ?? today;
+  // started on the day's check-in, and again when some of it hasn't gone to the agent today.
   const handedToday = (a: Action) =>
     seen.some(
       (e) =>
@@ -643,11 +658,7 @@ export async function checkSchedule(
         (e.data as { day?: string } | null)?.day === day,
     );
   const ready = work.filter((a) => triesLeft(a, seen));
-  const waking =
-    !!opts.wake &&
-    !opts.busy?.() &&
-    inHours(opts.hour, opts.hours) &&
-    ready.some((a) => !handedToday(a));
+  const waking = canWake && (!checkedIn || ready.some((a) => !handedToday(a)));
   const handing = new Set(waking ? ready.map((a) => a.id) : []);
 
   for (const a of held) {
@@ -717,7 +728,9 @@ export async function checkSchedule(
 
   if (waking && opts.wake) {
     for (const a of ready) await note(a.id, "dispatched", { day, run: ready.length });
+    await noteWoken(db, userId, now, day, ready, "tidysum");
     result.dispatched = ready.map((a) => a.id);
+    result.woke = true;
     // The ones that came due were named above; say once that the agent is on the rest.
     const unnamed = ready.filter((a) => !result.due.includes(a.id)).length;
     if (unnamed > 0) {
@@ -729,6 +742,41 @@ export async function checkSchedule(
     await opts.wake(ready);
   }
   return result;
+}
+
+/** Each time Tidysum starts the owner's agent: the day, what it handed over, and who asked. */
+async function noteWoken(
+  db: Db,
+  userId: string,
+  at: Date,
+  day: string,
+  work: Pick<Action, "id">[],
+  by: "tidysum" | "owner",
+) {
+  await db.insert(auditEvent).values({
+    userId,
+    at,
+    actor: by === "owner" ? "admin" : "tidysum",
+    event: "agent.woken",
+    proposalId: null,
+    data: { day, action_ids: work.map((a) => a.id), by },
+  });
+}
+
+/** Whether the agent already had its check-in on `day` (hand-overs before item 10 count too). */
+async function wokenOn(db: Db, userId: string, day: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: auditEvent.id })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.userId, userId),
+        inArray(auditEvent.event, ["agent.woken", "proposal.dispatched"]),
+        sql`${auditEvent.data}->>'day' = ${day}`,
+      ),
+    )
+    .limit(1);
+  return !!row;
 }
 
 function inHours(hour: number | undefined, hours: [number, number] | undefined): boolean {
@@ -757,11 +805,21 @@ export interface AgentRunStatus {
    * agent again only when the owner wakes it.
    */
   gave_up: number;
-  /** The last time the agent was handed work, for how many actions, and who woke it. */
+  /** The last time Tidysum started the agent, for how many actions, and who woke it. */
   last: { at: string; actions: number; by: "tidysum" | "owner" } | null;
+  /** How the last run Tidysum started ended, and the end of what the agent printed. */
+  last_run: {
+    at: string;
+    seconds: number;
+    ok: boolean;
+    timed_out: boolean;
+    output: string;
+  } | null;
+  /** When the agent last put the actions waiting for approval in order, and why. Agent text. */
+  ordered: { at: string; note: string | null } | null;
   /**
-   * When Tidysum next starts the agent, if anything is ready then: the first hourly check in the
-   * agent's hours, today only if something ready hasn't gone to it today. Null when not set up.
+   * When Tidysum next starts the agent: the first hourly check in the agent's hours, today if
+   * it hasn't had its check-in today or something ready hasn't gone to it. Null when not set up.
    */
   next: string | null;
 }
@@ -796,13 +854,21 @@ export class AgentRuns {
   async status(today: string, now = new Date()): Promise<AgentRunStatus> {
     const { command, hours } = this.settings();
     const work = agentWork(await listActions(this.agentDb, today), now);
-    const [last] = await this.db
-      .select({ at: auditEvent.at, data: auditEvent.data })
-      .from(auditEvent)
-      .where(and(eq(auditEvent.userId, this.userId), eq(auditEvent.event, "proposal.dispatched")))
-      .orderBy(desc(auditEvent.id))
-      .limit(1);
-    const lastData = (last?.data ?? {}) as { run?: number; by?: string };
+    const latest = async (events: string[]) =>
+      (
+        await this.db
+          .select({ at: auditEvent.at, event: auditEvent.event, data: auditEvent.data })
+          .from(auditEvent)
+          .where(and(eq(auditEvent.userId, this.userId), inArray(auditEvent.event, events)))
+          .orderBy(desc(auditEvent.id))
+          .limit(1)
+      )[0];
+    // Starts before the check-in (item 10) left only a hand-over per action.
+    const last = await latest(["agent.woken", "proposal.dispatched"]);
+    const lastData = (last?.data ?? {}) as { run?: number; action_ids?: string[]; by?: string };
+    const ended = await latest(["agent.run_ended"]);
+    const ordered = await latest(["actions.ordered"]);
+    const run = ended?.data as Partial<AgentRunRecord> | undefined;
     let next: string | null = null;
     let gaveUp = 0;
     if (command) {
@@ -836,13 +902,11 @@ export class AgentRuns {
             (e) => e.proposalId === a.id && (e.data as { day?: string } | null)?.day === day,
           ),
       );
+      const checkedIn = await wokenOn(this.db, this.userId, day);
       const from =
         this.nextCheck && this.nextCheck > now ? this.nextCheck : new Date(now.getTime() + 60_000);
-      // Nothing left it would start by itself: no next run until something new is ready.
-      next =
-        ready.length || !work.length
-          ? nextRun(from, hours, fresh ? null : day).toISOString()
-          : null;
+      // Every day has a check-in; a second one that day only for something newly ready.
+      next = nextRun(from, hours, !checkedIn || fresh ? null : day).toISOString();
     }
     return {
       set_up: !!command,
@@ -852,15 +916,36 @@ export class AgentRuns {
       last: last
         ? {
             at: last.at.toISOString(),
-            actions: lastData.run ?? 1,
+            actions:
+              last.event === "agent.woken"
+                ? (lastData.action_ids?.length ?? 0)
+                : (lastData.run ?? 1),
             by: lastData.by === "owner" ? "owner" : "tidysum",
+          }
+        : null,
+      last_run: ended
+        ? {
+            at: ended.at.toISOString(),
+            seconds: run?.seconds ?? 0,
+            ok: run?.ok === true,
+            timed_out: run?.timed_out === true,
+            output: run?.output ?? "",
+          }
+        : null,
+      ordered: ordered
+        ? {
+            at: ordered.at.toISOString(),
+            note: ((ordered.data as { note?: string | null } | null)?.note ?? null) || null,
           }
         : null,
       next,
     };
   }
 
-  /** The owner's "wake it now": everything ready, at once, whatever the hour. */
+  /**
+   * The owner's "wake it now": the check-in and everything ready, at once, whatever the hour.
+   * With nothing ready it still looks everything over.
+   */
   async wakeNow(today: string, now = new Date()): Promise<{ started: number }> {
     const { command } = this.settings();
     if (!command) {
@@ -870,7 +955,7 @@ export class AgentRuns {
     }
     if (this.runner.busy()) throw new ScheduleRefused("Your agent is still on its last run.");
     const work = agentWork(await listActions(this.agentDb, today), now);
-    if (!work.length) throw new ScheduleRefused("Nothing is ready for your agent right now.");
+    const day = localDay(now);
     for (const a of work) {
       await this.db.insert(auditEvent).values({
         userId: this.userId,
@@ -878,9 +963,10 @@ export class AgentRuns {
         actor: "admin",
         event: "proposal.dispatched",
         proposalId: a.id,
-        data: { day: localDay(now), run: work.length, by: "owner" },
+        data: { day, run: work.length, by: "owner" },
       });
     }
+    await noteWoken(this.db, this.userId, now, day, work, "owner");
     await this.runner.wake(command)(work);
     return { started: work.length };
   }

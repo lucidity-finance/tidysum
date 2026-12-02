@@ -541,7 +541,8 @@ export const marketReading = pgTable(
  * The owner's own order for their actions, set by dragging them on the Actions page. Keyed by the
  * finding an action fixes (its proposal id when it fixes none), so the place survives Tidysum
  * drafting the action again. Actions with no place here come first, in Tidysum's own order.
- * Set from the admin page; agents only read it, so they work through actions in that order too.
+ * Set by the owner (dragging, on the admin page) and by their agent on its daily check-in, which
+ * puts the ones waiting for approval in order (decision 0006, item 10); agents work through it.
  */
 export const actionOrder = pgTable(
   "action_order",
