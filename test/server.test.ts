@@ -383,6 +383,7 @@ describe("the owner's agent", () => {
       set_up: false,
       running: false,
       ready: 0,
+      gave_up: 0,
       last: null,
       next: null,
     });
@@ -390,6 +391,7 @@ describe("the owner's agent", () => {
       set_up: true,
       running: false,
       ready: 2,
+      gave_up: 0,
       last: { at: "2026-12-02T14:05:00.000Z", actions: 2, by: "tidysum" as const },
       next: "2026-12-03T14:05:00.000Z",
     };
