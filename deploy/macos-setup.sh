@@ -108,7 +108,9 @@ cat > "$PLIST" <<PLIST
   <!-- Restart after a crash or if Postgres wasn't up yet; wait 30s between attempts. -->
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>30</integer>
-  <key>ProcessType</key><string>Background</string>
+  <!-- Interactive, not Background: macOS runs Background jobs at low priority, on Apple Silicon
+       mostly on the efficiency cores, which made every page load about five times slower. -->
+  <key>ProcessType</key><string>Interactive</string>
   <key>StandardOutPath</key><string>$LOGS/serve.log</string>
   <key>StandardErrorPath</key><string>$LOGS/serve.log</string>
 </dict>
