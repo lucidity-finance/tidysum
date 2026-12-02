@@ -1,10 +1,10 @@
-import type { Block, Span } from "./plan.js";
+import type { Block, Span } from "./instructions.js";
 
-// How the Plan page lays out a written plan, so it reads at a glance instead of as a wall of
-// text. Nothing here is specific to one person's plan: each "##" section becomes a fold with a
+// How the Agent page lays out the owner's instructions, so they read at a glance instead of as a
+// wall of text. Nothing here is specific to one person's instructions: each "##" section becomes a fold with a
 // one-line preview, a list item shows its first sentence and keeps the rest one click away, a
 // table whose column is all percentages becomes a mix bar, and a two-column table becomes
-// label/value rows. Every word of the plan is still there; the page decides only what shows
+// label/value rows. Every word is still there; the page decides only what shows
 // first.
 
 /** One list item: an optional short tag ("Now", "By December 31"), its first sentence, the rest. */
@@ -235,8 +235,8 @@ function count(parts: Part[]): number | null {
   return null;
 }
 
-export function planLayout(blocks: Block[]): PlanLayout {
-  // The page already says "Plan", so a leading title is left out.
+export function instructionsLayout(blocks: Block[]): PlanLayout {
+  // The page has its own title, so a leading one is left out.
   const body = blocks[0]?.type === "heading" && blocks[0].level === 1 ? blocks.slice(1) : blocks;
   let reviewed: string | null = null;
   const intro: Part[] = [];

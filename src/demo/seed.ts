@@ -2,16 +2,17 @@ import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import pg from "pg";
+import { setAccountJob } from "../accounts.js";
 import { draftActions } from "../actions/actions.js";
 import { TokenCipher } from "../crypto/tokenCipher.js";
 import { type Db, runMigrations } from "../db/client.js";
 import { account, appUser, marketReading } from "../db/schema.js";
 import { TREASURY_SERIES } from "../facts/refresh.js";
+import { setInstructions } from "../instructions/instructions.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import type { ProductTools } from "../mcp/server.js";
 import { loadCatalogs } from "../misallocation/detect.js";
 import { refreshMisallocations } from "../misallocation/ledger.js";
-import { setPlan } from "../plan/plan.js";
 import { parsePolicy } from "../policy/policy.js";
 import { activatePolicy } from "../policy/store.js";
 import { readAllocation } from "../portfolio/allocation.js";
@@ -87,9 +88,19 @@ export async function resetDemoDatabase(databaseUrl: string): Promise<void> {
   }
 }
 
+/** What each of the made-up person's accounts is for, as they'd write it on the Accounts page. */
+const DEMO_JOBS: Record<string, string> = {
+  "demo-checking": "Paycheck lands here. Pays the bills and both cards, keeps $3,000 on top",
+  "demo-savings": "Emergency reserve, about 3 months of spending",
+  "demo-chase": "Everyday spending, paid in full",
+  "demo-citi": "Everything the Chase card doesn't earn extra on, paid in full",
+  "demo-brokerage": "Long-term investing after the 401(k) and IRA are full",
+  "demo-401k": "Retirement: full match first, then up to the yearly limit",
+};
+
 /**
  * Fills a fresh demo database with the made-up household through the same path real data takes:
- * link, sync, record the 401(k) and IRA, set rules and a plan, then find and price what's in the
+ * link, sync, record the 401(k) and IRA, set rules, instructions and account jobs, then find and price what's in the
  * wrong place and draft the actions.
  */
 export async function seedDemo(
@@ -97,7 +108,7 @@ export async function seedDemo(
   household: DemoHousehold,
   products: ProductTools,
   connectAgentDb: (userId: string) => AgentDb,
-  opts: { userId?: string; planFile?: string } = {},
+  opts: { userId?: string; instructionsFile?: string } = {},
 ): Promise<{ userId: string; plaid: DemoPlaid; cipher: TokenCipher; agentDb: AgentDb }> {
   await runMigrations(db);
   // A fresh demo database has one user, made by the migration.
@@ -125,11 +136,21 @@ export async function seedDemo(
   await setWorkplacePlan(db, userId, k401.id, household.workplace.facts);
   await setIraYear(db, userId, household.ira);
   await activatePolicy(db, userId, parsePolicy(household.policy));
-  await setPlan(
+  await setInstructions(
     db,
     userId,
-    await readFile(opts.planFile ?? new URL("../../docs/plan.example.md", import.meta.url), "utf8"),
+    await readFile(
+      opts.instructionsFile ?? new URL("../../docs/instructions.example.md", import.meta.url),
+      "utf8",
+    ),
   );
+  for (const [plaidAccountId, job] of Object.entries(DEMO_JOBS)) {
+    const [a] = await db
+      .select({ id: account.id })
+      .from(account)
+      .where(eq(account.plaidAccountId, plaidAccountId));
+    if (a) await setAccountJob(db, userId, a.id, job);
+  }
 
   // The cash yardstick, as Treasury published it, so idle cash is priced without a network fetch.
   await db

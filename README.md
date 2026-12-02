@@ -206,7 +206,7 @@ Tidysum, make the Plaid account, paste two keys, and sign in to your banks.
 
 **No Plaid account? Use SimpleFIN Bridge.** If you'd rather not sign up for Plaid, or Plaid won't
 give you access, connect your banks at [SimpleFIN Bridge](https://bridge.simplefin.org) (about $15
-a year, paid to them), make a setup token there and paste it on Tidysum's **Connections** page.
+a year, paid to them), make a setup token there and paste it on Tidysum's **Accounts** page.
 Nothing goes in `.env`, so it works straight after the install
 ([SimpleFIN Bridge](docs/connect-your-accounts.md#without-plaid-simplefin-bridge)).
 
@@ -238,7 +238,7 @@ Your bank passwords never pass through your agent or Tidysum.
    The installer already put a fresh `TIDYSUM_TOKEN_KEY` there. Keep a copy of it somewhere safe:
    losing it means linking every account again.
 3. **Restart Tidysum:** `tidysum restart`.
-4. **Connect your accounts:** on the **Connections** page, click **Link institutions** and sign in
+4. **Connect your accounts:** on the **Accounts** page, click **Link institutions** and sign in
    to each bank, card and brokerage in Plaid's window. Tidysum syncs two years of history right
    away, then every six hours.
 
@@ -287,7 +287,7 @@ instructions, the way you would any agent rules file. For the daily run, set `TI
 ### Make it yours
 
 The quickest start is a **money style**: a well-known way of running money that fills in your
-rules for you. Pick one on the Plan page, or with `tidysum policy style <id>`:
+rules for you. Pick one on the Investments page, or with `tidysum policy style <id>`:
 
 | Style            | Known from                                        | In short                                                    |
 | ---------------- | ------------------------------------------------- | ----------------------------------------------------------- |
@@ -302,17 +302,20 @@ Tidysum isn't affiliated with or endorsed by any of these people. A style only f
 policy, so you can change any rule afterwards; `tidysum policy styles` shows what each would
 change, and [decision 0009](docs/decisions/0009-money-styles.md) how each one is applied.
 
-Or write your rules yourself. Tidysum works from three files you write and keep out of git:
+Or write your rules yourself, in files you keep out of git:
 
-| File             | What it holds                                                     | Start from                                         |
-| ---------------- | ----------------------------------------------------------------- | -------------------------------------------------- |
-| `policy.json`    | Your hard rules: cash buffer, target mix, caps                    | [`policy.example.json`](policy.example.json)       |
-| `plan.md`        | Your plan in words: goals, where each dollar goes, rules you keep | [`docs/plan.example.md`](docs/plan.example.md)     |
-| `workplace.json` | Your 401(k) as its website shows it: pay, elections, fund lineup  | [`workplace.example.json`](workplace.example.json) |
+| File             | What it holds                                                    | Start from                                         |
+| ---------------- | ---------------------------------------------------------------- | -------------------------------------------------- |
+| `policy.json`    | Your hard rules: cash buffer, target mix, caps                   | [`policy.example.json`](policy.example.json)       |
+| `workplace.json` | Your 401(k) as its website shows it: pay, elections, fund lineup | [`workplace.example.json`](workplace.example.json) |
 
-Load them with `tidysum policy set policy.json`, `tidysum plan set plan.md` and
-`tidysum workplace set <account_id> workplace.json`. Your agent reads the plan before it
-suggests anything and keeps its suggestions inside it.
+Load them with `tidysum policy set policy.json` and
+`tidysum workplace set <account_id> workplace.json`.
+
+Then tell your agent how you want your money run on the **Agent** page: free text, like an
+AGENTS.md (what it's for, goals, rules you keep, how you like to work;
+[an example](docs/instructions.example.md)). Every agent reads it before it suggests or does
+anything. On the **Accounts** page, say what each account is for, and agents read that too.
 
 ## Status
 

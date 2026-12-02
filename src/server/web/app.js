@@ -21,6 +21,8 @@ const ICONS = {
   shield:
     '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  pencil:
+    '<path d="M21.17 6.81a1 1 0 0 0-3.98-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>',
   arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   external:
@@ -87,7 +89,9 @@ function setTheme(theme) {
   btn.title = label;
 }
 
-const VIEWS = ["actions", "plan", "cash", "cards", "investments", "connections"];
+const VIEWS = ["actions", "cash", "cards", "investments", "accounts", "agent"];
+/** Old addresses still land somewhere sensible. */
+const VIEW_ALIASES = { plan: "agent", connections: "accounts" };
 
 // DOM ---------------------------------------------------------------------------------------
 
@@ -450,7 +454,7 @@ const SOURCES = {
   cards: "/api/cards",
   allocation: "/api/allocation",
   research: "/api/research",
-  plan: "/api/plan",
+  instructions: "/api/instructions",
   styles: () => `/api/styles${styleAge ? `?age=${styleAge}` : ""}`,
   activity: "/api/activity",
   agent: "/api/agent",
@@ -788,11 +792,11 @@ function linkButton(label, opts = {}) {
   );
 }
 
-/** Empty states elsewhere point to Connections, where linking lives, instead of a second button. */
+/** Empty states elsewhere point to Accounts, where linking lives, instead of a second button. */
 const toConnections = (text) => [
   text,
   " ",
-  h("a", { class: "inline-link", href: "#connections" }, "Go to Connections"),
+  h("a", { class: "inline-link", href: "#accounts" }, "Go to Accounts"),
 ];
 
 // Shared pieces -----------------------------------------------------------------------------
@@ -1085,7 +1089,7 @@ function describe(m) {
         i.facts_as_of ? `From your plan's site on ${day(i.facts_as_of)}.` : null,
       ],
       todo: prose(m.action),
-      primary: { label: "Your plan", href: "#plan" },
+      primary: { label: "Your instructions", href: "#agent" },
     };
   }
 
@@ -1231,7 +1235,7 @@ function describe(m) {
           : `Nothing is recorded for ${i.tax_year} yet, so your agent checks first.`,
       ],
       todo: prose(m.action),
-      primary: { label: "Your plan", href: "#plan" },
+      primary: { label: "Your instructions", href: "#agent" },
     };
   }
 
@@ -1548,7 +1552,7 @@ const reportedName = (card) => tidyName(card.card_name.replace(/ \(unidentified.
 
 /**
  * Questions only the user can answer. The Actions page lists them, and each one links to the single
- * place it's answered (the card picker on Cards, Reconnect on Connections), so there is one way
+ * place it's answered (the card picker on Cards, Reconnect on Accounts), so there is one way
  * to do each thing.
  */
 function needsYouRow(href, art, title, sub, cta, warn) {
@@ -1578,7 +1582,7 @@ function stuckRows() {
     ...items.filter(needsAttention).map((it) => {
       const name = institutionName(it.institutionName) || "A connection";
       return needsYouRow(
-        "#connections",
+        "#accounts",
         h("span", { class: "avatar", style: { "--hue": hue(name) } }, initials(name)),
         it.status === "relink_required" ? `Reconnect ${name}` : `${name} isn't syncing`,
         `Last synced ${ago(it.lastSyncedAt)}`,
@@ -3517,19 +3521,157 @@ function phoneRow(ending) {
   );
 }
 
-function renderConnections() {
-  const root = $("#connections-body");
+// Each account's job, in the owner's words. One is edited at a time; while it is, re-renders
+// leave the page alone so typing is never interrupted.
+let editingJob = null;
+
+const KINDS = {
+  checking: "Checking",
+  savings: "Savings",
+  "money market": "Money market",
+  cd: "CD",
+  "credit card": "Credit card",
+  "401k": "401(k)",
+  "403b": "403(b)",
+  "457b": "457(b)",
+  ira: "IRA",
+  roth: "Roth IRA",
+  "roth 401k": "Roth 401(k)",
+  hsa: "HSA",
+  brokerage: "Brokerage",
+  mortgage: "Mortgage",
+  student: "Student loan",
+  auto: "Auto loan",
+};
+const accountKind = (a) =>
+  KINDS[a.subtype] ?? (a.subtype ? tidyName(a.subtype) : tidyName(a.type) || "Account");
+
+function saveJob(button, a, text) {
+  act(
+    button,
+    async () => {
+      await api(`/api/accounts/${a.id}/job`, { job: text.trim() || null });
+      editingJob = null;
+    },
+    null,
+    ["items"],
+  );
+}
+
+function jobEditor(a) {
+  const input = h("input", {
+    class: "input job-input",
+    type: "text",
+    maxlength: "200",
+    value: a.job ?? "",
+    placeholder: "What it's for, like “Emergency reserve” or “Bills and paycheck”",
+    "aria-label": `What ${accountLabel(a.name)} is for`,
+  });
+  const cancel = () => {
+    editingJob = null;
+    renderAccounts();
+  };
+  const form = h(
+    "form",
+    {
+      class: "job-edit",
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        saveJob(form.querySelector("button[type=submit]"), a, input.value);
+      },
+    },
+    input,
+    h("button", { class: "btn btn-sm btn-primary", type: "submit" }, "Save"),
+    h("button", { class: "btn btn-sm btn-quiet", type: "button", onclick: cancel }, "Cancel"),
+  );
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") cancel();
+  });
+  requestAnimationFrame(() => input.focus());
+  return form;
+}
+
+function accountRow(a, demo) {
+  const editing = editingJob === a.id;
+  const edit = () => {
+    editingJob = a.id;
+    renderAccounts();
+  };
+  return h(
+    "div",
+    { class: "acct" },
+    h(
+      "div",
+      { class: "acct-id" },
+      h("span", { class: "acct-name" }, tidyName(shortAccountName(a.name)) || "Account"),
+      h("span", { class: "acct-kind" }, accountKind(a), a.mask ? ` ··${a.mask}` : null),
+    ),
+    editing
+      ? jobEditor(a)
+      : a.job
+        ? h(
+            "button",
+            {
+              type: "button",
+              class: "acct-job",
+              title: demo ? null : "Change what it's for",
+              disabled: demo === "online",
+              onclick: edit,
+            },
+            h("span", null, a.job),
+            icon("pencil"),
+          )
+        : h(
+            "button",
+            {
+              type: "button",
+              class: "acct-job is-empty",
+              disabled: demo === "online",
+              onclick: edit,
+            },
+            icon("plus"),
+            "Add what it's for",
+          ),
+  );
+}
+
+function institutionBlock(it, demo) {
+  return h(
+    "section",
+    { class: `panel inst ${needsAttention(it) ? "is-attention" : ""}` },
+    institutionRow(it),
+    it.accounts?.length
+      ? h(
+          "div",
+          { class: "acct-list" },
+          it.accounts.map((a) => accountRow(a, demo)),
+        )
+      : null,
+  );
+}
+
+function renderAccounts() {
+  const root = $("#accounts-body");
   const r = data.items;
+  // Typing a job: don't rebuild the field under the cursor.
+  if (editingJob && root.querySelector(".job-input")) return;
   // The header button is the one way to link; the empty state carries it instead when there's
   // nothing linked yet.
   $("#link-new").hidden = !r || !!r.error || r.items.length === 0 || !!r.demo;
+  const sub = $("#accounts-sub");
+  sub.hidden = true;
   if (!r) return fill(root, skeleton(1));
-  if (r.error) return fill(root, failed("Connections", r));
+  if (r.error) return fill(root, failed("Accounts", r));
   // Plaid remembers a phone number; Enable Banking and SimpleFIN have no such thing.
   const phone =
     r.demo || viaEnableBanking() || r.plaid === false
       ? null
-      : h("div", { class: "panel list phone-panel" }, phoneRow(r.phoneEnding));
+      : h(
+          "section",
+          { class: "section" },
+          sectionHead("Linking"),
+          h("div", { class: "panel list phone-panel" }, phoneRow(r.phoneEnding)),
+        );
   if (r.items.length === 0) {
     return fill(
       root,
@@ -3542,8 +3684,38 @@ function renderConnections() {
       phone,
     );
   }
+  const broken = r.items.filter(needsAttention);
+  const lastSync = r.items
+    .map((it) => it.lastSyncedAt)
+    .filter(Boolean)
+    .sort()
+    .pop();
+  const accounts = r.items.reduce((n, it) => n + (it.accounts?.length ?? 0), 0);
+  sub.hidden = false;
+  sub.className = `page-sub ${broken.length ? "warn" : ""}`;
+  sub.textContent = [
+    syncLine(r.items, broken, lastSync),
+    `${r.items.length} ${r.items.length === 1 ? "institution" : "institutions"}`,
+    `${accounts} ${accounts === 1 ? "account" : "accounts"}`,
+  ].join(" · ");
   const sorted = [...r.items].sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
-  fill(root, h("div", { class: "panel list" }, sorted.map(institutionRow)), phone, agentPanel());
+  const anyJob = r.items.some((it) => it.accounts?.some((a) => a.job));
+  fill(
+    root,
+    anyJob
+      ? null
+      : h(
+          "p",
+          { class: "muted small accounts-tip" },
+          "Say what each account is for, and your agent keeps money in the right place.",
+        ),
+    h(
+      "div",
+      { class: "inst-list" },
+      sorted.map((it) => institutionBlock(it, r.demo)),
+    ),
+    phone,
+  );
 }
 
 /** A command to copy, shown in full so the owner sees what it does before running it. */
@@ -3595,7 +3767,7 @@ function agentPanel() {
           "li",
           { class: "is-yes" },
           icon("tick"),
-          "Reads your accounts, findings, plan and actions",
+          "Reads your accounts, findings, instructions and actions",
         ),
         h(
           "li",
@@ -4363,14 +4535,18 @@ function amountsSwitch(on) {
 function renderInvestments() {
   const root = $("#investments-body");
   const r = data.allocation;
-  // Investment advice is only on for users managing their own money.
-  $("#nav-investments").hidden = !r || !!r.error || r.state === "off";
+  // Investment advice is only on for users managing their own money; the money style, which also
+  // sets the cash buffer and card rules, shows either way.
+  const off = !r || !!r.error || r.state === "off";
+  $("#nav-investments").hidden = off && !ok("styles");
+  const style = data.styles ? stylePanel() : null;
   if (!r) return fill(root, skeleton(2));
-  if (r.error) return fill(root, failed("Investments", r));
-  if (r.state === "off") return fill(root, empty("info", "Investments are off for this account"));
+  if (r.error) return fill(root, failed("Investments", r), style);
+  if (r.state === "off")
+    return fill(root, style ?? empty("info", "Investments are off for this account"));
   if (r.state !== "ready") {
     const [title, text] = ALLOCATION_EMPTY[r.state] || ["Nothing to show", null];
-    return fill(root, empty("up", title, text));
+    return fill(root, empty("up", title, text), style);
   }
   const labels = Object.fromEntries(r.buckets.map((b) => [b.key, b.label]));
   const nm = r.new_money;
@@ -4409,15 +4585,7 @@ function renderInvestments() {
     h(
       "section",
       { class: "section" },
-      sectionHead(
-        "Your mix",
-        h(
-          "span",
-          { class: "mix-tools" },
-          amountsSwitch(!!amounts),
-          h("a", { class: "inline-link", href: "#plan" }, "Targets come from your Plan"),
-        ),
-      ),
+      sectionHead("Your mix", h("span", { class: "mix-tools" }, amountsSwitch(!!amounts))),
       h(
         "div",
         { class: "panel alloc-list" },
@@ -4439,6 +4607,7 @@ function renderInvestments() {
           `${share(r.unclassified.percent)} of your holdings${amounts ? ` (${usd0(amounts.unclassified)})` : ""} fit no bucket and are left out.`,
         )
       : null,
+    style,
     researchSection(),
     fineprint({
       notes: [
@@ -4671,7 +4840,7 @@ function planPreview(preview) {
   // instead of drawing it again; one that disagrees keeps its bar and says that too.
   const same = preview.mix ? mixMatchesRules(preview.mix) : null;
   if (same) {
-    return h("span", { class: "plan-acc-same" }, icon("check"), "Same as your rules above");
+    return h("span", { class: "plan-acc-same" }, icon("check"), "Same as your money style");
   }
   if (preview.mix) {
     const classes = mixClasses(preview.mix);
@@ -5032,7 +5201,7 @@ function stylePanel() {
           "aria-expanded": String(open),
           onclick: () => {
             stylesOpen = !stylesOpen;
-            renderPlan();
+            renderInvestments();
           },
         },
         open ? "Close styles" : "Change style",
@@ -5041,8 +5210,8 @@ function stylePanel() {
     : null;
   return h(
     "section",
-    { class: "styles" },
-    sectionHead("Money style", "What Tidysum and your agent follow"),
+    { class: "styles section" },
+    sectionHead("Money style", "Sets your target mix, cash buffer and card rules"),
     r.mine ? styleNow(now, r.mine, toggle) : null,
     open
       ? h(
@@ -5060,24 +5229,96 @@ function stylePanel() {
   );
 }
 
-function renderPlan() {
-  const root = $("#plan-body");
-  const r = data.plan;
-  const styles = stylePanel();
-  $("#nav-plan").hidden = !ok("plan") && !ok("styles");
-  if (!r) return fill(root, styles, skeleton(3));
-  if (r.error) return fill(root, styles, failed("Plan", r));
-  if (r.state !== "ready") {
-    return fill(
-      root,
-      styles,
-      empty(
-        "info",
-        "No written plan yet",
-        "Write one in Markdown and run tidysum plan set <file>.",
+// Agent ---------------------------------------------------------------------------------------
+// The owner's instructions for their agent, like an AGENTS.md: free text every agent reads first
+// (get_instructions), then how to connect one. Shown laid out; Edit turns it into plain Markdown.
+
+const INSTRUCTIONS_MAX = 100_000;
+const INSTRUCTIONS_PLACEHOLDER = `## What my money is for
+Money works in the background. Tell me only what needs a decision.
+
+## Rules
+1. New money does the rebalancing. Don't sell to rebalance.
+2. Broad, low-cost index funds only.
+
+## How to work with me
+1. Do the legwork and bring me only the final click.`;
+
+/** The text being written, kept across re-renders; null when not editing. */
+let instructionsDraft = null;
+
+function instructionsEditor(r) {
+  const area = h("textarea", {
+    class: "input instructions-input",
+    id: "instructions-editor",
+    rows: "18",
+    spellcheck: "true",
+    placeholder: INSTRUCTIONS_PLACEHOLDER,
+    "aria-label": "Instructions for your agent",
+  });
+  area.value = instructionsDraft ?? "";
+  const counter = h("span", { class: "instructions-count" });
+  const save = h("button", { class: "btn btn-primary", type: "submit" }, "Save");
+  const sync = () => {
+    instructionsDraft = area.value;
+    const n = area.value.length;
+    counter.textContent = `${n.toLocaleString()} / ${INSTRUCTIONS_MAX.toLocaleString()}`;
+    counter.classList.toggle("warn", n > INSTRUCTIONS_MAX);
+    save.disabled = n > INSTRUCTIONS_MAX || area.value === (r.markdown ?? "");
+  };
+  area.addEventListener("input", sync);
+  sync();
+  const cancel = () => {
+    instructionsDraft = null;
+    renderAgent();
+  };
+  area.addEventListener("keydown", (ev) => {
+    if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
+      ev.preventDefault();
+      if (!save.disabled) save.click();
+    }
+  });
+  requestAnimationFrame(() => area.focus());
+  return h(
+    "form",
+    {
+      class: "panel instructions-edit",
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        act(
+          save,
+          async () => {
+            await api("/api/instructions", { markdown: area.value });
+            instructionsDraft = null;
+          },
+          area.value.trim() ? "Saved. Your agent reads these next time." : "Instructions cleared.",
+          ["instructions"],
+        );
+      },
+    },
+    area,
+    h(
+      "div",
+      { class: "instructions-foot" },
+      h("span", { class: "muted small" }, "Markdown works: ## headings, lists, tables. ", counter),
+      h(
+        "span",
+        { class: "instructions-buttons" },
+        h("button", { class: "btn btn-quiet", type: "button", onclick: cancel }, "Cancel"),
+        save,
       ),
-    );
-  }
+    ),
+  );
+}
+
+function instructionsView(r, canEdit) {
+  const edit = () => {
+    instructionsDraft = r.markdown;
+    renderAgent();
+  };
+  const editBtn = canEdit
+    ? h("button", { type: "button", class: "btn btn-sm", onclick: edit }, icon("pencil"), "Edit")
+    : null;
   const toggleAll = h("button", { type: "button", class: "btn btn-sm btn-quiet plan-toggle-all" });
   const syncToggle = () => {
     const all = folds.length && folds.every((d) => d.open);
@@ -5092,19 +5333,81 @@ function renderPlan() {
   const when = r.reviewed
     ? `Reviewed ${day(r.reviewed)}`
     : `Updated ${day(r.updated_at.slice(0, 10))}`;
-  fill(
-    root,
-    styles,
+  return [
     h(
       "div",
       { class: "section-head plan-top" },
-      h("h2", null, "Your written plan"),
+      h("h2", null, "Instructions"),
       h("span", { class: "hint" }, when),
-      folds.length > 1 ? toggleAll : null,
+      h("span", { class: "plan-top-tools" }, folds.length > 1 ? toggleAll : null, editBtn),
     ),
     r.intro.length ? h("div", { class: "plan-intro" }, r.intro.map(planPart)) : null,
     folds.length ? h("div", { class: "panel plan-accs" }, folds) : null,
-  );
+  ];
+}
+
+function instructionsPanel() {
+  const r = data.instructions;
+  if (!r) return skeleton(3);
+  if (r.error) return failed("Instructions", r);
+  const canEdit = ok("items")?.demo !== "online";
+  if (instructionsDraft !== null) {
+    return [
+      sectionHead("Instructions", "Like an AGENTS.md: every agent you connect reads these first"),
+      instructionsEditor(r),
+      h(
+        "p",
+        { class: "muted small instructions-where" },
+        "Your target mix and cash buffer come from your money style on ",
+        h("a", { class: "inline-link", href: "#investments" }, "Investments"),
+        ", and what each account is for sits next to it on ",
+        h("a", { class: "inline-link", href: "#accounts" }, "Accounts"),
+        ".",
+      ),
+    ];
+  }
+  if (r.state !== "ready") {
+    return [
+      sectionHead("Instructions"),
+      h(
+        "div",
+        { class: "panel instructions-empty" },
+        h(
+          "div",
+          null,
+          h("h3", null, "Tell your agent how you want your money run"),
+          h(
+            "p",
+            { class: "muted" },
+            "What it's for, your goals, rules you keep and how you like to work. Like an AGENTS.md: every agent you connect reads it before it suggests or does anything.",
+          ),
+        ),
+        canEdit
+          ? h(
+              "button",
+              {
+                type: "button",
+                class: "btn btn-primary",
+                onclick: () => {
+                  instructionsDraft = "";
+                  renderAgent();
+                },
+              },
+              icon("pencil"),
+              "Write instructions",
+            )
+          : null,
+      ),
+    ];
+  }
+  return instructionsView(r, canEdit);
+}
+
+function renderAgent() {
+  const root = $("#agent-body");
+  // Writing: don't rebuild the editor under the cursor.
+  if (instructionsDraft !== null && root.querySelector("#instructions-editor")) return;
+  fill(root, h("section", { class: "instructions" }, instructionsPanel()), agentPanel());
 }
 
 // Cards -------------------------------------------------------------------------------------
@@ -5356,6 +5659,31 @@ function renderCards() {
 
 // Shell -------------------------------------------------------------------------------------
 
+/** "7h ago": short enough for the top bar's corner. */
+function agoShort(s) {
+  const secs = (Date.now() - new Date(s).getTime()) / 1000;
+  if (secs < 60) return "just now";
+  for (const [unit, size] of [
+    ["d", 86400],
+    ["h", 3600],
+    ["m", 60],
+  ]) {
+    if (secs >= size) return `${Math.round(secs / size)}${unit} ago`;
+  }
+  return "just now";
+}
+
+/**
+ * "Synced 7 hours ago", or what needs fixing: for the Accounts page, and shorter ("Synced 7h
+ * ago") for the top bar's corner.
+ */
+function syncLine(items, broken, lastSync, short = false) {
+  if (broken.length === 1) return `${institutionName(broken[0].institutionName)} needs you`;
+  if (broken.length) return `${broken.length} connections need you`;
+  if (!lastSync) return items.length ? "Not synced yet" : "";
+  return `Synced ${short ? agoShort(lastSync) : ago(lastSync)}`;
+}
+
 function renderBadges() {
   const r = ok("items");
   const items = r?.items || [];
@@ -5365,20 +5693,17 @@ function renderBadges() {
     .filter(Boolean)
     .sort()
     .pop();
-  // Connections live behind this chip: how fresh the data is, or what needs fixing.
+  // How fresh the data is, said quietly in the corner; the Accounts tab is the way in, and its
+  // dot says when a connection needs the owner.
   const sync = $("#sync");
   sync.classList.toggle("is-warn", broken.length > 0);
   sync.classList.toggle("is-ok", !broken.length && !!lastSync);
-  $("#sync-text").textContent = broken.length
-    ? broken.length === 1
-      ? `${institutionName(broken[0].institutionName)} needs you`
-      : `${broken.length} connections need you`
-    : lastSync
-      ? `Synced ${ago(lastSync)}`
-      : r && !items.length
-        ? "Link accounts"
-        : "Connections";
-  sync.title = "Connections";
+  sync.hidden = !items.length;
+  $("#sync-text").textContent = syncLine(items, broken, lastSync, true);
+  sync.title = lastSync ? `Last synced ${new Date(lastSync).toLocaleString()}` : "";
+  const dot = $("#dot-accounts");
+  dot.hidden = !broken.length;
+  dot.title = broken.length ? syncLine(items, broken, lastSync) : "";
   const actions = ok("actions");
   // Everything in Your turn: what's stuck until the owner acts, and the actions to approve.
   const waiting =
@@ -5421,11 +5746,11 @@ function render() {
   renderDemoBar();
   renderDisclosure();
   renderActions();
-  renderConnections();
+  renderAccounts();
   renderCash();
   renderCards();
   renderInvestments();
-  renderPlan();
+  renderAgent();
   renderBadges();
 }
 
@@ -5439,7 +5764,7 @@ function enter() {
 
 let currentView = null;
 function route() {
-  const hash = location.hash.slice(1);
+  const hash = VIEW_ALIASES[location.hash.slice(1)] ?? location.hash.slice(1);
   // In-page anchors (like #in-progress) stay on Actions, the home page; so do old #overview links.
   const view = VIEWS.includes(hash) ? hash : "actions";
   if (view === currentView) return;

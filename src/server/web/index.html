@@ -29,13 +29,17 @@
           <a href="#investments" data-nav="investments" id="nav-investments" hidden
             ><span data-icon="up"></span><span class="tab-label">Investments</span></a
           >
-          <a href="#plan" data-nav="plan" id="nav-plan" hidden
-            ><span data-icon="book"></span><span class="tab-label">Plan</span></a
+          <a href="#accounts" data-nav="accounts"
+            ><span data-icon="bank"></span><span class="tab-label">Accounts</span
+            ><span class="tab-dot" id="dot-accounts" hidden></span
+          ></a>
+          <a href="#agent" data-nav="agent"
+            ><span data-icon="sparkle"></span><span class="tab-label">Agent</span></a
           >
         </nav>
-        <a class="sync" href="#connections" data-nav="connections" id="sync">
-          <span class="sync-dot"></span><span class="sync-text" id="sync-text">Connections</span>
-        </a>
+        <span class="sync" id="sync" role="status">
+          <span class="sync-dot"></span><span class="sync-text" id="sync-text"></span>
+        </span>
         <button class="theme-btn" type="button" id="theme" aria-label="Switch to dark"></button>
       </div>
     </header>
@@ -46,10 +50,6 @@
         <div id="actions-body"></div>
       </section>
 
-      <section class="view" data-view="plan" data-title="Plan" hidden>
-        <header class="page-head"><h1>Plan</h1></header>
-        <div id="plan-body"></div>
-      </section>
 
       <section class="view" data-view="cash" data-title="Cash" hidden>
         <header class="page-head"><h1>Cash</h1></header>
@@ -66,14 +66,22 @@
         <div id="investments-body"></div>
       </section>
 
-      <section class="view" data-view="connections" data-title="Connections" hidden>
+      <section class="view" data-view="accounts" data-title="Accounts" hidden>
         <header class="page-head page-head-row">
-          <h1>Connections</h1>
+          <div>
+            <h1>Accounts</h1>
+            <p class="page-sub" id="accounts-sub" hidden></p>
+          </div>
           <button class="btn btn-primary" type="button" id="link-new" hidden>
             <span data-icon="plus"></span>Link institutions
           </button>
         </header>
-        <div id="connections-body"></div>
+        <div id="accounts-body"></div>
+      </section>
+
+      <section class="view" data-view="agent" data-title="Agent" hidden>
+        <header class="page-head"><h1>Agent</h1></header>
+        <div id="agent-body"></div>
       </section>
     </main>
 

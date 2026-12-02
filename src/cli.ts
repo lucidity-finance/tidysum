@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { and, desc, eq, inArray } from "drizzle-orm";
+import { setAccountJob } from "./accounts.js";
 import { decideAction, draftActions, listActions } from "./actions/actions.js";
 import {
   AgentRuns,
@@ -74,6 +75,11 @@ import {
 } from "./facts/read.js";
 import { refreshFacts } from "./facts/refresh.js";
 import { importCsv } from "./ingest/csv.js";
+import {
+  clearInstructions,
+  hasInstructions,
+  setInstructionsFile,
+} from "./instructions/instructions.js";
 import { refreshVix } from "./market/calm.js";
 import { type AgentDb, connectAgent, connectProposer } from "./mcp/agentDb.js";
 import { createTidysumMcpServer, type PolicyTools, type ProductTools } from "./mcp/server.js";
@@ -86,7 +92,6 @@ import {
 import { PlaidApiGateway } from "./plaid/plaidApiGateway.js";
 import { unconfiguredPlaid } from "./plaid/unconfigured.js";
 import { PlaidWebhookVerifier } from "./plaid/webhookVerifier.js";
-import { setPlanFile } from "./plan/plan.js";
 import { evaluatePolicy } from "./policy/engine.js";
 import { loadPolicyFile, parsePolicy } from "./policy/policy.js";
 import { listProposals } from "./policy/proposals.js";
@@ -177,11 +182,15 @@ const USAGE = `tidysum <command>
                                    fill your policy from a money style: its cash buffer, card,
                                    debt and target-mix rules replace yours; accounts, limits and
                                    the research sleeve stay. Tweak it afterwards with policy set
-  plan set [file] [--if-configured]
-                                   store your written plan (Markdown: goals, target mix, rules)
-                                   so the admin page shows it and agents follow it; file defaults
-                                   to TIDYSUM_PLAN_FILE (--if-configured: do nothing when neither)
-  plan show                        print the stored plan
+  instructions set [file] [--if-configured] [--if-missing]
+                                   store your instructions for your agent (Markdown, like an
+                                   AGENTS.md: goals, where each dollar goes, rules), the same text
+                                   the Agent page edits; file defaults to TIDYSUM_PLAN_FILE
+                                   (--if-configured: do nothing when neither; --if-missing: only
+                                   when none are stored yet, so edits on the page are kept)
+  instructions show | clear        print or remove the stored instructions ("plan" works too)
+  account job <account_id> [text]  say what an account is for ("Emergency reserve"); agents read
+                                   it in list_accounts; no text clears it
   workplace set <account_id> <file>
                                    record what a workplace retirement plan's site shows
                                    (contribution elections, the match, fund lineup and fees);
@@ -1201,34 +1210,60 @@ async function runImportCsv(h: DbHandle, args: string[]) {
   console.log(`imported ${r.inserted} new transactions (${r.skipped} already present)`);
 }
 
-async function runPlan(h: DbHandle, args: string[]) {
+async function runInstructions(h: DbHandle, args: string[]) {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { "if-configured": { type: "boolean", default: false } },
+    options: {
+      "if-configured": { type: "boolean", default: false },
+      "if-missing": { type: "boolean", default: false },
+    },
   });
   const [sub, given] = positionals;
+  const userId = await resolveUserId(h.db);
   if (sub === "set") {
     const file = given ?? planPath();
     if (!file) {
       if (values["if-configured"]) return;
-      throw new Error("usage: tidysum plan set <file> (or set TIDYSUM_PLAN_FILE)");
+      throw new Error("usage: tidysum instructions set <file> (or set TIDYSUM_PLAN_FILE)");
     }
-    await setPlanFile(h.db, await resolveUserId(h.db), file);
-    console.log(`plan saved from ${file}`);
+    // A deploy loads the file only the first time: after that the Agent page is where they change.
+    if (values["if-missing"] && (await hasInstructions(h.db, userId))) return;
+    await setInstructionsFile(h.db, userId, file);
+    console.log(`instructions saved from ${file}`);
     return;
   }
   if (sub === "show") {
     const [row] = await h.db
       .select({ markdown: financialPlan.markdown })
       .from(financialPlan)
-      .where(eq(financialPlan.userId, await resolveUserId(h.db)));
-    console.log(row ? row.markdown : "no plan set; run `tidysum plan set <file>`");
+      .where(eq(financialPlan.userId, userId));
+    console.log(row ? row.markdown : "no instructions yet; write them on the Agent page");
+    return;
+  }
+  if (sub === "clear") {
+    await clearInstructions(h.db, userId);
+    console.log("instructions cleared");
     return;
   }
   throw new Error(
-    `usage: tidysum plan set [file] [--if-configured] | tidysum plan show\n\n${USAGE}`,
+    `usage: tidysum instructions set [file] [--if-configured] [--if-missing] | show | clear\n\n${USAGE}`,
   );
+}
+
+async function runAccountJob(h: DbHandle, args: string[]) {
+  const [sub, id, ...words] = args;
+  if (sub !== "job" || !id) {
+    throw new Error(`usage: tidysum account job <account_id> [text]\n\n${USAGE}`);
+  }
+  const job = words.join(" ").trim() || null;
+  const known =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) &&
+    (await setAccountJob(h.db, await resolveUserId(h.db), id, job));
+  if (!known) {
+    throw new Error(`no account ${id}; the MCP tool list_accounts shows the ids`);
+  }
+  console.log(job ? `job saved: ${job}` : "job cleared");
 }
 
 async function runWorkplace(h: DbHandle, args: string[]) {
@@ -1602,8 +1637,12 @@ async function main(argv: string[]) {
       case "policy":
         await runPolicy(h, argv.slice(1));
         break;
+      case "instructions":
       case "plan":
-        await runPlan(h, argv.slice(1));
+        await runInstructions(h, argv.slice(1));
+        break;
+      case "account":
+        await runAccountJob(h, argv.slice(1));
         break;
       case "workplace":
         await runWorkplace(h, argv.slice(1));

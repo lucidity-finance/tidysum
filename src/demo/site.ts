@@ -12,7 +12,7 @@ export const SNAPSHOT_ENDPOINTS = [
   "cards",
   "allocation",
   "research",
-  "plan",
+  "instructions",
   "styles",
   "activity",
 ] as const;

@@ -12,7 +12,8 @@ next sync. You need the Tidysum MCP server connected, and browser or computer-us
 
 ## Workflow
 
-1. Call `todays_work`: the approved actions ready for you now, in the owner's own order (they
+1. Call `get_instructions` once: the owner's own instructions for you (goals, rules, how they
+   like to work). Follow them in everything below. Then call `todays_work`: the approved actions ready for you now, in the owner's own order (they
    drag actions into it on the Actions page). `list_actions` shows everything; approved ones
    under `scheduled` wait for their day and can't be started yet. If there are none, say so and
    stop: only the owner can approve, on the Actions page. Take the first one listed unless the

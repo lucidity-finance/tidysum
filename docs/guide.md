@@ -10,7 +10,7 @@ The full reference: every command, detector and rule, and how Tidysum runs. Star
 (Tidysum's own Postgres, below), stopped again when the demo ends: it resets that database, makes up a household
 (`src/demo/household.ts`: two years of checking, savings, two cards, a brokerage and a 401(k),
 ending today), links and syncs it through `DemoPlaid` instead of Plaid, records a 401(k) plan, an
-IRA year, a policy and `docs/plan.example.md`, runs every detector, drafts the actions and serves
+IRA year, a policy and `docs/instructions.example.md`, runs every detector, drafts the actions and serves
 the page on http://127.0.0.1:8090 with a "Demo" bar. It prints an MCP address and a one-run token
 for your agent.
 
@@ -55,7 +55,7 @@ See [decision 0011](decisions/0011-countries.md) for what each country still nee
 ## SimpleFIN Bridge
 
 A second way to connect US accounts, with no keys to set up ([decision 0013](decisions/0013-simplefin.md),
-`src/simplefin/`). The person pastes a SimpleFIN setup token on the Connections page or runs
+`src/simplefin/`). The person pastes a SimpleFIN setup token on the Accounts page or runs
 `tidysum simplefin -`; Tidysum claims an access URL (stored encrypted in `item_secret`), makes one
 item per bank (`item.source = 'simplefin'`), and syncs through the same gateway as Plaid. Requests
 are shared between the banks of one access URL and capped at 20 a day. Account kinds and categories
@@ -282,16 +282,19 @@ if the money leaves Robinhood within 5 years. A membership the owner already pay
 (`memberships` in the IRA year, like `["Robinhood Gold"]`) isn't counted against the match, and
 the action doesn't ask to turn it on.
 
-## Your plan
+## Instructions for your agent
 
-The policy is the numbers; the plan is the why. Write your plan for your money in Markdown (what
-it is for, goals, target mix, where each dollar goes, the rules you keep) and load it with
-`pnpm tidysum plan set <file>`. [plan.example.md](plan.example.md) is a starting point: copy it to
-`plan.md` in the repo root, which git ignores, and make it yours. Set `TIDYSUM_PLAN_FILE=plan.md` in
-`.env` and `deploy/macos-setup.sh` reloads it on every deploy, so the file stays the source of
-truth. The admin page shows it under
-Plan, and agents read it with `get_plan` and keep their advice inside it.
-`pnpm tidysum plan show` prints the stored plan.
+The policy is the numbers; instructions are the why, in your words, like an AGENTS.md for your
+money: what it is for, goals, where each dollar goes, the rules you keep and how you like to work.
+Write and edit them on the Agent page (Markdown). Agents read them with `get_instructions` before
+they suggest or do anything, and follow them. [instructions.example.md](instructions.example.md)
+shows the shape. The target mix and cash buffer come from your money style (Investments page), and
+what each account is for is its job on the Accounts page (`list_accounts` returns it, and
+`tidysum account job <account_id> <text>` sets it), so neither needs repeating there.
+
+From the command line: `pnpm tidysum instructions set <file>`, `show` and `clear` (`plan` is the
+old name and still works). With `TIDYSUM_PLAN_FILE` in `.env`, `deploy/macos-setup.sh` loads that
+file only while nothing is stored yet, so edits on the page are never overwritten by a deploy.
 
 ## Research sleeve (investment-miner)
 
@@ -361,7 +364,7 @@ pnpm tidysum proposals    # what agents have proposed
 A money style fills the policy from a well-known way of running money (decision 0009): its cash
 buffer, card and debt rules and target mix replace yours where it has a view, and your accounts,
 limits, research sleeve and asset location stay. The policy records which style it came from
-(`style`), and the Plan page and `get_policy` say what you changed since.
+(`style`), and the Investments page and `get_policy` say what you changed since.
 
 ```sh
 pnpm tidysum policy styles [--age 35]                 # every style and what it would change

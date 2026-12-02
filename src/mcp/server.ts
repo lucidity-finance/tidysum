@@ -10,9 +10,9 @@ import {
 } from "../actions/agentRun.js";
 import { agentWork, parseSchedule, scheduleActionAsAgent } from "../actions/schedule.js";
 import { registerFactTools } from "../facts/mcpTools.js";
+import { readInstructions } from "../instructions/instructions.js";
 import { loadCatalogs, misallocationReport } from "../misallocation/detect.js";
 import { listMisallocations } from "../misallocation/ledger.js";
-import { readPlan } from "../plan/plan.js";
 import { evaluatePolicy } from "../policy/engine.js";
 import type { LoadedPolicy } from "../policy/policy.js";
 import { createProposal, listProposals } from "../policy/proposals.js";
@@ -65,10 +65,12 @@ published terms, and nothing it returns is financial, tax or legal advice. Every
 owner's: present findings as information, say when a figure is an estimate, and never promise a
 result.
 
-The owner may have written a plan for their money (get_plan): goals, target mix and rules. Read it
-before advising and keep advice inside it. Their policy may also start from a money style
-(get_policy's style, list_styles): keep advice in that style's spirit too, including the rules
-it leaves to them (left_to_you), and never present a style as endorsed by the people it is
+The owner may have written instructions for you (get_instructions), like an AGENTS.md for their
+money: what it is for, goals, where each dollar goes, the rules they keep and how they like to
+work. Read them before advising and follow them; say so when something conflicts with them.
+list_accounts gives each account's job in their words. Their policy may also start from a money
+style (get_policy's style, list_styles): keep advice in that style's spirit too, including the
+rules it leaves to them (left_to_you), and never present a style as endorsed by the people it is
 named after.
 
 Tidysum's job is to find money in the wrong place, say what that costs per year, and propose the
@@ -239,7 +241,8 @@ export function createTidysumMcpServer(
     {
       title: "List accounts",
       description:
-        "Every account with its institution, type, sync status and latest balance. " +
+        "Every account with its institution, type, sync status, latest balance and job (what " +
+        "the owner uses it for, in their words; null when they haven't said). " +
         "item_status other than 'active' means the data may be stale. " +
         UNTRUSTED,
       annotations: readOnly,
@@ -378,17 +381,17 @@ export function createTidysumMcpServer(
   );
 
   server.registerTool(
-    "get_plan",
+    "get_instructions",
     {
-      title: "Get plan",
+      title: "Get the owner's instructions",
       description:
-        "The owner's own written plan for their money, as Markdown: what it is for, goals, " +
-        "target mix, the order each dollar goes in, and the rules they keep. state 'none' means " +
-        "they haven't written one. Keep advice inside it, and say so when something conflicts " +
-        "with it.",
+        "The owner's instructions for you, as Markdown, like an AGENTS.md for their money: what " +
+        "it is for, goals, the order each dollar goes in, the rules they keep and how they like " +
+        "to work. state 'none' means they haven't written any. Read them before you advise or " +
+        "act, follow them, and say so when something conflicts with them.",
       annotations: readOnly,
     },
-    async () => json(await readPlan(db)),
+    async () => json(await readInstructions(db)),
   );
 
   if (policy) registerPolicyTools(server, db, policy, products, options.proposals ?? true);

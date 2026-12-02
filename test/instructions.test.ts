@@ -2,9 +2,17 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, inject, it } from "vitest";
 import { connect } from "../src/db/client.js";
 import { financialPlan } from "../src/db/schema.js";
+import {
+  clearInstructions,
+  hasInstructions,
+  instructionsForPage,
+  parseInline,
+  parseMarkdown,
+  readInstructions,
+  setInstructions,
+} from "../src/instructions/instructions.js";
+import { firstSentence, instructionsLayout, planItem } from "../src/instructions/layout.js";
 import { connectAgent } from "../src/mcp/agentDb.js";
-import { firstSentence, planItem, planLayout } from "../src/plan/layout.js";
-import { parseInline, parseMarkdown, planForPage, readPlan, setPlan } from "../src/plan/plan.js";
 import { ownerUserId } from "./users.js";
 
 describe("parseMarkdown", () => {
@@ -83,7 +91,7 @@ const owner = connect(inject("databaseUrl"));
 const userId = await ownerUserId(owner.db);
 const agentDb = connectAgent(inject("databaseUrl"), userId);
 
-describe("planLayout", () => {
+describe("instructionsLayout", () => {
   const t = (spans: { text: string }[]) => spans.map((s) => s.text).join("");
   const long = (s: string) =>
     `${s} ${"Then a good deal more detail that the page keeps one click away.".repeat(2)}`;
@@ -141,7 +149,7 @@ describe("planLayout", () => {
       "1. Index funds only.",
       "2. No margin.",
     ].join("\n");
-    const layout = planLayout(parseMarkdown(md));
+    const layout = instructionsLayout(parseMarkdown(md));
     expect(layout.reviewed).toBe("2026-01-15");
     expect(layout.intro).toEqual([
       { type: "note", head: [{ text: "Change it once a year." }], more: [] },
@@ -171,11 +179,13 @@ describe("planLayout", () => {
 
   it("keeps a table of percentages that don't add up to a whole as a table", () => {
     const md = "| Fund | Fee | Yield |\n| - | - | - |\n| A | 1% | 2% |\n| B | 2% | 3% |";
-    expect(planLayout(parseMarkdown(md.replaceAll("| - ", "| --- "))).intro[0]?.type).toBe("table");
+    expect(instructionsLayout(parseMarkdown(md.replaceAll("| - ", "| --- "))).intro[0]?.type).toBe(
+      "table",
+    );
   });
 });
 
-describe("plan storage", () => {
+describe("instructions storage", () => {
   afterEach(async () => {
     await owner.db.delete(financialPlan).where(eq(financialPlan.userId, userId));
   });
@@ -185,17 +195,18 @@ describe("plan storage", () => {
   });
 
   it("is 'none' until the owner sets one", async () => {
-    expect(await readPlan(agentDb)).toEqual({ state: "none" });
-    expect(planForPage(await readPlan(agentDb))).toEqual({ state: "none" });
+    expect(await readInstructions(agentDb)).toEqual({ state: "none" });
+    expect(instructionsForPage(await readInstructions(agentDb))).toEqual({ state: "none" });
   });
 
   it("stores one plan per user, replaced whole, readable but not writable by agents", async () => {
-    await setPlan(owner.db, userId, "# Plan\r\n\r\nFirst.\r\n");
-    await setPlan(owner.db, userId, "# Plan\n\nSecond.\n");
-    const r = await readPlan(agentDb);
+    await setInstructions(owner.db, userId, "# Plan\r\n\r\nFirst.\r\n");
+    await setInstructions(owner.db, userId, "# Plan\n\nSecond.\n");
+    const r = await readInstructions(agentDb);
     expect(r).toMatchObject({ state: "ready", markdown: "# Plan\n\nSecond." });
-    expect(planForPage(r)).toMatchObject({
+    expect(instructionsForPage(r)).toMatchObject({
       state: "ready",
+      markdown: "# Plan\n\nSecond.",
       reviewed: null,
       intro: [{ type: "note", head: [{ text: "Second." }], more: [] }],
       sections: [],
@@ -205,7 +216,12 @@ describe("plan storage", () => {
     );
   });
 
-  it("refuses an empty plan", async () => {
-    await expect(setPlan(owner.db, userId, "  \n ")).rejects.toThrow(/empty/);
+  it("refuses empty instructions; clearing removes them", async () => {
+    await expect(setInstructions(owner.db, userId, "  \n ")).rejects.toThrow(/empty/);
+    await setInstructions(owner.db, userId, "Keep $5,000 in checking.");
+    expect(await hasInstructions(owner.db, userId)).toBe(true);
+    await clearInstructions(owner.db, userId);
+    expect(await hasInstructions(owner.db, userId)).toBe(false);
+    expect(await readInstructions(agentDb)).toEqual({ state: "none" });
   });
 });

@@ -85,7 +85,7 @@ if command -v pnpm >/dev/null; then pnpm install --frozen-lockfile >/dev/null; e
 docker compose up -d --wait postgres >/dev/null
 "$NODE" --env-file-if-exists=.env --import tsx src/cli.ts migrate
 "$NODE" --env-file-if-exists=.env --import tsx src/cli.ts policy set policy.json --if-missing
-"$NODE" --env-file-if-exists=.env --import tsx src/cli.ts plan set --if-configured
+"$NODE" --env-file-if-exists=.env --import tsx src/cli.ts instructions set --if-configured --if-missing
 
 mkdir -p "$LOGS" "$(dirname "$PLIST")"
 cat > "$PLIST" <<PLIST

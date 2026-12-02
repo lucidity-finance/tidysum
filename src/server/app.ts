@@ -7,6 +7,7 @@ import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
+import { accountsByItem, MAX_JOB_LENGTH, setAccountJob } from "../accounts.js";
 import {
   actionLog,
   decideAction,
@@ -25,6 +26,13 @@ import { CHECKED_ON as DEMO_CHECKED_ON } from "../demo/realWorld.js";
 import type { BankLinks } from "../enableBanking/link.js";
 import { removeItem } from "../exits.js";
 import { readTreasuryBenchmark } from "../facts/read.js";
+import {
+  clearInstructions,
+  instructionsForPage,
+  MAX_INSTRUCTIONS_LENGTH,
+  readInstructions,
+  setInstructions,
+} from "../instructions/instructions.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { createTidysumMcpServer, type PolicyTools, type ProductTools } from "../mcp/server.js";
 import { loadCatalogs, misallocationReport } from "../misallocation/detect.js";
@@ -36,7 +44,6 @@ import {
 import { PlaidApiError, type PlaidGateway } from "../plaid/gateway.js";
 import { handlePlaidWebhook } from "../plaid/webhooks.js";
 import { type PlaidWebhookVerifier, WebhookVerificationError } from "../plaid/webhookVerifier.js";
-import { planForPage, readPlan } from "../plan/plan.js";
 import { STYLE_IDS } from "../policy/policy.js";
 import { approveProposal, listProposals } from "../policy/proposals.js";
 import { readOwnerPolicy, setStyle } from "../policy/store.js";
@@ -160,6 +167,9 @@ const CardAssignmentBody = z
   })
   .strict();
 const PhoneBody = z.object({ phone: z.string().max(40).nullable() }).strict();
+const JobBody = z.object({ job: z.string().max(MAX_JOB_LENGTH).nullable() }).strict();
+// Blank clears them.
+const InstructionsBody = z.object({ markdown: z.string().max(MAX_INSTRUCTIONS_LENGTH) }).strict();
 const ExchangeBody = z.object({ publicToken: z.string().min(1).max(200) }).strict();
 function secretMatches(given: string, expected: string): boolean {
   const a = Buffer.from(given);
@@ -262,7 +272,13 @@ export function createApp(deps: AppDeps) {
     }
     await next();
   });
-  app.use("/api/*", csrf(), bodyLimit({ maxSize: 16 * 1024 }));
+  // Instructions are the one long thing the page sends (up to 100,000 characters, in UTF-8).
+  const shortBody = bodyLimit({ maxSize: 16 * 1024 });
+  const longBody = bodyLimit({ maxSize: 512 * 1024 });
+  app.use("/api/*", csrf());
+  app.use("/api/*", (c, next) =>
+    (c.req.path === "/api/instructions" ? longBody : shortBody)(c, next),
+  );
 
   if (deps.demo) {
     const refuse = (c: Context) =>
@@ -308,11 +324,12 @@ export function createApp(deps: AppDeps) {
       .from(item)
       .where(eq(item.userId, deps.userId))
       .orderBy(item.createdAt);
+    const accounts = await accountsByItem(deps.db, deps.userId);
     // Only the last digits go back to the page: enough to recognise the number.
     const phone = await readPhone(deps.db, deps.userId);
     const region = await readRegion(deps.db, deps.userId);
     return c.json({
-      items: rows,
+      items: rows.map((r) => ({ ...r, accounts: accounts.get(r.id) ?? [] })),
       country: region.country,
       currency: region.currency,
       bankLinks: deps.bankLinks !== undefined,
@@ -530,8 +547,37 @@ export function createApp(deps: AppDeps) {
     c.json({ mcp: deps.mcp !== undefined, events: await listActivity(deps.agentDb) }),
   );
 
-  // The owner's plan laid out as plain text runs, so the page never renders HTML from it.
-  app.get("/api/plan", async (c) => c.json(planForPage(await readPlan(deps.agentDb))));
+  // The owner's instructions for their agent, laid out as plain text runs, so the page never
+  // renders HTML from them; the Markdown comes too, for the editor.
+  app.get("/api/instructions", async (c) =>
+    c.json(instructionsForPage(await readInstructions(deps.agentDb))),
+  );
+
+  app.post("/api/instructions", async (c) => {
+    const body = InstructionsBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) {
+      return c.json(
+        {
+          error: `Instructions are at most ${MAX_INSTRUCTIONS_LENGTH.toLocaleString("en-US")} characters.`,
+        },
+        400,
+      );
+    }
+    if (body.data.markdown.trim()) await setInstructions(deps.db, deps.userId, body.data.markdown);
+    else await clearInstructions(deps.db, deps.userId);
+    return c.json({ ok: true });
+  });
+
+  // What an account is for, in the owner's words; blank clears it.
+  app.post("/api/accounts/:id/job", async (c) => {
+    const id = z.uuid().safeParse(c.req.param("id"));
+    const body = JobBody.safeParse(await c.req.json().catch(() => null));
+    if (!id.success || !body.success) {
+      return c.json({ error: `A job is one line, at most ${MAX_JOB_LENGTH} characters.` }, 400);
+    }
+    const found = await setAccountJob(deps.db, deps.userId, id.data, body.data.job);
+    return found ? c.json({ ok: true }) : c.json({ error: "no account with that id" }, 404);
+  });
 
   app.get("/api/products", async (c) => {
     const products = deps.products;
@@ -677,7 +723,7 @@ export function createApp(deps: AppDeps) {
     return c.json({ ok: true });
   });
 
-  // Money styles: every style and what picking it would change, for the Plan page.
+  // Money styles: every style and what picking it would change, for the Investments page.
   app.get("/api/styles", async (c) => {
     const raw = c.req.query("age");
     const age = raw && /^\d{2}$/.test(raw) ? Number(raw) : undefined;

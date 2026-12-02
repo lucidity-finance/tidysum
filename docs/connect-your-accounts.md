@@ -36,7 +36,7 @@ Your agent will:
 2. Open Plaid's sign-up page in your browser and fill in what it can.
 3. Hand the page to you for the parts that are yours (see below), then carry on.
 4. Copy your Plaid keys from the dashboard into Tidysum's `.env` file.
-5. Restart Tidysum, open its **Connections** page and wait while you sign in to each bank.
+5. Restart Tidysum, open its **Accounts** page and wait while you sign in to each bank.
 6. Run the first sync and tell you what Tidysum found.
 
 What only you do, because it is your identity and your agreement:
@@ -161,7 +161,7 @@ side by side.
 
 1. Make an account at [bridge.simplefin.org](https://bridge.simplefin.org) and connect your banks
    there. You sign in to each bank on SimpleFIN's side; Tidysum never sees those passwords.
-2. On Tidysum's **Connections** page, click **Link institutions**, then **SimpleFIN Bridge**. Follow
+2. On Tidysum's **Accounts** page, click **Link institutions**, then **SimpleFIN Bridge**. Follow
    **Open SimpleFIN Bridge** to create a setup token for Tidysum, copy it, and paste it in.
 3. Tidysum trades the token for its own read-only access (a token works once), adds one connection
    per bank, and syncs up to a year of history, then every six hours. SimpleFIN refreshes from your
@@ -228,7 +228,7 @@ most 20 times a day, under the Bridge's limit, so syncing never gets your access
    ```
 
    Leave the Plaid lines empty. `TIDYSUM_TOKEN_KEY` is still needed.
-5. Start Tidysum and, on **Connections**, click **Link institutions**, pick your bank and sign in.
+5. Start Tidysum and, on **Accounts**, click **Link institutions**, pick your bank and sign in.
    Tidysum syncs up to two years of booked transactions (what your bank gives) and then every six
    hours; banks allow about four background reads a day.
 6. Banks ask you to renew access, usually every 90 or 180 days. When one does, its connection shows
@@ -252,7 +252,7 @@ If you are an agent following this page for someone:
   **Reconnect**.
 - If the person doesn't live in the US, run `tidysum user country <code>` before linking.
 - With SimpleFIN Bridge instead of Plaid, the person makes the account, connects their banks and
-  creates the setup token themselves. Have them paste it on the Connections page, or pipe it to
+  creates the setup token themselves. Have them paste it on the Accounts page, or pipe it to
   `tidysum simplefin -`. A setup token works once and gives read access: never print it or put it
   in a command line that gets logged.
 - After the first sync, run `tidysum agent setup --dry-run`, show the person what it would

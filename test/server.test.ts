@@ -4,10 +4,17 @@ import { afterAll, beforeEach, describe, expect, inject, it } from "vitest";
 import { ScheduleRefused } from "../src/actions/schedule.js";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
 import { connect } from "../src/db/client.js";
-import { appUser, financialPlan, item, policyVersion, transaction } from "../src/db/schema.js";
+import {
+  account,
+  appUser,
+  financialPlan,
+  item,
+  policyVersion,
+  transaction,
+} from "../src/db/schema.js";
+import { setInstructions } from "../src/instructions/instructions.js";
 import { connectAgent } from "../src/mcp/agentDb.js";
 import { PlaidWebhookVerifier } from "../src/plaid/webhookVerifier.js";
-import { setPlan } from "../src/plan/plan.js";
 import { type AppDeps, createApp } from "../src/server/app.js";
 import { linkItem } from "../src/sync/items.js";
 import { SyncScheduler } from "../src/sync/scheduler.js";
@@ -108,17 +115,19 @@ describe("admin auth", () => {
     expect(body.note).toMatch(/research evidence, not target weights/);
   });
 
-  it("serves the owner's plan laid out as plain text runs, behind the admin password", async () => {
+  it("serves and saves the owner's instructions, laid out as plain text runs", async () => {
     const { app } = setup();
-    expect((await app.request("/api/plan")).status).toBe(401);
-    expect(await (await app.request("/api/plan", { headers: auth })).json()).toEqual({
+    expect((await app.request("/api/instructions")).status).toBe(401);
+    expect(await (await app.request("/api/instructions", { headers: auth })).json()).toEqual({
       state: "none",
     });
-    await setPlan(db, userId, "# Plan\n\n- **Save** 20%");
+    await setInstructions(db, userId, "# Plan\n\n- **Save** 20%");
     try {
-      const body = await (await app.request("/api/plan", { headers: auth })).json();
+      const body = await (await app.request("/api/instructions", { headers: auth })).json();
       expect(body).toMatchObject({
         state: "ready",
+        // For the editor, which only ever puts it in a textarea's value.
+        markdown: "# Plan\n\n- **Save** 20%",
         intro: [
           {
             type: "items",
@@ -127,10 +136,62 @@ describe("admin auth", () => {
         ],
         sections: [],
       });
-      expect(body).not.toHaveProperty("markdown");
+
+      const save = (markdown: string) =>
+        app.request("/api/instructions", {
+          method: "POST",
+          headers: json,
+          body: JSON.stringify({ markdown }),
+        });
+      // Longer than every other body the page sends, and still accepted.
+      const long = `## Rules\n\n${"- Keep it simple.\n".repeat(2000)}`;
+      expect((await save(long)).status).toBe(200);
+      const [row] = await db.select().from(financialPlan).where(eq(financialPlan.userId, userId));
+      expect(row?.markdown).toBe(long.trim());
+      expect((await save("x".repeat(100_001))).status).toBe(400);
+      expect((await save("  ")).status).toBe(200);
+      expect(await (await app.request("/api/instructions", { headers: auth })).json()).toEqual({
+        state: "none",
+      });
     } finally {
       await db.delete(financialPlan);
     }
+  });
+
+  it("lists each connection's accounts with their jobs, and saves a job", async () => {
+    const { app, scheduler } = setup();
+    const linked = await app.request("/api/items", {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ publicToken: "public-sandbox-1" }),
+    });
+    expect(linked.status).toBe(201);
+    await scheduler.idle();
+    const read = async () =>
+      (await (await app.request("/api/items", { headers: auth })).json()) as {
+        items: { accounts: { id: string; name: string; job: string | null }[] }[];
+      };
+    const accounts = (await read()).items[0]?.accounts ?? [];
+    const [first] = accounts;
+    if (!first) throw new Error("no account synced");
+    expect(first.job).toBeNull();
+
+    const setJob = (id: string, job: string | null) =>
+      app.request(`/api/accounts/${id}/job`, {
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({ job }),
+      });
+    expect((await setJob(first.id, "  Bills   and the paycheck ")).status).toBe(200);
+    expect((await read()).items[0]?.accounts[0]?.job).toBe("Bills and the paycheck");
+    expect((await setJob(first.id, "x".repeat(201))).status).toBe(400);
+    expect((await setJob("00000000-0000-4000-8000-000000000000", "Nope")).status).toBe(404);
+    expect((await setJob(first.id, "")).status).toBe(200);
+    const [row] = await db
+      .select({ job: account.job })
+      .from(account)
+      .where(eq(account.id, first.id));
+    expect(row?.job).toBeNull();
   });
 
   it("needs no password without an admin token, but only for a loopback Host", async () => {

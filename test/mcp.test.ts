@@ -257,8 +257,8 @@ describe("MCP tools", () => {
       "finish_action",
       "get_action",
       "get_holdings",
+      "get_instructions",
       "get_liabilities",
-      "get_plan",
       "get_policy",
       "list_accounts",
       "list_actions",
@@ -286,6 +286,7 @@ describe("MCP tools", () => {
       item_status: "active",
       current_balance: "1500.0000",
       mask: "0000",
+      job: null,
     });
     expect(checking.balance_as_of).toMatch(/^2026-02-15 12:00:00/);
     expect(JSON.stringify(accounts)).not.toContain("secret-cursor");

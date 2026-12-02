@@ -1,21 +1,23 @@
 import { readFile } from "node:fs/promises";
+import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { financialPlan } from "../db/schema.js";
 import type { AgentDb } from "../mcp/agentDb.js";
-import { planLayout } from "./layout.js";
+import { instructionsLayout } from "./layout.js";
 
-// The owner's written plan for their money: what it is for, the target mix, where each dollar
-// goes and the rules they keep. The owner writes it as Markdown (it can live in a repository) and
-// `tidysum plan set` stores it. Agents read it to keep their advice inside it; the admin page
-// shows it, parsed here into plain blocks so the page never renders HTML from text.
+// The owner's instructions for their agent, like an AGENTS.md for their money: what it is for,
+// goals, where each dollar goes, the rules they keep and how they like to work. The owner writes
+// them as Markdown on the Agent page (or `tidysum instructions set <file>`). Every agent reads them
+// (get_instructions) before it suggests or does anything; the page shows them parsed into plain
+// blocks, so it never renders HTML from text. Stored in financial_plan, their name until 2026-12.
 
-export const MAX_PLAN_LENGTH = 100_000;
+export const MAX_INSTRUCTIONS_LENGTH = 100_000;
 
-export async function setPlan(db: Db, userId: string, markdown: string): Promise<void> {
+export async function setInstructions(db: Db, userId: string, markdown: string): Promise<void> {
   const text = markdown.replace(/\r\n?/g, "\n").trim();
-  if (!text) throw new Error("the plan is empty");
-  if (text.length > MAX_PLAN_LENGTH) {
-    throw new Error(`the plan is longer than ${MAX_PLAN_LENGTH} characters`);
+  if (!text) throw new Error("the instructions are empty");
+  if (text.length > MAX_INSTRUCTIONS_LENGTH) {
+    throw new Error(`the instructions are longer than ${MAX_INSTRUCTIONS_LENGTH} characters`);
   }
   await db
     .insert(financialPlan)
@@ -26,16 +28,29 @@ export async function setPlan(db: Db, userId: string, markdown: string): Promise
     });
 }
 
-export async function setPlanFile(db: Db, userId: string, file: string): Promise<void> {
-  await setPlan(db, userId, await readFile(file, "utf8"));
+export async function setInstructionsFile(db: Db, userId: string, file: string): Promise<void> {
+  await setInstructions(db, userId, await readFile(file, "utf8"));
 }
 
-export type PlanReport =
+/** Clearing them leaves the agent with Tidysum's rules alone. */
+export async function clearInstructions(db: Db, userId: string): Promise<void> {
+  await db.delete(financialPlan).where(eq(financialPlan.userId, userId));
+}
+
+export async function hasInstructions(db: Db, userId: string): Promise<boolean> {
+  const rows = await db
+    .select({ userId: financialPlan.userId })
+    .from(financialPlan)
+    .where(eq(financialPlan.userId, userId));
+  return rows.length > 0;
+}
+
+export type InstructionsReport =
   | { state: "none" }
   | { state: "ready"; markdown: string; updated_at: string };
 
-/** The agent's own user's plan, through row-level security. */
-export async function readPlan(db: AgentDb): Promise<PlanReport> {
+/** The agent's own user's instructions, through row-level security. */
+export async function readInstructions(db: AgentDb): Promise<InstructionsReport> {
   const { rows } = await db.query<{ markdown: string; updated_at: string }>(
     "select markdown, updated_at from financial_plan",
   );
@@ -45,7 +60,7 @@ export async function readPlan(db: AgentDb): Promise<PlanReport> {
     : { state: "none" };
 }
 
-// Markdown, the subset a plan needs -------------------------------------------------------------
+// Markdown, the subset instructions need -------------------------------------------------------------
 
 /** A run of text. `href` is only ever an http(s) URL. */
 export interface Span {
@@ -167,9 +182,17 @@ export function parseMarkdown(markdown: string): Block[] {
   return blocks;
 }
 
-/** What the admin page shows: the plan laid out in sections of plain text runs, never HTML. */
-export function planForPage(r: PlanReport) {
+/**
+ * What the Agent page shows: the instructions laid out in sections of plain text runs, never
+ * HTML, and the Markdown itself for the editor.
+ */
+export function instructionsForPage(r: InstructionsReport) {
   return r.state === "ready"
-    ? { state: r.state, updated_at: r.updated_at, ...planLayout(parseMarkdown(r.markdown)) }
+    ? {
+        state: r.state,
+        updated_at: r.updated_at,
+        markdown: r.markdown,
+        ...instructionsLayout(parseMarkdown(r.markdown)),
+      }
     : r;
 }

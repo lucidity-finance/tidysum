@@ -43,7 +43,7 @@ const LATEST_BALANCE = `left join lateral (
 
 export async function listAccounts(db: AgentDb) {
   const { rows } = await db.query(`
-    select a.id, a.name, a.official_name, a.type, a.subtype, a.mask, a.currency,
+    select a.id, a.name, a.official_name, a.type, a.subtype, a.mask, a.currency, a.job,
       i.institution_name, i.source, i.status as item_status, i.status_detail as item_status_detail,
       i.last_synced_at,
       b.current as current_balance, b.available as available_balance, b.credit_limit,

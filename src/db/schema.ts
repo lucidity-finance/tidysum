@@ -112,6 +112,8 @@ export const account = pgTable(
     subtype: text("subtype"),
     mask: text("mask"),
     currency: text("currency"),
+    /** The owner's words for what the account is for ("Paycheck lands here; bills"). Agents read it. */
+    job: text("job"),
     createdAt: tstz("created_at").notNull().defaultNow(),
     updatedAt: tstz("updated_at").notNull().defaultNow(),
   },
@@ -361,6 +363,7 @@ export const syncRunStatus = ["running", "succeeded", "failed"] as const;
  * Markdown the owner writes; one per user, replaced whole. Agents read it so
  * their advice follows it, and the admin page shows it.
  */
+/** The owner's instructions for their agent (src/instructions), named for their first form, a plan. */
 export const financialPlan = pgTable("financial_plan", {
   userId: userId().primaryKey(),
   markdown: text("markdown").notNull(),

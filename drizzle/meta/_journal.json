@@ -351,6 +351,13 @@
       "when": 1796253656448,
       "tag": "0049_drafted_from",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796254833493,
+      "tag": "0050_account_job",
+      "breakpoints": true
     }
   ]
 }
