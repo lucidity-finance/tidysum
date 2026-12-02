@@ -503,9 +503,29 @@ function setNotListed(accountId, on) {
 
 // Plaid Link --------------------------------------------------------------------------------
 
+/**
+ * Plaid's script, fetched the first time someone links or repairs a connection rather than on
+ * every page load, so opening Tidysum never waits on Plaid's servers.
+ */
+let plaidScript;
+function loadPlaid() {
+  if (typeof Plaid !== "undefined") return Promise.resolve();
+  plaidScript ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.plaid.com/link/v2/stable/link-initialize.js";
+    s.onload = resolve;
+    s.onerror = () => {
+      plaidScript = undefined;
+      s.remove();
+      reject(new Error("Plaid Link didn't load. Check your connection."));
+    };
+    document.head.append(s);
+  });
+  return plaidScript;
+}
+
 async function openLink(itemId) {
-  if (typeof Plaid === "undefined")
-    throw new Error("Plaid Link didn't load. Check your connection.");
+  await loadPlaid();
   const { linkToken, multi } = await api("/api/link-token", itemId ? { itemId } : {});
   let saved = false;
   // Multi-Item Link: the user adds several institutions in one session; Link hands off once at
