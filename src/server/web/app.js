@@ -1592,25 +1592,8 @@ function needsYou() {
       ),
     );
   }
-  const mix = ok("allocation");
-  // Once it's an action, the Actions page asks; this row would say it twice.
-  const asAction = (ok("proposals")?.proposals || []).some(
-    (p) => p.finding_key === "new_money" && ["proposed", "approved"].includes(p.state),
-  );
-  if (mix?.state === "ready" && mix.rebalance && mix.new_money.basis === "catch_up" && !asAction) {
-    const labels = Object.fromEntries(mix.buckets.map((b) => [b.key, b.label]));
-    rows.push(
-      needsYouRow(
-        "#investments",
-        h("span", { class: "avatar avatar-icon cat-securities" }, icon("up")),
-        "Where new money goes",
-        mix.new_money.split
-          .map((s) => `${s.percent}% ${(labels[s.bucket] || s.bucket).toLowerCase()}`)
-          .join(", "),
-        "See",
-      ),
-    );
-  }
+  // Only what's blocked on the owner. Where new money goes is a standing rule, not a task: the
+  // Investments page leads with it, and the new-money action asks for approval on its own.
   if (!rows.length) return null;
   return h(
     "section",
@@ -2656,14 +2639,62 @@ function agentHandoff(going) {
   );
 }
 
-/** One sentence, one number: what the open findings cost a year, by category. */
-function hero(r) {
-  const total = cents(r.annual_cost);
+/** The finding an action fixes: the new-money action steers the mix back, so it fixes the drift. */
+const fixesFinding = (a) => (a.finding_key === "new_money" ? "allocation_drift" : a.finding_key);
+
+/**
+ * The headline's numbers: what the changes waiting for the owner are worth a year, by category,
+ * and what changes they already approved are on their way to. A finding counts once, under the
+ * action that fixes it; one with no action yet ("Also found") counts as waiting. A finding whose
+ * action the owner turned down or set aside counts in neither.
+ */
+function heroTotals(mis, r) {
+  const byKey = new Map(mis.items.filter((m) => m.state === "open").map((m) => [m.key, m]));
+  const drafted = new Set(
+    [
+      ...r.queue,
+      ...r.in_progress,
+      ...(r.scheduled || []),
+      ...r.finished,
+      ...(ok("proposals")?.proposals || []),
+    ]
+      .map(fixesFinding)
+      .filter(Boolean),
+  );
+  const seen = new Set();
+  /** Each finding or finding-less action once: [category, cents a year]. */
+  const values = (actions) =>
+    actions.flatMap((a) => {
+      const f = fixesFinding(a) ? byKey.get(fixesFinding(a)) : null;
+      if (f) {
+        if (seen.has(f.key)) return [];
+        seen.add(f.key);
+        return [[f.category, cents(f.annual_cost)]];
+      }
+      // An action with no open finding (the owner's or an agent's own) is worth what it says.
+      return [[a.category, cents(a.expected_annual_value ?? "0")]];
+    });
+  const loose = [...byKey.values()].filter((m) => !drafted.has(m.key));
+  const waiting = [...values(r.queue), ...loose.map((m) => [m.category, cents(m.annual_cost)])];
+  const underway = values([...r.in_progress, ...(r.scheduled || [])]);
+  const sum = (xs) => xs.reduce((t, [, c]) => t + (c > 0n ? c : 0n), 0n);
+  const byCategory = {};
+  for (const [k, c] of waiting) if (c > 0n) byCategory[k] = (byCategory[k] || 0n) + c;
+  return { total: sum(waiting), byCategory, underway: sum(underway) };
+}
+
+/** One sentence, one number: what the changes waiting for the owner are worth a year. */
+function hero(mis, r) {
+  const { total, byCategory, underway } = heroTotals(mis, r);
   const items = ok("items")?.items || [];
   const figure = h("span", { class: "hero-figure num" }, usd0(total));
   const segments = Object.keys(CATEGORIES)
-    .map((k) => ({ key: k, c: cents(r.by_category[k]) }))
+    .map((k) => ({ key: k, c: byCategory[k] || 0n }))
     .filter((s) => s.c > 0n);
+  const already =
+    underway > 0n
+      ? ` Changes you approved are already on their way to ${usd0(underway)} more.`
+      : "";
   return h(
     "section",
     { class: `hero ${total > 0n ? "" : "is-clear"}` },
@@ -2681,9 +2712,11 @@ function hero(r) {
       "p",
       { class: "hero-sub" },
       total > 0n
-        ? `That's about ${usd0(r.monthly_cost)} a month. Each change below waits for your approval.`
+        ? `That's about ${usd0(total / 12n)} a month, if you approve the changes below.${already}`
         : items.length
-          ? "Tidysum checks again after every sync and drafts a fix for anything it finds."
+          ? underway > 0n
+            ? `Nothing waits for you.${already}`
+            : "Tidysum checks again after every sync and drafts a fix for anything it finds."
           : toConnections("Link your banks and cards to start."),
     ),
     segments.length
@@ -2692,7 +2725,7 @@ function hero(r) {
           { class: "mix" },
           h(
             "div",
-            { class: "mix-bar", role: "img", "aria-label": "Yearly cost by category" },
+            { class: "mix-bar", role: "img", "aria-label": "Yearly value by category" },
             segments.map((s) =>
               h("span", {
                 class: `cat-${s.key}`,
@@ -2743,7 +2776,7 @@ function renderActions() {
   // details, so nothing found goes unseen.
   const drafted = new Set(
     [...queue, ...going, ...scheduled, ...finished, ...(ok("proposals")?.proposals || [])]
-      .map((a) => a.finding_key)
+      .map(fixesFinding)
       .filter(Boolean),
   );
   const loose = mis.items.filter((m) => m.state !== "dismissed" && !drafted.has(m.key));
@@ -2756,7 +2789,7 @@ function renderActions() {
 
   fill(
     root,
-    hero(mis),
+    hero(mis, r),
     needsYou(),
     current
       ? h(
