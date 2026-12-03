@@ -546,6 +546,17 @@ loan payments, pay and bank fees aren't spending.
   you approve on the Actions page; nothing is cancelled before that, and **Don't suggest again**
   keeps it. A review you wrote yourself is never overwritten.
 - A finding counts as acted on when the charge stops, gets cheaper or drops to one account.
+- **Autopays** (decision 0021): that list is every autopay, with what leaves a bank account the
+  same way without buying anything added in its own groups: a card's payment, a loan, a transfer
+  into investing. Each row says the account it's paid from and when the next one is due; the
+  buttons above the list show one account's autopays at a time. **Change** picks another linked
+  bank account or card (a card can't pay a card, a loan or an investing transfer). That pick is
+  your yes: it becomes an approved action at once, your agent changes the payment method on the
+  payee's own site, stopping for the sign-in or the card's number, and Tidysum confirms it when a
+  charge comes from the new account (or, after the agent finished, when the charges stop on the
+  old one, for banks that share no transactions). Picking the account it's paid from now takes
+  back a move that hasn't happened yet. Your agent can suggest a move too
+  (`suggest_autopay_switch`, from `get_spending`'s `pay_from`); that waits for your approval.
 
 ## Where the numbers come from
 

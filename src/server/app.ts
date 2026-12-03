@@ -70,6 +70,7 @@ import { readResearchReport, researchForPage } from "../research/report.js";
 import type { ResearchScanner } from "../research/scan.js";
 import type { SimpleFinClient } from "../simplefin/client.js";
 import { linkSimpleFin } from "../simplefin/link.js";
+import { switchAutopay } from "../spending/autopays.js";
 import { readSpendingReport } from "../spending/spending.js";
 import { ensurePlaidUser, linkItem, loadAccessToken } from "../sync/items.js";
 import type { SyncScheduler } from "../sync/scheduler.js";
@@ -754,6 +755,33 @@ export function createApp(deps: AppDeps) {
     const today = (deps.products?.today ?? (() => new Date().toISOString().slice(0, 10)))();
     const { currency } = await readAgentRegion(deps.agentDb);
     return c.json(await readSpendingReport(deps.agentDb, today, currency));
+  });
+
+  // The owner moves an autopay to another account (decision 0021): their pick is their yes, so
+  // the action is approved at once and their agent gets to it in a few minutes. Picking the
+  // account it's paid from now takes back a move that hasn't happened yet.
+  app.post("/api/autopays/switch", async (c) => {
+    const body = z
+      .object({ merchant: z.string().min(1).max(200), to: z.uuid() })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "expected { merchant, to }" }, 400);
+    const day = today();
+    const { currency } = await readAgentRegion(deps.agentDb);
+    const report = await readSpendingReport(deps.agentDb, day, currency);
+    const r = await switchAutopay(
+      deps.db,
+      deps.agentDb,
+      deps.userId,
+      report,
+      {
+        merchant: body.data.merchant,
+        to_account_id: body.data.to,
+      },
+      day,
+    );
+    if (!r.ok) return c.json({ error: r.reason }, 409);
+    const agent_at = r.action_id ? (deps.agentRuns?.afterApproval()?.toISOString() ?? null) : null;
+    return c.json({ ...r, agent_at });
   });
 
   app.get("/api/misallocations", async (c) => {

@@ -48,6 +48,16 @@ const MIN_INCREASE = new Big("0.03");
 const CHANGE_SHARE = new Big("0.2");
 const CHANGE_MIN_MONTHLY = new Big(25);
 
+/**
+ * What a repeating payment is: spending (a subscription, a bill), or money that leaves a bank
+ * account on a schedule without buying anything (a card's autopay, a loan, an investing
+ * transfer). All of them are autopays the owner may want paid from somewhere else.
+ */
+export type AutopayKind = "subscription" | "bill" | "card_payment" | "loan" | "investing";
+
+/** A payment below this is interest swept around (a cash account's $0.02), not an autopay. */
+const MIN_PAYMENT = new Big(1);
+
 export const REVIEW_VERDICTS = ["keep", "cancel", "cheaper"] as const;
 export type ReviewVerdict = (typeof REVIEW_VERDICTS)[number];
 
@@ -83,7 +93,7 @@ export interface Recurring {
   /** Stable across runs: the payee, lowercased to its words. */
   key: string;
   payee: string;
-  kind: "subscription" | "bill";
+  kind: AutopayKind;
   category: string;
   category_label: string;
   cadence: Cadence;
@@ -104,6 +114,8 @@ export interface Recurring {
     id: string;
     name: string;
     institution_name: string | null;
+    /** credit for a card, depository for a bank account. */
+    type: string;
     amount: string;
     yearly: string;
   }[];
@@ -113,6 +125,27 @@ export interface Recurring {
   increase: { from: string; to: string; since: string; yearly: string } | null;
   /** The owner's agent's view of it, if it gave one. */
   review: (RecurringReview & { stale: boolean }) | null;
+}
+
+/** An account an autopay can be paid from: a bank account, or a card for what isn't a payment. */
+export interface PayAccount {
+  id: string;
+  name: string;
+  institution_name: string | null;
+  type: string;
+  subtype: string | null;
+  mask: string | null;
+}
+
+/** An autopay on its way to another account: the action that moves it, and where to. */
+export interface AutopaySwitch {
+  merchant: string;
+  to_account_id: string;
+  action_id: string;
+  /** proposed: waiting for the owner's yes (the agent suggested it); approved: being done. */
+  state: "proposed" | "approved" | "done";
+  /** owner, or the agent (mcp:<client>) that suggested it. */
+  source: string;
 }
 
 export interface SpendingCategory {
@@ -155,6 +188,15 @@ export interface SpendingReport {
   recurring_yearly: string;
   /** Repeating charges that stopped in the last four months: cancelled, or moved. */
   stopped: Recurring[];
+  /**
+   * Repeating payments that aren't spending, still going: a card's autopay, a loan, a transfer
+   * into an investment account. With recurring, they are every autopay and where it's paid from.
+   */
+  payments: Recurring[];
+  /** The accounts an autopay can move to. */
+  pay_from: PayAccount[];
+  /** Autopays on their way to another account. */
+  switches: AutopaySwitch[];
   assumptions: string[];
 }
 
@@ -179,6 +221,89 @@ export async function readSpendingTxns(db: AgentDb, today: string): Promise<Spen
     [today, NOT_SPENDING, PRIMARIES, NOT_SPENDING.map((p) => `${p}%`)],
   );
   return rows;
+}
+
+/** What leaves a bank account on a schedule without buying anything: card, loan, investing. */
+const PAYMENT_DETAILED = ["LOAN_PAYMENTS%", "TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS"];
+
+/**
+ * Payments out of bank accounts that aren't spending, over the span that shows a repeat: paying
+ * a card, a loan, or into an investment account. Their payee is cleaned before it's keyed, since
+ * banks put a changing reference number in it.
+ */
+export async function readPaymentTxns(db: AgentDb, today: string): Promise<SpendTxn[]> {
+  const { rows } = await db.query<SpendTxn>(
+    `select t.account_id, a.type as account_type, a.name as account_name, i.institution_name,
+       to_char(t.date, 'YYYY-MM-DD') as date, t.amount::text as amount,
+       coalesce(nullif(t.merchant_name, ''), t.name, 'Unknown') as payee,
+       coalesce(t.category_primary,
+         case when t.category_detailed like 'LOAN_PAYMENTS%' then 'LOAN_PAYMENTS'
+              else 'TRANSFER_OUT' end) as category_primary,
+       coalesce(t.category_detailed,
+         case when t.category_primary = 'LOAN_PAYMENTS' then 'LOAN_PAYMENTS_OTHER_PAYMENT' end)
+         as category_detailed
+     from transaction t
+     join account a on a.id = t.account_id
+     join item i on i.id = a.item_id
+     where t.removed_at is null and not t.pending and t.amount > 0
+       and a.type = 'depository'
+       and t.date > $1::date - ${RECURRING_DAYS} and t.date <= $1::date
+       and (t.category_primary = 'LOAN_PAYMENTS' or t.category_detailed like any($2::text[]))
+     order by t.date, t.id`,
+    [today, PAYMENT_DETAILED],
+  );
+  return rows.map((t) => ({ ...t, payee: cleanPayee(t.payee) }));
+}
+
+/** The accounts an autopay can be paid from: bank accounts and cards. */
+export async function readPayAccounts(db: AgentDb): Promise<PayAccount[]> {
+  const { rows } = await db.query<PayAccount>(
+    `select a.id, coalesce(nullif(a.name, ''), a.official_name, 'Account') as name,
+       i.institution_name, a.type, a.subtype, a.mask
+     from account a join item i on i.id = a.item_id
+     where a.type in ('depository', 'credit')
+     order by a.type desc, i.institution_name, a.name`,
+  );
+  return rows;
+}
+
+/** The key of the action that moves an autopay: its payee key and the account it moves to. */
+export const SWITCH_PREFIX = "autopay_switch";
+export const switchKey = (merchant: string, toAccountId: string) =>
+  `${SWITCH_PREFIX}:${merchant}:${toAccountId}`;
+export function parseSwitchKey(key: string | null): { merchant: string; to: string } | null {
+  const m =
+    /^autopay_switch:(.+):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(
+      key ?? "",
+    );
+  return m ? { merchant: m[1] as string, to: (m[2] as string).toLowerCase() } : null;
+}
+
+/** Autopays on their way to another account: live actions that move one. */
+export async function readSwitches(db: AgentDb): Promise<AutopaySwitch[]> {
+  const { rows } = await db.query<{
+    id: string;
+    state: AutopaySwitch["state"];
+    source: string;
+    finding_key: string;
+  }>(
+    `select id, state, source, finding_key from proposal
+     where finding_key like '${SWITCH_PREFIX}:%' and state in ('proposed', 'approved', 'done')
+     order by created_at desc`,
+  );
+  const out: AutopaySwitch[] = [];
+  for (const r of rows) {
+    const k = parseSwitchKey(r.finding_key);
+    if (!k || out.some((x) => x.merchant === k.merchant)) continue;
+    out.push({
+      merchant: k.merchant,
+      to_account_id: k.to,
+      action_id: r.id,
+      state: r.state,
+      source: r.source,
+    });
+  }
+  return out;
 }
 
 export async function readReviews(db: AgentDb): Promise<RecurringReview[]> {
@@ -236,6 +361,9 @@ export function categoryOf(primary: string | null, detailed: string | null): str
 }
 
 export const CATEGORY_LABELS: Record<string, string> = {
+  card_payment: "Card payment",
+  loan: "Loan payment",
+  investing: "Investing",
   rent: "Rent",
   bills: "Bills and utilities",
   groceries: "Groceries",
@@ -255,10 +383,11 @@ export const CATEGORY_LABELS: Record<string, string> = {
 /** Categories that come in lumps (a trip, a rent rise, a tax bill): a change there is no pattern. */
 const LUMPY = new Set(["travel", "rent", "giving", "other"]);
 
-/** Bills: billed like one, with amounts that move from month to month. */
+/** Bills: billed like one, with amounts that move from month to month (a card's statement too). */
 function isBill(t: Pick<SpendTxn, "category_primary" | "category_detailed">): boolean {
   return (
     t.category_primary === "RENT_AND_UTILITIES" ||
+    t.category_primary === "LOAN_PAYMENTS" ||
     t.category_detailed === "GENERAL_SERVICES_INSURANCE" ||
     t.category_detailed === "GENERAL_SERVICES_CHILDCARE" ||
     t.category_detailed === "GENERAL_SERVICES_EDUCATION"
@@ -273,6 +402,29 @@ export function merchantKey(payee: string): string {
     .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w && !/^\d+$/.test(w) && !["com", "www", "inc", "llc", "ltd"].includes(w));
   return words.slice(0, 4).join("-") || "unknown";
+}
+
+/**
+ * A payee as a person would name it: "CHASE CREDIT CRD AUTOPAY PPD ID: 1234567890" is "Chase
+ * Credit CRD Autopay". Drops the bank's reference ids and long numbers, and tames all capitals.
+ */
+export function cleanPayee(payee: string): string {
+  const s = payee
+    .replace(/\b(?:PPD|WEB|CCD|TEL|ACH|POS|ARC)\s+ID:?\s*\S+/gi, " ")
+    .replace(/\b(?:ID|REF|CONF|TRN|TRACE)\s*(?:#|NO\.?|:)\s*\S+/gi, " ")
+    .replace(/\S*\d{5,}\S*/g, " ")
+    .replace(/[\s:#*-]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!s) return payee.trim();
+  if (/[a-z]/.test(s)) return s;
+  return (
+    s
+      .split(" ")
+      // Short words without a vowel are abbreviations (PMT, CRD); the rest read as words.
+      .map((w) => (w.length <= 3 && !/[AEIOUY]/.test(w) ? w : w[0] + w.slice(1).toLowerCase()))
+      .join(" ")
+  );
 }
 
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY_MS);
@@ -307,6 +459,11 @@ function cadenceOf(dates: string[]): (typeof CADENCES)[number] | null {
     if (m >= c.min && m <= c.max && fits >= Math.ceil(recent.length * 0.75)) return c;
   }
   return null;
+}
+
+/** Days between charges for a series of charge days, by the cadence it keeps (a month if none). */
+export function cadenceDays(dates: string[]): number {
+  return cadenceOf([...new Set(dates)].sort())?.days ?? 30.44;
 }
 
 interface Series {
@@ -402,12 +559,91 @@ function increaseOf(
   };
 }
 
+/** What kind of autopay a payment that isn't spending is, by its category. */
+function paymentKind(t: Pick<SpendTxn, "category_detailed">): AutopayKind {
+  const d = t.category_detailed ?? "";
+  if (d === "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT") return "card_payment";
+  if (d.startsWith("LOAN_PAYMENTS")) return "loan";
+  return "investing";
+}
+
+/**
+ * Every charge that repeats, per payee and account, then joined across accounts: what's still
+ * charging first, the latest first. Inactive ones are kept, for what stopped lately.
+ */
+function repeating(
+  txns: SpendTxn[],
+  today: string,
+  kindOf: (t: SpendTxn, bill: boolean) => AutopayKind,
+): Recurring[] {
+  const series = new Map<string, Series>();
+  const recurringFrom = addDays(today, -RECURRING_DAYS);
+  for (const t of txns) {
+    if (t.date <= recurringFrom) continue;
+    const key = merchantKey(t.payee);
+    const id = `${key}\u0000${t.account_id}`;
+    const s = series.get(id) ?? { key, account_id: t.account_id, txns: [] };
+    s.txns.push(t);
+    series.set(id, s);
+  }
+  const byKey = new Map<string, { s: Series; r: NonNullable<ReturnType<typeof recurringOf>> }[]>();
+  for (const s of series.values()) {
+    const r = recurringOf(s, today);
+    if (r) byKey.set(s.key, [...(byKey.get(s.key) ?? []), { s, r }]);
+  }
+  const all: Recurring[] = [];
+  for (const [key, parts] of byKey) {
+    // The same payee from two accounts is one entry: what's still charging, the latest first.
+    const live = parts.filter((p) => p.r.active);
+    const shown = (live.length ? live : parts).sort((x, y) =>
+      y.r.last.date.localeCompare(x.r.last.date),
+    );
+    const { r } = shown[0] as (typeof parts)[number];
+    const kind = kindOf(r.last, r.bill);
+    const spending = kind === "subscription" || kind === "bill";
+    const category = spending
+      ? categoryOf(r.last.category_primary, r.last.category_detailed)
+      : kind;
+    all.push({
+      key,
+      payee: cleanPayee(r.last.payee),
+      kind,
+      category,
+      category_label: CATEGORY_LABELS[category] ?? category,
+      cadence: r.cadence.name,
+      amount: money(r.latest),
+      yearly: money(shown.reduce((x, p) => x.plus(p.r.yearly), new Big(0))),
+      last_date: r.last.date,
+      next_date: r.next_date,
+      active: live.length > 0,
+      accounts: shown.map((p) => ({
+        id: p.s.account_id,
+        name: p.r.last.account_name,
+        institution_name: p.r.last.institution_name,
+        type: p.r.last.account_type,
+        amount: money(p.r.latest),
+        yearly: money(p.r.yearly),
+      })),
+      history: r.days.slice(-6).map((t) => ({ date: t.date, amount: money(new Big(t.amount)) })),
+      increase: r.increase,
+      review: null,
+    });
+  }
+  return all;
+}
+
 /** The last year of spending and its repeating charges, from transactions read by readSpendingTxns. */
 export function analyzeSpending(
   txns: SpendTxn[],
   reviews: RecurringReview[],
   today: string,
   currency: string,
+  extra: {
+    /** Payments that aren't spending, from readPaymentTxns: card, loan and investing autopays. */
+    payments?: SpendTxn[];
+    pay_from?: PayAccount[];
+    switches?: AutopaySwitch[];
+  } = {},
 ): SpendingReport {
   const from = addDays(today, -(WINDOW_DAYS - 1));
   const year = txns.filter((t) => t.date >= from);
@@ -529,56 +765,8 @@ export function analyzeSpending(
       };
     });
 
-  // Repeating charges, per payee and account, then joined across accounts.
-  const series = new Map<string, Series>();
-  const recurringFrom = addDays(today, -RECURRING_DAYS);
-  for (const t of txns) {
-    if (t.date <= recurringFrom) continue;
-    const key = merchantKey(t.payee);
-    const id = `${key}\u0000${t.account_id}`;
-    const s = series.get(id) ?? { key, account_id: t.account_id, txns: [] };
-    s.txns.push(t);
-    series.set(id, s);
-  }
-  const byKey = new Map<string, { s: Series; r: NonNullable<ReturnType<typeof recurringOf>> }[]>();
-  for (const s of series.values()) {
-    const r = recurringOf(s, today);
-    if (r) byKey.set(s.key, [...(byKey.get(s.key) ?? []), { s, r }]);
-  }
   const reviewOf = new Map(reviews.map((x) => [x.merchant, x]));
-  const all: Recurring[] = [];
-  for (const [key, parts] of byKey) {
-    // The same payee from two accounts is one entry: what's still charging, the latest first.
-    const live = parts.filter((p) => p.r.active);
-    const shown = (live.length ? live : parts).sort((x, y) =>
-      y.r.last.date.localeCompare(x.r.last.date),
-    );
-    const { r } = shown[0] as (typeof parts)[number];
-    const category = categoryOf(r.last.category_primary, r.last.category_detailed);
-    all.push({
-      key,
-      payee: r.last.payee,
-      kind: r.bill ? "bill" : "subscription",
-      category,
-      category_label: CATEGORY_LABELS[category] ?? category,
-      cadence: r.cadence.name,
-      amount: money(r.latest),
-      yearly: money(shown.reduce((x, p) => x.plus(p.r.yearly), new Big(0))),
-      last_date: r.last.date,
-      next_date: r.next_date,
-      active: live.length > 0,
-      accounts: shown.map((p) => ({
-        id: p.s.account_id,
-        name: p.r.last.account_name,
-        institution_name: p.r.last.institution_name,
-        amount: money(p.r.latest),
-        yearly: money(p.r.yearly),
-      })),
-      history: r.days.slice(-6).map((t) => ({ date: t.date, amount: money(new Big(t.amount)) })),
-      increase: r.increase,
-      review: null,
-    });
-  }
+  const all = repeating(txns, today, (_t, bill) => (bill ? "bill" : "subscription"));
   for (const r of all) {
     const review = reviewOf.get(r.key);
     if (!review) continue;
@@ -617,10 +805,16 @@ export function analyzeSpending(
     recurring,
     recurring_yearly: money(recurring.reduce((s, r) => s.plus(r.yearly), new Big(0))),
     stopped,
+    payments: repeating(extra.payments ?? [], today, paymentKind)
+      .filter((r) => r.active && new Big(r.amount).gte(MIN_PAYMENT))
+      .sort((a, b) => new Big(b.yearly).cmp(a.yearly) || a.key.localeCompare(b.key)),
+    pay_from: extra.pay_from ?? [],
+    switches: extra.switches ?? [],
     assumptions: [
       "Spending is every purchase on linked cards and bank accounts over the last year, net of refunds. Transfers between your own accounts, card and loan payments, pay and bank fees are left out.",
       `A charge repeats when the same payee was paid about every month, three months or year, at least three times (twice for yearly). A subscription's price is its latest charge; a bill that moves, like electricity, is priced at its recent average. A category's change compares the last ${RECENT_MONTHS} full months (never the month under way, which is still being spent) with the same months a year earlier, or, without that much history, with the ${BEFORE_MONTHS} full months before them, counting only accounts whose history covers the whole span. Each side is its median month, so one big purchase doesn't move it. It shows once that moved by at least ${fmt(CHANGE_MIN_MONTHLY)} a month and a fifth, and each of the ${RECENT_MONTHS} months was on that side.`,
       "A price rise counts when the new price replaced one that held for at least two charges (one for a yearly charge), within the last year.",
+      "Autopays are the charges that repeat, plus what leaves a bank account the same way without buying anything: a card's payment, a loan, a transfer into investing. Each shows the account it's paid from now; the next one is due one cadence after the last. Whether a payment is set up as an autopay or paid by hand each time isn't in the data, only that it repeats.",
     ],
   };
 }
@@ -630,6 +824,17 @@ export async function readSpendingReport(
   today: string,
   currency: string,
 ): Promise<SpendingReport> {
-  const [txns, reviews] = await Promise.all([readSpendingTxns(db, today), readReviews(db)]);
-  return analyzeSpending(txns, reviews, today, currency);
+  const [txns, reviews, payments, pay_from, switches] = await Promise.all([
+    readSpendingTxns(db, today),
+    readReviews(db),
+    readPaymentTxns(db, today),
+    readPayAccounts(db),
+    readSwitches(db),
+  ]);
+  return analyzeSpending(txns, reviews, today, currency, { payments, pay_from, switches });
+}
+
+/** Every autopay still going, spending and payments alike, by its key. */
+export function autopayOf(report: Pick<SpendingReport, "recurring" | "payments">, key: string) {
+  return [...report.recurring, ...report.payments].find((r) => r.key === key) ?? null;
 }

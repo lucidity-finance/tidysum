@@ -152,6 +152,7 @@ import {
 import { SimpleFinClient } from "./simplefin/client.js";
 import { SimpleFinGateway, withSimpleFin } from "./simplefin/gateway.js";
 import { linkSimpleFin } from "./simplefin/link.js";
+import { settleAutopaySwitches } from "./spending/autopays.js";
 import { linkItem } from "./sync/items.js";
 import { SYNCED, SyncScheduler } from "./sync/scheduler.js";
 import { syncItem } from "./sync/syncItem.js";
@@ -461,6 +462,10 @@ async function runServer(h: DbHandle) {
         }
       })
       .catch((err) => console.error("action pass failed:", err));
+    // Autopays the owner moved: confirmed once a charge comes from the new account.
+    await settleAutopaySwitches(h.db, agentDb, userId, today())
+      .then((n) => n && console.log(`autopays: ${n} move${n === 1 ? "" : "s"} confirmed`))
+      .catch((err) => console.error("autopay pass failed:", err));
   };
   const tick = async () => {
     await scheduler.syncAll().catch((err) => console.error("sync pass failed:", err));
@@ -1166,6 +1171,7 @@ async function runMisallocations(h: DbHandle) {
       await allocationNow(db),
       await readWorkplacePlans(db),
     );
+    await settleAutopaySwitches(h.db, db, userId, day);
     const r = await misallocationReport(db, catalogs, day);
     if (r.items.length === 0) console.log("Nothing found in the wrong place.");
     for (const m of r.items) {

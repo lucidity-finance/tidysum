@@ -2563,6 +2563,87 @@ a.task:hover .task-cta svg {
   color: var(--brand);
 }
 
+/* Autopays: where each is paid from, and a way to change it. */
+.rc-head {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.cand-toggle.rc-filter {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.rc-from {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 3px 8px 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.rc-from > span:first-of-type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rc-from svg,
+.rc-change {
+  flex: none;
+}
+
+.rc-from b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.rc-from svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+.rc-change {
+  color: var(--brand);
+  font-weight: 560;
+}
+
+.rc-from:hover,
+.rc-from:focus-visible {
+  border-color: var(--line-strong);
+  background: var(--brand-soft);
+}
+
+.rc-id .rc-act {
+  display: flex;
+  width: fit-content;
+}
+
+#autopay {
+  width: min(30rem, calc(100vw - 2rem));
+}
+
+.bank-choice:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.bank-choice:disabled:hover {
+  background: none;
+}
+
 .rc-foot {
   padding: 4px 0 14px;
   border-top: 1px solid var(--line);

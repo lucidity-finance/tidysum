@@ -513,7 +513,9 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     "decide them, most worth it first given my instructions (get_instructions), money and deadlines (order_actions). " +
     "Then call get_spending and review each repeating charge in its to_review list with " +
     "review_recurring: keep, cancel or cheaper, with a plain reason. When unsure, keep it and " +
-    "ask me in your summary. " +
+    "ask me in your summary. If an autopay there (recurring or payments) is paid from an " +
+    "account my instructions say bills shouldn't come from, suggest the move with " +
+    "suggest_autopay_switch. " +
     "2. Go through what I told you (owner_notes): worries, ideas and plans you saved from our " +
     "chats. Work on each open one if there's something to do now (look into it, propose an " +
     "action if one is needed), and record what you found or did with update_owner_note, with " +

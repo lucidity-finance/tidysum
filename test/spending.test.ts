@@ -11,12 +11,19 @@ import { createTidysumMcpServer } from "../src/mcp/server.js";
 import { detectMisallocations } from "../src/misallocation/detect.js";
 import { actedOn } from "../src/misallocation/ledger.js";
 import { parsePolicy } from "../src/policy/policy.js";
-import { activatePolicy } from "../src/policy/store.js";
+import { activatePolicy, loadActivePolicy } from "../src/policy/store.js";
+import {
+  settleAutopaySwitches,
+  suggestAutopaySwitchAsAgent,
+  switchAutopay,
+} from "../src/spending/autopays.js";
 import { spendingFindings } from "../src/spending/findings.js";
 import {
   analyzeSpending,
+  cleanPayee,
   merchantKey,
   type RecurringReview,
+  readSpendingReport,
   type SpendTxn,
 } from "../src/spending/spending.js";
 
@@ -283,6 +290,51 @@ describe("spending analysis", () => {
     expect(mixed.change_window?.basis).toBe("before");
   });
 
+  it("lists card, loan and investing payments as autopays, apart from spending", () => {
+    const pay = (date: string, amount: string, payee: string, detailed: string) =>
+      tx(bank, date, amount, payee, detailed, detailed.split("_").slice(0, 2).join("_"));
+    const payments = monthly(12, 20).flatMap((d, i) => [
+      // A card's statement, paid in full each month: the amount moves; the reference changes.
+      pay(
+        d,
+        (180 + i * 37).toFixed(2),
+        `CHASE CREDIT CRD AUTOPAY PPD ID: 31415${i}9265`,
+        "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+      ),
+      pay(d, "250.00", "Robinhood", "TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS"),
+      // Interest swept inside a cash account isn't an autopay.
+      pay(d, "0.02", "Reinvestment", "TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS"),
+    ]);
+    const r = analyzeSpending(household(), [], TODAY, "USD", {
+      payments: payments.map((t) => ({ ...t, payee: cleanPayee(t.payee) })),
+    });
+    const by = Object.fromEntries(r.payments.map((x) => [x.key, x]));
+    expect(Object.keys(by).sort()).toEqual(["chase-credit-crd-autopay", "robinhood"]);
+    expect(by["chase-credit-crd-autopay"]).toMatchObject({
+      payee: "Chase Credit CRD Autopay",
+      kind: "card_payment",
+      category_label: "Card payment",
+      cadence: "monthly",
+      accounts: [{ id: "bank-1", type: "depository" }],
+    });
+    expect(by.robinhood).toMatchObject({ kind: "investing", yearly: "3000.00" });
+    expect(String(by.robinhood?.next_date) > String(by.robinhood?.last_date)).toBe(true);
+    // Not spending: the totals and the repeating charges are what they were without them.
+    const without = analyzeSpending(household(), [], TODAY, "USD");
+    expect(r.total).toBe(without.total);
+    expect(r.recurring_yearly).toBe(without.recurring_yearly);
+    expect(spendingFindings(r)).toEqual(spendingFindings(without));
+  });
+
+  it("names a payee the way a person would", () => {
+    expect(cleanPayee("ACME CARDPYMT 5550123 WEB ID: R100000001")).toBe("Acme Cardpymt");
+    expect(cleanPayee("PF SPRINGFIELD CLUB FEES PPD ID: G100000002")).toBe(
+      "PF Springfield Club Fees",
+    );
+    expect(cleanPayee("Netflix")).toBe("Netflix");
+    expect(cleanPayee("12345678")).toBe("12345678");
+  });
+
   it("keys a payee by its words, whatever the bank adds", () => {
     expect(merchantKey("NETFLIX.COM 866-579-7172")).toBe("netflix");
     expect(merchantKey("Netflix")).toBe("netflix");
@@ -532,5 +584,165 @@ describe("spending through the database", () => {
       action: "Ask for the old price.",
       inputs: { merchant: "netflix" },
     });
+  });
+
+  it("moves an autopay to the account the owner picks, and confirms it from the next charge", async () => {
+    const [it0] = await owner.db
+      .insert(item)
+      .values({
+        userId: me.id,
+        source: "plaid",
+        plaidItemId: `bank-${me.id}`,
+        institutionName: "SoFi",
+      })
+      .returning();
+    if (!it0) throw new Error("no item");
+    const [checking] = await owner.db
+      .insert(account)
+      .values({
+        userId: me.id,
+        itemId: it0.id,
+        name: "SoFi Checking",
+        type: "depository",
+        subtype: "checking",
+        mask: "4321",
+      })
+      .returning();
+    if (!checking) throw new Error("no account");
+    // A card's payment from the checking account, every month: an autopay that isn't spending.
+    await owner.db.insert(transaction).values(
+      monthly(6, 20).map((date, i) => ({
+        userId: me.id,
+        accountId: checking.id,
+        date,
+        amount: (300 + i * 41).toFixed(2),
+        name: `CAPITAL ONE MOBILE PMT ${80000 + i}`,
+        categoryPrimary: "LOAN_PAYMENTS",
+        categoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+        pending: false,
+      })),
+    );
+    const report = () => readSpendingReport(me.agentDb, TODAY, "USD");
+    const r0 = await report();
+    expect(r0.payments.map((x) => [x.key, x.payee])).toEqual([
+      ["capital-one-mobile-pmt", "Capital One Mobile PMT"],
+    ]);
+    expect(r0.pay_from.map((a) => a.name).sort()).toEqual(["Sapphire", "SoFi Checking"]);
+    const sapphire = r0.pay_from.find((a) => a.type === "credit");
+    if (!sapphire) throw new Error("no card");
+
+    // A card can't pay a card.
+    await expect(
+      switchAutopay(
+        owner.db,
+        me.agentDb,
+        me.id,
+        r0,
+        { merchant: "capital-one-mobile-pmt", to_account_id: sapphire.id },
+        TODAY,
+      ),
+    ).resolves.toMatchObject({ ok: false, reason: /bank account/ });
+
+    // The owner moves Netflix from the card to the checking account: approved at once.
+    const moved = await switchAutopay(
+      owner.db,
+      me.agentDb,
+      me.id,
+      r0,
+      { merchant: "netflix", to_account_id: checking.id },
+      TODAY,
+    );
+    expect(moved).toMatchObject({ ok: true });
+    if (!moved.ok || !moved.action_id) throw new Error("not moved");
+    const { rows } = await me.agentDb.query<{ state: string; source: string; steps: unknown }>(
+      "select state, source, steps from proposal where id = $1",
+      [moved.action_id],
+    );
+    expect(rows[0]).toMatchObject({ state: "approved", source: "owner" });
+    expect(JSON.stringify(rows[0]?.steps)).toMatch(/Netflix.*Sapphire.*SoFi Checking \(••4321\)/);
+    const r1 = await report();
+    expect(r1.switches).toEqual([
+      expect.objectContaining({
+        merchant: "netflix",
+        to_account_id: checking.id,
+        state: "approved",
+      }),
+    ]);
+
+    // The agent leaves the owner's pick alone, and can't suggest it for someone else's data.
+    const loaded = await loadActivePolicy(me.agentDb);
+    await expect(
+      suggestAutopaySwitchAsAgent(
+        me.proposer,
+        r1,
+        { merchant: "netflix", to_account_id: sapphire.id, reason: "Earns on the card." },
+        loaded.versionId,
+        "mcp:test",
+      ),
+    ).resolves.toMatchObject({ ok: false, reason: /owner already chose/ });
+    const call = await agentOf(other);
+    await expect(
+      call("suggest_autopay_switch", {
+        merchant: "netflix",
+        to_account_id: checking.id,
+        reason: "Move it.",
+      }),
+    ).resolves.toMatchObject({ ok: false });
+
+    // Picking the card it's paid from now takes the move back.
+    const back = await switchAutopay(
+      owner.db,
+      me.agentDb,
+      me.id,
+      r1,
+      { merchant: "netflix", to_account_id: sapphire.id },
+      TODAY,
+    );
+    expect(back).toMatchObject({ ok: true, action_id: null });
+    expect((await report()).switches).toEqual([]);
+
+    // Now the agent may suggest it; that waits for the owner.
+    const mine = await agentOf(me);
+    const suggested = await mine("suggest_autopay_switch", {
+      merchant: "netflix",
+      to_account_id: checking.id,
+      reason: "Your instructions say bills come from SoFi.",
+    });
+    expect(suggested).toMatchObject({ ok: true });
+    expect((await report()).switches).toEqual([
+      expect.objectContaining({ merchant: "netflix", state: "proposed" }),
+    ]);
+
+    // The owner picks it too: approved, and the next Netflix charge lands on the checking account.
+    const again = await switchAutopay(
+      owner.db,
+      me.agentDb,
+      me.id,
+      await report(),
+      { merchant: "netflix", to_account_id: checking.id },
+      TODAY,
+    );
+    if (!again.ok || !again.action_id) throw new Error("not moved");
+    await owner.db.execute(
+      sql`update proposal set decided_at = '2026-12-01T12:00:00Z' where id = ${again.action_id}`,
+    );
+    expect(await settleAutopaySwitches(owner.db, me.agentDb, me.id, "2026-12-08")).toBe(0);
+    await owner.db.insert(transaction).values({
+      userId: me.id,
+      accountId: checking.id,
+      date: "2026-12-09",
+      amount: "17.99",
+      name: "NETFLIX.COM",
+      merchantName: "Netflix",
+      categoryPrimary: "ENTERTAINMENT",
+      categoryDetailed: "ENTERTAINMENT_TV_AND_MOVIES",
+      pending: false,
+    });
+    expect(await settleAutopaySwitches(owner.db, me.agentDb, me.id, "2026-12-10")).toBe(1);
+    const { rows: done } = await me.agentDb.query<{ state: string }>(
+      "select state from proposal where id = $1",
+      [again.action_id],
+    );
+    expect(done[0]?.state).toBe("confirmed");
   });
 });

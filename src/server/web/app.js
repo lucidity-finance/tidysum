@@ -6245,6 +6245,7 @@ const TRY_LABELS = {
   identify_card: "to say which card an account is",
   submit_fact_check: "to record a rate check",
   review_recurring: "to review a repeating charge",
+  suggest_autopay_switch: "to suggest paying an autopay from another account",
 };
 const tryLabel = (tool) => TRY_LABELS[tool] || `to read ${lookLabel(tool)}`;
 
@@ -7128,16 +7129,112 @@ function recurringNotes(x, finds) {
   return notes;
 }
 
-function recurringRow(x, findsByKey) {
+/** The account an autopay can be paid from, by id, with a label for it. */
+function payAccount(r, id) {
+  const a = (r.pay_from || []).find((x) => x.id === id);
+  return a ? { ...a, label: accountLabel(a.name, a.institution_name) } : null;
+}
+
+/** Where an autopay is paid from now: one account's name, or how many. */
+function paidFrom(x) {
+  return x.accounts.length > 1
+    ? `${x.accounts.length} accounts`
+    : accountLabel(x.accounts[0]?.name ?? "", x.accounts[0]?.institution_name);
+}
+
+/** A move to another account that's under way, as a small link to its action. */
+function switchChip(r, sw) {
+  if (!sw) return null;
+  const to = payAccount(r, sw.to_account_id)?.label ?? "another account";
+  const text =
+    sw.state === "proposed"
+      ? `Your agent suggests ${to} · waiting for your approval`
+      : sw.state === "done"
+        ? `Moved to ${to} · confirmed with the next charge`
+        : `Moving to ${to} · your agent is on it`;
+  return h(
+    "a",
+    { class: `rc-act is-${sw.state === "proposed" ? "queue" : "progress"}`, href: "#actions" },
+    icon(sw.state === "proposed" ? "arrow" : sw.state === "done" ? "check" : "clock"),
+    text,
+  );
+}
+
+const sentence = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+
+/** Who can pay it: a card can't pay a card, a loan or an investing transfer. */
+const cardCanPay = (x) => x.kind === "subscription" || x.kind === "bill";
+
+/** Picks the account an autopay is paid from, in a dialog; the pick is the owner's yes. */
+function autopayDialog(x) {
+  const r = data.spending;
+  const dialog = $("#autopay");
+  const sw = (r.switches || []).find((s) => s.merchant === x.key);
+  const now = new Set(x.accounts.map((a) => a.id));
+  const choices = (r.pay_from || []).filter((a) => a.type !== "credit" || cardCanPay(x));
+  $("#autopay-title").textContent = `Pay ${x.payee} from`;
+  $("#autopay-cancel").onclick = () => dialog.close();
+  const note = (a) =>
+    sw?.to_account_id === a.id
+      ? sw.state === "proposed"
+        ? "Your agent suggests this"
+        : "Moving here"
+      : now.has(a.id)
+        ? sw
+          ? "Pays it now · keep it here"
+          : "Pays it now"
+        : a.type === "credit"
+          ? `Card${a.mask ? ` ··${a.mask}` : ""}`
+          : `${sentence(a.subtype || "bank account")}${a.mask ? ` ··${a.mask}` : ""}`;
+  fill(
+    $("#autopay-list"),
+    choices.map((a) => {
+      const label = accountLabel(a.name, a.institution_name);
+      const here = now.has(a.id) && x.accounts.length === 1;
+      const current = here && !sw;
+      return h(
+        "button",
+        {
+          class: `bank-choice ${current ? "is-current" : ""}`,
+          type: "button",
+          disabled: current || (sw?.to_account_id === a.id && sw.state !== "proposed"),
+          onclick: async (ev) => {
+            ev.currentTarget.disabled = true;
+            try {
+              const res = await api("/api/autopays/switch", { merchant: x.key, to: a.id });
+              dialog.close();
+              toast(res.next, "ok");
+              await load("spending", "actions");
+            } catch (e) {
+              dialog.close();
+              toast(e.message, "error");
+            }
+          },
+        },
+        h(
+          "span",
+          { class: "card-art", style: { "--hue": hue(a.institution_name || a.name) } },
+          h("span", null, initials(a.institution_name || a.name)),
+        ),
+        h(
+          "span",
+          { class: "add-card-text" },
+          h("span", null, label),
+          h("small", { class: "muted" }, note(a)),
+        ),
+      );
+    }),
+  );
+  dialog.showModal();
+}
+
+function recurringRow(x, findsByKey, r) {
   const finds = findsByKey.get(x.key) || [];
   const act = finds
     .sort((a, b) => (cents(b.annual_cost) > cents(a.annual_cost) ? 1 : -1))
     .map((f) => actionFor(f.key))
     .find(Boolean);
-  const where =
-    x.accounts.length > 1
-      ? `${x.accounts.length} accounts`
-      : accountLabel(x.accounts[0]?.name ?? "", x.accounts[0]?.institution_name);
+  const sw = (r.switches || []).find((s) => s.merchant === x.key);
   return h(
     "div",
     { class: `rc-row ${finds.length ? "has-find" : ""}` },
@@ -7145,16 +7242,84 @@ function recurringRow(x, findsByKey) {
       "div",
       { class: "rc-id" },
       h("div", { class: "rc-name" }, x.payee),
-      h("div", { class: "rc-sub" }, `${x.category_label} · ${where}`),
+      h("div", { class: "rc-sub" }, `${x.category_label} · next about ${dayShort(x.next_date)}`),
+      h(
+        "button",
+        {
+          class: "rc-from",
+          type: "button",
+          title: "Pay it from another account",
+          onclick: () => autopayDialog(x),
+        },
+        icon(x.accounts.some((a) => a.type === "credit") ? "card" : "bank"),
+        h("span", null, "From ", h("b", null, paidFrom(x))),
+        h("span", { class: "rc-change" }, "Change"),
+      ),
       recurringNotes(x, finds).map((n) => h("p", { class: `rc-note is-${n.tone}` }, n.text)),
-      actChip(act),
+      switchChip(r, sw) || actChip(act),
     ),
-    h("div", { class: "rc-charge num" }, price(x.amount), h("small", null, perCharge(x.cadence))),
+    h(
+      "div",
+      { class: "rc-charge num" },
+      x.kind === "bill" || x.kind === "card_payment" || x.kind === "loan"
+        ? `~${usd0(x.amount)}`
+        : price(x.amount),
+      h("small", null, perCharge(x.cadence)),
+    ),
     h("div", { class: "rc-year num" }, usd0(x.yearly), h("small", null, "a year")),
   );
 }
 
-function recurringGroup(title, list, finds) {
+/** Which account's autopays the list shows: null for all of them. */
+let autopaysFrom = null;
+
+/** All, then each account that pays an autopay, with how many: shows one account's at a time. */
+function autopayFilter(list, r) {
+  const counts = new Map();
+  for (const x of list) for (const a of x.accounts) counts.set(a.id, (counts.get(a.id) || 0) + 1);
+  if (counts.size < 2) return null;
+  if (autopaysFrom && !counts.has(autopaysFrom)) autopaysFrom = null;
+  const pick = (id) => () => {
+    autopaysFrom = id;
+    render();
+  };
+  const name = (id) => {
+    const a = payAccount(r, id);
+    if (a) return a.label;
+    const any = list.flatMap((x) => x.accounts).find((x) => x.id === id);
+    return accountLabel(any?.name ?? "", any?.institution_name);
+  };
+  return h(
+    "span",
+    { class: "cand-toggle rc-filter", role: "group", "aria-label": "Paid from" },
+    h(
+      "button",
+      {
+        class: "btn btn-sm btn-quiet",
+        type: "button",
+        "aria-pressed": String(!autopaysFrom),
+        onclick: pick(null),
+      },
+      "All",
+    ),
+    [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([id, n]) =>
+        h(
+          "button",
+          {
+            class: "btn btn-sm btn-quiet",
+            type: "button",
+            "aria-pressed": String(autopaysFrom === id),
+            onclick: pick(id),
+          },
+          `${name(id)} · ${n}`,
+        ),
+      ),
+  );
+}
+
+function recurringGroup(title, list, finds, r) {
   if (!list.length) return null;
   let total = 0n;
   for (const x of list) total += cents(x.yearly);
@@ -7167,7 +7332,7 @@ function recurringGroup(title, list, finds) {
       h("h3", null, title),
       h("span", { class: "num" }, `${usd0(total)} a year`),
     ),
-    list.map((x) => recurringRow(x, finds)),
+    list.map((x) => recurringRow(x, finds, r)),
   );
 }
 
@@ -7298,18 +7463,32 @@ function renderSpending() {
     ),
   );
 
-  const subs = r.recurring.filter((x) => x.kind === "subscription");
-  const bills = r.recurring.filter((x) => x.kind === "bill");
-  const recurring = n
+  // Every autopay, and the account it's paid from (decision 0021): what keeps charging, and what
+  // leaves a bank account the same way without buying anything.
+  const autopays = [...r.recurring, ...(r.payments || [])];
+  const filter = autopayFilter(autopays, r);
+  const shown = autopays.filter(
+    (x) => !autopaysFrom || x.accounts.some((a) => a.id === autopaysFrom),
+  );
+  const of = (...kinds) => shown.filter((x) => kinds.includes(x.kind));
+  const recurring = autopays.length
     ? h(
         "section",
         { class: "section" },
-        sectionHead("What keeps charging"),
+        h(
+          "div",
+          { class: "section-head rc-head" },
+          h("h2", null, "Autopays"),
+          filter ??
+            h("span", { class: "hint" }, "Change where one is paid from, and your agent moves it"),
+        ),
         h(
           "article",
           { class: "panel rc-panel" },
-          recurringGroup("Subscriptions", subs, finds),
-          recurringGroup("Bills", bills, finds),
+          recurringGroup("Subscriptions", of("subscription"), finds, r),
+          recurringGroup("Bills", of("bill"), finds, r),
+          recurringGroup("Card and loan payments", of("card_payment", "loan"), finds, r),
+          recurringGroup("Investing", of("investing"), finds, r),
           r.stopped.length || unreviewed
             ? h(
                 "div",
