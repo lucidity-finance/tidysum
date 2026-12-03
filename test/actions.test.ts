@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import {
@@ -405,6 +406,63 @@ describe("actions queue", () => {
     } finally {
       if ("id" in added) await removeCard(me, cards, added.id);
     }
+  });
+});
+
+describe("migration 0057: confirmed but never approved", () => {
+  it("withdraws a confirmed action nobody approved, and keeps the ones the owner did", async () => {
+    const [user] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Done list repair test" })
+      .returning({ id: appUser.id });
+    if (!user) throw new Error("no user");
+    const policy = await loadPolicyFile("policy.example.json");
+    await activatePolicy(owner.db, user.id, policy);
+    const make = async (title: string, approved: boolean) => {
+      const id = crypto.randomUUID();
+      await owner.db.insert(proposal).values({
+        id,
+        userId: user.id,
+        policyVersionId: policy.versionId,
+        source: "tidysum",
+        title,
+        rationale: title,
+        state: "confirmed",
+        category: "card",
+        validation: { violations: [], warnings: [], numbers: {} },
+        decidedAt: new Date(),
+      });
+      const log = (event: string) =>
+        owner.db
+          .insert(auditEvent)
+          .values({ userId: user.id, actor: "tidysum", event, proposalId: id, data: {} });
+      await log("proposal.created");
+      if (approved) await log("proposal.approved");
+      await log("proposal.confirmed");
+      return id;
+    };
+    const stray = await make("Get a card you already had", false);
+    const real = await make("Get a card you approved", true);
+
+    // The migration as shipped, limited to this user so other files' rows stay as they are.
+    const file = await readFile("drizzle/0057_unapproved_confirmed.sql", "utf8");
+    const scoped = file.replace(
+      "WHERE p.state = 'confirmed'",
+      `WHERE p.user_id = '${user.id}' AND p.state = 'confirmed'`,
+    );
+    expect(scoped).not.toBe(file);
+    await owner.db.execute(sql.raw(scoped));
+
+    const states = await owner.db
+      .select({ id: proposal.id, state: proposal.state })
+      .from(proposal)
+      .where(eq(proposal.userId, user.id));
+    expect(Object.fromEntries(states.map((r) => [r.id, r.state]))).toEqual({
+      [stray]: "dismissed",
+      [real]: "confirmed",
+    });
+    expect((await events(stray)).at(-1)).toBe("proposal.withdrawn");
+    expect(await events(real)).not.toContain("proposal.withdrawn");
   });
 });
 

@@ -3341,7 +3341,9 @@ function activityText(e, count) {
     case "proposal.started_early":
       return `moved ${t} up to today`;
     case "proposal.withdrawn":
-      return `withdrew ${t}: the problem went away`;
+      return e.data?.was === "confirmed"
+        ? `took ${t} off Done: it was never approved`
+        : `withdrew ${t}: the problem went away`;
     case "proposal.revised":
       return `sent ${t} back to you: its numbers changed after you approved it`;
     case "proposal.refreshed":
