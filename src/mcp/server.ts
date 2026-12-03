@@ -40,6 +40,7 @@ import { readCashHistoryReport } from "../products/cashHistory.js";
 import type { Catalog } from "../products/catalog.js";
 import { readAndCompare } from "../products/compare.js";
 import { readResearchReport } from "../research/report.js";
+import { registerSpendingTools } from "../spending/mcpTools.js";
 import { readAgentRegion } from "../users.js";
 import type { AgentDb } from "./agentDb.js";
 import {
@@ -96,6 +97,13 @@ ones plus any added by hand. When the owner tells you about a card they have or 
 remove_card; when a linked card's name doesn't say which card it is, identify_card. Cite each product's
 source_url and verified_on date, mention any condition it needs (requires), and say when a rate
 is stale.
+
+For spending, get_spending has the last year by category and every charge that repeats
+(subscriptions and bills) with its yearly cost. Tidysum itself finds price rises and services paid
+from two accounts. Whether a subscription is still worth it is your call: review each one in
+to_review with review_recurring (keep, cancel, or cheaper with what it saves a year), from what
+the owner told you, overlaps (two services that do the same thing) and the provider's published
+plans. Cancel and cheaper become actions the owner approves; nothing is cancelled before that.
 
 Tidysum's rates come from each provider's own page, never from comparison or referral sites,
 and you keep them current: at the start of a session call list_stale_facts, open each listed page
@@ -414,6 +422,7 @@ export function createTidysumMcpServer(
     const proposer = policy && (options.proposals ?? true) ? policy.proposer : undefined;
     registerProductTools(server, db, products, proposer);
     registerFactTools(server, db, { ...products, today: products.today ?? today }, proposer);
+    registerSpendingTools(server, db, products.today ?? today, proposer);
   }
   return server;
 }
@@ -756,7 +765,7 @@ function registerPolicyTools(
             .min(10)
             .max(4000)
             .describe("why, and why on that day, with the numbers"),
-          category: z.enum(["cash", "card", "debt", "securities"]),
+          category: z.enum(["cash", "card", "debt", "securities", "spending"]),
           steps: z
             .array(
               z.object({
@@ -1056,8 +1065,9 @@ function registerProductTools(
         "Everything Tidysum can see that is costing the owner money, each with its cost per year, " +
         "ranked: cash earning less than a better account would, card spending earning less than " +
         "the right cards would, purchases paid from a bank account that could earn card " +
-        "rewards, foreign transaction fees. Each item has a stable key, a category (cash, card, " +
-        "debt, securities), the action that fixes it, and the inputs and catalog version the " +
+        "rewards, foreign transaction fees, repeating charges that went up, are paid twice or " +
+        "that you said to cancel. Each item has a stable key, a category (cash, card, debt, " +
+        "securities, spending), the action that fixes it, and the inputs and catalog version the " +
         "cost came from. state 'dismissed' means the owner said no; leave those out of advice. " +
         "not_covered lists what isn't checked yet. Start here for 'where am I losing money'. " +
         UNTRUSTED,

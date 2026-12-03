@@ -379,6 +379,13 @@
       "when": 1796271383969,
       "tag": "0053_added_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796273870866,
+      "tag": "0054_spending",
+      "breakpoints": true
     }
   ]
 }

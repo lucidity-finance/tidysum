@@ -57,6 +57,8 @@ const ICONS = {
   calendar:
     '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
   ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+  receipt:
+    '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   grip: '<circle cx="9" cy="6" r=".6"/><circle cx="15" cy="6" r=".6"/><circle cx="9" cy="12" r=".6"/><circle cx="15" cy="12" r=".6"/><circle cx="9" cy="18" r=".6"/><circle cx="15" cy="18" r=".6"/>',
@@ -67,6 +69,7 @@ const CATEGORIES = {
   card: { label: "Cards", icon: "card", view: "#cards" },
   debt: { label: "Debt", icon: "down", view: null },
   securities: { label: "Investments", icon: "up", view: "#investments" },
+  spending: { label: "Spending", icon: "receipt", view: "#spending" },
 };
 
 // The computer's light or dark setting, unless the owner picked the other one in the top bar.
@@ -97,7 +100,7 @@ function setTheme(theme) {
   btn.title = label;
 }
 
-const VIEWS = ["actions", "cash", "investments", "cards", "accounts", "agent"];
+const VIEWS = ["actions", "cash", "investments", "spending", "cards", "accounts", "agent"];
 /** Old addresses still land somewhere sensible. */
 const VIEW_ALIASES = { plan: "agent", connections: "accounts" };
 
@@ -461,6 +464,7 @@ const SOURCES = {
   products: "/api/products",
   cashHistory: "/api/cash-history",
   cards: "/api/cards",
+  spending: "/api/spending",
   allocation: "/api/allocation",
   research: "/api/research",
   instructions: "/api/instructions",
@@ -1034,7 +1038,7 @@ function describe(m) {
           : null,
       ],
       todo: "Move those bills and purchases to your best card, then pay the card in full each month.",
-      primary: { label: "See where you spend", href: "#cards" },
+      primary: { label: "See where you spend", href: "#spending" },
     };
   }
 
@@ -1049,6 +1053,54 @@ function describe(m) {
       todo: "Use a card with no foreign transaction fee abroad and on sites that charge in other currencies.",
       primary: { label: "Compare cards", href: "#cards" },
     };
+  }
+
+  // Repeating charges (decision 0018): the agent works it on the provider's site.
+  if (SPENDING_DETECTORS.has(m.detector) && i.payee) {
+    const toSpending = { label: "See your repeating charges", href: "#spending" };
+    const cost = `${price(i.amount)} ${perCharge(i.cadence)}, ${usd0(i.yearly)} a year`;
+    if (m.detector === "price_increase") {
+      return {
+        ...base,
+        title: `${i.payee} costs more than it did`,
+        sub: `Up from ${price(i.from)} to ${price(i.to)} ${perCharge(i.cadence)} since ${dayShort(i.since)}.`,
+        todo: "Your agent asks for the old price back, or for a plan that costs no more, and checks with you before anything changes.",
+        primary: toSpending,
+      };
+    }
+    if (m.detector === "duplicate_recurring") {
+      const names = (i.accounts || []).map((a) => accountLabel(a.name, a.institution_name));
+      return {
+        ...base,
+        title: `You pay for ${i.payee} twice`,
+        sub: `Charged to ${names.join(" and ")}.`,
+        todo: `Your agent cancels the one on ${(i.cancel || []).map((a) => a.name).join(" and ")} and keeps the one on ${i.keep?.name ?? "your main card"}.`,
+        primary: toSpending,
+      };
+    }
+    if (m.detector === "recurring_cancel") {
+      return {
+        ...base,
+        title: `Cancel ${i.payee}`,
+        sub: i.reason ? prose(`Your agent says: ${i.reason}`) : `${cost}.`,
+        notes: [i.reason ? `${cost}.` : null],
+        todo: "Your agent cancels it before the next charge.",
+        primary: toSpending,
+      };
+    }
+    if (m.detector === "recurring_cheaper") {
+      return {
+        ...base,
+        title: `Pay less for ${i.payee}`,
+        sub: i.reason ? prose(`Your agent says: ${i.reason}`) : `${cost}.`,
+        facts: [
+          fact("Now", `${usd0(i.yearly)}/yr`),
+          fact("Could save", `${usd0(m.annual_cost)}/yr`, "gain"),
+        ],
+        todo: "Your agent asks for a lower price or a cheaper plan, and checks with you before anything changes.",
+        primary: toSpending,
+      };
+    }
   }
 
   if (m.detector === "card_statement") {
@@ -6053,42 +6105,6 @@ function renderCards() {
     ),
   );
 
-  const rows = r.spending.by_category.slice(0, 8).map((c) => ({
-    ...c,
-    onCards: cents(c.on_cards),
-    fromBank: cents(c.from_bank),
-  }));
-  // BigInt, so no Math.max.
-  let max = 1n;
-  for (const c of rows) if (c.onCards + c.fromBank > max) max = c.onCards + c.fromBank;
-  const width = (c) => `${(Number(c) / Number(max)) * 100}%`;
-  const spend = h(
-    "div",
-    { class: "panel spend" },
-    rows.map((c) =>
-      h(
-        "div",
-        { class: `spend-row ${c.card_payable ? "" : "is-not-payable"}` },
-        h(
-          "div",
-          { class: "spend-label" },
-          c.label,
-          c.card_payable ? null : h("small", null, c.card_note || "usually can't go on a card"),
-        ),
-        h(
-          "div",
-          {
-            class: "spend-bar",
-            title: `${usd(c.onCards)} on cards, ${usd(c.fromBank)} from your bank`,
-          },
-          h("span", { class: "on-cards", style: { width: width(c.onCards) } }),
-          h("span", { class: "from-bank", style: { width: width(c.fromBank) } }),
-        ),
-        h("div", { class: "spend-total num" }, usd0(c.onCards + c.fromBank)),
-      ),
-    ),
-  );
-
   const recs = r.recommendations.slice(0, 6).map((c) =>
     h(
       "article",
@@ -6176,7 +6192,12 @@ function renderCards() {
     h(
       "section",
       { class: "section" },
-      sectionHead("Cards that would pay you more"),
+      h(
+        "div",
+        { class: "section-head" },
+        h("h2", null, "Cards that would pay you more"),
+        h("a", { class: "inline-link small", href: "#spending" }, "Based on where you spend"),
+      ),
       recs.length
         ? h("div", { class: "rec-grid" }, recs)
         : empty(
@@ -6187,31 +6208,312 @@ function renderCards() {
             true,
           ),
     ),
-    rows.length
-      ? h(
-          "section",
-          { class: "section" },
-          h(
-            "div",
-            { class: "section-head" },
-            h("h2", null, "Where you spend"),
-            h(
-              "div",
-              { class: "key" },
-              h("span", null, h("i"), "On cards"),
-              h("span", null, h("i", { class: "light" }), "From your bank"),
-              h(
-                "span",
-                { class: "muted" },
-                `${dayShort(r.window.from)} – ${dayShort(r.window.to)}`,
-              ),
-            ),
-          ),
-          spend,
-        )
-      : null,
     fineprint({ notes, assumptions: r.assumptions }),
   );
+}
+
+// Spending ----------------------------------------------------------------------------------
+// Where the money goes and what keeps charging (decision 0018). The page shows; what it finds
+// worth fixing is an action like any other, approved on the Actions page.
+
+const SPENDING_DETECTORS = new Set([
+  "price_increase",
+  "duplicate_recurring",
+  "recurring_cancel",
+  "recurring_cheaper",
+]);
+
+/** A charge to the cent under a hundred ("$12.99"), whole above ("$2,650"). */
+const price = (s) => (cents(s) < 10000n ? usd(s) : usd0(s));
+const perCharge = (cadence) =>
+  cadence === "monthly" ? "a month" : cadence === "quarterly" ? "a quarter" : "a year";
+
+/** Open spending findings, not dismissed, by the payee key they're about. */
+function spendingFinds() {
+  const by = new Map();
+  for (const m of ok("mis")?.items || []) {
+    const key = m.inputs?.merchant;
+    if (m.category !== "spending" || m.state === "dismissed" || !key) continue;
+    by.set(key, [...(by.get(key) || []), m]);
+  }
+  return by;
+}
+
+/** Where a finding's action stands, as a small link to it on the Actions page. */
+function actChip(act) {
+  if (!act) return null;
+  return h(
+    "a",
+    { class: `rc-act is-${act.list}`, href: "#actions" },
+    icon(act.list === "queue" ? "arrow" : act.list === "scheduled" ? "clock" : "check"),
+    act.list === "queue"
+      ? "Waiting for your approval"
+      : act.list === "scheduled"
+        ? `Scheduled${act.starts_on ? ` for ${dayShort(act.starts_on)}` : ""}`
+        : "Your agent is on it",
+  );
+}
+
+/** What's worth knowing about one repeating charge: a finding, a price rise, the agent's view. */
+function recurringNotes(x, finds) {
+  const of = (d) => finds.find((f) => f.detector === d);
+  const notes = [];
+  const rise = x.increase
+    ? `Up from ${price(x.increase.from)} to ${price(x.increase.to)} since ${dayShort(x.increase.since)}.`
+    : null;
+  const cancel = of("recurring_cancel");
+  const cheaper = of("recurring_cheaper");
+  const dup = of("duplicate_recurring");
+  if (cancel) {
+    notes.push({
+      tone: "agent",
+      text: ["Your agent suggests cancelling it. ", prose(x.review?.reason || "")],
+    });
+  } else if (cheaper) {
+    notes.push({
+      tone: "agent",
+      text: [
+        `Your agent thinks it could cost about ${usd0(cheaper.annual_cost)} a year less. `,
+        prose(x.review?.reason || ""),
+      ],
+    });
+  } else if (x.review?.verdict === "keep" && !x.review.stale) {
+    notes.push({
+      tone: "quiet",
+      text: ["Your agent says it's worth keeping. ", prose(x.review.reason)],
+    });
+  }
+  if (rise) notes.push({ tone: of("price_increase") ? "cost" : "quiet", text: rise });
+  if (dup) {
+    const names = x.accounts.map((a) => accountLabel(a.name, a.institution_name));
+    notes.push({ tone: "cost", text: `Charged to ${names.join(" and ")}.` });
+  }
+  return notes;
+}
+
+function recurringRow(x, findsByKey) {
+  const finds = findsByKey.get(x.key) || [];
+  const act = finds
+    .sort((a, b) => (cents(b.annual_cost) > cents(a.annual_cost) ? 1 : -1))
+    .map((f) => actionFor(f.key))
+    .find(Boolean);
+  const where =
+    x.accounts.length > 1
+      ? `${x.accounts.length} accounts`
+      : accountLabel(x.accounts[0]?.name ?? "", x.accounts[0]?.institution_name);
+  return h(
+    "div",
+    { class: `rc-row ${finds.length ? "has-find" : ""}` },
+    h(
+      "div",
+      { class: "rc-id" },
+      h("div", { class: "rc-name" }, x.payee),
+      h("div", { class: "rc-sub" }, `${x.category_label} · ${where}`),
+      recurringNotes(x, finds).map((n) => h("p", { class: `rc-note is-${n.tone}` }, n.text)),
+      actChip(act),
+    ),
+    h("div", { class: "rc-charge num" }, price(x.amount), h("small", null, perCharge(x.cadence))),
+    h("div", { class: "rc-year num" }, usd0(x.yearly), h("small", null, "a year")),
+  );
+}
+
+function recurringGroup(title, list, finds) {
+  if (!list.length) return null;
+  let total = 0n;
+  for (const x of list) total += cents(x.yearly);
+  return h(
+    "div",
+    { class: "rc-group" },
+    h(
+      "div",
+      { class: "rc-group-head" },
+      h("h3", null, title),
+      h("span", { class: "num" }, `${usd0(total)} a year`),
+    ),
+    list.map((x) => recurringRow(x, finds)),
+  );
+}
+
+/** One category's bar: on cards and from the bank, its monthly average, and what moved. */
+function spendCategory(c, max) {
+  const onCards = cents(c.on_cards);
+  const fromBank = cents(c.amount) - onCards;
+  const width = (v) => `${(Number(v) / Number(max)) * 100}%`;
+  const change =
+    c.change && c.recent_monthly && c.before_monthly
+      ? `${c.change === "up" ? "Up" : "Down"} to ${usd0(c.recent_monthly)} a month lately, from ${usd0(c.before_monthly)}`
+      : null;
+  const d = h(
+    "details",
+    { class: "sp-cat", open: openFolds.has(`spend-${c.key}`) },
+    h(
+      "summary",
+      { class: "spend-row" },
+      h(
+        "div",
+        { class: "spend-label" },
+        icon("chevron"),
+        h("span", null, c.label, change ? h("small", null, change) : null),
+      ),
+      h(
+        "div",
+        {
+          class: "spend-bar",
+          title: `${usd(onCards)} on cards, ${usd(fromBank)} from your bank`,
+        },
+        h("span", { class: "on-cards", style: { width: width(onCards) } }),
+        h("span", { class: "from-bank", style: { width: width(fromBank) } }),
+      ),
+      h("div", { class: "spend-total num" }, usd0(c.monthly), h("small", null, "a month")),
+    ),
+    h(
+      "ul",
+      { class: "sp-payees" },
+      c.top_payees.map((p) =>
+        h(
+          "li",
+          null,
+          h("span", null, p.payee),
+          h("span", { class: "muted" }, plural(p.payments, "payment")),
+          h("span", { class: "num" }, usd0(p.amount)),
+        ),
+      ),
+    ),
+  );
+  d.addEventListener("toggle", () => {
+    if (d.open) openFolds.add(`spend-${c.key}`);
+    else openFolds.delete(`spend-${c.key}`);
+  });
+  return d;
+}
+
+function renderSpending() {
+  const root = $("#spending-body");
+  const r = data.spending;
+  if (!r) return fill(root, skeleton(2));
+  if (r.error) return fill(root, failed("Spending", r));
+  if (!r.by_category.length) {
+    return fill(
+      root,
+      empty(
+        "receipt",
+        "No spending yet",
+        toConnections("Link your cards and bank accounts to see where your money goes."),
+      ),
+    );
+  }
+  const finds = spendingFinds();
+  const all = [...finds.values()]
+    .flat()
+    .sort((a, b) => (cents(b.annual_cost) > cents(a.annual_cost) ? 1 : -1));
+  let save = 0n;
+  for (const m of all) save += cents(m.annual_cost);
+  const top = all[0];
+  const topView = top ? describe(top) : null;
+  const n = r.recurring.length;
+  const unreviewed = r.recurring.filter((x) => !x.review || x.review.stale).length;
+
+  const summary = h(
+    "section",
+    { class: "summary spend-summary" },
+    h(
+      "div",
+      null,
+      h(
+        "p",
+        { class: "summary-title" },
+        save > 0n ? "You could keep about " : "Your repeating charges look right",
+        save > 0n ? h("span", { class: "gain num" }, usd0(save)) : null,
+        save > 0n ? " more a year" : null,
+      ),
+      h(
+        "p",
+        { class: "muted" },
+        `You spend about ${usd0(r.monthly)} a month. `,
+        n
+          ? `${n === 1 ? "One charge repeats" : `${n} charges repeat`}, ${usd0(r.recurring_yearly)} a year.`
+          : "Nothing repeats yet.",
+      ),
+      topView
+        ? [
+            h(
+              "p",
+              { class: "cash-move" },
+              `${topView.title}. `,
+              topView.sub,
+              all.length > 1
+                ? ` ${all.length === 2 ? "One more charge" : `${all.length - 1} more`} could cost less too.`
+                : null,
+            ),
+            actLink(actionFor(top.key)),
+          ]
+        : null,
+    ),
+  );
+
+  const subs = r.recurring.filter((x) => x.kind === "subscription");
+  const bills = r.recurring.filter((x) => x.kind === "bill");
+  const recurring = n
+    ? h(
+        "section",
+        { class: "section" },
+        sectionHead("What keeps charging"),
+        h(
+          "article",
+          { class: "panel rc-panel" },
+          recurringGroup("Subscriptions", subs, finds),
+          recurringGroup("Bills", bills, finds),
+          r.stopped.length || unreviewed
+            ? h(
+                "div",
+                { class: "rc-foot muted small" },
+                r.stopped.length
+                  ? h(
+                      "p",
+                      null,
+                      `Stopped lately: ${r.stopped
+                        .map((x) => `${x.payee} (last charged ${dayShort(x.last_date)})`)
+                        .join(", ")}.`,
+                    )
+                  : null,
+                unreviewed
+                  ? h(
+                      "p",
+                      null,
+                      `Your agent looks over ${unreviewed === n ? (n === 1 ? "it" : "these") : `the ${unreviewed} it hasn't seen yet`} in its next check-in, and suggests what's worth cancelling.`,
+                    )
+                  : null,
+              )
+            : null,
+        ),
+      )
+    : null;
+
+  let max = 1n;
+  for (const c of r.by_category) if (cents(c.amount) > max) max = cents(c.amount);
+  const where = h(
+    "section",
+    { class: "section" },
+    h(
+      "div",
+      { class: "section-head" },
+      h("h2", null, "Where you spend"),
+      h(
+        "div",
+        { class: "key" },
+        h("span", null, h("i"), "On cards"),
+        h("span", null, h("i", { class: "light" }), "From your bank"),
+        h("span", { class: "muted" }, `${dayShort(r.window.from)} – ${dayShort(r.window.to)}`),
+      ),
+    ),
+    h(
+      "div",
+      { class: "panel spend" },
+      r.by_category.map((c) => spendCategory(c, max)),
+    ),
+  );
+
+  fill(root, summary, recurring, where, fineprint({ assumptions: r.assumptions }));
 }
 
 // Shell -------------------------------------------------------------------------------------
@@ -6292,6 +6594,7 @@ function render() {
   renderActions();
   renderAccounts();
   renderCash();
+  renderSpending();
   renderCards();
   renderInvestments();
   renderAgent();

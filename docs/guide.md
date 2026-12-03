@@ -418,7 +418,7 @@ them, along with proposals that named those accounts; findings that relied on th
 withdrawn, never counted as fixed. `tidysum user delete <user_id> --yes` does that for every
 connection and then deletes the user. Audit events stay for at least 7 years.
 
-Each proposal also records its category (`cash`, `card`, `debt` or `securities`), the
+Each proposal also records its category (`cash`, `card`, `debt`, `securities` or `spending`), the
 `check_policy` finding it fixes and what it should save or earn per year, and its audit event
 keeps the exact data it was checked against. Allocation checks and trade proposals are
 investment advice, so they only run for users with `investing_enabled` (the operator; `tidysum
@@ -507,6 +507,31 @@ past purchases at that merchant, or pass `--category`.
 
 Every product and card answer carries the same disclosure: Tidysum takes no referral or affiliate
 money, and rankings use only what a product would gain you.
+
+## Spending
+
+The Spending page shows where the money went over the last year, and what keeps charging
+(decision 0018). It reads synced purchases on cards and bank accounts alike; transfers, card and
+loan payments, pay and bank fees aren't spending.
+
+- **Where you spend**: the year by category (rent apart from bills, groceries apart from eating
+  out), each as a monthly average split between cards and bank, with its top payees. A category
+  whose last three months moved at least $25 a month and a fifth from the rest of the year says
+  so. The card comparison on the Cards page works from the same purchases.
+- **What keeps charging**: payees paid about every month, three months or year (three charges,
+  two for yearly), as subscriptions or bills. A fixed price is priced a year at its latest
+  charge; a bill that moves, like electricity, at its recent average. Ones that stopped in the
+  last four months are listed as stopped.
+- Tidysum finds two things on its own, each a finding with a yearly cost and an action for your
+  agent: a price that went up in the last year (`price_increase`, not rent), and the same service
+  charged to two accounts (`duplicate_recurring`).
+- Whether a subscription is still worth it is your agent's call. In its daily check-in it calls
+  `get_spending` and reviews each charge it hasn't seen, or whose price moved, with
+  `review_recurring`: keep, cancel (`recurring_cancel`) or cheaper with what it saves a year
+  (`recurring_cheaper`). Its reason shows beside the charge. Cancel and cheaper become actions
+  you approve on the Actions page; nothing is cancelled before that, and **Don't suggest again**
+  keeps it. A review you wrote yourself is never overwritten.
+- A finding counts as acted on when the charge stops, gets cheaper or drops to one account.
 
 ## Where the numbers come from
 
@@ -660,7 +685,7 @@ runs every detector and lists what is costing you money, ranked by cost per year
 | `allocation_drift` | securities | a mix outside its drift band, priced as the risk you didn't choose                                                         |
 | `spare_cash`       | securities | bank cash above the buffer earning less than a Treasury bill fund                                                          |
 
-Each finding has a stable `key`, a `category` (`cash`, `card`, `debt`, `securities`), the action
+Each finding has a stable `key`, a `category` (`cash`, `card`, `debt`, `securities`, `spending`), the action
 that fixes it, and the `inputs` it was priced from, including the sha256 of the catalog it used.
 `not_covered` lists what isn't checked yet.
 

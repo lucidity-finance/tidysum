@@ -1,0 +1,444 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { stepsFor } from "../src/actions/actions.js";
+import { agentPrompt } from "../src/actions/schedule.js";
+import { connect } from "../src/db/client.js";
+import { account, appUser, item, misallocation, transaction } from "../src/db/schema.js";
+import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
+import { createTidysumMcpServer } from "../src/mcp/server.js";
+import { detectMisallocations } from "../src/misallocation/detect.js";
+import { actedOn } from "../src/misallocation/ledger.js";
+import { parsePolicy } from "../src/policy/policy.js";
+import { activatePolicy } from "../src/policy/store.js";
+import { spendingFindings } from "../src/spending/findings.js";
+import {
+  analyzeSpending,
+  merchantKey,
+  type RecurringReview,
+  type SpendTxn,
+} from "../src/spending/spending.js";
+
+const TODAY = "2026-12-03";
+const DAY_MS = 86_400_000;
+const ago = (days: number) =>
+  new Date(Date.parse(TODAY) - days * DAY_MS).toISOString().slice(0, 10);
+
+/** The 9th of each of the last `n` months, oldest first. */
+function monthly(n: number, day = 9): string[] {
+  const out: string[] = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(Date.UTC(2026, 11 - i, day));
+    if (d.toISOString().slice(0, 10) <= TODAY) out.push(d.toISOString().slice(0, 10));
+  }
+  return out;
+}
+
+const card = { account_id: "card-1", account_type: "credit", account_name: "Freedom" };
+const bank = { account_id: "bank-1", account_type: "depository", account_name: "Checking" };
+
+function tx(
+  where: typeof card,
+  date: string,
+  amount: string,
+  payee: string,
+  detailed: string,
+  primary: string,
+): SpendTxn {
+  return {
+    ...where,
+    institution_name: "Bank",
+    date,
+    amount,
+    payee,
+    category_primary: primary,
+    category_detailed: detailed,
+  };
+}
+
+/** A year like a person's: subscriptions, bills, rent, and shopping that only happens monthly. */
+function household(): SpendTxn[] {
+  const out: SpendTxn[] = [];
+  monthly(13).forEach((d, i) => {
+    // Netflix rose from 17.99 to 19.99 three charges ago; the rent rose with the last one.
+    out.push(
+      tx(
+        card,
+        d,
+        i < 9 ? "17.99" : "19.99",
+        "Netflix",
+        "ENTERTAINMENT_TV_AND_MOVIES",
+        "ENTERTAINMENT",
+      ),
+    );
+    out.push(
+      tx(
+        bank,
+        d,
+        i === 12 ? "2800.00" : "2650.00",
+        "RentCafe",
+        "RENT_AND_UTILITIES_RENT",
+        "RENT_AND_UTILITIES",
+      ),
+    );
+    // Electricity moves with the season: a bill, priced at its average.
+    out.push(
+      tx(
+        bank,
+        d,
+        ["58.00", "132.00", "95.00", "71.00"][i % 4] as string,
+        "Xcel Energy",
+        "RENT_AND_UTILITIES_GAS_AND_ELECTRICITY",
+        "RENT_AND_UTILITIES",
+      ),
+    );
+    // A store visited about monthly, for different amounts on different days: not recurring.
+    out.push(
+      tx(
+        card,
+        ago(395 - i * 30 - (i % 3) * 9),
+        `${40 + ((i * 37) % 90)}.00`,
+        "Uniqlo",
+        "GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES",
+        "GENERAL_MERCHANDISE",
+      ),
+    );
+  });
+  // Groceries every few days.
+  for (let d = 2; d < 365; d += 4) {
+    out.push(
+      tx(
+        card,
+        ago(d),
+        `${60 + (d % 7) * 11}.00`,
+        "Kroger",
+        "FOOD_AND_DRINK_GROCERIES",
+        "FOOD_AND_DRINK",
+      ),
+    );
+  }
+  // Spotify on the card all year, and a second one from the bank since summer.
+  for (const d of monthly(12, 14))
+    out.push(tx(card, d, "12.99", "Spotify", "ENTERTAINMENT_MUSIC_AND_AUDIO", "ENTERTAINMENT"));
+  for (const d of monthly(5, 22))
+    out.push(tx(bank, d, "12.99", "SPOTIFY.COM", "ENTERTAINMENT_MUSIC_AND_AUDIO", "ENTERTAINMENT"));
+  // A gym that stopped two months ago.
+  for (const d of monthly(12, 3).slice(0, 10)) {
+    out.push(
+      tx(
+        bank,
+        d,
+        "44.99",
+        "Anytime Fitness",
+        "PERSONAL_CARE_GYMS_AND_FITNESS_CENTERS",
+        "PERSONAL_CARE",
+      ),
+    );
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+const review = (
+  merchant: string,
+  verdict: RecurringReview["verdict"],
+  extra: Partial<RecurringReview> = {},
+): RecurringReview => ({
+  merchant,
+  verdict,
+  reason: "Because.",
+  annual_saving: null,
+  amount: null,
+  reviewed_by: "agent",
+  reviewed_at: "2026-12-01 10:00:00+00",
+  ...extra,
+});
+
+describe("spending analysis", () => {
+  it("finds what repeats, prices it a year, and leaves ordinary shopping out", () => {
+    const r = analyzeSpending(household(), [], TODAY, "USD");
+    const by = Object.fromEntries(r.recurring.map((x) => [x.key, x]));
+    expect(Object.keys(by).sort()).toEqual(["netflix", "rentcafe", "spotify", "xcel-energy"]);
+    expect(by.netflix).toMatchObject({
+      kind: "subscription",
+      cadence: "monthly",
+      amount: "19.99",
+      yearly: "239.88",
+      increase: { from: "17.99", to: "19.99", yearly: "24.00" },
+    });
+    // The bill is priced at its average, not its last month.
+    expect(by["xcel-energy"]).toMatchObject({ kind: "bill", yearly: "1068.00", increase: null });
+    // One Spotify, charged to two accounts.
+    expect(by.spotify?.accounts.map((a) => a.id).sort()).toEqual(["bank-1", "card-1"]);
+    expect(by.spotify?.yearly).toBe("311.76");
+    expect(r.stopped.map((x) => x.key)).toEqual(["anytime-fitness"]);
+    expect(r.recurring_yearly).toBe(
+      r.recurring.reduce((s, x) => s + Number(x.yearly), 0).toFixed(2),
+    );
+  });
+
+  it("splits the year into the categories people think in, with what moved lately", () => {
+    const r = analyzeSpending(household(), [], TODAY, "USD");
+    const labels = r.by_category.map((c) => c.label);
+    expect(labels[0]).toBe("Rent");
+    expect(labels).toContain("Groceries");
+    expect(labels).toContain("Bills and utilities");
+    const groceries = r.by_category.find((c) => c.key === "groceries");
+    expect(groceries?.on_cards).toBe(groceries?.amount);
+    expect(groceries?.top_payees[0]?.payee).toBe("Kroger");
+    const rent = r.by_category.find((c) => c.key === "rent");
+    expect(rent?.on_cards).toBe("0.00");
+    expect(rent?.change).toBeNull();
+  });
+
+  it("keys a payee by its words, whatever the bank adds", () => {
+    expect(merchantKey("NETFLIX.COM 866-579-7172")).toBe("netflix");
+    expect(merchantKey("Netflix")).toBe("netflix");
+    expect(merchantKey("Spotify USA Inc")).toBe("spotify-usa");
+    expect(merchantKey("Café Zürich")).toBe("café-zürich");
+  });
+});
+
+describe("spending findings", () => {
+  it("prices a price rise and a service paid twice, but not a rent rise", () => {
+    const r = analyzeSpending(household(), [], TODAY, "USD");
+    const found = spendingFindings(r);
+    expect(found.map((f) => [f.key, f.annual_cost])).toEqual([
+      ["duplicate_recurring:spotify", "155.88"],
+      ["price_increase:netflix", "24.00"],
+    ]);
+    expect(found.every((f) => f.category === "spending")).toBe(true);
+    expect(found[1]?.summary).toBe(
+      "Netflix went up from $17.99 to $19.99 a month, $24 more a year.",
+    );
+  });
+
+  it("follows the agent: cancel replaces the rest, cheaper is capped, a fresh keep quiets a rise", () => {
+    const txns = household();
+    const r = analyzeSpending(
+      txns,
+      [
+        review("spotify", "cancel", { amount: "12.99" }),
+        review("xcel-energy", "cheaper", { annual_saving: "5000.00", amount: "71.00" }),
+        review("netflix", "keep", { amount: "19.99" }),
+      ],
+      TODAY,
+      "USD",
+    );
+    const found = Object.fromEntries(spendingFindings(r).map((f) => [f.key, f]));
+    expect(Object.keys(found).sort()).toEqual([
+      "recurring_cancel:spotify",
+      "recurring_cheaper:xcel-energy",
+    ]);
+    expect(found["recurring_cancel:spotify"]?.annual_cost).toBe("311.76");
+    expect(found["recurring_cheaper:xcel-energy"]?.annual_cost).toBe("1068.00");
+    // A keep from before the price moved is out of date: the rise is found again.
+    const later = analyzeSpending(
+      txns,
+      [review("netflix", "keep", { amount: "17.99" })],
+      TODAY,
+      "USD",
+    );
+    expect(later.recurring.find((x) => x.key === "netflix")?.review?.stale).toBe(true);
+    expect(spendingFindings(later).map((f) => f.key)).toContain("price_increase:netflix");
+  });
+
+  it("drafts steps the owner's agent carries out, coming back before any plan changes", () => {
+    const r = analyzeSpending(household(), [review("netflix", "cancel")], TODAY, "USD");
+    for (const f of spendingFindings(r)) {
+      const steps = stepsFor(
+        {
+          detector: f.detector,
+          inputs: f.inputs,
+          accountIds: f.account_ids,
+          action: f.action,
+          annualCost: f.annual_cost,
+        } as Parameters<typeof stepsFor>[0],
+        () => null,
+      );
+      expect(steps.length).toBeGreaterThan(0);
+      expect(steps.every((s) => s.by === "agent" && s.needs_you)).toBe(true);
+    }
+  });
+
+  it("counts a finding as acted on when the charge stopped or got cheaper", () => {
+    const row = (detector: string, inputs: Record<string, unknown>) => ({
+      detector,
+      inputs,
+      accountIds: [],
+      productId: null,
+    });
+    const now = {
+      card_ids: [],
+      cash_institutions: [],
+      recurring: { netflix: { amount: "19.99", accounts: 1 } },
+    };
+    expect(actedOn(row("recurring_cancel", { merchant: "spotify" }), now)).toBe(true);
+    expect(actedOn(row("recurring_cancel", { merchant: "netflix" }), now)).toBe(false);
+    expect(actedOn(row("price_increase", { merchant: "netflix", amount: "19.99" }), now)).toBe(
+      false,
+    );
+    expect(actedOn(row("price_increase", { merchant: "netflix", amount: "22.99" }), now)).toBe(
+      true,
+    );
+    expect(
+      actedOn(row("duplicate_recurring", { merchant: "netflix", accounts: [1, 2] }), now),
+    ).toBe(true);
+  });
+
+  it("asks the daily check-in to review what repeats", () => {
+    expect(agentPrompt([])).toMatch(/get_spending.*review_recurring/s);
+  });
+});
+
+describe("spending through the database", () => {
+  const owner = connect(inject("databaseUrl"));
+  const policy = parsePolicy({ version: 1, cash: { buffer: { amount: "500" }, tolerance: "100" } });
+  const pools: { end(): Promise<void> }[] = [];
+  const clients: Client[] = [];
+  let me: {
+    id: string;
+    agentDb: ReturnType<typeof connectAgent>;
+    proposer: ReturnType<typeof connectProposer>;
+  };
+  let other: typeof me;
+
+  async function newUser(name: string) {
+    const [u] = await owner.db
+      .insert(appUser)
+      .values({ displayName: name })
+      .returning({ id: appUser.id });
+    if (!u) throw new Error("no user");
+    await activatePolicy(owner.db, u.id, policy);
+    const agentDb = connectAgent(inject("databaseUrl"), u.id);
+    const proposer = connectProposer(inject("databaseUrl"), u.id);
+    pools.push(agentDb, proposer);
+    const [it] = await owner.db
+      .insert(item)
+      .values({
+        userId: u.id,
+        source: "plaid",
+        plaidItemId: `spend-${u.id}`,
+        institutionName: "Chase",
+      })
+      .returning();
+    if (!it) throw new Error("no item");
+    const [acct] = await owner.db
+      .insert(account)
+      .values({
+        userId: u.id,
+        itemId: it.id,
+        name: "Sapphire",
+        type: "credit",
+        subtype: "credit card",
+      })
+      .returning();
+    if (!acct) throw new Error("no account");
+    await owner.db.insert(transaction).values(
+      monthly(13).map((date, i) => ({
+        userId: u.id,
+        accountId: acct.id,
+        date,
+        amount: i < 9 ? "15.49" : "17.99",
+        name: "NETFLIX.COM",
+        merchantName: "Netflix",
+        categoryPrimary: "ENTERTAINMENT",
+        categoryDetailed: "ENTERTAINMENT_TV_AND_MOVIES",
+        pending: false,
+      })),
+    );
+    return { id: u.id, agentDb, proposer };
+  }
+
+  async function agentOf(u: typeof me) {
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createTidysumMcpServer(
+      u.agentDb,
+      { proposer: u.proposer, loadPolicy: async () => policy, today: () => TODAY },
+      { loadCatalog: async () => ({ version: 1, products: [] }) as never, today: () => TODAY },
+    ).connect(serverSide);
+    const client = new Client({ name: "claude-code", version: "0" });
+    await client.connect(clientSide);
+    clients.push(client);
+    return async (tool: string, args: Record<string, unknown> = {}) => {
+      const res = await client.callTool({ name: tool, arguments: args });
+      const [first] = res.content as { type: string; text: string }[];
+      if (res.isError) throw new Error(first?.text);
+      return JSON.parse(first?.text ?? "null");
+    };
+  }
+
+  beforeAll(async () => {
+    me = await newUser("Spending test");
+    other = await newUser("Spending test, someone else");
+  });
+
+  afterAll(async () => {
+    for (const c of clients) await c.close();
+    for (const p of pools) await p.end();
+    await owner.close();
+  });
+
+  it("lets the agent review a charge, which becomes a finding, for its own owner only", async () => {
+    const call = await agentOf(me);
+    const before = await call("get_spending");
+    expect(before.recurring.map((r: { key: string }) => r.key)).toEqual(["netflix"]);
+    expect(before.to_review).toEqual(["netflix"]);
+
+    await expect(
+      call("review_recurring", { merchant: "hulu", verdict: "cancel", reason: "Not used." }),
+    ).resolves.toMatchObject({ saved: false });
+    await expect(
+      call("review_recurring", { merchant: "netflix", verdict: "cheaper", reason: "Ad plan." }),
+    ).resolves.toMatchObject({ saved: false, reason: /annual_saving/ });
+    const saved = await call("review_recurring", {
+      merchant: "netflix",
+      verdict: "cancel",
+      reason: "You said you stopped watching in the summer.",
+    });
+    expect(saved).toMatchObject({ saved: true, verdict: "cancel" });
+    expect((await call("get_spending")).to_review).toEqual([]);
+
+    const detection = await detectMisallocations(me.agentDb, {}, TODAY);
+    const spending = detection.items.filter((m) => m.category === "spending");
+    expect(spending.map((m) => [m.key, m.annual_cost])).toEqual([
+      ["recurring_cancel:netflix", "215.88"],
+    ]);
+    expect(detection.holdings.recurring).toEqual({ netflix: { amount: "17.99", accounts: 1 } });
+
+    // The other owner's data is untouched, and their agent can't see this review.
+    const theirs = await (await agentOf(other))("get_spending");
+    expect(theirs.recurring[0].review).toBeNull();
+    const { rows } = await other.agentDb.query("select * from recurring_review");
+    expect(rows).toEqual([]);
+  });
+
+  it("leaves a review the owner wrote alone, and never writes one as theirs", async () => {
+    const { rowCount } = await owner.db.execute(
+      sql`update recurring_review set reviewed_by = 'owner', verdict = 'keep' where user_id = ${me.id}`,
+    );
+    expect(rowCount).toBe(1);
+    const call = await agentOf(me);
+    await expect(
+      call("review_recurring", { merchant: "netflix", verdict: "cancel", reason: "Unused." }),
+    ).resolves.toMatchObject({ saved: false, reason: /owner reviewed/ });
+    await expect(
+      me.proposer.query(
+        `insert into recurring_review (user_id, merchant, verdict, reason, reviewed_by)
+         values (tidysum_session_user(), 'x', 'keep', 'y', 'owner')`,
+      ),
+    ).rejects.toThrow();
+    // The ledger takes the new category.
+    await owner.db.insert(misallocation).values({
+      userId: me.id,
+      key: "price_increase:netflix",
+      category: "spending",
+      detector: "price_increase",
+      summary: "Netflix went up.",
+      annualCost: "30.00",
+      accountIds: [],
+      action: "Ask for the old price.",
+      inputs: { merchant: "netflix" },
+    });
+  });
+});

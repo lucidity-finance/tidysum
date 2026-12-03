@@ -67,10 +67,12 @@ import { readResearchReport, researchForPage } from "../research/report.js";
 import type { ResearchScanner } from "../research/scan.js";
 import type { SimpleFinClient } from "../simplefin/client.js";
 import { linkSimpleFin } from "../simplefin/link.js";
+import { readSpendingReport } from "../spending/spending.js";
 import { ensurePlaidUser, linkItem, loadAccessToken } from "../sync/items.js";
 import type { SyncScheduler } from "../sync/scheduler.js";
 import {
   normalizePhone,
+  readAgentRegion,
   readPhone,
   readRegion,
   setPhone,
@@ -665,6 +667,14 @@ export function createApp(deps: AppDeps) {
         kind: k.kind,
       })),
     });
+  });
+
+  // Where the money goes, and what keeps charging (decision 0018). Its findings and actions
+  // come with /api/misallocations and /api/actions like every other.
+  app.get("/api/spending", async (c) => {
+    const today = (deps.products?.today ?? (() => new Date().toISOString().slice(0, 10)))();
+    const { currency } = await readAgentRegion(deps.agentDb);
+    return c.json(await readSpendingReport(deps.agentDb, today, currency));
   });
 
   app.get("/api/misallocations", async (c) => {

@@ -5,7 +5,7 @@ import pg from "pg";
 import { draftActions } from "../actions/actions.js";
 import { TokenCipher } from "../crypto/tokenCipher.js";
 import { type Db, runMigrations } from "../db/client.js";
-import { account, appUser, marketReading } from "../db/schema.js";
+import { account, appUser, marketReading, recurringReview } from "../db/schema.js";
 import { TREASURY_SERIES } from "../facts/refresh.js";
 import { setInstructions } from "../instructions/instructions.js";
 import type { AgentDb } from "../mcp/agentDb.js";
@@ -98,6 +98,30 @@ const DEMO_JOBS: Record<string, string> = {
 };
 
 /**
+ * What the made-up person's agent made of their repeating charges (decision 0018), keyed as
+ * src/spending/spending.ts keys payees. The gym becomes an action to approve; Netflix stays.
+ */
+const DEMO_REVIEWS: Pick<
+  typeof recurringReview.$inferInsert,
+  "merchant" | "verdict" | "reason" | "amount"
+>[] = [
+  {
+    merchant: "anytime-fitness",
+    verdict: "cancel",
+    reason:
+      "You told me you've been running outside since spring and haven't been to the gym, so it's $45 a month for nothing.",
+    amount: "44.99",
+  },
+  {
+    merchant: "netflix",
+    verdict: "keep",
+    reason:
+      "You watch it most weeks, and the new price is Netflix's own list price for Standard, so asking won't bring it down.",
+    amount: "19.99",
+  },
+];
+
+/**
  * Fills a fresh demo database with the made-up household through the same path real data takes:
  * link, sync, record the 401(k) and IRA, set rules, instructions and account jobs, then find and price what's in the
  * wrong place and draft the actions.
@@ -149,6 +173,11 @@ export async function seedDemo(
       .update(account)
       .set({ job, jobBy: "agent" })
       .where(and(eq(account.plaidAccountId, plaidAccountId), eq(account.userId, userId)));
+  }
+
+  // What the made-up person's agent said about their repeating charges on its first check-in.
+  for (const r of DEMO_REVIEWS) {
+    await db.insert(recurringReview).values({ userId, ...r, reviewedBy: "agent" });
   }
 
   // The cash yardstick, as Treasury published it, so idle cash is priced without a network fetch.

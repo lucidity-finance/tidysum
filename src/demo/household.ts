@@ -324,6 +324,21 @@ export function demoHousehold(today: string): DemoHousehold {
       );
     }
 
+    // A second Spotify account on the Chase card, signed up for seven months ago and forgotten.
+    const spotify = SUBSCRIPTIONS.find((x) => x.merchant === "Spotify");
+    const again = day(year, month, 22);
+    if (spotify && again >= addDays(today, -210)) {
+      spendOn(
+        chase,
+        chaseByMonth,
+        "demo-chase",
+        again,
+        priceOn(spotify.prices, again),
+        "Spotify",
+        "ENTERTAINMENT_MUSIC_AND_AUDIO",
+      );
+    }
+
     // The bank account: pay, rent and bills.
     const bank = (
       d: number,
@@ -345,7 +360,13 @@ export function demoHousehold(today: string): DemoHousehold {
     bank(5, between(5800, 13200), "Xcel Energy", "RENT_AND_UTILITIES_GAS_AND_ELECTRICITY");
     bank(8, 8000, "Xfinity", "RENT_AND_UTILITIES_INTERNET_AND_CABLE");
     bank(12, 7000, "T-Mobile", "RENT_AND_UTILITIES_TELEPHONE");
-    bank(20, 13600, "GEICO", "GENERAL_SERVICES_INSURANCE");
+    // The car insurance renewed four months ago at a higher price.
+    bank(
+      20,
+      day(year, month, 20) < addDays(today, -120) ? 13600 : 15100,
+      "GEICO",
+      "GENERAL_SERVICES_INSURANCE",
+    );
     bank(16, 150000, "Transfer to Vanguard", "TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS", null);
     // An automatic transfer of $25 or more keeps Chase Savings' $5 monthly fee away.
     bank(17, 20000, "Transfer to Chase Savings", "TRANSFER_OUT_SAVINGS", null);

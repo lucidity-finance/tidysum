@@ -10,6 +10,7 @@ export const SNAPSHOT_ENDPOINTS = [
   "products",
   "cash-history",
   "cards",
+  "spending",
   "allocation",
   "research",
   "instructions",

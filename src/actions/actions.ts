@@ -25,6 +25,7 @@ import {
   planFundsFor,
   type StoredPlan,
 } from "../retirement/workplace.js";
+import type { DuplicateInputs, PriceIncreaseInputs, ReviewInputs } from "../spending/findings.js";
 import {
   type ActionProgress,
   AGENT_EVENTS,
@@ -386,6 +387,52 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
             : `In ${to ?? "the brokerage account"}, buy ${fund} with it`,
           by: "agent",
           needs_you: SUBMIT,
+        },
+      ];
+    }
+    // Repeating charges (decision 0018): the agent works on the provider's own site or app,
+    // and comes back to the owner before any plan changes.
+    case "price_increase": {
+      const i = f.inputs as Partial<PriceIncreaseInputs>;
+      const payee = i.payee ?? "the provider";
+      return [
+        {
+          text: `Ask ${payee} to bring the price back to ${dollars(i.from, i.currency)}, or to move you to a plan that costs no more`,
+          by: "agent",
+          needs_you: "Sign-in, and your OK before any plan changes",
+        },
+      ];
+    }
+    case "duplicate_recurring": {
+      const i = f.inputs as Partial<DuplicateInputs>;
+      const payee = i.payee ?? "the service";
+      const extra = (i.cancel ?? []).map((a) => a.name).join(" and ") || "the other account";
+      return [
+        {
+          text: `Cancel the ${payee} charged to ${extra}, and keep the one on ${i.keep?.name ?? "your main card"}`,
+          by: "agent",
+          needs_you: "Sign-in, and which one is the extra if it isn't clear",
+        },
+      ];
+    }
+    case "recurring_cancel": {
+      const i = f.inputs as Partial<ReviewInputs>;
+      return [
+        {
+          text: `Cancel ${i.payee ?? "the subscription"} before its next charge`,
+          by: "agent",
+          needs_you: "Sign-in",
+        },
+      ];
+    }
+    case "recurring_cheaper": {
+      const i = f.inputs as Partial<ReviewInputs>;
+      const payee = i.payee ?? "the provider";
+      return [
+        {
+          text: `Ask ${payee} for a lower price or a cheaper plan, about ${dollars(f.annualCost, i.currency)} a year less`,
+          by: "agent",
+          needs_you: "Sign-in or a call, and your OK before any plan changes",
         },
       ];
     }

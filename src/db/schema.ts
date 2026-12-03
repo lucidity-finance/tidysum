@@ -323,6 +323,29 @@ export const removedCard = pgTable(
   ],
 );
 
+export const reviewVerdict = ["keep", "cancel", "cheaper"] as const;
+
+/**
+ * What the owner's agent made of a repeating charge (decision 0018), by its payee key from
+ * src/spending/spending.ts: keep it, cancel it, or get it cheaper (with what that would save a
+ * year). Cancel and cheaper become findings and so actions the owner approves. Written in the
+ * agent's daily check-in; `amount` is the charge it reviewed, so a new price asks again.
+ */
+export const recurringReview = pgTable(
+  "recurring_review",
+  {
+    userId: userId(),
+    merchant: text("merchant").notNull(),
+    verdict: text("verdict", { enum: reviewVerdict }).notNull(),
+    reason: text("reason").notNull(),
+    annualSaving: money("annual_saving"),
+    amount: money("amount"),
+    reviewedBy: text("reviewed_by", { enum: cardSetBy }).notNull(),
+    reviewedAt: tstz("reviewed_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.merchant] })],
+);
+
 /**
  * Where the owner wants a cash account's spare money to go: a deposit product from
  * catalog/deposit-products.json, when they've picked one over the highest-paying option (SoFi
@@ -490,7 +513,7 @@ export interface ActionStep {
 export const proposalWaitFor = ["calm_markets"] as const;
 
 /** What a proposal is about. "securities" is investment advice and is regulated as such. */
-export const proposalCategory = ["cash", "card", "debt", "securities"] as const;
+export const proposalCategory = ["cash", "card", "debt", "securities", "spending"] as const;
 
 /**
  * An agent's suggestion, checked against the policy when it is created. `blocked` means it broke
@@ -643,7 +666,7 @@ export const proposalAction = pgTable(
   ],
 );
 
-export const misallocationCategory = ["cash", "card", "debt", "securities"] as const;
+export const misallocationCategory = ["cash", "card", "debt", "securities", "spending"] as const;
 export const misallocationState = ["open", "dismissed", "resolved", "withdrawn"] as const;
 
 /**

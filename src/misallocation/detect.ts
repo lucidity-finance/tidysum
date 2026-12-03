@@ -31,13 +31,15 @@ import { DISCLOSURE } from "../products/disclosure.js";
 import { features } from "../region.js";
 import { readIraYears, rothIraFindings } from "../retirement/ira.js";
 import { readWorkplacePlans, workplaceFindings } from "../retirement/workplace.js";
+import { spendingFindings } from "../spending/findings.js";
+import { readSpendingReport } from "../spending/spending.js";
 import { readAgentRegion } from "../users.js";
 
 // Decision 0003: find money in the wrong place and price it per year. Each detector turns one
 // comparison into misallocations of one shape, so everything a user could fix ranks on one list
 // by what it costs them. Detectors only read; the ledger (ledger.ts) records what they find.
 
-export const CATEGORIES = ["cash", "card", "debt", "securities"] as const;
+export const CATEGORIES = ["cash", "card", "debt", "securities", "spending"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 export const DETECTORS = [
@@ -55,6 +57,10 @@ export const DETECTORS = [
   "brokerage_cash",
   "allocation_drift",
   "spare_cash",
+  "price_increase",
+  "duplicate_recurring",
+  "recurring_cancel",
+  "recurring_cheaper",
 ] as const;
 export type Detector = (typeof DETECTORS)[number];
 
@@ -125,6 +131,11 @@ export interface Detection {
     brokerage_cash?: Record<string, string>;
     /** Bank cash above the owner's buffer (spare_cash), when it could be worked out. */
     spare_cash?: string;
+    /**
+     * Each repeating charge still charging, by its payee key: its latest charge and how many
+     * accounts pay it (decision 0018).
+     */
+    recurring?: Record<string, { amount: string; accounts: number }>;
   };
   /**
    * Accounts whose data may be out of date: the connection needs repair or hasn't synced
@@ -242,6 +253,15 @@ export async function detectMisallocations(
     } else suppressed.push("card_wallet", "card_usage");
     warnings.push(...report.warnings);
   }
+
+  // Repeating charges (decision 0018): price rises, a service paid twice, and what the owner's
+  // agent said is worth cancelling or getting cheaper.
+  const spending = await readSpendingReport(db, today, region.currency);
+  items.push(...spendingFindings(spending));
+  ran.push("price_increase", "duplicate_recurring", "recurring_cancel", "recurring_cheaper");
+  holdings.recurring = Object.fromEntries(
+    spending.recurring.map((r) => [r.key, { amount: r.amount, accounts: r.accounts.length }]),
+  );
 
   return {
     as_of: today,
@@ -678,6 +698,7 @@ const NOT_COVERED = [
   "debt: loan refinancing is not priced yet.",
   "cash above the buffer is priced against a Treasury bill fund only for users with investing enabled (spare_cash); for others deposit_rate prices it at the best bank rate.",
   "Cards and accounts that aren't linked are invisible, so spending on them is missing.",
+  "spending: whether a subscription is still worth it is your agent's call in its daily check-in (recurring_cancel, recurring_cheaper); Tidysum itself only finds price rises and services paid twice.",
 ];
 
 /** The live detection, joined with what the ledger already knows about each finding. */

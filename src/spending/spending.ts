@@ -1,0 +1,549 @@
+import Big from "big.js";
+import type { AgentDb } from "../mcp/agentDb.js";
+import { formatMoney } from "../region.js";
+
+// Where the money goes, and what keeps coming back: the last year of spending by category, and
+// the charges that repeat (subscriptions and bills), each with what it costs a year. Read from
+// synced transactions on cards and bank accounts alike, for whoever's accounts are linked, with
+// nothing specific to one person. Detectors (spendingFindings) turn three things into findings
+// with a yearly cost: a repeating charge that went up, the same service paid from two accounts,
+// and one the owner's agent judged worth cancelling or getting cheaper (recurring_review).
+
+const WINDOW_DAYS = 365;
+/** Long enough to see a yearly charge twice. */
+const RECURRING_DAYS = 400;
+/** The latest months, compared with the rest of the year, for how spending is changing. */
+const RECENT_DAYS = 90;
+const DAY_MS = 86_400_000;
+const DAYS_PER_MONTH = new Big("30.44");
+
+/** Money moving between the user's own accounts or paying debt, rather than buying something. */
+const NOT_SPENDING = ["TRANSFER_IN", "TRANSFER_OUT", "LOAN_PAYMENTS", "INCOME", "BANK_FEES"];
+
+/** How often a charge repeats, the gap between charges it allows, and how many make a pattern. */
+const CADENCES = [
+  { name: "monthly", days: 30.44, min: 25, max: 36, per_year: 12, charges: 3 },
+  { name: "quarterly", days: 91.3, min: 80, max: 102, per_year: 4, charges: 3 },
+  { name: "yearly", days: 365.25, min: 345, max: 385, per_year: 1, charges: 2 },
+] as const;
+export type Cadence = (typeof CADENCES)[number]["name"];
+
+/** A subscription's price is fixed; within this a charge counts as the same price (tax rounding). */
+const SAME_PRICE = new Big("0.005");
+/** Repeating charges whose amounts move more than this count only when billed like a bill. */
+const STEADY_SPREAD = new Big("1.25");
+/** A price increase smaller than this share is rounding or tax, not a new price. */
+const MIN_INCREASE = new Big("0.03");
+/** How far a category's latest months must move from the rest of the year to say so. */
+const CHANGE_SHARE = new Big("0.2");
+const CHANGE_MIN_MONTHLY = new Big(25);
+
+export const REVIEW_VERDICTS = ["keep", "cancel", "cheaper"] as const;
+export type ReviewVerdict = (typeof REVIEW_VERDICTS)[number];
+
+/** A review is out of date once the charge moved this much since. */
+const REVIEW_STALE_SHARE = new Big("0.05");
+
+export interface SpendTxn {
+  account_id: string;
+  /** credit for a card account, depository for a bank (or wallet) account. */
+  account_type: string;
+  account_name: string;
+  institution_name: string | null;
+  date: string;
+  /** Positive = money out, as Plaid signs it; refunds are negative. */
+  amount: string;
+  payee: string;
+  category_primary: string | null;
+  category_detailed: string | null;
+}
+
+export interface RecurringReview {
+  merchant: string;
+  verdict: ReviewVerdict;
+  reason: string;
+  annual_saving: string | null;
+  /** The charge when it was reviewed. */
+  amount: string | null;
+  reviewed_by: "agent" | "owner";
+  reviewed_at: string;
+}
+
+export interface Recurring {
+  /** Stable across runs: the payee, lowercased to its words. */
+  key: string;
+  payee: string;
+  kind: "subscription" | "bill";
+  category: string;
+  category_label: string;
+  cadence: Cadence;
+  /** The latest charge. */
+  amount: string;
+  /** What a year of it costs at the latest price (a bill: at its recent average). */
+  yearly: string;
+  last_date: string;
+  /** When the next charge is due, by its cadence. */
+  next_date: string;
+  /** Still charging: the latest charge is no older than its cadence allows. */
+  active: boolean;
+  /**
+   * The accounts it's charged to (while active, only those still charging), latest first, each
+   * with its own charge and yearly cost: more than one is the same service paid twice.
+   */
+  accounts: {
+    id: string;
+    name: string;
+    institution_name: string | null;
+    amount: string;
+    yearly: string;
+  }[];
+  /** The latest charges, oldest first, up to six. */
+  history: { date: string; amount: string }[];
+  /** Its price went up in the last year. */
+  increase: { from: string; to: string; since: string; yearly: string } | null;
+  /** The owner's agent's view of it, if it gave one. */
+  review: (RecurringReview & { stale: boolean }) | null;
+}
+
+export interface SpendingCategory {
+  key: string;
+  label: string;
+  /** Over the last year. */
+  amount: string;
+  /** The part of it paid with credit cards; the rest came from bank accounts. */
+  on_cards: string;
+  monthly: string;
+  /** The last three months, and the nine before them, as monthly averages. */
+  recent_monthly: string | null;
+  before_monthly: string | null;
+  change: "up" | "down" | null;
+  top_payees: { payee: string; amount: string; payments: number }[];
+}
+
+export interface SpendingReport {
+  as_of: string;
+  window: { from: string; to: string };
+  currency: string;
+  total: string;
+  monthly: string;
+  /** Days of history the year covers, up to 365: under a year, totals cover only that. */
+  covered_days: number;
+  by_category: SpendingCategory[];
+  /** Active ones, dearest a year first. */
+  recurring: Recurring[];
+  recurring_yearly: string;
+  /** Repeating charges that stopped in the last four months: cancelled, or moved. */
+  stopped: Recurring[];
+  assumptions: string[];
+}
+
+export async function readSpendingTxns(db: AgentDb, today: string): Promise<SpendTxn[]> {
+  const { rows } = await db.query<SpendTxn>(
+    `select t.account_id, a.type as account_type, a.name as account_name, i.institution_name,
+       to_char(t.date, 'YYYY-MM-DD') as date, t.amount::text as amount,
+       coalesce(nullif(t.merchant_name, ''), t.name, 'Unknown') as payee,
+       coalesce(t.category_primary,
+         (select p from unnest($3::text[]) p where t.category_detailed like p || '%' limit 1))
+         as category_primary,
+       t.category_detailed
+     from transaction t
+     join account a on a.id = t.account_id
+     join item i on i.id = a.item_id
+     where t.removed_at is null and not t.pending
+       and a.type in ('credit', 'depository')
+       and t.date > $1::date - ${RECURRING_DAYS} and t.date <= $1::date
+       and coalesce(t.category_primary, '') <> all($2::text[])
+       and not (t.category_primary is null and t.category_detailed like any($4::text[]))
+     order by t.date, t.id`,
+    [today, NOT_SPENDING, PRIMARIES, NOT_SPENDING.map((p) => `${p}%`)],
+  );
+  return rows;
+}
+
+export async function readReviews(db: AgentDb): Promise<RecurringReview[]> {
+  const { rows } = await db.query<RecurringReview>(
+    `select merchant, verdict, reason, annual_saving::text as annual_saving,
+       amount::text as amount, reviewed_by, reviewed_at::text as reviewed_at
+     from recurring_review order by merchant`,
+  );
+  return rows;
+}
+
+/** Plaid's primary categories, longest first so a detailed one finds its own. */
+const PRIMARIES = [
+  "GOVERNMENT_AND_NON_PROFIT",
+  "RENT_AND_UTILITIES",
+  "GENERAL_MERCHANDISE",
+  "HOME_IMPROVEMENT",
+  "GENERAL_SERVICES",
+  "FOOD_AND_DRINK",
+  "TRANSPORTATION",
+  "ENTERTAINMENT",
+  "PERSONAL_CARE",
+  "MEDICAL",
+  "TRAVEL",
+];
+
+/** The categories a person thinks in, from Plaid's: rent apart from bills, groceries apart. */
+export function categoryOf(primary: string | null, detailed: string | null): string {
+  switch (primary) {
+    case "RENT_AND_UTILITIES":
+      return detailed === "RENT_AND_UTILITIES_RENT" ? "rent" : "bills";
+    case "FOOD_AND_DRINK":
+      return detailed === "FOOD_AND_DRINK_GROCERIES" ? "groceries" : "eating_out";
+    case "GENERAL_MERCHANDISE":
+      return "shopping";
+    case "HOME_IMPROVEMENT":
+      return "home";
+    case "MEDICAL":
+      return "health";
+    case "PERSONAL_CARE":
+      return "personal_care";
+    case "GENERAL_SERVICES":
+      return "services";
+    case "GOVERNMENT_AND_NON_PROFIT":
+      return "giving";
+    case "TRANSPORTATION":
+      return "transport";
+    case "TRAVEL":
+      return "travel";
+    case "ENTERTAINMENT":
+      return "entertainment";
+    default:
+      return "other";
+  }
+}
+
+export const CATEGORY_LABELS: Record<string, string> = {
+  rent: "Rent",
+  bills: "Bills and utilities",
+  groceries: "Groceries",
+  eating_out: "Eating out",
+  shopping: "Shopping",
+  home: "Home",
+  health: "Health",
+  personal_care: "Personal care and fitness",
+  services: "Services and insurance",
+  giving: "Taxes, fees and giving",
+  transport: "Getting around",
+  travel: "Travel",
+  entertainment: "Entertainment and streaming",
+  other: "Everything else",
+};
+
+/** Categories that come in lumps (a trip, a rent rise): a change there is no pattern. */
+const LUMPY = new Set(["travel", "rent", "other"]);
+
+/** Bills: billed like one, with amounts that move from month to month. */
+function isBill(t: Pick<SpendTxn, "category_primary" | "category_detailed">): boolean {
+  return (
+    t.category_primary === "RENT_AND_UTILITIES" ||
+    t.category_detailed === "GENERAL_SERVICES_INSURANCE" ||
+    t.category_detailed === "GENERAL_SERVICES_CHILDCARE" ||
+    t.category_detailed === "GENERAL_SERVICES_EDUCATION"
+  );
+}
+
+/** "Netflix.com #123" and "NETFLIX" are one payee: lowercased words, no numbers or web suffix. */
+export function merchantKey(payee: string): string {
+  const words = payee
+    .toLowerCase()
+    .normalize("NFKC")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w && !/^\d+$/.test(w) && !["com", "www", "inc", "llc", "ltd"].includes(w));
+  return words.slice(0, 4).join("-") || "unknown";
+}
+
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY_MS);
+const addDays = (day: string, n: number) =>
+  new Date(Date.parse(day) + Math.round(n) * DAY_MS).toISOString().slice(0, 10);
+const money = (b: Big) => b.toFixed(2);
+const samePrice = (a: Big, b: Big) => a.minus(b).abs().lte(b.abs().times(SAME_PRICE).plus("0.01"));
+
+function median(xs: number[]): number {
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? (s[mid] as number) : ((s[mid - 1] as number) + (s[mid] as number)) / 2;
+}
+
+/** The cadence a series of charges keeps, if it keeps one. */
+function cadenceOf(dates: string[]): (typeof CADENCES)[number] | null {
+  const gaps = dates.slice(1).map((d, i) => daysBetween(dates[i] as string, d));
+  const recent = gaps.slice(-6);
+  if (!recent.length) return null;
+  for (const c of CADENCES) {
+    if (dates.length < c.charges) continue;
+    const fits = recent.filter((g) => g >= c.min && g <= c.max).length;
+    const m = median(recent);
+    if (m >= c.min && m <= c.max && fits >= Math.ceil(recent.length * 0.75)) return c;
+  }
+  return null;
+}
+
+interface Series {
+  key: string;
+  account_id: string;
+  txns: SpendTxn[];
+}
+
+/** One account's repeating charges to one payee, if they repeat. */
+function recurringOf(s: Series, today: string) {
+  // Charges only: a refund isn't part of the pattern.
+  const charges = s.txns.filter((t) => new Big(t.amount).gt(0));
+  // Two charges on one day (a retry, a split) count once, at their total.
+  const byDay = new Map<string, SpendTxn>();
+  for (const t of charges) {
+    const prev = byDay.get(t.date);
+    byDay.set(
+      t.date,
+      prev ? { ...t, amount: money(new Big(prev.amount).plus(t.amount)) } : { ...t },
+    );
+  }
+  const days = [...byDay.values()];
+  const cadence = cadenceOf(days.map((t) => t.date));
+  if (!cadence) return null;
+  const last = days[days.length - 1] as SpendTxn;
+  const amounts = days.map((t) => new Big(t.amount));
+  // A fixed price: the latest charges hold one price, or two with a single change between them.
+  const latestSix = amounts.slice(-6);
+  let runs = 1;
+  for (let i = 1; i < latestSix.length; i++) {
+    if (!samePrice(latestSix[i] as Big, latestSix[i - 1] as Big)) runs++;
+  }
+  const fixed = runs <= 2;
+  const recent = amounts.slice(-Math.min(4, amounts.length));
+  let lo = recent[0] as Big;
+  let hi = lo;
+  for (const a of recent) {
+    if (a.lt(lo)) lo = a;
+    if (a.gt(hi)) hi = a;
+  }
+  const bill = isBill(last);
+  // Spending that merely happens monthly (a restaurant, a store) moves in amount; only a bill
+  // does that and still repeats.
+  if (!fixed && !bill && hi.gt(lo.times(STEADY_SPREAD))) return null;
+  const latest = amounts[amounts.length - 1] as Big;
+  // A fixed price is priced at the latest charge; anything that moves at its recent average.
+  const n = Math.min(cadence.per_year, amounts.length);
+  const perCharge = fixed
+    ? latest
+    : amounts
+        .slice(-n)
+        .reduce((x, a) => x.plus(a), new Big(0))
+        .div(n);
+  const allowed = cadence.days + Math.max(15, cadence.days * 0.25);
+  return {
+    cadence,
+    days,
+    last,
+    latest,
+    bill,
+    yearly: perCharge.times(cadence.per_year),
+    active: daysBetween(last.date, today) <= allowed,
+    next_date: addDays(last.date, cadence.days),
+    increase: fixed ? increaseOf(days, cadence, today) : null,
+  };
+}
+
+/** The latest price rise in the last year, if the price was steady before it. */
+function increaseOf(
+  days: SpendTxn[],
+  cadence: (typeof CADENCES)[number],
+  today: string,
+): Recurring["increase"] {
+  const amounts = days.map((t) => new Big(t.amount));
+  const latest = amounts[amounts.length - 1] as Big;
+  let j = amounts.length - 1;
+  while (j > 0 && samePrice(amounts[j - 1] as Big, latest)) j--;
+  if (j === 0) return null;
+  const before = amounts[j - 1] as Big;
+  // The old price held for a while (one charge, for a yearly one): a price, not a blip.
+  const held = cadence.per_year === 1 ? 1 : 2;
+  let k = j - 1;
+  while (k > 0 && samePrice(amounts[k - 1] as Big, before)) k--;
+  if (j - k < held) return null;
+  const since = (days[j] as SpendTxn).date;
+  if (daysBetween(since, today) > WINDOW_DAYS) return null;
+  if (latest.lte(before) || latest.minus(before).lt(before.times(MIN_INCREASE))) return null;
+  return {
+    from: money(before),
+    to: money(latest),
+    since,
+    yearly: money(latest.minus(before).times(cadence.per_year)),
+  };
+}
+
+/** The last year of spending and its repeating charges, from transactions read by readSpendingTxns. */
+export function analyzeSpending(
+  txns: SpendTxn[],
+  reviews: RecurringReview[],
+  today: string,
+  currency: string,
+): SpendingReport {
+  const from = addDays(today, -(WINDOW_DAYS - 1));
+  const year = txns.filter((t) => t.date >= from);
+  const first = year[0]?.date ?? today;
+  const covered = Math.min(WINDOW_DAYS, Math.max(1, daysBetween(first, today) + 1));
+  const recentFrom = addDays(today, -(RECENT_DAYS - 1));
+  // A change needs most of the year before the latest months to compare with.
+  const comparable = daysBetween(first, recentFrom) >= 180;
+  const beforeDays = daysBetween(first, recentFrom);
+
+  const cats = new Map<
+    string,
+    {
+      amount: Big;
+      onCards: Big;
+      recent: Big;
+      before: Big;
+      payees: Map<string, { payee: string; amount: Big; n: number }>;
+    }
+  >();
+  let total = new Big(0);
+  for (const t of year) {
+    const key = categoryOf(t.category_primary, t.category_detailed);
+    const c = cats.get(key) ?? {
+      amount: new Big(0),
+      onCards: new Big(0),
+      recent: new Big(0),
+      before: new Big(0),
+      payees: new Map(),
+    };
+    const amt = new Big(t.amount);
+    c.amount = c.amount.plus(amt);
+    if (t.account_type === "credit") c.onCards = c.onCards.plus(amt);
+    if (t.date >= recentFrom) c.recent = c.recent.plus(amt);
+    else c.before = c.before.plus(amt);
+    const mk = merchantKey(t.payee);
+    const p = c.payees.get(mk) ?? { payee: t.payee, amount: new Big(0), n: 0 };
+    p.amount = p.amount.plus(amt);
+    p.payee = t.payee;
+    p.n++;
+    c.payees.set(mk, p);
+    cats.set(key, c);
+    total = total.plus(amt);
+  }
+  const monthly = (amount: Big, days: number) => amount.times(DAYS_PER_MONTH).div(days);
+  const byCategory: SpendingCategory[] = [...cats.entries()]
+    .filter(([, c]) => c.amount.gt(0))
+    .sort((a, b) => b[1].amount.cmp(a[1].amount))
+    .map(([key, c]) => {
+      const recentM = comparable ? monthly(c.recent, RECENT_DAYS) : null;
+      const beforeM = comparable ? monthly(c.before, beforeDays) : null;
+      let change: SpendingCategory["change"] = null;
+      if (recentM && beforeM && !LUMPY.has(key)) {
+        const diff = recentM.minus(beforeM);
+        if (diff.abs().gte(CHANGE_MIN_MONTHLY) && diff.abs().gte(beforeM.times(CHANGE_SHARE))) {
+          change = diff.gt(0) ? "up" : "down";
+        }
+      }
+      return {
+        key,
+        label: CATEGORY_LABELS[key] ?? key,
+        amount: money(c.amount),
+        on_cards: money(c.onCards),
+        monthly: money(monthly(c.amount, covered)),
+        recent_monthly: recentM ? money(recentM) : null,
+        before_monthly: beforeM ? money(beforeM) : null,
+        change,
+        top_payees: [...c.payees.values()]
+          .filter((p) => p.amount.gt(0))
+          .sort((a, b) => b.amount.cmp(a.amount))
+          .slice(0, 5)
+          .map((p) => ({ payee: p.payee, amount: money(p.amount), payments: p.n })),
+      };
+    });
+
+  // Repeating charges, per payee and account, then joined across accounts.
+  const series = new Map<string, Series>();
+  for (const t of txns) {
+    const key = merchantKey(t.payee);
+    const id = `${key}\u0000${t.account_id}`;
+    const s = series.get(id) ?? { key, account_id: t.account_id, txns: [] };
+    s.txns.push(t);
+    series.set(id, s);
+  }
+  const byKey = new Map<string, { s: Series; r: NonNullable<ReturnType<typeof recurringOf>> }[]>();
+  for (const s of series.values()) {
+    const r = recurringOf(s, today);
+    if (r) byKey.set(s.key, [...(byKey.get(s.key) ?? []), { s, r }]);
+  }
+  const reviewOf = new Map(reviews.map((x) => [x.merchant, x]));
+  const all: Recurring[] = [];
+  for (const [key, parts] of byKey) {
+    // The same payee from two accounts is one entry: what's still charging, the latest first.
+    const live = parts.filter((p) => p.r.active);
+    const shown = (live.length ? live : parts).sort((x, y) =>
+      y.r.last.date.localeCompare(x.r.last.date),
+    );
+    const { r } = shown[0] as (typeof parts)[number];
+    const category = categoryOf(r.last.category_primary, r.last.category_detailed);
+    all.push({
+      key,
+      payee: r.last.payee,
+      kind: r.bill ? "bill" : "subscription",
+      category,
+      category_label: CATEGORY_LABELS[category] ?? category,
+      cadence: r.cadence.name,
+      amount: money(r.latest),
+      yearly: money(shown.reduce((x, p) => x.plus(p.r.yearly), new Big(0))),
+      last_date: r.last.date,
+      next_date: r.next_date,
+      active: live.length > 0,
+      accounts: shown.map((p) => ({
+        id: p.s.account_id,
+        name: p.r.last.account_name,
+        institution_name: p.r.last.institution_name,
+        amount: money(p.r.latest),
+        yearly: money(p.r.yearly),
+      })),
+      history: r.days.slice(-6).map((t) => ({ date: t.date, amount: money(new Big(t.amount)) })),
+      increase: r.increase,
+      review: null,
+    });
+  }
+  for (const r of all) {
+    const review = reviewOf.get(r.key);
+    if (!review) continue;
+    const stale =
+      !review.amount ||
+      new Big(r.amount)
+        .minus(review.amount)
+        .abs()
+        .gt(new Big(review.amount).times(REVIEW_STALE_SHARE));
+    r.review = { ...review, stale };
+  }
+  const recurring = all
+    .filter((r) => r.active)
+    .sort((a, b) => new Big(b.yearly).cmp(a.yearly) || a.key.localeCompare(b.key));
+  const stopped = all
+    .filter((r) => !r.active && daysBetween(r.last_date, today) <= 120)
+    .sort((a, b) => b.last_date.localeCompare(a.last_date));
+  const fmt = (b: Big) => formatMoney(money(b), currency);
+  return {
+    as_of: today,
+    window: { from, to: today },
+    currency,
+    total: money(total),
+    monthly: money(monthly(total, covered)),
+    covered_days: covered,
+    by_category: byCategory,
+    recurring,
+    recurring_yearly: money(recurring.reduce((s, r) => s.plus(r.yearly), new Big(0))),
+    stopped,
+    assumptions: [
+      "Spending is every purchase on linked cards and bank accounts over the last year, net of refunds. Transfers between your own accounts, card and loan payments, pay and bank fees are left out.",
+      `A charge repeats when the same payee was paid about every month, three months or year, at least three times (twice for yearly). A subscription's price is its latest charge; a bill that moves, like electricity, is priced at its recent average. Changes compare the last ${RECENT_DAYS} days with the rest of the year, shown once a category moved by at least ${fmt(CHANGE_MIN_MONTHLY)} a month and a fifth.`,
+      "A price rise counts when the new price replaced one that held for at least two charges (one for a yearly charge), within the last year.",
+    ],
+  };
+}
+
+export async function readSpendingReport(
+  db: AgentDb,
+  today: string,
+  currency: string,
+): Promise<SpendingReport> {
+  const [txns, reviews] = await Promise.all([readSpendingTxns(db, today), readReviews(db)]);
+  return analyzeSpending(txns, reviews, today, currency);
+}

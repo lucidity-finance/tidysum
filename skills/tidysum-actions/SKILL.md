@@ -67,6 +67,11 @@ Claude Code), Tidysum wakes it once a day for a check-in. You drive; the owner a
 look everything over: check what `list_stale_facts` lists, then put the actions waiting for
 approval (`list_actions` queue) in the order the owner should decide them, most worth it first
 given their instructions, money and deadlines, with `order_actions` and a one-line reason. Then
+call `get_spending` and review each repeating charge in its `to_review` list with
+`review_recurring`: keep, cancel (looks unused, overlaps another service, or the owner doesn't
+want it) or cheaper (a cheaper plan or lower price exists, with what it saves a year), with one
+plain sentence of why. Cancel and cheaper become actions the owner approves; when unsure, keep it
+and ask in your summary. Then
 go through what the owner told you (`owner_notes`): for each open one, do what it needs now, if
 anything (look into it with the other tools, propose an action), and record what you found or
 did with `update_owner_note`, with `done: true` once it's settled. Then do today's

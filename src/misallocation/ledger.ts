@@ -106,6 +106,20 @@ export function actedOn(
       const now = holdings.spare_cash;
       return !!before && now !== undefined && new Big(now).lt(new Big(before).div(2));
     }
+    // Repeating charges (decision 0018): it stopped, or now charges less, or to fewer accounts.
+    // Still charging the same, the finding went away for another reason (the agent changed its
+    // mind, or the price rise is over a year old).
+    case "recurring_cancel":
+    case "recurring_cheaper":
+    case "price_increase":
+    case "duplicate_recurring": {
+      const i = row.inputs as { merchant?: string; amount?: string; accounts?: unknown[] } | null;
+      if (!i?.merchant || !holdings.recurring) return false;
+      const now = holdings.recurring[i.merchant];
+      if (!now) return true;
+      if (row.detector === "duplicate_recurring") return now.accounts < (i.accounts?.length ?? 0);
+      return row.detector !== "recurring_cancel" && !!i.amount && new Big(now.amount).lt(i.amount);
+    }
     // The mix is back inside its band.
     case "allocation_drift":
     case "foreign_fees":

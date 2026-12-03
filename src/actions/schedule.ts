@@ -511,6 +511,9 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     "1. Look everything over: call list_stale_facts and check any it lists (submit_fact_check), " +
     "then list_actions, and put the actions waiting for my approval in the order I should " +
     "decide them, most worth it first given my instructions (get_instructions), money and deadlines (order_actions). " +
+    "Then call get_spending and review each repeating charge in its to_review list with " +
+    "review_recurring: keep, cancel or cheaper, with a plain reason. When unsure, keep it and " +
+    "ask me in your summary. " +
     "2. Go through what I told you (owner_notes): worries, ideas and plans you saved from our " +
     "chats. Work on each open one if there's something to do now (look into it, propose an " +
     "action if one is needed), and record what you found or did with update_owner_note, with " +
