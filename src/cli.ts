@@ -91,6 +91,17 @@ import {
   refreshMisallocations,
   setMisallocationState,
 } from "./misallocation/ledger.js";
+import {
+  describePhone,
+  type PhoneContext,
+  phoneContext,
+  phoneLog,
+  phoneSecretCheck,
+  qrTerminal,
+  readPhoneStatus,
+  turnPhoneOff,
+  turnPhoneOn,
+} from "./phone/phone.js";
 import { PlaidApiGateway } from "./plaid/plaidApiGateway.js";
 import { unconfiguredPlaid } from "./plaid/unconfigured.js";
 import { PlaidWebhookVerifier } from "./plaid/webhookVerifier.js";
@@ -132,6 +143,7 @@ import { readWorkplacePlans, setWorkplacePlan } from "./retirement/workplace.js"
 import { createApp } from "./server/app.js";
 import {
   followLogs,
+  openBrowser,
   serviceContext,
   status as serviceStatus,
   start as startService,
@@ -178,6 +190,14 @@ const USAGE = `tidysum <command>
                                    leaves that out)
   agent list                       which agents setup knows, which are here and connected, and
                                    the MCP settings for any other client
+  phone [on] [--no-wait] | phone off | phone status
+                                   open Tidysum on your phone, away from home too: puts it on
+                                   your own private Tailscale network (free; sign in once here,
+                                   install Tailscale on the phone and sign in there), never on
+                                   the internet, and only your own devices get in. Waits for the
+                                   sign-in, then shows a QR code for the phone (--no-wait: start
+                                   it and print the sign-in link). off signs this computer out
+                                   and deletes its keys
   mcp                              MCP server for agents, over stdio: read tools, policy checks,
                                    and create_proposal (which never executes anything)
   policy set <file> [--if-missing] make a policy file the user's active policy (stored in the
@@ -374,6 +394,8 @@ async function runServer(h: DbHandle) {
       : undefined;
   // The owner's daily agent run: started by the hourly check below, or now from the Actions page.
   const runs = agentRuns(h.db, agentDb, userId);
+  // The page on the owner's phone, over their own Tailscale network (decision 0018).
+  const phone = phoneContext(tidysumHome(), pageUrl());
   const app = createApp({
     db: h.db,
     plaid,
@@ -381,6 +403,12 @@ async function runServer(h: DbHandle) {
     scheduler,
     verifier: new PlaidWebhookVerifier(plaid),
     agentRuns: runs,
+    phone: {
+      matches: phoneSecretCheck(phone.dir),
+      status: () => readPhoneStatus(phone.dir),
+      turnOn: () => turnPhoneOn(phone),
+      turnOff: async () => void (await turnPhoneOff(phone)),
+    },
     // On loopback the page is open to this machine; a password only guards a wider bind.
     ...(isLoopbackHost(server.HOST) ? {} : { adminToken: server.TIDYSUM_ADMIN_TOKEN }),
     ...(server.TIDYSUM_PUBLIC_URL
@@ -1495,6 +1523,76 @@ function pageUrl(): string {
   return `http://${host.includes(":") ? `[${host}]` : host}:${PORT}`;
 }
 
+/** `tidysum phone`: Tidysum on the owner's phone over their own Tailscale network (decision 0018). */
+async function runPhone(argv: string[]): Promise<void> {
+  const ctx = phoneContext(tidysumHome(), pageUrl());
+  const sub = argv[0] && !argv[0].startsWith("-") ? argv[0] : "on";
+  const print = (lines: string[]) => {
+    for (const line of lines) console.log(line);
+  };
+  if (sub === "status") {
+    print(describePhone(await readPhoneStatus(ctx.dir)));
+    console.log(`  log: ${phoneLog(ctx)}`);
+    return;
+  }
+  if (sub === "off") {
+    const { signedOut } = await turnPhoneOff(ctx);
+    print([
+      "Phone access is off; this computer's Tailscale keys are deleted.",
+      ...(signedOut
+        ? []
+        : [
+            'If Tidysum was signed in, remove the device "tidysum" at https://login.tailscale.com/admin/machines.',
+          ]),
+    ]);
+    return;
+  }
+  if (sub !== "on") throw new Error(`unknown phone command: ${sub} (on, off, status)`);
+  console.log("Turning on phone access...");
+  await turnPhoneOn(ctx);
+  await waitForPhone(ctx, argv.includes("--no-wait"));
+}
+
+/** Follows the helper through sign-in, printing each step once, until the phone can connect. */
+async function waitForPhone(ctx: PhoneContext, noWait: boolean) {
+  const deadline = Date.now() + 15 * 60_000;
+  let shown = "";
+  let opened = "";
+  for (;;) {
+    const s = await readPhoneStatus(ctx.dir);
+    const key = `${s.state} ${s.signInUrl ?? ""} ${s.enableUrl ?? ""}`;
+    if (key !== shown) {
+      shown = key;
+      for (const line of describePhone(s)) console.log(line);
+    }
+    if (s.state === "running" && s.url) {
+      console.log("");
+      console.log(qrTerminal(s.url));
+      console.log("");
+      console.log("On your phone:");
+      console.log(`  1. Install the Tailscale app and sign in as ${s.owner ?? "you did here"}.`);
+      console.log("  2. Scan this code with the camera, then Share > Add to Home Screen.");
+      console.log("`tidysum phone off` turns it off again.");
+      return;
+    }
+    if (s.state === "error" || s.state === "stopped") {
+      throw new Error(`${describePhone(s).join(" ")} Log: ${phoneLog(ctx)}`);
+    }
+    const link =
+      s.state === "needs_login" ? s.signInUrl : s.state === "needs_https" ? s.enableUrl : undefined;
+    if (link && noWait) return;
+    if (link && link !== opened && process.stdout.isTTY) {
+      opened = link;
+      await openBrowser(link, process.platform);
+    }
+    if (Date.now() > deadline) {
+      console.log("Still waiting. Run `tidysum phone` again once you've signed in.");
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
 /** An installed Tidysum's own commands (decision 0012); none needs the database to be up. */
 async function runService(command: string, argv: string[]): Promise<boolean> {
   const print = (lines: string[]) => {
@@ -1559,6 +1657,7 @@ async function main(argv: string[]) {
     for (const line of lines) console.log(line);
     return;
   }
+  if (command === "phone") return runPhone(argv.slice(1));
   if (await runService(command, argv.slice(1))) return;
   // No DATABASE_URL: Tidysum's own Postgres in TIDYSUM_HOME (~/.tidysum), started if it isn't
   // running. The demo has a database of its own.

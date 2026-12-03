@@ -8,6 +8,7 @@
 // earns nothing" and "$352 a year", and the full detail sits one click away.
 
 const ICONS = {
+  phone: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
   logo: '<path d="M7 11.5a5 5 0 0 1 10 0z" fill="currentColor"/><path d="M3.5 12h17M7 16.5h10M10 21h4"/>',
   inbox:
     '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
@@ -511,6 +512,7 @@ const SOURCES = {
   activity: "/api/activity",
   agent: "/api/agent",
   notes: "/api/notes",
+  phone: "/api/phone-access",
 };
 
 /** The age typed for a style whose mix depends on it, so what it would change can be shown. */
@@ -3807,6 +3809,7 @@ function renderAccounts() {
         linkButton("Link institutions"),
       ),
       phone,
+      phoneAccessSection(),
     );
   }
   const broken = r.items.filter(needsAttention);
@@ -3838,6 +3841,229 @@ function renderAccounts() {
       sorted.map((it) => institutionBlock(it, r.demo)),
     ),
     phone,
+    phoneAccessSection(),
+  );
+}
+
+// On your phone (decision 0018) ----------------------------------------------------------------
+
+/** While phone access is being set up, its state is read again every few seconds. */
+let phoneTimer;
+function watchPhone(state) {
+  clearTimeout(phoneTimer);
+  if (!["starting", "needs_login", "needs_https"].includes(state)) return;
+  phoneTimer = setTimeout(async () => {
+    if (currentView === "accounts" && document.visibilityState === "visible") await load("phone");
+    else watchPhone(state);
+  }, 2500);
+}
+
+function setPhone(button, on) {
+  return act(button, () => api("/api/phone-access", { on }), on ? null : "Phone access is off.", [
+    "phone",
+  ]);
+}
+
+async function turnPhoneOff(button, onPhone) {
+  const yes = await confirmDialog(
+    "Turn off phone access?",
+    onPhone
+      ? "This phone loses Tidysum right away. Turn it on again from Tidysum on your computer."
+      : "Your phone loses Tidysum, and this computer leaves your Tailscale network. You can turn it on again any time.",
+    "Turn off",
+  );
+  if (yes) await setPhone(button, false);
+}
+
+function phoneStep(n, title, ...body) {
+  return h(
+    "li",
+    { class: "phone-step" },
+    h("span", { class: "phone-step-n" }, String(n)),
+    h("div", null, h("div", { class: "conn-name" }, title), ...body),
+  );
+}
+
+/**
+ * The owner's own phone, at home or away: off, the steps of setting it up, or the address and a
+ * code to scan. Tidysum stays on the owner's private Tailscale network, never on the internet.
+ */
+function phoneAccessSection() {
+  const p = ok("phone");
+  if (!p?.available) return null;
+  watchPhone(p.state);
+  const off = h(
+    "button",
+    {
+      class: "btn btn-sm btn-quiet",
+      type: "button",
+      onclick: (ev) => turnPhoneOff(ev.currentTarget, p.onPhone),
+    },
+    "Turn off",
+  );
+  const sub = (text) => h("div", { class: "conn-sub" }, text);
+  let body;
+  if (p.state === "off") {
+    body = h(
+      "div",
+      { class: "conn phone-access" },
+      h(
+        "div",
+        { class: "conn-id" },
+        h("div", { class: "conn-name" }, "Open Tidysum on your phone"),
+        sub(
+          "At home or away. It joins your own private network (Tailscale, free), never the internet, and only your own devices get in.",
+        ),
+      ),
+      h(
+        "button",
+        {
+          class: "btn btn-sm btn-primary",
+          type: "button",
+          onclick: (ev) => setPhone(ev.currentTarget, true),
+        },
+        "Set up",
+      ),
+    );
+  } else if (p.state === "running") {
+    body = h(
+      "div",
+      { class: "phone-ready" },
+      p.qr && !p.onPhone
+        ? h("img", {
+            class: "phone-qr",
+            src: p.qr,
+            alt: `QR code for ${p.url}`,
+            width: 168,
+            height: 168,
+          })
+        : null,
+      h(
+        "div",
+        { class: "phone-ready-text" },
+        h(
+          "div",
+          { class: "conn-name" },
+          p.onPhone ? "You're on your phone" : "Ready for your phone",
+        ),
+        h("p", { class: "conn-sub phone-url" }, h("code", null, p.url)),
+        p.onPhone
+          ? sub("Add this page to your home screen: Share, then Add to Home Screen.")
+          : h(
+              "ol",
+              { class: "phone-howto" },
+              h("li", null, "Install the Tailscale app on your phone."),
+              h("li", null, `Sign in there as ${p.owner || "you did here"}.`),
+              h("li", null, "Scan this code with the camera, then Share, Add to Home Screen."),
+            ),
+        sub(
+          `Only devices signed in to Tailscale as ${p.owner || "you"} can open it. If a phone is lost, turn this off.`,
+        ),
+        h("div", { class: "phone-actions" }, off),
+      ),
+    );
+  } else if (p.state === "needs_login" || p.state === "needs_https" || p.state === "starting") {
+    const signIn =
+      p.state === "needs_login" && p.signInUrl
+        ? h(
+            "a",
+            {
+              class: "btn btn-sm btn-primary",
+              href: p.signInUrl,
+              target: "_blank",
+              rel: "noreferrer",
+            },
+            "Sign in to Tailscale",
+            icon("external"),
+          )
+        : null;
+    const enable =
+      p.state === "needs_https"
+        ? h(
+            "a",
+            {
+              class: "btn btn-sm btn-primary",
+              href: p.enableUrl || "https://login.tailscale.com/admin/dns",
+              target: "_blank",
+              rel: "noreferrer",
+            },
+            "Turn on HTTPS",
+            icon("external"),
+          )
+        : null;
+    body = h(
+      "ol",
+      { class: "phone-steps" },
+      phoneStep(
+        1,
+        p.state === "needs_https" ? "Signed in to Tailscale" : "Sign in to Tailscale",
+        p.state === "starting"
+          ? sub("Getting Tidysum ready for your phone...")
+          : p.state === "needs_login"
+            ? h(
+                "div",
+                null,
+                sub(
+                  "Use Google, Apple, Microsoft or GitHub. A free account is made if you don't have one. This page moves on by itself.",
+                ),
+                signIn ?? sub("Waiting for the sign-in link..."),
+              )
+            : sub(`As ${p.owner || "you"}.`),
+      ),
+      phoneStep(
+        2,
+        "Turn on HTTPS for your network",
+        p.state === "needs_https"
+          ? h(
+              "div",
+              null,
+              sub("One click on Tailscale's page, so your phone gets a secure address."),
+              enable,
+            )
+          : sub("One click, after signing in."),
+      ),
+      phoneStep(
+        3,
+        "Scan a code with your phone",
+        sub("It shows here when the first two are done."),
+      ),
+      h(
+        "li",
+        { class: "phone-actions" },
+        h(
+          "button",
+          {
+            class: "btn btn-sm btn-quiet",
+            type: "button",
+            onclick: (ev) => setPhone(ev.currentTarget, false),
+          },
+          "Cancel",
+        ),
+      ),
+    );
+  } else {
+    body = h(
+      "div",
+      { class: "conn phone-access" },
+      h(
+        "div",
+        { class: "conn-id" },
+        h("div", { class: "conn-name" }, "Phone access isn't working"),
+        h("div", { class: "conn-sub warn" }, p.error || "The phone helper stopped."),
+      ),
+      h(
+        "button",
+        { class: "btn btn-sm", type: "button", onclick: (ev) => setPhone(ev.currentTarget, true) },
+        "Try again",
+      ),
+      off,
+    );
+  }
+  return h(
+    "section",
+    { class: "section" },
+    sectionHead("On your phone"),
+    h("div", { class: "panel phone-panel" }, body),
   );
 }
 

@@ -1,0 +1,63 @@
+name: phone-release
+
+# Publishes the phone helper (decision 0018) for `tidysum phone` to download: a release named
+# phone-v<phone/VERSION> with one build per platform. Builds are reproducible, so each must hash to
+# phone/SHA256SUMS (ci checks the same before anything reaches main). A version already released
+# is left alone; a change to the helper comes with a new phone/VERSION and new checksums.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "phone/**"
+      - ".github/workflows/phone-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'lucidity-finance/tidysum'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Already released?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="phone-v$(cat phone/VERSION)"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >>"$GITHUB_OUTPUT"
+            echo "$tag is already released."
+          fi
+      - uses: actions/setup-go@v6
+        if: steps.check.outputs.exists != 'true'
+        with:
+          go-version-file: phone/go.mod
+          cache-dependency-path: phone/go.sum
+      - name: Build and check against phone/SHA256SUMS
+        if: steps.check.outputs.exists != 'true'
+        run: |
+          phone/build.sh "$RUNNER_TEMP/phone" >/dev/null
+          (cd "$RUNNER_TEMP/phone" && sha256sum -c "$GITHUB_WORKSPACE/phone/SHA256SUMS")
+          cp phone/SHA256SUMS "$RUNNER_TEMP/phone/"
+      - name: Release
+        if: steps.check.outputs.exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          gh release create "$TAG" "$RUNNER_TEMP"/phone/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Phone helper ${TAG#phone-}" \
+            --notes "The helper \`tidysum phone\` downloads (decision 0018), built from phone/ at this commit. Each file's SHA-256 is in SHA256SUMS, also committed in phone/."

@@ -80,6 +80,28 @@ jobs:
           tar -xzf "$tarball" -C "$dir" gitleaks
           "$dir/gitleaks" git --redact --no-banner --exit-code 1 .
 
+  # The phone helper (decision 0018): its tests, and a fresh build of every platform that must
+  # hash to phone/SHA256SUMS, so what `tidysum phone` downloads is exactly this source.
+  phone-helper:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: phone/go.mod
+          cache-dependency-path: phone/go.sum
+      - name: Test
+        working-directory: phone
+        run: go vet ./... && go test ./...
+      - name: Build and check against phone/SHA256SUMS
+        run: |
+          phone/build.sh "$RUNNER_TEMP/phone" >/dev/null
+          (cd "$RUNNER_TEMP/phone" && sha256sum -c "$GITHUB_WORKSPACE/phone/SHA256SUMS")
+
   # The same install on a Mac, where most people will run it. GitHub's macOS runners are free for
   # public repositories.
   install-macos:

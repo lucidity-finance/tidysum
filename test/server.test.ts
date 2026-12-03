@@ -15,6 +15,7 @@ import {
 } from "../src/db/schema.js";
 import { setInstructions } from "../src/instructions/instructions.js";
 import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
+import type { PhoneStatus } from "../src/phone/phone.js";
 import { PlaidWebhookVerifier } from "../src/plaid/webhookVerifier.js";
 import { type AppDeps, createApp } from "../src/server/app.js";
 import { linkItem } from "../src/sync/items.js";
@@ -52,6 +53,7 @@ function setup({
   agent = agentDb,
   plaidEurope = false,
   agentRuns = undefined as AppDeps["agentRuns"],
+  phone = undefined as AppDeps["phone"],
 } = {}) {
   const plaid = new FakePlaid();
   plaid.accounts = [checking("100.00")];
@@ -72,6 +74,7 @@ function setup({
     userId: user,
     agentDb: agent,
     ...(agentRuns ? { agentRuns } : {}),
+    ...(phone ? { phone } : {}),
   });
   return { plaid, app, scheduler, signer };
 }
@@ -659,5 +662,110 @@ describe("Plaid webhooks", () => {
       signer.signJwt(JSON.stringify(body), { iat: Math.floor(Date.now() / 1000) }),
     );
     expect(await res.json()).toEqual({ outcome: "ignored" });
+  });
+});
+
+describe("phone access (decision 0018)", () => {
+  const SECRET = "a".repeat(43);
+  const fakePhone = (status: PhoneStatus = { state: "off" }) => {
+    const calls: string[] = [];
+    let current = status;
+    const phone: NonNullable<AppDeps["phone"]> = {
+      matches: (header) => header === SECRET,
+      status: async () => current,
+      turnOn: async () => {
+        calls.push("on");
+        current = { state: "needs_login", signInUrl: "https://login.tailscale.com/a/abc" };
+      },
+      turnOff: async () => {
+        calls.push("off");
+        current = { state: "off" };
+      },
+    };
+    return { phone, calls };
+  };
+  const PHONE = "http://tidysum.example.ts.net";
+
+  it("lets the phone helper in under the phone's address, and nobody else", async () => {
+    const { app } = setup({ open: true, phone: fakePhone().phone });
+    expect(
+      (await app.request(`${PHONE}/api/items`, { headers: { "X-Tidysum-Phone": SECRET } })).status,
+    ).toBe(200);
+    expect((await app.request(`${PHONE}/api/items`)).status).toBe(403);
+    expect(
+      (await app.request(`${PHONE}/api/items`, { headers: { "X-Tidysum-Phone": "b".repeat(43) } }))
+        .status,
+    ).toBe(403);
+    // The webhook and agent endpoints keep their own checks; the header opens nothing more.
+    expect((await app.request("http://evil.example/api/items")).status).toBe(403);
+  });
+
+  it("takes the phone's https origin for posts that come through the helper", async () => {
+    const { app } = setup({ open: true, phone: fakePhone().phone });
+    const post = (headers: Record<string, string>) =>
+      app.request(`${PHONE}/api/phone`, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain", ...headers },
+        body: JSON.stringify({ phone: null }),
+      });
+    expect(
+      (await post({ "X-Tidysum-Phone": SECRET, Origin: "https://tidysum.example.ts.net" })).status,
+    ).not.toBe(403);
+    expect((await post({ "X-Tidysum-Phone": SECRET, Origin: "https://evil.example" })).status).toBe(
+      403,
+    );
+  });
+
+  it("shows the switch's state and a QR code of the address once it's ready", async () => {
+    const { app } = setup({
+      open: true,
+      phone: fakePhone({ state: "running", url: "https://tidysum.example.ts.net", owner: "o@x" })
+        .phone,
+    });
+    const res = await app.request("http://127.0.0.1:8080/api/phone-access");
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    const body = (await res.json()) as { qr?: string };
+    expect(body).toMatchObject({ available: true, onPhone: false, state: "running", owner: "o@x" });
+    expect(body.qr).toMatch(/^data:image\/svg\+xml;base64,/);
+    const fromPhone = (await (
+      await app.request(`${PHONE}/api/phone-access`, { headers: { "X-Tidysum-Phone": SECRET } })
+    ).json()) as { onPhone: boolean };
+    expect(fromPhone.onPhone).toBe(true);
+  });
+
+  it("turns it on and off from the page", async () => {
+    const { phone, calls } = fakePhone();
+    const { app } = setup({ open: true, phone });
+    const post = (on: boolean) =>
+      app.request("http://127.0.0.1:8080/api/phone-access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: "http://127.0.0.1:8080" },
+        body: JSON.stringify({ on }),
+      });
+    expect(await (await post(true)).json()).toMatchObject({ state: "needs_login" });
+    expect(await (await post(false)).json()).toMatchObject({ state: "off" });
+    expect(calls).toEqual(["on", "off"]);
+  });
+
+  it("is not offered without a helper", async () => {
+    const { app } = setup({ open: true });
+    expect(await (await app.request("http://127.0.0.1:8080/api/phone-access")).json()).toEqual({
+      available: false,
+      state: "off",
+    });
+  });
+
+  it("serves what Add to Home Screen needs", async () => {
+    const { app } = setup({ open: true });
+    const manifest = await app.request("http://127.0.0.1:8080/manifest.webmanifest");
+    expect(manifest.headers.get("Content-Type")).toContain("application/manifest+json");
+    expect(((await manifest.json()) as { display: string }).display).toBe("standalone");
+    const icon = await app.request("http://127.0.0.1:8080/icon-180.png");
+    expect(icon.headers.get("Content-Type")).toBe("image/png");
+    expect(
+      Buffer.from(await icon.arrayBuffer())
+        .subarray(1, 4)
+        .toString(),
+    ).toBe("PNG");
   });
 });

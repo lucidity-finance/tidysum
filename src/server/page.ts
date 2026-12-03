@@ -11,5 +11,13 @@ export const INDEX_HTML = read("index.html");
 export const APP_CSS = read("app.css");
 export const APP_JS = read("app.js");
 export const FAVICON_SVG = read("favicon.svg");
+/** Add to Home Screen on a phone (decision 0018): the app's name, colours and icons. */
+export const MANIFEST = read("manifest.webmanifest");
+export const ICONS = Object.fromEntries(
+  [180, 192, 512].map((size) => [
+    `/icon-${size}.png`,
+    readFileSync(new URL(`./web/icon-${size}.png`, import.meta.url)),
+  ]),
+);
 /** Source Serif 4 (SIL Open Font License, see web/OFL.txt), for headings. */
 export const SERIF_WOFF2 = readFileSync(new URL("./web/source-serif-4.woff2", import.meta.url));

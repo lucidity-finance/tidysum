@@ -14,3 +14,6 @@ workplace.json
 
 # Your written plan (`tidysum plan set`, TIDYSUM_PLAN_FILE): personal, never committed.
 plan.md
+
+# Builds of the phone helper (phone/build.sh).
+phone/dist/

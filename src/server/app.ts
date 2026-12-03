@@ -43,6 +43,7 @@ import {
   refreshMisallocations,
   setMisallocationState,
 } from "../misallocation/ledger.js";
+import { PHONE_HEADER, type PhoneStatus, qrSvg } from "../phone/phone.js";
 import { PlaidApiError, type PlaidGateway } from "../plaid/gateway.js";
 import { handlePlaidWebhook } from "../plaid/webhooks.js";
 import { type PlaidWebhookVerifier, WebhookVerificationError } from "../plaid/webhookVerifier.js";
@@ -79,7 +80,7 @@ import {
   setPhone,
   setShowInvestmentAmounts,
 } from "../users.js";
-import { APP_CSS, APP_JS, FAVICON_SVG, INDEX_HTML, SERIF_WOFF2 } from "./page.js";
+import { APP_CSS, APP_JS, FAVICON_SVG, ICONS, INDEX_HTML, MANIFEST, SERIF_WOFF2 } from "./page.js";
 
 export const PLAID_SETUP_HINT =
   "Plaid isn't set up yet. Make a free Plaid account, put its two keys (PLAID_CLIENT_ID and " +
@@ -122,6 +123,11 @@ export interface AppDeps {
   research?: Pick<ResearchScanner, "start" | "status">;
   /** The owner's daily agent run (decision 0006): its last and next run, and "wake it now". */
   agentRuns?: Pick<AgentRuns, "status" | "wakeNow" | "afterApproval">;
+  /**
+   * Phone access (decision 0018): `matches` checks the header the phone helper adds, which lets
+   * a request from the owner's phone past the loopback check; the rest serve the page's switch.
+   */
+  phone?: PhoneAccess;
   /** Serve the agent MCP endpoint at /mcp, behind its own bearer token. */
   mcp?: { token: string; policy?: PolicyTools; products?: ProductTools };
   /** Product catalog for the "better accounts" view; omitted means no such view. */
@@ -133,6 +139,14 @@ export interface AppDeps {
   demo?: boolean;
 }
 
+export interface PhoneAccess {
+  matches(header: string | undefined): boolean;
+  status(): Promise<PhoneStatus>;
+  turnOn(): Promise<void>;
+  turnOff(): Promise<void>;
+}
+
+const PhoneAccessBody = z.object({ on: z.boolean() }).strict();
 const LinkTokenBody = z.object({ itemId: z.uuid().optional() }).strict();
 const BankLinkBody = z
   .object({
@@ -258,11 +272,15 @@ export function createApp(deps: AppDeps) {
     });
   }
 
-  // Everything below needs the admin password, or, without one, a loopback Host header.
+  // Everything below needs the admin password, or, without one, a loopback Host header or the
+  // phone helper's secret (it lets in only the owner's own devices on their Tailscale network).
   const adminToken = deps.adminToken;
+  const fromPhone = (c: Context) => deps.phone?.matches(c.req.header(PHONE_HEADER)) ?? false;
   app.use("*", async (c, next) => {
     if (adminToken === undefined) {
-      if (!isLoopbackHost(new URL(c.req.url).hostname)) return c.text("forbidden", 403);
+      if (!isLoopbackHost(new URL(c.req.url).hostname) && !fromPhone(c)) {
+        return c.text("forbidden", 403);
+      }
     } else if (!passwordMatches(c.req.header("Authorization"), adminToken)) {
       c.header("WWW-Authenticate", 'Basic realm="Tidysum", charset="UTF-8"');
       return c.text("unauthorized", 401);
@@ -272,7 +290,17 @@ export function createApp(deps: AppDeps) {
   // Instructions are the one long thing the page sends (up to 100,000 characters, in UTF-8).
   const shortBody = bodyLimit({ maxSize: 16 * 1024 });
   const longBody = bodyLimit({ maxSize: 512 * 1024 });
-  app.use("/api/*", csrf());
+  // The phone reaches the page over HTTPS at its Tailscale address; the helper passes it on as
+  // plain HTTP, so its origin differs from the request URL's in the scheme alone.
+  app.use(
+    "/api/*",
+    csrf({
+      origin: (origin, c) => {
+        const url = new URL(c.req.url);
+        return origin === url.origin || (fromPhone(c) && origin === `https://${url.host}`);
+      },
+    }),
+  );
   app.use("/api/*", (c, next) =>
     (c.req.path === "/api/instructions" ? longBody : shortBody)(c, next),
   );
@@ -296,10 +324,55 @@ export function createApp(deps: AppDeps) {
     app.post("/api/items/:id/*", refuse);
   }
 
+  // Nothing the page fetches is kept: not by the browser, and not on a phone.
+  app.use("/api/*", async (c, next) => {
+    await next();
+    c.header("Cache-Control", "no-store");
+  });
+
+  // Phone access (decision 0018): its state for the switch on the Accounts page, and a QR code
+  // of the phone's address once it is there.
+  app.get("/api/phone-access", async (c) => {
+    if (!deps.phone || deps.demo) return c.json({ available: false, state: "off" });
+    const status = await deps.phone.status();
+    return c.json({
+      available: true,
+      onPhone: fromPhone(c),
+      ...status,
+      ...(status.url
+        ? { qr: `data:image/svg+xml;base64,${Buffer.from(qrSvg(status.url)).toString("base64")}` }
+        : {}),
+    });
+  });
+  app.post("/api/phone-access", async (c) => {
+    const phone = deps.phone;
+    if (!phone || deps.demo) return c.json({ error: "Phone access isn't available here." }, 403);
+    const body = PhoneAccessBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "invalid body" }, 400);
+    try {
+      if (body.data.on) await phone.turnOn();
+      else await phone.turnOff();
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 409);
+    }
+    return c.json(await phone.status());
+  });
+
   app.get("/", (c) => c.html(INDEX_HTML));
   app.get("/app.js", (c) => c.body(APP_JS, 200, { "Content-Type": "text/javascript" }));
   app.get("/app.css", (c) => c.body(APP_CSS, 200, { "Content-Type": "text/css" }));
   app.get("/favicon.svg", (c) => c.body(FAVICON_SVG, 200, { "Content-Type": "image/svg+xml" }));
+  app.get("/manifest.webmanifest", (c) =>
+    c.body(MANIFEST, 200, { "Content-Type": "application/manifest+json" }),
+  );
+  for (const [path, png] of Object.entries(ICONS)) {
+    app.get(path, (c) =>
+      c.body(new Uint8Array(png), 200, {
+        "Content-Type": "image/png",
+        "Cache-Control": "public, max-age=604800",
+      }),
+    );
+  }
   app.get("/source-serif-4.woff2", (c) =>
     c.body(SERIF_WOFF2, 200, {
       "Content-Type": "font/woff2",
