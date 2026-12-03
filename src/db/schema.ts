@@ -119,6 +119,12 @@ export const account = pgTable(
     job: text("job"),
     /** Who wrote job: 'agent' or 'owner'. An agent never overwrites the owner's (a database rule). */
     jobBy: text("job_by"),
+    /**
+     * Money to leave in this account, set with its job by whoever wrote the job: an everyday
+     * account kept open on purpose keeps what its bank needs to waive the monthly fee, or what the
+     * bills drawn from it need. Tidysum suggests moving only what is above it. null: no floor.
+     */
+    keep: money("keep"),
     createdAt: tstz("created_at").notNull().defaultNow(),
     updatedAt: tstz("updated_at").notNull().defaultNow(),
   },

@@ -331,6 +331,13 @@ what each account is for is its job on the Accounts page, so neither needs repea
 agent writes those jobs (`set_account_job`, on its daily run) and keeps them current; rewrite any
 on the page, or with `tidysum account job <account_id> <text>`, and the agent leaves yours alone.
 
+An everyday account you keep open on purpose, say a checking account at a big bank, can keep a
+floor with its job: the money to leave there. Your agent sets it from the bank's own fee page and
+your account's waiver status (enough to waive the monthly fee, or what the card payments and
+bills drawn from it need) and says why in the job. Tidysum then suggests moving only what is above
+the floor, never the whole account, and the Accounts page shows "Keeps $1,500" next to the job. To
+set it yourself: `tidysum account job <account_id> <text> --keep 1500` (`--keep none` removes it).
+
 From the command line: `pnpm tidysum instructions set <file>`, `show` and `clear` (`plan` is the
 old name and still works). With `TIDYSUM_PLAN_FILE` in `.env`, `deploy/macos-setup.sh` loads that
 file only while nothing is stored yet, so edits on the page are never overwritten by a deploy.

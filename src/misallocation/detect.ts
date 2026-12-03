@@ -556,17 +556,22 @@ function depositFindings(
         key: `deposit_rate:${a.account_id}`,
         category: "cash",
         detector: "deposit_rate",
-        summary:
-          `${a.account_name}${where} earns ${a.current.effective_apy}% on about ${a.balance}; ` +
-          `${label} pays ${best.apy}%${cond}.`,
+        summary: a.keep
+          ? `${a.account_name}${where} holds about ${a.balance}, ${a.movable} above the ` +
+            `${a.keep} it keeps, at ${a.current.effective_apy}%; ${label} pays ${best.apy}%${cond}.`
+          : `${a.account_name}${where} earns ${a.current.effective_apy}% on about ${a.balance}; ` +
+            `${label} pays ${best.apy}%${cond}.`,
         annual_cost: best.annual_gain,
         currency,
         account_ids: [a.account_id],
         product_id: best.product_id,
-        action: `Move the balance to ${label}.`,
+        action: a.keep
+          ? `Move what's above the ${a.keep} it keeps to ${label}.`
+          : `Move the balance to ${label}.`,
         inputs: {
           catalog: { name: "deposit-products", version },
           balance: a.balance,
+          ...(a.keep ? { keep: a.keep, movable: a.movable } : {}),
           balance_basis: a.balance_basis,
           current: a.current,
           alternative: {

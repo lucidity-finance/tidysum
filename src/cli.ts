@@ -227,8 +227,11 @@ const USAGE = `tidysum <command>
                                    (--if-configured: do nothing when neither; --if-missing: only
                                    when none are stored yet, so edits on the page are kept)
   instructions show | clear        print or remove the stored instructions ("plan" works too)
-  account job <account_id> [text]  say what an account is for ("Emergency reserve"); agents read
-                                   it in list_accounts; no text clears it
+  account job <account_id> [text] [--keep <amount>|--keep none]
+                                   say what an account is for ("Emergency reserve"); agents read
+                                   it in list_accounts; no text clears it. --keep is money to leave
+                                   in an everyday account kept open (its fee waiver, its bills):
+                                   Tidysum suggests moving only what is above it
   workplace set <account_id> <file>
                                    record what a workplace retirement plan's site shows
                                    (contribution elections, the match, fund lineup and fees);
@@ -1358,18 +1361,29 @@ async function runInstructions(h: DbHandle, args: string[]) {
 }
 
 async function runAccountJob(h: DbHandle, args: string[]) {
-  const [sub, id, ...words] = args;
+  const [sub, id, ...rest] = args;
   if (sub !== "job" || !id) {
-    throw new Error(`usage: tidysum account job <account_id> [text]\n\n${USAGE}`);
+    throw new Error(
+      `usage: tidysum account job <account_id> [text] [--keep <amount>|--keep none]\n\n${USAGE}`,
+    );
   }
+  const at = rest.indexOf("--keep");
+  const keepArg = at >= 0 ? rest[at + 1] : undefined;
+  if (at >= 0 && !keepArg) throw new Error("--keep needs an amount, or none");
+  const words = at >= 0 ? [...rest.slice(0, at), ...rest.slice(at + 2)] : rest;
+  const keep = keepArg === undefined ? undefined : keepArg === "none" ? null : keepArg;
   const job = words.join(" ").trim() || null;
   const known =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) &&
-    (await setAccountJob(h.db, await resolveUserId(h.db), id, job));
+    (await setAccountJob(h.db, await resolveUserId(h.db), id, job, keep));
   if (!known) {
     throw new Error(`no account ${id}; the MCP tool list_accounts shows the ids`);
   }
-  console.log(job ? `job saved: ${job}` : "job cleared");
+  console.log(
+    job
+      ? `job saved: ${job}${keep ? ` (keeps ${keep})` : keep === null ? " (keeps nothing)" : ""}`
+      : "job cleared",
+  );
 }
 
 async function runWorkplace(h: DbHandle, args: string[]) {

@@ -3761,6 +3761,10 @@ function accountRow(a, demo) {
           },
           a.jobBy === "agent" ? icon("sparkle") : null,
           h("span", null, a.job || "Your agent fills this in on its next run"),
+          // An everyday account kept open on purpose: Tidysum moves only what's above this.
+          a.job && a.keep != null
+            ? h("span", { class: "acct-keep" }, `Keeps ${usd0(a.keep)}`)
+            : null,
           icon("pencil"),
         ),
   );

@@ -147,6 +147,23 @@ describe("spare_cash", () => {
     });
   });
 
+  it("takes from an everyday account only what is above what it keeps", () => {
+    const [chase, ...rest] = OWNER;
+    if (!chase) throw new Error("no checking");
+    const r = run({
+      comparison: {
+        accounts: [{ ...chase, keep: "6000.00", movable: "2000.00" }, ...rest],
+      } as Comparison,
+    });
+    expect(r.item?.inputs).toMatchObject({
+      from: [
+        { account_id: CHASE, amount: "2000.00" },
+        { account_id: SOFI, amount: "2000.00" },
+        { account_id: CASHPLUS, amount: "10.00" },
+      ],
+    });
+  });
+
   it("says nothing while the cash above the buffer is within the tolerance", () => {
     const r = run({ buffer: new Big("10000") });
     expect(r.ran).toBe(true);

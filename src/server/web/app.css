@@ -3062,6 +3062,13 @@ a.task:hover .task-cta svg {
   opacity: 1;
 }
 
+.acct-keep {
+  flex: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
 .acct-job.is-empty {
   color: var(--muted);
   font-size: 13.5px;

@@ -39,6 +39,11 @@ export interface CashAccountFacts {
   name: string;
   /** The deposit product the owner picked for this account's spare money, if any. */
   chosen_product_id?: string | null;
+  /**
+   * Money to leave in this account (src/accounts.ts): an everyday account kept open on purpose
+   * keeps its bank's fee waiver or its bills. Only what is above it is compared.
+   */
+  keep?: string | null;
   institution_name: string | null;
   subtype: string;
   currency: string | null;
@@ -67,6 +72,7 @@ export async function readCashAccounts(db: AgentDb, today: string): Promise<Cash
   const { rows } = await db.query<CashAccountFacts & { latest_balance_on: string | null }>(
     `select a.id, a.name, i.institution_name, a.subtype, a.currency,
        dc.product_id as chosen_product_id,
+       a.keep::text as keep,
        latest.current::text as latest_balance,
        least(latest.current, coalesce(latest.available, latest.current))::text as today_balance,
        to_char(latest.as_of at time zone 'UTC', 'YYYY-MM-DD') as latest_balance_on,
@@ -174,6 +180,14 @@ export interface AccountComparison {
   /** The owner's pick for this account's spare money (deposit_choice), when they made one. */
   chosen_product_id: string | null;
   /**
+   * Money the account keeps (its job's floor: a fee waiver, the bills drawn from it). The account
+   * stays open, so alternatives are worked out on `movable`, what is above it, and its own fees
+   * are left as they are.
+   */
+  keep?: string;
+  /** The balance above `keep`, never below zero. */
+  movable?: string;
+  /**
    * The account is the product the owner picked for their spare cash (their SoFi Savings, once
    * they chose SoFi): the money is where they want it, so nothing is offered in its place.
    */
@@ -210,6 +224,9 @@ const ASSUMPTIONS = [
     "one monthly interest payment says little about a year.",
   "Checking balances are also compared with savings and cash management products, since money " +
     "held as a cash buffer doesn't need to sit in checking.",
+  "An everyday account kept open on purpose keeps the amount its job says (what its bank needs " +
+    "to waive the monthly fee, or the bills drawn from it): only the money above that is " +
+    "compared, and the account's own fees stay as they are, since it isn't closed.",
 ];
 
 /** The account's own subtype as a catalog kind. */
@@ -259,6 +276,9 @@ export function compareProducts(
   const accounts = facts.map((f): AccountComparison => {
     const avg = f.average_balance ? new Big(f.average_balance) : null;
     const balance = avg ?? new Big(f.latest_balance ?? 0);
+    // An everyday account kept open on purpose: only what is above its floor can move.
+    const keep = f.keep != null ? new Big(f.keep) : null;
+    const movable = keep ? (balance.gt(keep) ? balance.minus(keep) : new Big(0)) : balance;
     const balanceBasis = f.balance_rebuilt
       ? `average of the last ${f.balance_days} days' balances, rebuilt from transactions`
       : avg
@@ -319,6 +339,7 @@ export function compareProducts(
       today: money(new Big(f.today_balance ?? f.latest_balance ?? 0)),
       current,
       ...(holdsChoice ? { holds_choice: true } : {}),
+      ...(keep ? { keep: money(keep), movable: money(movable) } : {}),
     };
     if (!catalogCurrencies.has(f.currency ?? "USD")) {
       return {
@@ -330,6 +351,8 @@ export function compareProducts(
       };
     }
     if (balance.lte(0)) return { ...base, alternatives: [], skipped: "no positive balance" };
+    // Everything in it is what it keeps: nothing to move.
+    if (movable.lte(0)) return { ...base, alternatives: [] };
     // The owner chose this product for their cash: offering another in its place goes against it.
     if (holdsChoice) return { ...base, alternatives: [] };
     if (observedDays > 0 && observedDays < 28) {
@@ -342,10 +365,19 @@ export function compareProducts(
     const alternatives = catalog.products
       .filter((p) => kinds.includes(p.kind) && !isThisProduct(f, p))
       .map((p): Alternative => {
-        const annualFees = new Big(p.monthly_fee).times(12).plus(p.overdraft_fees ? overdraft : 0);
-        const gainAt = (apy: Big) => balance.times(apy).div(100).minus(annualFees).minus(net);
-        const baseApy = apyFor(p.apy, balance);
-        const bestApy = p.conditional_apy ? apyFor(p.conditional_apy.apy, balance) : baseApy;
+        // Moving part of an account that stays open: the new product's fees come on top only if
+        // the whole account would move, and what stays keeps earning and paying what it does.
+        const annualFees = keep
+          ? new Big(0)
+          : new Big(p.monthly_fee).times(12).plus(p.overdraft_fees ? overdraft : 0);
+        const lost = keep
+          ? balance.gt(0)
+            ? interest.times(movable).div(balance)
+            : new Big(0)
+          : net;
+        const gainAt = (apy: Big) => movable.times(apy).div(100).minus(annualFees).minus(lost);
+        const baseApy = apyFor(p.apy, movable);
+        const bestApy = p.conditional_apy ? apyFor(p.conditional_apy.apy, movable) : baseApy;
         const gain = gainAt(bestApy);
         return {
           product_id: p.id,
@@ -356,7 +388,7 @@ export function compareProducts(
           insurance: p.insurance,
           apy: bestApy.toFixed(2),
           requires: p.conditional_apy?.requires ?? null,
-          annual_interest: money(balance.times(bestApy).div(100)),
+          annual_interest: money(movable.times(bestApy).div(100)),
           annual_fees: money(annualFees),
           annual_gain: money(gain),
           monthly_gain: money(gain.div(12)),

@@ -158,7 +158,10 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
     if (left.lte(0)) break;
     // The bank already pays what the fund would: the rest can stay where it is.
     if (after.apy.gte(fund.yardstick)) break;
-    const take = left.lt(a.balance) ? left : new Big(a.balance);
+    // An everyday account kept open on purpose gives only what is above what it keeps.
+    const room = new Big(a.movable ?? a.balance);
+    if (room.lte(0)) continue;
+    const take = left.lt(room) ? left : room;
     gain = gain.plus(take.times(fund.yardstick.minus(after.apy)).div(100));
     moved = moved.plus(take);
     left = left.minus(take);

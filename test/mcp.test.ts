@@ -302,6 +302,7 @@ describe("MCP tools", () => {
       mask: "0000",
       job: null,
       job_by: null,
+      keep: null,
     });
     expect(checking.balance_as_of).toMatch(/^2026-02-15 12:00:00/);
     expect(JSON.stringify(accounts)).not.toContain("secret-cursor");
@@ -316,11 +317,36 @@ describe("MCP tools", () => {
 
     expect(
       await call("set_account_job", { account_id: checking.id, job: " Bills  and paycheck " }),
-    ).toEqual({ saved: true, account_id: checking.id, job: "Bills and paycheck" });
+    ).toEqual({ saved: true, account_id: checking.id, job: "Bills and paycheck", keep: null });
+    // An everyday account kept open on purpose keeps a floor; leaving keep out keeps it.
+    expect(
+      await call("set_account_job", {
+        account_id: checking.id,
+        job: "Bills and paycheck; keeps $1,500 so the bank charges no fee",
+        keep: "1500",
+      }),
+    ).toMatchObject({ saved: true, keep: "1500.00" });
+    expect(
+      await call("set_account_job", { account_id: checking.id, job: "Bills and paycheck" }),
+    ).toMatchObject({ saved: true, keep: "1500.00" });
     const mine = (await call("list_accounts")).accounts.find(
       (a: { id: string }) => a.id === checking.id,
     );
     expect(mine).toMatchObject({ job: "Bills and paycheck", job_by: "agent" });
+    expect(new Big(mine.keep).toFixed(2)).toBe("1500.00");
+    expect(
+      await call("set_account_job", {
+        account_id: checking.id,
+        job: "Bills and paycheck",
+        keep: null,
+      }),
+    ).toMatchObject({ saved: true, keep: null });
+    // A floor needs a job: clearing the job clears it too.
+    await call("set_account_job", { account_id: checking.id, job: "Bills", keep: "200" });
+    await call("set_account_job", { account_id: checking.id, job: null });
+    const [cleared] = await owner.db.select().from(account).where(eq(account.id, checking.id));
+    expect(cleared).toMatchObject({ job: null, keep: null });
+    await call("set_account_job", { account_id: checking.id, job: "Bills and paycheck" });
     expect((await call("todays_work")).account_jobs ?? []).not.toContainEqual(
       expect.objectContaining({ id: checking.id }),
     );

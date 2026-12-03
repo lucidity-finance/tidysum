@@ -66,6 +66,9 @@ export function dollars(s: string | number | null | undefined, currency = "USD")
 
 interface DepositInputs {
   balance?: string;
+  /** What the account keeps (its job's floor) and the part above it, when it has a floor. */
+  keep?: string;
+  movable?: string;
   chosen_by_owner?: boolean;
   alternative?: { provider?: string; name?: string; requires?: string | null };
 }
@@ -174,7 +177,9 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
             ]
           : []),
         {
-          text: `Move about ${dollars(i.balance)}${from ? ` from ${from}` : ""} into it`,
+          text: i.keep
+            ? `Move about ${dollars(i.movable)}${from ? ` from ${from}` : ""} into it, leaving the ${dollars(i.keep)} ${from ?? "the account"} keeps`
+            : `Move about ${dollars(i.balance)}${from ? ` from ${from}` : ""} into it`,
           by: "agent",
           needs_you: "Two-factor code",
         },

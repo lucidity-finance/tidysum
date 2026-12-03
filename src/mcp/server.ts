@@ -278,7 +278,8 @@ export function createTidysumMcpServer(
       description:
         "Every account with its institution, type, sync status, latest balance and job (what " +
         "it is for, in one line; null when nobody has said yet). job_by says who wrote it: " +
-        "'agent' (you, with set_account_job) or 'owner' (theirs; never overwrite it). " +
+        "'agent' (you, with set_account_job) or 'owner' (theirs; never overwrite it). keep is " +
+        "money to leave in the account (an everyday account's fee waiver or bills), or null. " +
         "item_status other than 'active' means the data may be stale. " +
         UNTRUSTED,
       annotations: readOnly,
@@ -861,19 +862,33 @@ function registerPolicyTools(
           "instructions; say what it does, not what it holds. Never cite rule or step numbers from the " +
           "instructions: they change when the owner edits them. Fill in every account whose job " +
           "is null, and keep the ones you wrote (job_by agent) current when the facts change. " +
-          "One the owner wrote (job_by owner) is theirs: it is refused. null clears yours.",
+          "One the owner wrote (job_by owner) is theirs: it is refused. null clears yours. " +
+          "keep is money to leave in the account, for an everyday account the owner keeps open " +
+          "on purpose: what its bank needs to waive the monthly fee (read the bank's own fee page " +
+          "and the account's waiver status; a minimum daily balance, or what the card payments and " +
+          "bills drawn from it need when deposits waive it) or what those bills need. Say why in " +
+          'the job ("Everyday account: card autopays; keeps $1,500 so Chase charges no fee"). ' +
+          "Tidysum then suggests moving only what is above it, and never the whole account. " +
+          "Leave keep out to keep the current one; null removes it.",
         inputSchema: {
           account_id: z.uuid().describe("the account's id from list_accounts"),
           job: z.string().min(1).max(200).nullable(),
+          keep: z
+            .string()
+            .regex(/^\d{1,15}(\.\d{1,4})?$/, "a decimal string like 1500.00")
+            .nullable()
+            .optional()
+            .describe("money to leave in the account, a decimal string"),
         },
         annotations: write,
       },
       async (a) => {
-        const result = await setAccountJobAsAgent(p.proposer, a.account_id, a.job);
+        const result = await setAccountJobAsAgent(p.proposer, a.account_id, a.job, a.keep);
         if (result.saved) {
           await recordAgentEvent(p.proposer, agent(), "account.job_set", {
             account_id: a.account_id,
             job: result.job,
+            keep: result.keep,
           });
         }
         return json(result);
