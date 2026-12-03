@@ -513,6 +513,7 @@ const SOURCES = {
   agent: "/api/agent",
   notes: "/api/notes",
   phone: "/api/phone-access",
+  tools: "/api/tools",
   agentLog: () => `/api/agent/log${logEveryone ? "?all=1" : ""}`,
 };
 
@@ -3514,6 +3515,7 @@ function institutionRow(it, open, onToggle) {
           h("span", { class: `conn-light ${broken ? "is-warn" : "is-ok"}`, "aria-hidden": "true" }),
           count ? `${count} ${count === 1 ? "account" : "accounts"} · ` : null,
           detail ? `${detail} ${synced}.` : synced,
+          agentTradesAt(it.institutionName) ? " · Your agent can trade here" : null,
           it.source === "csv" ? " · from a file" : null,
           it.source === "simplefin" ? " · through SimpleFIN" : null,
         ),
@@ -3808,6 +3810,155 @@ function institutionBlock(it, demo) {
   return block;
 }
 
+// Your agent's tools (decision 0023) ---------------------------------------------------------
+
+// Besides Tidysum, the owner's agents may have other MCP servers: a browser, Robinhood's trading
+// server. Tidysum never connects to them; it shows what each agent has (its settings on this
+// computer, and what it reported at its last check-in), what each tool can do, and whether a tool
+// that moves money waits for the owner's OK at the service itself.
+
+/** The linked institution a tool works on, by the word Tidysum knows it by ("robinhood"). */
+const toolBank = (t) =>
+  t.institution
+    ? (ok("items")?.items || []).find((it) =>
+        String(it.institutionName || "")
+          .toLowerCase()
+          .includes(t.institution),
+      )
+    : null;
+
+/** Whether one of the owner's agents has a tool that trades at this institution. */
+function agentTradesAt(institution) {
+  const n = String(institution || "").toLowerCase();
+  return (ok("tools")?.tools || []).some(
+    (t) => t.institution && t.powers.includes("trade") && n.includes(t.institution),
+  );
+}
+
+const POWER_WORDS = { read: "Reads", trade: "Trades", spend: "Pays", browse: "Browses" };
+
+/** One agent's hold on a tool, as a line: has it, worked when, or what went wrong. */
+function holderLine(hd) {
+  const who = hd.folder ? `${hd.agent} (only in ${hd.folder})` : hd.agent;
+  if (hd.works === false) {
+    return [
+      "is-warn",
+      `${who} couldn't use it ${ago(hd.reported_at)}${hd.problem ? `: ${hd.problem}` : ""}`,
+    ];
+  }
+  if (hd.works) return ["is-yes", `${who} has it · worked ${ago(hd.reported_at)}`];
+  if (hd.reported_at) return ["is-yes", `${who} has it · said so ${ago(hd.reported_at)}`];
+  return ["is-no", `${who} has it · not checked yet`];
+}
+
+function toolLines(lines) {
+  return h(
+    "ul",
+    { class: "agent-can tool-lines" },
+    lines.map(([cls, text]) =>
+      h(
+        "li",
+        { class: cls },
+        icon(cls === "is-yes" ? "tick" : cls === "is-warn" ? "alert" : "clock"),
+        h("span", null, text),
+      ),
+    ),
+  );
+}
+
+function toolRow(t) {
+  const lines = t.holders.map(holderLine);
+  if (t.institution) {
+    lines.push(
+      toolBank(t)
+        ? ["is-yes", `Tidysum sees your ${institutionName(toolBank(t).institutionName)} accounts`]
+        : ["is-no", `Tidysum doesn't see these accounts yet: link ${t.name.split(" ")[0]} above`],
+    );
+  }
+  if (t.approvals) {
+    const a = t.approvals;
+    lines.push(
+      a.state === "on"
+        ? ["is-yes", a.on]
+        : a.state === "off"
+          ? ["is-warn", `${a.setting} is off, so your agent could act without you. ${a.where}`]
+          : ["is-no", `Not checked yet: your agent checks ${a.setting} before any order`],
+    );
+  }
+  if (t.powers.includes("trade")) {
+    lines.push(["is-yes", "Your agent uses it only for trades you approved, as limit orders"]);
+  }
+  const warn = lines.some(([cls]) => cls === "is-warn");
+  // A tool for a linked bank wears that bank's face, so the two read as one place.
+  const bank = toolBank(t);
+  const face = bank ? institutionName(bank.institutionName) : t.name;
+  return h(
+    "div",
+    { class: `conn tool ${warn ? "is-attention" : ""}` },
+    h("div", { class: "avatar avatar-lg", style: { "--hue": hue(face) } }, initials(face)),
+    h(
+      "div",
+      { class: "conn-id" },
+      h("div", { class: "conn-name" }, t.name),
+      h("div", { class: "conn-sub" }, t.does || t.host || t.program || "A tool your agent has"),
+      toolLines(lines),
+    ),
+    t.powers.length
+      ? h("span", { class: "tool-powers" }, t.powers.map((p) => POWER_WORDS[p]).join(" · "))
+      : null,
+  );
+}
+
+/** A known tool no agent has yet: what it would do, and how to add it. */
+function toolSuggestion(sg) {
+  const how = sg.how.length ? sg.how : [{ agent: "Your agent" }];
+  return h(
+    "div",
+    { class: "conn tool is-suggestion" },
+    h("div", { class: "avatar avatar-lg", style: { "--hue": hue(sg.name) } }, initials(sg.name)),
+    h(
+      "div",
+      { class: "conn-id" },
+      h("div", { class: "conn-name" }, sg.name),
+      h("div", { class: "conn-sub" }, sg.does),
+      fold(
+        `add-tool-${sg.known}`,
+        "How to add it",
+        how.map((x) =>
+          x.command
+            ? commandRow(x.agent, x.command)
+            : commandRow(`${x.agent}: add this remote MCP server`, sg.url),
+        ),
+        h(
+          "p",
+          { class: "muted small" },
+          `Then sign in from your agent (in Claude Code, type /mcp). ${sg.approvals ? `Turn on ${sg.approvals.setting} so ${sg.approvals.on.charAt(0).toLowerCase()}${sg.approvals.on.slice(1)}. ${sg.approvals.where}` : ""}`,
+        ),
+      ),
+    ),
+    h("span", { class: "tool-powers" }, "Not added"),
+  );
+}
+
+function toolsSection() {
+  const r = ok("tools");
+  if (!r) return null;
+  // Offer a known tool only where it fits: its institution is linked.
+  const offers = r.suggestions.filter((sg) => !sg.institution || toolBank(sg));
+  return h(
+    "section",
+    { class: "section tools" },
+    sectionHead("Your agent's tools", "From its settings and its last check-in"),
+    r.tools.length || offers.length
+      ? h("div", { class: "panel list" }, r.tools.map(toolRow), offers.map(toolSuggestion))
+      : h(
+          "p",
+          { class: "muted small" },
+          "Your agent has no tools besides Tidysum yet. A browser, or Robinhood's trading server, shows here once you add it.",
+        ),
+  );
+}
+
 function renderAccounts() {
   const root = $("#accounts-body");
   const r = data.items;
@@ -3839,6 +3990,7 @@ function renderAccounts() {
         "Link your banks, cards and brokerages. Tidysum only reads them.",
         linkButton("Link institutions"),
       ),
+      toolsSection(),
       phone,
       phoneAccessSection(),
     );
@@ -3871,6 +4023,7 @@ function renderAccounts() {
       { class: "inst-list" },
       sorted.map((it) => institutionBlock(it, r.demo)),
     ),
+    toolsSection(),
     phone,
     phoneAccessSection(),
   );
@@ -4156,7 +4309,7 @@ function agentPanel() {
       "li",
       { class: "is-no" },
       icon("error"),
-      "Can't approve anything, place trades or see your bank logins",
+      "Can't approve anything or see your bank logins, and every trade waits for you",
     ),
   );
   const connect = [
@@ -6601,6 +6754,18 @@ function logText(e) {
   switch (e.event) {
     case "agent.refused":
       return { text: `tried ${tryLabel(d.tool)}, and Tidysum said no`, why: e.note };
+    case "agent.tools_reported": {
+      const servers = Array.isArray(d.servers) ? d.servers : [];
+      const broken = servers.filter((x) => x.works === false);
+      return {
+        text: servers.length
+          ? `said which tools it has: ${servers.map((x) => x.name).join(", ")}`
+          : "said it has no tools besides Tidysum",
+        why: broken.length
+          ? broken.map((x) => `${x.name}: ${x.problem || "didn't work"}`).join("; ")
+          : null,
+      };
+    }
     case "actions.ordered":
       return {
         text: `put ${plural(e.ordered?.length || 0, "action")} waiting for you in order`,

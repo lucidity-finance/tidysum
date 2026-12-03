@@ -5,6 +5,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv, promisify } from "node:util";
 import { agentPath } from "./actions/schedule.js";
+import {
+  type AgentServers,
+  serversFromClaudeJson,
+  serversFromCodexToml,
+  serversFromJson,
+  type ToolServer,
+} from "./tools/agentTools.js";
 
 // One command that connects the owner's own agent to Tidysum (decision 0005: bring your own
 // agent), whichever it is, so it works out of the box. Tidysum's interface is its MCP server
@@ -173,6 +180,11 @@ export interface AgentKind {
   /** The folder it reads Agent Skills (SKILL.md) from, if it reads them. */
   skills?(c: Context): string;
   /**
+   * Its MCP servers as its settings file lists them (decision 0023): the other tools it has, and
+   * whether Tidysum's is there. Read from the file only, so it starts nothing.
+   */
+  servers(c: Context): Promise<{ servers: ToolServer[]; tidysum: boolean }>;
+  /**
    * The command Tidysum starts it with for the daily run, given its full path: the request comes
    * in $TIDYSUM_AGENT_PROMPT, and only Tidysum's tools (and a browser's) may run without asking,
    * since nobody is there to answer.
@@ -201,7 +213,7 @@ async function writeText(c: Context, file: string, text: string) {
 
 /** An agent whose MCP servers live in a JSON file under `mcpServers`. */
 function jsonAgent(
-  a: Omit<AgentKind, "connect" | "connected"> & {
+  a: Omit<AgentKind, "connect" | "connected" | "servers"> & {
     file(c: Context): string;
     /** Extra fields for its entry, e.g. Gemini CLI's trust. */
     extra?: Json;
@@ -214,6 +226,13 @@ function jsonAgent(
     async connected(c) {
       const config = await readJson(a.file(c)).catch(() => ({}));
       return isObject(config) && isObject(config.mcpServers) && "tidysum" in config.mcpServers;
+    },
+    async servers(c) {
+      const config = await readJson(a.file(c));
+      return {
+        servers: serversFromJson(config),
+        tidysum: isObject(config) && isObject(config.mcpServers) && "tidysum" in config.mcpServers,
+      };
     },
     async connect(c) {
       const file = a.file(c);
@@ -245,6 +264,20 @@ export const AGENTS: AgentKind[] = [
     daily: { bin: "claude", command: dailyCommand },
     async connected(c) {
       return (await c.run("claude", ["mcp", "get", "tidysum"])).ok;
+    },
+    async servers(c) {
+      // Claude Code keeps the user's and each folder's servers in ~/.claude.json.
+      const config = await readJson(join(c.home, ".claude.json"));
+      const has = (o: unknown) =>
+        isObject(o) && isObject(o.mcpServers) && "tidysum" in o.mcpServers;
+      return {
+        servers: serversFromClaudeJson(config),
+        tidysum:
+          has(config) ||
+          (isObject(config) &&
+            isObject(config.projects) &&
+            Object.values(config.projects).some(has)),
+      };
     },
     async connect(c) {
       const out: string[] = [];
@@ -294,6 +327,13 @@ export const AGENTS: AgentKind[] = [
     async connected(c) {
       const text = await readFile(join(c.home, ".codex", "config.toml"), "utf8").catch(() => "");
       return withCodexServer(text, c.server) === null;
+    },
+    async servers(c) {
+      const text = await readFile(join(c.home, ".codex", "config.toml"), "utf8").catch(() => "");
+      return {
+        servers: serversFromCodexToml(text),
+        tidysum: withCodexServer(text, c.server) === null,
+      };
     },
     async connect(c) {
       const file = join(c.home, ".codex", "config.toml");
@@ -534,4 +574,28 @@ export async function listAgents(opts: SetupOptions = {}): Promise<string[]> {
     "(Streamable HTTP) with the header Authorization: Bearer <TIDYSUM_MCP_TOKEN>.",
   );
   return out;
+}
+
+/**
+ * Every agent Tidysum knows, whether it is on this computer, and the MCP servers its settings list
+ * (decision 0023). Reads settings files only: it starts no agent and no server, so the page can
+ * ask for it often. A file that can't be read leaves that agent with no servers and the reason.
+ */
+export async function readAgentServers(opts: SetupOptions = {}): Promise<AgentServers[]> {
+  const c = context(opts);
+  return Promise.all(
+    AGENTS.map(async (a): Promise<AgentServers> => {
+      const base = { agent: a.id, name: a.name };
+      if (!(await a.found(c).catch(() => false))) {
+        return { ...base, found: false, connected: false, servers: [] };
+      }
+      try {
+        const { servers, tidysum } = await a.servers(c);
+        return { ...base, found: true, connected: tidysum, servers };
+      } catch (e) {
+        const why = (e as Error).message.replace(/\. Fix it, then run this again\.$/, "");
+        return { ...base, found: true, connected: false, servers: [], error: why };
+      }
+    }),
+  );
 }

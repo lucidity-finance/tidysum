@@ -254,6 +254,7 @@ describe("MCP tools", () => {
       "set_account_job",
       "save_owner_note",
       "update_owner_note",
+      "report_tools",
     ];
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
@@ -276,6 +277,7 @@ describe("MCP tools", () => {
       "pause_action",
       "query_transactions",
       "report_step",
+      "report_tools",
       "reword_action",
       "save_owner_note",
       "schedule_action",

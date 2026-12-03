@@ -5057,6 +5057,48 @@ body.is-sorting * {
   color: var(--muted);
 }
 
+.agent-can .is-warn,
+.agent-can .is-warn svg {
+  color: var(--warn);
+}
+
+/* Your agent's tools, on the Accounts page (decision 0023). */
+.tool {
+  align-items: flex-start;
+}
+
+.tool-lines {
+  margin: 8px 0 0;
+  gap: 4px;
+  font-size: 13.5px;
+}
+
+.tool-lines li {
+  align-items: flex-start;
+}
+
+.tool-lines svg {
+  margin-top: 2px;
+}
+
+.tool-powers {
+  flex: none;
+  padding-top: 3px;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tool .fold {
+  margin-top: 8px;
+}
+
+@media (max-width: 560px) {
+  .tool-powers {
+    display: none;
+  }
+}
+
 .cmd {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

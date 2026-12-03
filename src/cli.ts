@@ -20,7 +20,7 @@ import {
   scheduleAction,
   sleepWatch,
 } from "./actions/schedule.js";
-import { listAgents, setupAgent } from "./agentSetup.js";
+import { listAgents, readAgentServers, setupAgent } from "./agentSetup.js";
 import {
   agentCommand,
   agentHours,
@@ -63,6 +63,7 @@ import {
 import { demoHousehold } from "./demo/household.js";
 import { DEMO_DATABASE, resetDemoDatabase, seedDemo } from "./demo/seed.js";
 import { writeDemoSite } from "./demo/site.js";
+import { DEMO_AGENT_SERVERS } from "./demo/tools.js";
 import { EnableBankingClient } from "./enableBanking/client.js";
 import { EnableBankingGateway, withEnableBanking } from "./enableBanking/gateway.js";
 import { BankLinks } from "./enableBanking/link.js";
@@ -162,6 +163,7 @@ import { settleAutopaySwitches } from "./spending/autopays.js";
 import { linkItem } from "./sync/items.js";
 import { SYNCED, SyncScheduler } from "./sync/scheduler.js";
 import { syncItem } from "./sync/syncItem.js";
+import type { AgentServers } from "./tools/agentTools.js";
 import { createUser, readRegion, resolveUserId, setCountry } from "./users.js";
 
 const USAGE = `tidysum <command>
@@ -412,6 +414,7 @@ async function runServer(h: DbHandle) {
     scheduler,
     verifier: new PlaidWebhookVerifier(plaid),
     agentRuns: runs,
+    agentTools: agentToolsCache(),
     phone: {
       matches: phoneSecretCheck(phone.dir),
       status: () => readPhoneStatus(phone.dir),
@@ -593,6 +596,7 @@ async function showDemo(
     agentDb,
     products,
     mcp: { token: mcpToken, policy: policyTools(demoUrl, userId, agentDb), products },
+    agentTools: async () => DEMO_AGENT_SERVERS,
     demo: true,
   });
   if (staticDir) {
@@ -682,6 +686,20 @@ function scheduleRunner(
 function agentSettings() {
   const env = liveEnv();
   return { command: agentCommand(env), hours: agentHours(env) };
+}
+
+/** The agents' MCP settings, read at most every 30 seconds: ~/.claude.json can be large. */
+function agentToolsCache() {
+  let last: { at: number; value: Promise<AgentServers[]> } | undefined;
+  return () => {
+    if (!last || Date.now() - last.at > 30_000) {
+      last = { at: Date.now(), value: readAgentServers() };
+      last.value.catch(() => {
+        last = undefined;
+      });
+    }
+    return last.value;
+  };
 }
 
 const agentRuns = (db: DbHandle["db"], agentDb: AgentDb, userId: string) =>

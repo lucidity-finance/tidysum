@@ -17,6 +17,7 @@ export const SNAPSHOT_ENDPOINTS = [
   "styles",
   "activity",
   "notes",
+  "tools",
 ] as const;
 
 const WEB = new URL("../server/web/", import.meta.url);

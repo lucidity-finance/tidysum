@@ -105,6 +105,21 @@ without a window, for [the daily run](#the-daily-run) (`--daily <agent>` picks i
 leaves it out). `tidysum agent list` shows which agents are connected and prints the server's
 settings for any other MCP client.
 
+### Your agent's other tools
+
+The Accounts page lists every MCP server the owner's agents have besides Tidysum's
+([decision 0023](decisions/0023-agent-tools.md)): a browser, Robinhood's trading server, and so
+on, with each agent that has it, when it last worked, and, for a tool that can trade or pay,
+whether the service itself makes the owner confirm each order (Robinhood's Trade approvals).
+Tidysum reads the agents' own settings files on this computer (names and hosts only, never keys)
+and the agent tells it the rest with `report_tools` at each check-in. Tidysum never connects to
+those servers. A broker's trading tools are used only for an approved action's order, as a limit
+order, and only while the broker makes the owner place each order; otherwise the agent prepares
+it on the website. For Robinhood:
+`claude mcp add --transport http --scope user robinhood-trading https://agent.robinhood.com/mcp/trading`
+(or `codex mcp add robinhood-trading --url ...`), sign in from the agent (`/mcp`), and turn on
+Trade approvals in the Robinhood app.
+
 When `TIDYSUM_MCP_TOKEN` is set, `tidysum serve` also exposes the same tools at `/mcp`
 (Streamable HTTP, stateless) behind `Authorization: Bearer <TIDYSUM_MCP_TOKEN>`. That token is
 separate from the admin password and only opens `/mcp`.

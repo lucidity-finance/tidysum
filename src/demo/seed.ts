@@ -5,7 +5,7 @@ import pg from "pg";
 import { draftActions } from "../actions/actions.js";
 import { TokenCipher } from "../crypto/tokenCipher.js";
 import { type Db, runMigrations } from "../db/client.js";
-import { account, appUser, marketReading, recurringReview } from "../db/schema.js";
+import { account, appUser, auditEvent, marketReading, recurringReview } from "../db/schema.js";
 import { TREASURY_SERIES } from "../facts/refresh.js";
 import { setInstructions } from "../instructions/instructions.js";
 import type { AgentDb } from "../mcp/agentDb.js";
@@ -19,10 +19,12 @@ import { setIraYear } from "../retirement/ira.js";
 import { readWorkplacePlans, setWorkplacePlan } from "../retirement/workplace.js";
 import { linkItem } from "../sync/items.js";
 import { syncItem } from "../sync/syncItem.js";
+import { TOOLS_REPORTED } from "../tools/reports.js";
 import { resolveUserId } from "../users.js";
 import { DemoPlaid } from "./gateway.js";
 import type { DemoHousehold } from "./household.js";
 import { TBILL_13W } from "./realWorld.js";
+import { DEMO_TOOL_REPORT } from "./tools.js";
 
 /**
  * The demo's own database, in a Postgres server of its own: by default one Tidysum runs itself
@@ -179,6 +181,15 @@ export async function seedDemo(
   for (const r of DEMO_REVIEWS) {
     await db.insert(recurringReview).values({ userId, ...r, reviewedBy: "agent" });
   }
+
+  // The tools its agent said it has on its last check-in, two hours ago.
+  await db.insert(auditEvent).values({
+    userId,
+    at: new Date(Date.now() - 2 * 3600_000),
+    actor: DEMO_TOOL_REPORT.actor,
+    event: TOOLS_REPORTED,
+    data: { servers: DEMO_TOOL_REPORT.servers },
+  });
 
   // The cash yardstick, as Treasury published it, so idle cash is priced without a network fetch.
   await db

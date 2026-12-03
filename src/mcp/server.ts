@@ -43,6 +43,7 @@ import type { Catalog } from "../products/catalog.js";
 import { readAndCompare } from "../products/compare.js";
 import { readResearchReport } from "../research/report.js";
 import { registerSpendingTools } from "../spending/mcpTools.js";
+import { registerToolReport } from "../tools/reports.js";
 import { readAgentRegion } from "../users.js";
 import type { AgentDb } from "./agentDb.js";
 import { clientActor, logToolCalls, recordAgentEvent } from "./callLog.js";
@@ -62,6 +63,10 @@ create_proposal; only the owner approves, on Tidysum's Actions page. Once an act
 you may carry it out for the owner with your own browser tools (start_action, report_step,
 finish_action, stop_action; the carry_out_action prompt has the rules). For a buy, a sell or a
 fund exchange you fill in the order up to the final review screen, and the owner presses Submit.
+If you have a broker's own trading tools (Robinhood's trading MCP server), use them only for the
+order an approved action names, only limit orders, and only while the broker makes the owner
+place each order themselves (Robinhood's Trade approvals on: get_trade_approval_setting); never
+otherwise. Tell Tidysum which other tools you have, and whether they work, with report_tools.
 
 Money is always a decimal string, never a float; keep it that way in any arithmetic.
 Transaction amounts follow Plaid's sign: positive is money out of the account, negative is money in.
@@ -431,6 +436,7 @@ export function createTidysumMcpServer(
     registerFactTools(server, db, { ...products, today: products.today ?? today }, writer);
     registerSpendingTools(server, db, products.today ?? today, writer);
   }
+  if (writer) registerToolReport(server, writer);
   return server;
 }
 

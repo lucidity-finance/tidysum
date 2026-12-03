@@ -1,0 +1,380 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { readAgentServers } from "../src/agentSetup.js";
+import { connect } from "../src/db/client.js";
+import { appUser } from "../src/db/schema.js";
+import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
+import { createTidysumMcpServer } from "../src/mcp/server.js";
+import { parsePolicy } from "../src/policy/policy.js";
+import { activatePolicy } from "../src/policy/store.js";
+import {
+  type AgentServers,
+  connections,
+  reporterName,
+  serversFromClaudeJson,
+  serversFromCodexToml,
+  serversFromJson,
+  storedServers,
+  toolServer,
+} from "../src/tools/agentTools.js";
+import { readToolReports } from "../src/tools/reports.js";
+
+const ROBINHOOD = "https://agent.robinhood.com/mcp/trading";
+
+describe("reading an agent's MCP settings", () => {
+  it("keeps a remote server's host and nothing secret", () => {
+    const s = toolServer("robinhood-trading", {
+      type: "http",
+      url: `${ROBINHOOD}?key=secret`,
+      headers: { Authorization: "Bearer secret" },
+    });
+    expect(s).toEqual({
+      name: "robinhood-trading",
+      transport: "http",
+      host: "agent.robinhood.com",
+      known: "robinhood-trading",
+    });
+    expect(JSON.stringify(s)).not.toContain("secret");
+  });
+
+  it("names a local server by the package it runs, never its other arguments or env", () => {
+    expect(
+      toolServer("playwright", {
+        command: "npx",
+        args: ["-y", "@playwright/mcp@latest", "--token=abc"],
+        env: { KEY: "abc" },
+      }),
+    ).toEqual({
+      name: "playwright",
+      transport: "stdio",
+      program: "@playwright/mcp",
+      known: "browser",
+    });
+    const own = toolServer("notes", { command: "/usr/local/bin/notes-mcp", args: ["sk-123"] });
+    expect(own).toEqual({ name: "notes", transport: "stdio", program: "notes-mcp" });
+    expect(toolServer("broken", { args: [] })).toBeNull();
+  });
+
+  it("reads Gemini's httpUrl and Antigravity's serverUrl, and leaves Tidysum's own server out", () => {
+    const servers = serversFromJson({
+      mcpServers: {
+        tidysum: { command: "tidysum", args: ["mcp"] },
+        a: { httpUrl: "https://a.example/mcp" },
+        b: { serverUrl: "https://b.example/mcp" },
+      },
+    });
+    expect(servers.map((s) => [s.name, s.host])).toEqual([
+      ["a", "a.example"],
+      ["b", "b.example"],
+    ]);
+  });
+
+  it("reads Claude Code's user servers and each folder's own", () => {
+    const servers = serversFromClaudeJson({
+      mcpServers: { tidysum: { command: "tidysum" } },
+      projects: {
+        "/Users/someone/code/app": {
+          mcpServers: { "robinhood-trading": { type: "http", url: ROBINHOOD } },
+        },
+      },
+    });
+    expect(servers).toEqual([
+      {
+        name: "robinhood-trading",
+        transport: "http",
+        host: "agent.robinhood.com",
+        folder: "app",
+        known: "robinhood-trading",
+      },
+    ]);
+  });
+
+  it("reads Codex's config.toml tables, not their sub-tables", () => {
+    const servers = serversFromCodexToml(
+      [
+        'model = "x"',
+        "[mcp_servers.tidysum]",
+        'command = "tidysum"',
+        "[mcp_servers.robinhood-trading]",
+        `url = "${ROBINHOOD}"`,
+        '[mcp_servers."docs"]',
+        'command = "npx"',
+        'args = ["-y", "docs-mcp"]',
+        "[mcp_servers.docs.env]",
+        'command = "not-a-server"',
+        "[profiles.x]",
+        'url = "https://ignored.example"',
+      ].join("\n"),
+    );
+    expect(servers.map((s) => [s.name, s.host ?? s.program, s.known])).toEqual([
+      ["robinhood-trading", "agent.robinhood.com", "robinhood-trading"],
+      ["docs", "docs-mcp", undefined],
+    ]);
+  });
+});
+
+describe("one picture of the tools", () => {
+  const claude: AgentServers = {
+    agent: "claude-code",
+    name: "Claude Code",
+    found: true,
+    connected: true,
+    servers: [
+      {
+        name: "robinhood-trading",
+        transport: "http",
+        host: "agent.robinhood.com",
+        known: "robinhood-trading",
+      },
+      { name: "playwright", transport: "stdio", program: "@playwright/mcp", known: "browser" },
+    ],
+  };
+  const codex: AgentServers = {
+    agent: "codex",
+    name: "Codex",
+    found: true,
+    connected: true,
+    servers: [],
+  };
+
+  it("joins settings and reports per tool, money tools first, with the latest approvals state", () => {
+    const c = connections(
+      [claude, codex],
+      [
+        {
+          actor: "mcp:claude-code",
+          at: "2026-12-03T10:00:00.000Z",
+          servers: storedServers([
+            { name: "robinhood-trading", url: ROBINHOOD, works: true, confirms_each: true },
+          ]),
+        },
+        {
+          actor: "mcp:claude-code",
+          at: "2026-12-01T10:00:00.000Z",
+          servers: storedServers([
+            { name: "robinhood-trading", url: ROBINHOOD, confirms_each: false },
+          ]),
+        },
+        {
+          actor: "mcp:unknown",
+          at: "2026-12-02T10:00:00.000Z",
+          servers: storedServers([{ name: "Linear", works: false, problem: "needs sign-in" }]),
+        },
+      ],
+    );
+    expect(c.tools.map((t) => t.name)).toEqual(["Robinhood trading", "Linear", "Playwright"]);
+    const rh = c.tools[0];
+    expect(rh?.powers).toEqual(["read", "trade"]);
+    expect(rh?.approvals?.state).toBe("on");
+    expect(rh?.holders).toEqual([
+      { agent: "Claude Code", set_up: true, reported_at: "2026-12-03T10:00:00.000Z", works: true },
+    ]);
+    expect(c.tools[1]?.holders).toEqual([
+      {
+        agent: "Your agent",
+        set_up: false,
+        reported_at: "2026-12-02T10:00:00.000Z",
+        works: false,
+        problem: "needs sign-in",
+      },
+    ]);
+    // Robinhood is there, so it isn't offered.
+    expect(c.suggestions).toEqual([]);
+  });
+
+  it("says Trade approvals is off when the agent says so, and unchecked when it never said", () => {
+    const off = connections(
+      [claude],
+      [
+        {
+          actor: "mcp:claude-code",
+          at: "2026-12-03T10:00:00.000Z",
+          servers: storedServers([
+            { name: "robinhood-trading", url: ROBINHOOD, confirms_each: false },
+          ]),
+        },
+      ],
+    );
+    expect(off.tools[0]?.approvals?.state).toBe("off");
+    expect(connections([claude], []).tools[0]?.approvals?.state).toBe("unchecked");
+  });
+
+  it("keeps a folder-only server's folder unless the agent also has it everywhere", () => {
+    const only = connections(
+      [
+        {
+          ...claude,
+          servers: [{ name: "x", transport: "http", host: "x.example", folder: "app" }],
+        },
+      ],
+      [],
+    );
+    expect(only.tools[0]?.holders[0]?.folder).toBe("app");
+    const both = connections(
+      [
+        {
+          ...claude,
+          servers: [
+            { name: "x", transport: "http", host: "x.example", folder: "app" },
+            { name: "x", transport: "http", host: "x.example" },
+          ],
+        },
+      ],
+      [],
+    );
+    expect(both.tools[0]?.holders[0]?.folder).toBeUndefined();
+  });
+
+  it("offers Robinhood with each connected agent's own add command", () => {
+    const c = connections([{ ...claude, servers: [] }, codex], []);
+    expect(c.suggestions).toHaveLength(1);
+    expect(c.suggestions[0]).toMatchObject({
+      known: "robinhood-trading",
+      institution: "robinhood",
+      url: ROBINHOOD,
+      how: [
+        {
+          agent: "Claude Code",
+          command: `claude mcp add --transport http --scope user robinhood-trading ${ROBINHOOD}`,
+        },
+        { agent: "Codex", command: `codex mcp add robinhood-trading --url ${ROBINHOOD}` },
+      ],
+    });
+  });
+
+  it("names a reporting agent the way the Agent page does", () => {
+    const agents = [claude, codex];
+    expect(reporterName("mcp:claude-code", agents)).toBe("Claude Code");
+    expect(reporterName("mcp:codex-mcp-client", agents)).toBe("Codex");
+    expect(reporterName("mcp:unknown", agents)).toBe("Your agent");
+    expect(reporterName("mcp:openai-mcp", agents)).toBe("Openai Mcp");
+  });
+});
+
+describe("readAgentServers", () => {
+  let home: string;
+  beforeAll(async () => {
+    home = await mkdtemp(join(tmpdir(), "tidysum-tools-"));
+    await mkdir(join(home, ".claude"), { recursive: true });
+    await writeFile(
+      join(home, ".claude.json"),
+      JSON.stringify({
+        mcpServers: {
+          tidysum: { command: "tidysum", args: ["mcp"] },
+          "robinhood-trading": { type: "http", url: ROBINHOOD },
+        },
+      }),
+    );
+    await mkdir(join(home, ".cursor"), { recursive: true });
+    await writeFile(join(home, ".cursor", "mcp.json"), "{ not json");
+  });
+  afterAll(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it("reads each agent found here from its settings file, without starting anything", async () => {
+    const ran: string[] = [];
+    const agents = await readAgentServers({
+      home,
+      platform: "linux",
+      repo: "/repo",
+      run: async (cmd, args) => {
+        ran.push([cmd, ...args].join(" "));
+        return { ok: false };
+      },
+    });
+    // Only `command -v` lookups: no agent and no server was started.
+    expect(ran.every((r) => r.startsWith("sh -c command -v "))).toBe(true);
+    const byId = Object.fromEntries(agents.map((a) => [a.agent, a]));
+    expect(byId["claude-code"]).toMatchObject({
+      found: true,
+      connected: true,
+      servers: [{ name: "robinhood-trading", known: "robinhood-trading" }],
+    });
+    expect(byId.cursor?.found).toBe(true);
+    expect(byId.cursor?.servers).toEqual([]);
+    expect(byId.cursor?.error).toMatch(/Can't read/);
+    expect(byId.codex?.found).toBe(false);
+  });
+});
+
+describe("report_tools", () => {
+  const owner = connect(inject("databaseUrl"));
+  const policy = parsePolicy({ version: 1, cash: { buffer: { amount: "500" }, tolerance: "100" } });
+  let userId: string;
+  let agentDb: ReturnType<typeof connectAgent>;
+  let proposer: ReturnType<typeof connectProposer>;
+  let client: Client;
+
+  beforeAll(async () => {
+    // A user of its own: audit events can't be deleted.
+    const [u] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Agent tools test" })
+      .returning({ id: appUser.id });
+    userId = u?.id ?? "";
+    await activatePolicy(owner.db, userId, policy);
+    agentDb = connectAgent(inject("databaseUrl"), userId);
+    proposer = connectProposer(inject("databaseUrl"), userId);
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createTidysumMcpServer(agentDb, {
+      proposer,
+      loadPolicy: async () => policy,
+      today: () => "2026-12-03",
+    }).connect(serverSide);
+    client = new Client({ name: "claude-code", version: "1" });
+    await client.connect(clientSide);
+  });
+  afterAll(async () => {
+    await client.close();
+    await agentDb.end();
+    await proposer.end();
+    await owner.close();
+  });
+
+  it("keeps the latest report per agent, with hosts only", async () => {
+    const report = (servers: unknown) =>
+      client.callTool({ name: "report_tools", arguments: { servers } });
+    await report([
+      { name: "robinhood-trading", url: `${ROBINHOOD}?token=abc`, confirms_each: false },
+    ]);
+    const res = await report([
+      {
+        name: "robinhood-trading",
+        url: `${ROBINHOOD}?token=abc`,
+        tools: ["get_trade_approval_setting", "place_equity_order"],
+        works: true,
+        confirms_each: true,
+      },
+      { name: "tidysum", works: true },
+    ]);
+    expect(res.isError).toBeFalsy();
+    const reports = await readToolReports(agentDb);
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.actor).toBe("mcp:claude-code");
+    expect(reports[0]?.servers).toEqual([
+      {
+        name: "robinhood-trading",
+        host: "agent.robinhood.com",
+        known: "robinhood-trading",
+        tools: 2,
+        works: true,
+        confirms_each: true,
+      },
+    ]);
+    expect(JSON.stringify(reports)).not.toContain("abc");
+    expect(connections([], reports).tools[0]?.approvals?.state).toBe("on");
+  });
+
+  it("refuses anything that isn't a list of servers", async () => {
+    const res = await client.callTool({
+      name: "report_tools",
+      arguments: { servers: [{ name: "x", password: "y" }] },
+    });
+    expect(res.isError).toBe(true);
+  });
+});

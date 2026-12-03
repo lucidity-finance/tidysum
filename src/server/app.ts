@@ -74,6 +74,8 @@ import { switchAutopay } from "../spending/autopays.js";
 import { readSpendingReport } from "../spending/spending.js";
 import { ensurePlaidUser, linkItem, loadAccessToken } from "../sync/items.js";
 import type { SyncScheduler } from "../sync/scheduler.js";
+import { type AgentServers, connections } from "../tools/agentTools.js";
+import { readToolReports } from "../tools/reports.js";
 import {
   normalizePhone,
   readAgentRegion,
@@ -130,6 +132,11 @@ export interface AppDeps {
    * a request from the owner's phone past the loopback check; the rest serve the page's switch.
    */
   phone?: PhoneAccess;
+  /**
+   * The owner's agents on this computer and the MCP servers their settings list (decision 0023),
+   * for the Accounts page's tools. Unset: none are shown but what the agents report.
+   */
+  agentTools?: () => Promise<AgentServers[]>;
   /** Serve the agent MCP endpoint at /mcp, behind its own bearer token. */
   mcp?: { token: string; policy?: PolicyTools; products?: ProductTools };
   /** Product catalog for the "better accounts" view; omitted means no such view. */
@@ -975,6 +982,11 @@ export function createApp(deps: AppDeps) {
             next: null,
           },
     ),
+  );
+  // The other tools the owner's agents have (decision 0023): from their settings on this computer
+  // and what they last reported, one entry per tool, and known ones worth adding.
+  app.get("/api/tools", async (c) =>
+    c.json(connections((await deps.agentTools?.()) ?? [], await readToolReports(deps.agentDb))),
   );
   // Everything the owner's agent did, newest first (decision 0020); all=1 adds Tidysum's and the
   // owner's own changes, before=<event id> pages back.
