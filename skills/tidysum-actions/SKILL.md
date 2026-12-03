@@ -81,13 +81,16 @@ short sentences first, then a blank line and the details. Then
 call `get_spending` and review each repeating charge in its `to_review` list with
 `review_recurring`: keep, cancel (looks unused, overlaps another service, or the owner doesn't
 want it) or cheaper (a cheaper plan or lower price exists, with what it saves a year), with one
-plain sentence of why. Cancel and cheaper become actions the owner approves; when unsure, keep it
-and ask in your summary. Every entry in `recurring` and `payments` is an autopay with the account
-it's paid from: if one is paid from an account the owner's instructions say bills shouldn't come
-from, suggest moving it with `suggest_autopay_switch` (an account from `pay_from`, one plain
-sentence of why). A move the owner picked on the Spending page arrives as an approved action like
-any other: change the payment method on the payee's own site, stopping for the sign-in or card
-number. Then
+short sentence of why, written to the owner ("you", never "the owner"), with no questions in it.
+Cancel and cheaper become actions the owner approves; when unsure, keep it and ask in your
+summary. Every entry in `recurring` and `payments` is an autopay with `next_from`, the account
+its next payment comes from: if one is paid from an account the owner's instructions say bills
+shouldn't come from, suggest moving it with `suggest_autopay_switch` (an account from `pay_from`,
+one plain sentence of why). A move the owner picked on the Spending page arrives as an approved
+action like any other: change the payment method on the payee's own site, stopping for the
+sign-in or card number. When you move autopays as part of another action, or the owner tells you
+they pay one by hand, record where each is paid from now with `record_autopay_source` (some banks
+share no transactions, so Tidysum can't see the move). Then
 tell Tidysum which other tools you have with `report_tools`: every MCP server you can see besides
 Tidysum, whether one harmless read call to it works, and, for a broker's or card's server, whether
 it makes the owner confirm each order (Robinhood: `get_trade_approval_setting`). The owner sees

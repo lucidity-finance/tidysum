@@ -438,8 +438,8 @@ smaller buffer while there is consumer debt, so spare cash goes to it), and
 
 Apart from any style, `preferences.no_crypto` leaves crypto out (decision 0022): cards paying
 rewards in crypto count as earning nothing and are never suggested, and proposals to buy coins or
-crypto funds are blocked. Styles keep it. Turn it on with "Leave out crypto" under Money style on
-the Investments page, or `pnpm tidysum policy prefer no-crypto on`.
+crypto funds are blocked. Styles keep it. It has no switch on the page: tell your agent, which
+turns it on with `pnpm tidysum policy prefer no-crypto on` (or run that yourself).
 
 Agents get `get_policy`, `check_policy`, `list_styles`, `list_proposals` and `create_proposal` over
 MCP. Only the owner switches styles.
@@ -589,6 +589,10 @@ loan payments, pay and bank fees aren't spending.
   old one, for banks that share no transactions). Picking the account it's paid from now takes
   back a move that hasn't happened yet. Your agent can suggest a move too
   (`suggest_autopay_switch`, from `get_spending`'s `pay_from`); that waits for your approval.
+- Once an autopay moved, its row says where the **next** payment comes from and where the last one
+  came from (decision 0024): a move your agent finished, or one it recorded with
+  `record_autopay_source` because the data can't show it (a bank that shares no transactions, a
+  move inside a bigger action, or one you pay by hand). A newer charge from another account wins.
 
 ## Where the numbers come from
 

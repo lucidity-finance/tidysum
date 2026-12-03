@@ -34,6 +34,7 @@ const OTHER_EVENTS = [
   "owner.note_closed",
   "account.job_set",
   "recurring.reviewed",
+  "autopay.source_recorded",
 ] as const;
 
 export const LOG_PAGE = 400;

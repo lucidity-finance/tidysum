@@ -15,9 +15,12 @@ is the owner's view, not something a money style decides, so it must survive swi
 ## Decision
 
 - **A standing preference in the policy**: `preferences.no_crypto`. Preferences sit beside the
-  rules a style fills, and `applyStyle` keeps them. The owner turns it on with the "Leave out
-  crypto" switch under Money style on the Investments page, or `tidysum policy prefer no-crypto
-  on|off`. Agents read it in `get_policy` but can't change it, like every other rule.
+  rules a style fills, and `applyStyle` keeps them. The owner turns it on with `tidysum policy
+  prefer no-crypto on|off` (or asks their agent to). Agents read it in `get_policy` but can't
+  change it through MCP, like every other rule. A "Leave out crypto" switch under Money style
+  and a "No crypto" line beside the style came first and were taken out the same day: the owner
+  found a switch for one asset too specific for the page. It is a preference the agent knows,
+  not a control.
 - **Cards**: the catalog marks cards paying rewards in crypto (`crypto_rewards`). With crypto left
   out, `withoutCryptoRewards` keeps such a card but makes it earn nothing, applied where the card
   catalog is loaded for a user (`forOwnerPreferences`), so the Cards page, `compare_cards`, the

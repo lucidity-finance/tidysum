@@ -5682,7 +5682,6 @@ function styleChips(g) {
     g.while_in_debt ? [icon("down"), g.while_in_debt] : null,
     g.debt ? [icon("arrow"), g.debt] : null,
     g.cards ? [icon("card"), g.cards] : null,
-    g.crypto ? [icon("ban"), g.crypto] : null,
   ].filter(Boolean);
   return h(
     "ul",
@@ -5876,44 +5875,6 @@ function styleNow(now, mine, toggle) {
     ),
     styleChips(mine),
     toggle,
-    h("div", { class: "style-prefs" }, cryptoSwitch(!!mine.crypto)),
-  );
-}
-
-let savingPrefs = false;
-
-/**
- * The owner's standing preference to leave crypto out (decision 0022). It isn't part of any
- * style, so it stays when the style changes.
- */
-function cryptoSwitch(on) {
-  return h(
-    "button",
-    {
-      type: "button",
-      class: "switch",
-      role: "switch",
-      "aria-checked": String(on),
-      disabled: savingPrefs,
-      title: "No crypto-reward cards, coins or crypto funds, whatever the style",
-      onclick: async () => {
-        savingPrefs = true;
-        renderInvestments();
-        try {
-          await api("/api/policy/preferences", { no_crypto: !on });
-          toast(on ? "Crypto can be suggested again." : "Crypto is left out from now on.", "ok");
-          await load("styles", "actions", "mis", "cards");
-        } catch (e) {
-          toast(e.message, "error");
-        } finally {
-          savingPrefs = false;
-          renderInvestments();
-          $("#investments-body .style-prefs .switch")?.focus();
-        }
-      },
-    },
-    h("span", { class: "switch-track" }, h("span", { class: "switch-knob" })),
-    "Leave out crypto",
   );
 }
 
@@ -6543,6 +6504,7 @@ const TRY_LABELS = {
   submit_fact_check: "to record a rate check",
   review_recurring: "to review a repeating charge",
   suggest_autopay_switch: "to suggest paying an autopay from another account",
+  record_autopay_source: "to note where an autopay is paid from",
 };
 const tryLabel = (tool) => TRY_LABELS[tool] || `to read ${lookLabel(tool)}`;
 
@@ -6639,6 +6601,12 @@ function logText(e) {
               ? `reviewed ${e.title || "a charge"}: cancel it`
               : `reviewed ${e.title || "a charge"}: a cheaper plan${d.annual_saving ? ` saves ${usd0(d.annual_saving)} a year` : ""}`,
         why: e.note,
+      };
+    case "autopay.source_recorded":
+      return {
+        text: d.by_hand
+          ? `noted you pay ${e.title || "an autopay"} by hand`
+          : `noted where ${e.title || "an autopay"} is paid from now`,
       };
     case "misallocation.dismissed":
       return { text: `set aside: ${prose(e.title || "a finding")}` };
@@ -7511,11 +7479,66 @@ function payAccount(r, id) {
   return a ? { ...a, label: accountLabel(a.name, a.institution_name) } : null;
 }
 
-/** Where an autopay is paid from now: one account's name, or how many. */
-function paidFrom(x) {
-  return x.accounts.length > 1
-    ? `${x.accounts.length} accounts`
-    : accountLabel(x.accounts[0]?.name ?? "", x.accounts[0]?.institution_name);
+/** An account an autopay was or will be paid from, by id: its label. */
+function autopayAccount(x, r, id) {
+  const a = payAccount(r, id);
+  if (a) return a.label;
+  const seen = x.accounts.find((y) => y.id === id);
+  return seen ? accountLabel(seen.name, seen.institution_name) : "another account";
+}
+
+/** It moved since its last payment (decision 0024): the next one comes from somewhere else. */
+const moved = (x) => !!x.next_from && x.next_from.basis !== "last_charge";
+
+/**
+ * The accounts an autopay's next payment comes from, by id ("hand" when it's paid by hand from
+ * an account nobody named): the ones it's charged to, unless it moved since.
+ */
+function nextIds(x) {
+  if (!moved(x)) return x.accounts.map((a) => a.id);
+  return [x.next_from.account_id || "hand"];
+}
+
+/**
+ * Where an autopay is paid from: one line while it stays put ("From Chase Total Checking"), and
+ * once it moved, where the next payment comes from with where the last one did beside it.
+ */
+function autopayFrom(x, r) {
+  const n = x.next_from || { account_id: x.accounts[0]?.id, by_hand: false };
+  const to = n.account_id ? autopayAccount(x, r, n.account_id) : null;
+  const where =
+    !moved(x) && x.accounts.length > 1
+      ? `${x.accounts.length} accounts`
+      : (to ?? autopayAccount(x, r, x.accounts[0]?.id));
+  const card = moved(x)
+    ? (r.pay_from || []).find((a) => a.id === n.account_id)?.type === "credit"
+    : x.accounts.some((a) => a.type === "credit");
+  const button = h(
+    "button",
+    {
+      class: "rc-from",
+      type: "button",
+      title: "Pay it from another account",
+      onclick: () => autopayDialog(x),
+    },
+    icon(n.by_hand ? "user" : card ? "card" : "bank"),
+    n.by_hand
+      ? h("span", null, to ? ["By hand from ", h("b", null, to)] : "Paid by hand")
+      : h("span", null, moved(x) ? "Next from " : "From ", h("b", null, where)),
+    h("span", { class: "rc-change" }, "Change"),
+  );
+  const last = x.accounts[0];
+  if (!moved(x) || !last || (last.id === n.account_id && x.accounts.length === 1)) return button;
+  return h(
+    "div",
+    { class: "rc-from-line" },
+    button,
+    h(
+      "span",
+      { class: "rc-last" },
+      `Last paid ${dayShort(x.last_date)} from ${autopayAccount(x, r, last.id)}`,
+    ),
+  );
 }
 
 /** A move to another account that's under way, as a small link to its action. */
@@ -7546,7 +7569,8 @@ function autopayDialog(x) {
   const r = data.spending;
   const dialog = $("#autopay");
   const sw = (r.switches || []).find((s) => s.merchant === x.key);
-  const now = new Set(x.accounts.map((a) => a.id));
+  const now = new Set(nextIds(x));
+  const hand = !!x.next_from?.by_hand;
   const choices = (r.pay_from || []).filter((a) => a.type !== "credit" || cardCanPay(x));
   $("#autopay-title").textContent = `Pay ${x.payee} from`;
   $("#autopay-cancel").onclick = () => dialog.close();
@@ -7556,9 +7580,11 @@ function autopayDialog(x) {
         ? "Your agent suggests this"
         : "Moving here"
       : now.has(a.id)
-        ? sw
-          ? "Pays it now · keep it here"
-          : "Pays it now"
+        ? hand
+          ? "You pay it from here by hand · set up an autopay"
+          : sw
+            ? "Pays it now · keep it here"
+            : "Pays it now"
         : a.type === "credit"
           ? `Card${a.mask ? ` ··${a.mask}` : ""}`
           : `${sentence(a.subtype || "bank account")}${a.mask ? ` ··${a.mask}` : ""}`;
@@ -7566,7 +7592,7 @@ function autopayDialog(x) {
     $("#autopay-list"),
     choices.map((a) => {
       const label = accountLabel(a.name, a.institution_name);
-      const here = now.has(a.id) && x.accounts.length === 1;
+      const here = now.has(a.id) && !hand && (moved(x) || x.accounts.length === 1);
       const current = here && !sw;
       return h(
         "button",
@@ -7619,18 +7645,7 @@ function recurringRow(x, findsByKey, r) {
       { class: "rc-id" },
       h("div", { class: "rc-name" }, x.payee),
       h("div", { class: "rc-sub" }, `${x.category_label} · next about ${dayShort(x.next_date)}`),
-      h(
-        "button",
-        {
-          class: "rc-from",
-          type: "button",
-          title: "Pay it from another account",
-          onclick: () => autopayDialog(x),
-        },
-        icon(x.accounts.some((a) => a.type === "credit") ? "card" : "bank"),
-        h("span", null, "From ", h("b", null, paidFrom(x))),
-        h("span", { class: "rc-change" }, "Change"),
-      ),
+      autopayFrom(x, r),
       recurringNotes(x, finds).map((n) => h("p", { class: `rc-note is-${n.tone}` }, n.text)),
       switchChip(r, sw) || actChip(act),
     ),
@@ -7652,7 +7667,7 @@ let autopaysFrom = null;
 /** All, then each account that pays an autopay, with how many: shows one account's at a time. */
 function autopayFilter(list, r) {
   const counts = new Map();
-  for (const x of list) for (const a of x.accounts) counts.set(a.id, (counts.get(a.id) || 0) + 1);
+  for (const x of list) for (const id of nextIds(x)) counts.set(id, (counts.get(id) || 0) + 1);
   if (counts.size < 2) return null;
   if (autopaysFrom && !counts.has(autopaysFrom)) autopaysFrom = null;
   const pick = (id) => () => {
@@ -7660,6 +7675,7 @@ function autopayFilter(list, r) {
     render();
   };
   const name = (id) => {
+    if (id === "hand") return "By hand";
     const a = payAccount(r, id);
     if (a) return a.label;
     const any = list.flatMap((x) => x.accounts).find((x) => x.id === id);
@@ -7843,9 +7859,7 @@ function renderSpending() {
   // leaves a bank account the same way without buying anything.
   const autopays = [...r.recurring, ...(r.payments || [])];
   const filter = autopayFilter(autopays, r);
-  const shown = autopays.filter(
-    (x) => !autopaysFrom || x.accounts.some((a) => a.id === autopaysFrom),
-  );
+  const shown = autopays.filter((x) => !autopaysFrom || nextIds(x).includes(autopaysFrom));
   const of = (...kinds) => shown.filter((x) => kinds.includes(x.kind));
   const recurring = autopays.length
     ? h(

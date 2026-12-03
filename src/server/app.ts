@@ -50,7 +50,7 @@ import { handlePlaidWebhook } from "../plaid/webhooks.js";
 import { type PlaidWebhookVerifier, WebhookVerificationError } from "../plaid/webhookVerifier.js";
 import { STYLE_IDS } from "../policy/policy.js";
 import { approveProposal, listProposals } from "../policy/proposals.js";
-import { readOwnerPolicy, setPreferences, setStyle } from "../policy/store.js";
+import { readOwnerPolicy, setStyle } from "../policy/store.js";
 import { listStyles } from "../policy/styles.js";
 import { allocationForPage, readAllocation } from "../portfolio/allocation.js";
 import {
@@ -185,7 +185,6 @@ const StyleBody = z
   })
   .strict();
 
-const PreferencesBody = z.object({ no_crypto: z.boolean() }).strict();
 const AddCardBody = z.object({ cardId: z.string().regex(/^[a-z0-9-]{1,60}$/) }).strict();
 const PhoneBody = z.object({ phone: z.string().max(40).nullable() }).strict();
 const JobBody = z.object({ job: z.string().max(MAX_JOB_LENGTH).nullable() }).strict();
@@ -912,27 +911,6 @@ export function createApp(deps: AppDeps) {
       await draftActions(deps.db, deps.userId);
     }
     return c.json({ ok: true, applied: r.applied, changes: r.changes });
-  });
-
-  // The owner's standing preferences (decision 0022): findings and actions follow at once, so a
-  // suggestion the owner ruled out leaves the Actions page.
-  app.post("/api/policy/preferences", async (c) => {
-    const body = PreferencesBody.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "invalid request" }, 400);
-    let r: Awaited<ReturnType<typeof setPreferences>>;
-    try {
-      r = await setPreferences(deps.db, deps.userId, body.data);
-    } catch (err) {
-      return c.json({ error: (err as Error).message }, 400);
-    }
-    if (r.changed) {
-      if (deps.products) {
-        const catalogs = await loadCatalogs(deps.products);
-        await refreshMisallocations(deps.db, deps.agentDb, deps.userId, catalogs, today());
-      }
-      await draftActions(deps.db, deps.userId);
-    }
-    return c.json({ ok: true, changed: r.changed, preferences: r.policy.preferences ?? {} });
   });
 
   // The owner's yes. Re-checked against the rules and today's data first; nothing executes.

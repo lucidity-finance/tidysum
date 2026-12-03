@@ -327,6 +327,89 @@ describe("spending analysis", () => {
     expect(spendingFindings(r)).toEqual(spendingFindings(without));
   });
 
+  it("says where the next payment comes from once it moved, even to a bank that shares nothing", () => {
+    const pay = (date: string, amount: string, payee: string, detailed: string) =>
+      tx(bank, date, amount, payee, detailed, "LOAN_PAYMENTS");
+    // A card's payment from checking until two months ago; then the agent moved it to SoFi,
+    // whose transactions never arrive.
+    const old = monthly(8, 20)
+      .filter((d) => d <= ago(60))
+      .map((d) => pay(d, "200.00", "Gemini CardPymt", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"));
+    const rent = (d: string) =>
+      tx(bank, d, "1368.82", "Modera", "RENT_AND_UTILITIES_RENT", "RENT_AND_UTILITIES");
+    const spend = [...household(), ...monthly(6, 1).map(rent)];
+    const before = analyzeSpending(spend, [], TODAY, "USD", { payments: old });
+    expect(before.payments).toEqual([]);
+    const review: RecurringReview = {
+      merchant: "modera",
+      verdict: "keep",
+      reason: "Rent, paid from Chase.",
+      annual_saving: null,
+      amount: "1368.82",
+      reviewed_by: "agent",
+      reviewed_at: "2026-11-20 10:00:00+00",
+    };
+    const sources = [
+      {
+        merchant: "gemini-cardpymt",
+        account_id: "sofi",
+        by_hand: false,
+        set_by: "agent" as const,
+        set_at: ago(55),
+      },
+      {
+        merchant: "modera",
+        account_id: "sofi",
+        by_hand: true,
+        set_by: "agent" as const,
+        set_at: "2026-12-03 09:00:00+00",
+      },
+    ];
+    const r = analyzeSpending(spend, [review], TODAY, "USD", { payments: old, sources });
+    const gemini = r.payments.find((x) => x.key === "gemini-cardpymt");
+    expect(gemini).toMatchObject({
+      active: true,
+      accounts: [{ id: "bank-1" }],
+      next_from: { account_id: "sofi", by_hand: false, basis: "recorded" },
+    });
+    expect(String(gemini?.next_date) >= TODAY).toBe(true);
+    const modera = r.recurring.find((x) => x.key === "modera");
+    expect(modera?.next_from).toEqual({ account_id: "sofi", by_hand: true, basis: "recorded" });
+    // The move came after the agent's review, so it's asked again.
+    expect(modera?.review?.stale).toBe(true);
+
+    // Newer charges from checking than the record: the data wins.
+    const back = analyzeSpending(spend, [], TODAY, "USD", {
+      payments: [
+        ...old,
+        ...monthly(8, 20)
+          .filter((d) => d > ago(60))
+          .map((d) => pay(d, "200.00", "Gemini CardPymt", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT")),
+      ],
+      sources,
+    });
+    expect(back.payments.find((x) => x.key === "gemini-cardpymt")?.next_from.basis).toBe(
+      "last_charge",
+    );
+    // A move the agent finished points there too, before anything lands.
+    const switched = analyzeSpending(spend, [], TODAY, "USD", {
+      switches: [
+        {
+          merchant: "modera",
+          to_account_id: "card-1",
+          action_id: "a",
+          state: "done",
+          source: "owner",
+        },
+      ],
+    });
+    expect(switched.recurring.find((x) => x.key === "modera")?.next_from).toEqual({
+      account_id: "card-1",
+      by_hand: false,
+      basis: "switch",
+    });
+  });
+
   it("names a payee the way a person would", () => {
     expect(cleanPayee("ACME CARDPYMT 5550123 WEB ID: R100000001")).toBe("Acme Cardpymt");
     expect(cleanPayee("PF SPRINGFIELD CLUB FEES PPD ID: G100000002")).toBe(
@@ -804,5 +887,53 @@ describe("spending through the database", () => {
       [again.action_id],
     );
     expect(done[0]?.state).toBe("confirmed");
+    // Confirmed, it's recorded: the next one comes from there even once the old charges age out.
+    const { rows: src } = await me.agentDb.query<{ account_id: string; set_by: string }>(
+      "select account_id, set_by from autopay_source where merchant = 'netflix'",
+    );
+    expect(src).toEqual([{ account_id: checking.id, set_by: "tidysum" }]);
+  });
+
+  it("lets the agent record where an autopay is paid from now, never over the owner", async () => {
+    const mine = await agentOf(me);
+    const r0 = await readSpendingReport(me.agentDb, TODAY, "USD");
+    const sofi = r0.pay_from.find((a) => a.name === "SoFi Checking");
+    if (!sofi) throw new Error("no account");
+    await expect(
+      mine("record_autopay_source", { merchant: "capital-one-mobile-pmt" }),
+    ).resolves.toMatchObject({ saved: false, reason: /which account/ });
+    const card = r0.pay_from.find((a) => a.type === "credit");
+    await expect(
+      mine("record_autopay_source", { merchant: "capital-one-mobile-pmt", account_id: card?.id }),
+    ).resolves.toMatchObject({ saved: false, reason: /bank account/ });
+    await expect(
+      mine("record_autopay_source", { merchant: "netflix", by_hand: true }),
+    ).resolves.toMatchObject({ saved: true });
+    const netflix = (await readSpendingReport(me.agentDb, TODAY, "USD")).recurring.find(
+      (x) => x.key === "netflix",
+    );
+    expect(netflix?.next_from).toEqual({ account_id: null, by_hand: true, basis: "recorded" });
+    // Another owner's agent sees none of it.
+    await expect(
+      (await agentOf(other))("record_autopay_source", {
+        merchant: "capital-one-mobile-pmt",
+        account_id: sofi.id,
+      }),
+    ).resolves.toMatchObject({ saved: false });
+    // What the owner said stands.
+    await owner.db.execute(
+      sql`update autopay_source set set_by = 'owner' where user_id = ${me.id} and merchant = 'netflix'`,
+    );
+    await expect(
+      mine("record_autopay_source", { merchant: "netflix", account_id: sofi.id }),
+    ).resolves.toMatchObject({ saved: false, reason: /owner said/ });
+    // And the proposer can't write one as the owner's.
+    await expect(
+      me.proposer.query(
+        `insert into autopay_source (user_id, merchant, account_id, set_by)
+         values (tidysum_session_user(), 'x', $1, 'owner')`,
+        [sofi.id],
+      ),
+    ).rejects.toThrow();
   });
 });

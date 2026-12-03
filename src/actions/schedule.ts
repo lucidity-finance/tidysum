@@ -514,10 +514,11 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     "If an agent's action there reads badly (long, about me instead of to me, or citing rule " +
     "numbers or chat dates), reword it with reword_action: same facts, plain words. " +
     "Then call get_spending and review each repeating charge in its to_review list with " +
-    "review_recurring: keep, cancel or cheaper, with a plain reason. When unsure, keep it and " +
-    "ask me in your summary. If an autopay there (recurring or payments) is paid from an " +
-    "account my instructions say bills shouldn't come from, suggest the move with " +
-    "suggest_autopay_switch. " +
+    "review_recurring: keep, cancel or cheaper, with one short reason written to me. When " +
+    "unsure, keep it and ask me in your summary. If an autopay there (recurring or payments) " +
+    "is paid from an account my instructions say bills shouldn't come from, suggest the move " +
+    "with suggest_autopay_switch. If its next_from is wrong because you moved it as part of " +
+    "another action, or I told you I pay it by hand, fix it with record_autopay_source. " +
     "2. Go through what I told you (owner_notes): worries, ideas and plans you saved from our " +
     "chats. Work on each open one if there's something to do now (look into it, propose an " +
     "action if one is needed), and record what you found or did with update_owner_note, with " +

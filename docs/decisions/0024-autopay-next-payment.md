@@ -1,0 +1,43 @@
+# 0024: Where an autopay's next payment comes from
+
+Date: 2026-12-03
+Status: accepted (the owner, on the Autopays list after moving his bills to a new bank: "these
+autopays now appear out of date.. maybe we display it as 'last payment from' and then 'next
+payment from'?")
+
+## Context
+
+Autopays (decision 0021) said where each is paid from by the account its latest charge came from.
+That goes stale the day an autopay moves: the owner's agent moved the bills to a bank that shares
+no transactions (only balances), so nothing new ever lands, and the list kept saying the old
+checking account. Rent moved to being paid by hand, which the data can't tell either. Once the
+old charges age past their cadence, such an autopay would even drop off the list as if it had
+stopped.
+
+## Decision
+
+- **Two facts, shown apart.** Each autopay has `next_from`: the account its next payment comes
+  from, with its basis. `last_charge` while nothing says it moved, and the row reads as before
+  ("From Chase Total Checking"). Once it moved, the row reads "Next from SoFi Savings" with "Last
+  paid Nov 6 from Chase Total Checking" beside it, and the account buttons above the list count
+  it under its new account.
+- **What says it moved.** A move the owner's agent finished (an autopay switch action in `done`,
+  basis `switch`), or a record in the new table `autopay_source` made since the latest charge
+  (basis `recorded`). Tidysum writes one when it confirms a switch. The owner's agent writes one
+  with `record_autopay_source` when it moved an autopay inside a bigger action ("switch the bills
+  to SoFi") or the owner told it they pay one by hand (`by_hand`, with the account when known: "By hand
+  from SoFi Savings"). A record moves no money; it is only what the page says.
+- **The data still wins.** A newer charge from another account than the recorded one undoes the
+  record. An autopay moved to an account whose charges can't be seen (no transactions lately, or
+  paid by hand) stays on the list with its next date rolled forward; one moved to an account that
+  shares transactions gets a cadence and a grace to show its first charge there.
+- **Reasons follow the move.** A record newer than the agent's review marks that review stale, so
+  its reason (which may name the old account) leaves the page and the agent reviews it again in
+  its next check-in. Reviews are written to the owner ("you"), one short sentence, with no
+  questions in them: questions go in the agent's summary.
+- **Who writes it.** `tidysum_proposer` inserts and updates records as the agent's only, and never
+  over one marked the owner's; `tidysum_agent` reads them.
+
+## Not done
+
+- No owner control for "I pay it by hand": the owner tells their agent, which records it.

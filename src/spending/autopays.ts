@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, like } from "drizzle-orm";
+import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { type ActionStep, auditEvent, policyVersion, proposal } from "../db/schema.js";
+import {
+  type ActionStep,
+  auditEvent,
+  autopaySource,
+  policyVersion,
+  proposal,
+} from "../db/schema.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { approveProposal } from "../policy/proposals.js";
 import { formatMoney } from "../region.js";
@@ -51,12 +57,23 @@ export function payLabel(
 const per = (r: Pick<Recurring, "cadence">) =>
   r.cadence === "monthly" ? "a month" : r.cadence === "quarterly" ? "a quarter" : "a year";
 
-/** Where it's paid from now, as a label: one account, or the first of several. */
+/** Where its next payment comes from, as a label: one account, or the first of several. */
 function fromLabel(r: Recurring, accounts: PayAccount[]) {
-  const a = r.accounts[0];
-  if (!a) return "its current account";
+  const next = r.next_from.account_id;
+  const a = r.accounts.find((x) => x.id === next) ?? accounts.find((x) => x.id === next);
+  if (!a) return r.next_from.by_hand ? "by hand" : "its current account";
   const known = accounts.find((x) => x.id === a.id);
   return payLabel({ name: a.name, institution_name: a.institution_name, mask: known?.mask });
+}
+
+/** It's paid from this account next, and only from it: set up there, not by hand. */
+function paidFrom(r: Recurring, accountId: string) {
+  const n = r.next_from;
+  return (
+    !n.by_hand &&
+    n.account_id === accountId &&
+    (n.basis !== "last_charge" || r.accounts.length === 1)
+  );
 }
 
 /** Why a move can't happen, or null: a card can't pay a card, a loan or an investing transfer. */
@@ -117,8 +134,7 @@ function resolve(report: SpendingReport, merchant: string, toAccountId: string) 
   if (!to) return { error: "That account can't pay autopays: pick a linked bank account or card." };
   const no = cannotPay(r, to);
   if (no) return { error: no };
-  const already = r.accounts.length === 1 && r.accounts[0]?.id === to.id;
-  return { r, to, already };
+  return { r, to, already: paidFrom(r, to.id) };
 }
 
 /**
@@ -307,6 +323,62 @@ export async function suggestAutopaySwitchAsAgent(
   };
 }
 
+export type SourceResult =
+  | { saved: true; merchant: string; next: string }
+  | { saved: false; merchant: string; reason: string };
+
+/**
+ * The owner's agent records where an autopay is paid from now (record_autopay_source, decision
+ * 0024), as tidysum_proposer: after it moved one as part of a bigger action, to a bank that shares
+ * no transactions, or when the owner said they pay it by hand. Only a record, never a move: it
+ * changes what the Spending page says about the next payment, not where money goes. What the
+ * owner recorded is left alone.
+ */
+export async function recordAutopaySourceAsAgent(
+  proposer: AgentDb,
+  report: Pick<SpendingReport, "recurring" | "payments" | "stopped" | "pay_from">,
+  input: { merchant: string; account_id?: string | null; by_hand?: boolean },
+  source: string,
+): Promise<SourceResult> {
+  const no = (reason: string): SourceResult => ({ saved: false, merchant: input.merchant, reason });
+  const r = [...report.recurring, ...report.payments, ...report.stopped].find(
+    (x) => x.key === input.merchant,
+  );
+  if (!r) return no("No autopay with that key. get_spending lists them.");
+  const byHand = !!input.by_hand;
+  const accountId = input.account_id ?? null;
+  if (!accountId && !byHand) {
+    return no("Say which account pays it (an id from pay_from), or that it's paid by hand.");
+  }
+  const to = accountId ? report.pay_from.find((a) => a.id === accountId) : null;
+  if (accountId && !to) return no("That account can't pay autopays: pick one from pay_from.");
+  const cant = to ? cannotPay(r, to) : null;
+  if (cant) return no(cant);
+  const { rowCount } = await proposer.query(
+    `insert into autopay_source (user_id, merchant, account_id, by_hand, set_by, set_at)
+     values (tidysum_session_user(), $1, $2, $3, 'agent', now())
+     on conflict (user_id, merchant) do update set
+       account_id = excluded.account_id, by_hand = excluded.by_hand,
+       set_by = 'agent', set_at = now()
+     where autopay_source.set_by <> 'owner'`,
+    [r.key, accountId, byHand],
+  );
+  if (!rowCount) return no("The owner said where this one is paid from. Leave it as they said.");
+  await proposer.query(
+    `insert into audit_event (user_id, actor, event, proposal_id, data)
+     values (tidysum_session_user(), $1, 'autopay.source_recorded', null, $2)`,
+    [source, { merchant: r.key, account_id: accountId, by_hand: byHand }],
+  );
+  const where = to ? payLabel(to) : null;
+  return {
+    saved: true,
+    merchant: r.key,
+    next: byHand
+      ? `The Spending page says the owner pays ${r.payee} by hand${where ? ` from ${where}` : ""}.`
+      : `The Spending page shows ${r.payee}'s next payment from ${where}.`,
+  };
+}
+
 const addDays = (day: string, n: number) =>
   new Date(Date.parse(day) + Math.round(n) * DAY_MS).toISOString().slice(0, 10);
 
@@ -365,6 +437,15 @@ export async function settleAutopaySwitches(
       .where(and(eq(proposal.id, p.id), inArray(proposal.state, ["approved", "done"])))
       .returning({ id: proposal.id });
     if (!moved.length) continue;
+    // Its account from now on, even once the old account's charges are gone from view.
+    await db
+      .insert(autopaySource)
+      .values({ userId, merchant: k.merchant, accountId: k.to, byHand: false, setBy: "tidysum" })
+      .onConflictDoUpdate({
+        target: [autopaySource.userId, autopaySource.merchant],
+        set: { accountId: k.to, byHand: false, setBy: "tidysum", setAt: now },
+        setWhere: sql`${autopaySource.setBy} <> 'owner'`,
+      });
     await db.insert(auditEvent).values({
       userId,
       at: now,

@@ -264,6 +264,7 @@ export const liability = pgTable(
 );
 
 export const cardSetBy = ["owner", "agent"] as const;
+export const autopaySourceBy = ["owner", "agent", "tidysum"] as const;
 
 /**
  * Which catalog card (catalog/credit-cards.json) a linked card account is, when its reported name
@@ -348,6 +349,28 @@ export const recurringReview = pgTable(
     amount: money("amount"),
     reviewedBy: text("reviewed_by", { enum: cardSetBy }).notNull(),
     reviewedAt: tstz("reviewed_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.merchant] })],
+);
+
+/**
+ * Where an autopay is paid from since `set_at`, when the transactions can't show it (decision
+ * 0024): the owner's agent moved it to a bank that shares no transactions as part of a bigger
+ * action, or the owner pays it by hand now. Tidysum writes one when a move to another account is
+ * confirmed. A newer charge from another account wins over it.
+ */
+export const autopaySource = pgTable(
+  "autopay_source",
+  {
+    userId: userId(),
+    /** The autopay's payee key from src/spending/spending.ts. */
+    merchant: text("merchant").notNull(),
+    /** The account it's paid from; null when it's paid by hand and the account isn't known. */
+    accountId: uuid("account_id").references(() => account.id, { onDelete: "cascade" }),
+    /** Paid by hand each time, not set up as an autopay. */
+    byHand: boolean("by_hand").notNull().default(false),
+    setBy: text("set_by", { enum: autopaySourceBy }).notNull(),
+    setAt: tstz("set_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.merchant] })],
 );

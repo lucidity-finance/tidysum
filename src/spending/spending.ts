@@ -125,6 +125,17 @@ export interface Recurring {
   increase: { from: string; to: string; since: string; yearly: string } | null;
   /** The owner's agent's view of it, if it gave one. */
   review: (RecurringReview & { stale: boolean }) | null;
+  /**
+   * Where the next one comes from: the latest charge's account (basis last_charge), unless a move
+   * since says otherwise, which the transactions may not show (a bank that shares none): a move
+   * the agent finished (switch), or one recorded since the latest charge (recorded, decision 0024).
+   * by_hand: the owner pays it by hand each time, from account_id when that's known.
+   */
+  next_from: {
+    account_id: string | null;
+    by_hand: boolean;
+    basis: "last_charge" | "switch" | "recorded";
+  };
 }
 
 /** An account an autopay can be paid from: a bank account, or a card for what isn't a payment. */
@@ -135,6 +146,16 @@ export interface PayAccount {
   type: string;
   subtype: string | null;
   mask: string | null;
+}
+
+/** Where an autopay is paid from since set_at, when the transactions can't show it (decision 0024). */
+export interface AutopaySource {
+  merchant: string;
+  account_id: string | null;
+  by_hand: boolean;
+  set_by: "owner" | "agent" | "tidysum";
+  /** A timestamp as Postgres prints it, or ISO. */
+  set_at: string;
 }
 
 /** An autopay on its way to another account: the action that moves it, and where to. */
@@ -197,6 +218,8 @@ export interface SpendingReport {
   pay_from: PayAccount[];
   /** Autopays on their way to another account. */
   switches: AutopaySwitch[];
+  /** Where autopays are paid from, as the owner's agent or Tidysum recorded it after a move. */
+  sources: AutopaySource[];
   assumptions: string[];
 }
 
@@ -304,6 +327,15 @@ export async function readSwitches(db: AgentDb): Promise<AutopaySwitch[]> {
     });
   }
   return out;
+}
+
+/** Where autopays are paid from since a move the transactions can't show (decision 0024). */
+export async function readSources(db: AgentDb): Promise<AutopaySource[]> {
+  const { rows } = await db.query<AutopaySource>(
+    `select merchant, account_id, by_hand, set_by, set_at::text as set_at
+     from autopay_source order by merchant`,
+  );
+  return rows;
 }
 
 export interface SpendingMonth {
@@ -679,9 +711,58 @@ function repeating(
       history: r.days.slice(-6).map((t) => ({ date: t.date, amount: money(new Big(t.amount)) })),
       increase: r.increase,
       review: null,
+      next_from: { account_id: p0Account(shown), by_hand: false, basis: "last_charge" },
     });
   }
   return all;
+}
+
+/** A timestamp as Postgres prints it ("2026-12-03 16:00:00.12+00") or ISO, in milliseconds. */
+const instant = (t: string) => Date.parse(t.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00")) || 0;
+
+const p0Account = (shown: { s: Series }[]) => shown[0]?.s.account_id ?? null;
+
+/** An account that shared no transaction lately: a bank that shares none, so moves to it can't show. */
+const QUIET_DAYS = 45;
+
+/**
+ * Where each autopay's next payment comes from (decision 0024). A move the agent finished, or one
+ * recorded since its latest charge, points the next payment at the new account. The data still
+ * wins: a newer charge from another account than the recorded one undoes the record. An autopay
+ * moved to an account whose charges can't be seen (a bank that shares no transactions, or paid by
+ * hand) stays listed with its next date rolled forward, since it hasn't stopped, only moved out
+ * of sight; one moved to an account that shares them has a cadence to show its first charge there.
+ */
+function applyMoves(
+  list: Recurring[],
+  today: string,
+  switches: AutopaySwitch[],
+  sources: AutopaySource[],
+  seen: Set<string>,
+) {
+  for (const r of list) {
+    const last = r.accounts[0]?.id ?? null;
+    const sw = switches.find((x) => x.merchant === r.key && x.state === "done");
+    const src = sources.find((x) => x.merchant === r.key);
+    let since: string | null = null;
+    if (sw) {
+      r.next_from = { account_id: sw.to_account_id, by_hand: false, basis: "switch" };
+    } else if (src && (src.set_at.slice(0, 10) >= r.last_date || src.account_id === last)) {
+      r.next_from = { account_id: src.account_id, by_hand: src.by_hand, basis: "recorded" };
+      since = src.set_at.slice(0, 10);
+    }
+    if (r.next_from.basis === "last_charge") continue;
+    const cadence = CADENCES.find((c) => c.name === r.cadence) ?? CADENCES[0];
+    const to = r.next_from.account_id;
+    const hidden = r.next_from.by_hand || !to || !seen.has(to);
+    const allowed = cadence.days + Math.max(15, cadence.days * 0.25);
+    if (!r.active && (hidden || (since && daysBetween(since, today) <= allowed))) r.active = true;
+    if (!r.active) continue;
+    let k = 1;
+    while (r.next_date < today && k < 400) {
+      r.next_date = addDays(r.last_date, cadence.days * ++k);
+    }
+  }
 }
 
 /** The last year of spending and its repeating charges, from transactions read by readSpendingTxns. */
@@ -695,8 +776,15 @@ export function analyzeSpending(
     payments?: SpendTxn[];
     pay_from?: PayAccount[];
     switches?: AutopaySwitch[];
+    sources?: AutopaySource[];
   } = {},
 ): SpendingReport {
+  const switches = extra.switches ?? [];
+  const sources = extra.sources ?? [];
+  const seenFrom = addDays(today, -QUIET_DAYS);
+  const seen = new Set(
+    [...txns, ...(extra.payments ?? [])].filter((t) => t.date >= seenFrom).map((t) => t.account_id),
+  );
   const from = addDays(today, -(WINDOW_DAYS - 1));
   const year = txns.filter((t) => t.date >= from);
   const first = year[0]?.date ?? today;
@@ -819,17 +907,25 @@ export function analyzeSpending(
 
   const reviewOf = new Map(reviews.map((x) => [x.merchant, x]));
   const all = repeating(txns, today, (_t, bill) => (bill ? "bill" : "subscription"));
+  applyMoves(all, today, switches, sources, seen);
   for (const r of all) {
     const review = reviewOf.get(r.key);
     if (!review) continue;
+    // A move recorded since the review can make its reason wrong ("paid from checking").
+    const moved = sources.find(
+      (x) => x.merchant === r.key && instant(x.set_at) > instant(review.reviewed_at),
+    );
     const stale =
       !review.amount ||
+      !!moved ||
       new Big(r.amount)
         .minus(review.amount)
         .abs()
         .gt(new Big(review.amount).times(REVIEW_STALE_SHARE));
     r.review = { ...review, stale };
   }
+  const payments = repeating(extra.payments ?? [], today, paymentKind);
+  applyMoves(payments, today, switches, sources, seen);
   const recurring = all
     .filter((r) => r.active)
     .sort((a, b) => new Big(b.yearly).cmp(a.yearly) || a.key.localeCompare(b.key));
@@ -857,16 +953,17 @@ export function analyzeSpending(
     recurring,
     recurring_yearly: money(recurring.reduce((s, r) => s.plus(r.yearly), new Big(0))),
     stopped,
-    payments: repeating(extra.payments ?? [], today, paymentKind)
+    payments: payments
       .filter((r) => r.active && new Big(r.amount).gte(MIN_PAYMENT))
       .sort((a, b) => new Big(b.yearly).cmp(a.yearly) || a.key.localeCompare(b.key)),
     pay_from: extra.pay_from ?? [],
-    switches: extra.switches ?? [],
+    switches,
+    sources,
     assumptions: [
       "Spending is every purchase on linked cards and bank accounts over the last year, net of refunds. Transfers between your own accounts, card and loan payments, pay and bank fees are left out.",
       `A charge repeats when the same payee was paid about every month, three months or year, at least three times (twice for yearly). A subscription's price is its latest charge; a bill that moves, like electricity, is priced at its recent average. A category's change compares the last ${RECENT_MONTHS} full months (never the month under way, which is still being spent) with the same months a year earlier, or, without that much history, with the ${BEFORE_MONTHS} full months before them, counting only accounts whose history covers the whole span. Each side is its median month, so one big purchase doesn't move it. It shows once that moved by at least ${fmt(CHANGE_MIN_MONTHLY)} a month and a fifth, and each of the ${RECENT_MONTHS} months was on that side.`,
       "A price rise counts when the new price replaced one that held for at least two charges (one for a yearly charge), within the last year.",
-      "Autopays are the charges that repeat, plus what leaves a bank account the same way without buying anything: a card's payment, a loan, a transfer into investing. Each shows the account it's paid from now; the next one is due one cadence after the last. Whether a payment is set up as an autopay or paid by hand each time isn't in the data, only that it repeats.",
+      "Autopays are the charges that repeat, plus what leaves a bank account the same way without buying anything: a card's payment, a loan, a transfer into investing. Each shows the account its last payment came from, and the one the next comes from when it moved since: a move your agent finished, or one it recorded (some banks share no transactions, so a payment from them can't be seen). The next one is due one cadence after the last. Whether a payment is set up as an autopay or paid by hand each time isn't in the data, only that it repeats, unless your agent recorded that you pay it by hand.",
     ],
   };
 }
@@ -876,14 +973,20 @@ export async function readSpendingReport(
   today: string,
   currency: string,
 ): Promise<SpendingReport> {
-  const [txns, reviews, payments, pay_from, switches] = await Promise.all([
+  const [txns, reviews, payments, pay_from, switches, sources] = await Promise.all([
     readSpendingTxns(db, today),
     readReviews(db),
     readPaymentTxns(db, today),
     readPayAccounts(db),
     readSwitches(db),
+    readSources(db),
   ]);
-  return analyzeSpending(txns, reviews, today, currency, { payments, pay_from, switches });
+  return analyzeSpending(txns, reviews, today, currency, {
+    payments,
+    pay_from,
+    switches,
+    sources,
+  });
 }
 
 /** Every autopay still going, spending and payments alike, by its key. */
