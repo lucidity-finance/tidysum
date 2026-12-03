@@ -547,7 +547,8 @@ export function validateProposal(
         );
       }
       if (from.type !== "investment") violations.push(`${n}: trades need an investment account`);
-      warnings.push(`${n}: in Phase 4, trades can only execute in the Robinhood agentic account`);
+      // No warning about where trades can run: the owner's agent fills in the order on any
+      // broker's site and the owner presses Submit (decision 0005, item 7).
       return;
     }
     if (!to) {

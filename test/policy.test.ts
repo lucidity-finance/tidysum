@@ -330,7 +330,7 @@ describe("proposal validation", () => {
       { kind: "trade", from_account_id: BROKERAGE, side: "buy", symbol: "VTI", amount: "99999" },
     ]);
     expect(v.violations).toEqual([]);
-    expect(v.warnings).toEqual([expect.stringMatching(/agentic account/)]);
+    expect(v.warnings).toEqual([]);
   });
 });
 

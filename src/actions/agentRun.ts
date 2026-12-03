@@ -338,3 +338,71 @@ export async function orderActions(
   );
   return { order: order.map((a) => ({ id: a.id, title: a.title })) };
 }
+
+/**
+ * How an agent writes an action for the owner, said once in every tool that takes its words: the
+ * Actions page shows the first paragraph and folds the rest away.
+ */
+export const ACTION_WRITING =
+  "Write it to the owner, as you, in plain words: first one or two short sentences on what it " +
+  "does and why it's worth it, then a blank line and the details (the numbers and their " +
+  "arithmetic, caveats, what happens after), which the Actions page folds away. Don't cite " +
+  "rule or step numbers, chat dates, or Tidysum's internal names (phases, policy keys).";
+
+/**
+ * The owner's agent rewords an action it suggested (decision 0005), while the action still waits
+ * for the owner: its title and rationale only, never its amounts, steps or state. The database
+ * refuses anything else (migration 0056); the old and new words are kept in the audit log.
+ */
+export async function rewordAction(
+  proposer: AgentDb,
+  input: { id: string; title?: string | undefined; rationale?: string | undefined },
+  actor: string,
+): Promise<{ id: string; title: string; rationale: string }> {
+  const title = input.title?.trim() || undefined;
+  const rationale = input.rationale?.trim() || undefined;
+  if (!title && !rationale) throw new ActionRefused("Give a new title, a new rationale, or both.");
+  const { rows } = await proposer.query<{
+    title: string;
+    rationale: string;
+    state: string;
+    source: string;
+  }>("select title, rationale, state, source from proposal where id = $1", [input.id]);
+  const before = rows[0];
+  if (!before) throw new ActionRefused("No such action. list_actions has the ids.");
+  if (!before.source.startsWith("mcp:")) {
+    throw new ActionRefused(
+      before.source === "owner"
+        ? "The owner wrote this action. Leave their words as they are."
+        : "Tidysum drafts this action's words from its finding, so there's nothing to reword.",
+    );
+  }
+  if (before.state !== "proposed" && before.state !== "blocked") {
+    throw new ActionRefused(
+      "The owner already decided this action, so its words stay as they were when they did.",
+    );
+  }
+  const after = { title: title ?? before.title, rationale: rationale ?? before.rationale };
+  const client = await proposer.connect();
+  try {
+    await client.query("begin");
+    const { rowCount } = await client.query(
+      "update proposal set title = $2, rationale = $3 where id = $1 and state in ('proposed', 'blocked')",
+      [input.id, after.title, after.rationale],
+    );
+    if (!rowCount)
+      throw new ActionRefused("The owner decided this action just now; it stays as it was.");
+    await client.query(
+      `insert into audit_event (user_id, actor, event, proposal_id, data)
+       values (tidysum_session_user(), $1, 'action.reworded', $2, $3)`,
+      [actor, input.id, { before: { title: before.title, rationale: before.rationale }, after }],
+    );
+    await client.query("commit");
+  } catch (err) {
+    await client.query("rollback").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  return { id: input.id, ...after };
+}

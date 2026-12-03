@@ -249,6 +249,7 @@ describe("MCP tools", () => {
       "stop_action",
       "pause_action",
       "order_actions",
+      "reword_action",
       "set_account_job",
       "save_owner_note",
       "update_owner_note",
@@ -274,6 +275,7 @@ describe("MCP tools", () => {
       "pause_action",
       "query_transactions",
       "report_step",
+      "reword_action",
       "save_owner_note",
       "schedule_action",
       "set_account_job",
@@ -634,6 +636,66 @@ describe("policy and proposals", () => {
     expect(created.validation.violations).toEqual([
       expect.stringMatching(/below the 500.00 buffer/),
     ]);
+  });
+
+  it("raises no warning about where a trade can run: the owner presses Submit anywhere", async () => {
+    const created = await call("create_proposal", {
+      title: "Sell a loser",
+      rationale: "Book the loss.",
+      actions: [
+        {
+          kind: "trade",
+          from_account_id: ids.brokerage,
+          side: "sell",
+          symbol: "XYZ",
+          amount: "10",
+        },
+      ],
+    });
+    expect(created.validation.warnings).toEqual([]);
+  });
+
+  it("lets the agent reword its own waiting action, and nothing else", async () => {
+    const created = await call("create_proposal", {
+      title: "Pay the card early",
+      rationale: "Per rule 3, requested in chat on Nov 17, the owner should pay the card.",
+      actions: [
+        { kind: "payment", from_account_id: ids.checking, to_account_id: ids.card, amount: "50" },
+      ],
+    });
+    const id = created.proposal_id;
+    const reworded = await call("reword_action", {
+      id,
+      rationale: "Pay the card now so you owe no interest.\n\nIt saves about $1 a month.",
+    });
+    expect(reworded).toMatchObject({ title: "Pay the card early" });
+    const row = await owner.db.execute(
+      sql`select title, rationale, state from proposal where id = ${id}`,
+    );
+    expect(row.rows[0]).toEqual({
+      title: "Pay the card early",
+      rationale: "Pay the card now so you owe no interest.\n\nIt saves about $1 a month.",
+      state: "proposed",
+    });
+    const audit = await owner.db.execute(
+      sql`select data from audit_event where proposal_id = ${id} and event = 'action.reworded'`,
+    );
+    expect(audit.rows[0]?.data).toMatchObject({
+      before: { rationale: expect.stringContaining("rule 3") },
+      after: { rationale: expect.stringContaining("owe no interest") },
+    });
+    // Only words: the role can't touch amounts or state, or a decided action.
+    await expect(proposer.query("update proposal set state = 'approved'")).rejects.toThrow(
+      /permission denied/,
+    );
+    await owner.db.execute(sql`update proposal set state = 'dismissed' where id = ${id}`);
+    await expect(call("reword_action", { id, title: "Something else" })).rejects.toThrow(
+      /already decided/,
+    );
+    const { rowCount } = await proposer.query("update proposal set title = 'x' where id = $1", [
+      id,
+    ]);
+    expect(rowCount).toBe(0);
   });
 
   it("rejects malformed actions before they reach the database", async () => {

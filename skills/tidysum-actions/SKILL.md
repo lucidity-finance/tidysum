@@ -66,7 +66,10 @@ If the owner set up their agent (`TIDYSUM_AGENT_COMMAND`, which `tidysum agent s
 the agent it connects), Tidysum wakes it once a day for a check-in. You drive; the owner approves. First
 look everything over: check what `list_stale_facts` lists, then put the actions waiting for
 approval (`list_actions` queue) in the order the owner should decide them, most worth it first
-given their instructions, money and deadlines, with `order_actions` and a one-line reason. Then
+given their instructions, money and deadlines, with `order_actions` and a one-line reason. If an
+action an agent suggested reads badly (long, about the owner instead of to them, or citing rule
+numbers or chat dates), reword it with `reword_action`: the same facts in plain words, one or two
+short sentences first, then a blank line and the details. Then
 call `get_spending` and review each repeating charge in its `to_review` list with
 `review_recurring`: keep, cancel (looks unused, overlaps another service, or the owner doesn't
 want it) or cheaper (a cheaper plan or lower price exists, with what it saves a year), with one

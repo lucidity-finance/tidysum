@@ -192,7 +192,8 @@ If `TIDYSUM_AGENT_COMMAND` is set, Tidysum also wakes the owner's own agent once
 check-in: the agent drives, the owner approves. It looks everything over (stale product facts,
 then the actions), puts the actions waiting for approval in the order the owner should decide
 them (the MCP tool `order_actions`; the Actions page says so under the list, with the agent's
-reason), and carries out everything they approved that is ready for it: actions with no day,
+reason), rewords any agent-suggested action that reads badly (`reword_action`: title and
+rationale only, while it waits for the owner; the old words stay in the audit log), and carries out everything they approved that is ready for it: actions with no day,
 scheduled ones that came due, ones back from a pause, and ones a run left part done. `pnpm tidysum
 work` (or the MCP tool `todays_work`) shows that list. The check-in starts in the first of
 `TIDYSUM_AGENT_HOURS` (default 8 to 21) while Tidysum is running, every day, ready work or not; it

@@ -386,6 +386,20 @@
       "when": 1796273870866,
       "tag": "0054_spending",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796307518392,
+      "tag": "0055_drop_stale_trade_warning",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796307556759,
+      "tag": "0056_reword_action",
+      "breakpoints": true
     }
   ]
 }
