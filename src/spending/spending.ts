@@ -12,8 +12,14 @@ import { formatMoney } from "../region.js";
 const WINDOW_DAYS = 365;
 /** Long enough to see a yearly charge twice. */
 const RECURRING_DAYS = 400;
-/** The latest months, compared with the rest of the year, for how spending is changing. */
-const RECENT_DAYS = 90;
+/**
+ * How spending is changing: the last RECENT_MONTHS full calendar months (never the month under
+ * way) against the BEFORE_MONTHS full months before them, as monthly averages.
+ */
+const RECENT_MONTHS = 3;
+const BEFORE_MONTHS = 9;
+/** An account counts toward a change only when its history reaches back this close to the start. */
+const COVERAGE_SLACK_DAYS = 20;
 const DAY_MS = 86_400_000;
 const DAYS_PER_MONTH = new Big("30.44");
 
@@ -113,7 +119,11 @@ export interface SpendingCategory {
   /** The part of it paid with credit cards; the rest came from bank accounts. */
   on_cards: string;
   monthly: string;
-  /** The last three months, and the nine before them, as monthly averages. */
+  /**
+   * The last three full months, and the nine full months before them, as monthly averages, from
+   * the accounts whose history covers all twelve. change is set only when the move is at least
+   * CHANGE_MIN_MONTHLY a month and a fifth, and every one of the three months is on its side.
+   */
   recent_monthly: string | null;
   before_monthly: string | null;
   change: "up" | "down" | null;
@@ -129,6 +139,8 @@ export interface SpendingReport {
   /** Days of history the year covers, up to 365: under a year, totals cover only that. */
   covered_days: number;
   by_category: SpendingCategory[];
+  /** The months a category's change compares, first and last day of each span; null without enough history. */
+  change_window: { recent: [string, string]; before: [string, string] } | null;
   /** Active ones, dearest a year first. */
   recurring: Recurring[];
   recurring_yearly: string;
@@ -231,8 +243,8 @@ export const CATEGORY_LABELS: Record<string, string> = {
   other: "Everything else",
 };
 
-/** Categories that come in lumps (a trip, a rent rise): a change there is no pattern. */
-const LUMPY = new Set(["travel", "rent", "other"]);
+/** Categories that come in lumps (a trip, a rent rise, a tax bill): a change there is no pattern. */
+const LUMPY = new Set(["travel", "rent", "giving", "other"]);
 
 /** Bills: billed like one, with amounts that move from month to month. */
 function isBill(t: Pick<SpendTxn, "category_primary" | "category_detailed">): boolean {
@@ -384,18 +396,48 @@ export function analyzeSpending(
   const year = txns.filter((t) => t.date >= from);
   const first = year[0]?.date ?? today;
   const covered = Math.min(WINDOW_DAYS, Math.max(1, daysBetween(first, today) + 1));
-  const recentFrom = addDays(today, -(RECENT_DAYS - 1));
-  // A change needs most of the year before the latest months to compare with.
-  const comparable = daysBetween(first, recentFrom) >= 180;
-  const beforeDays = daysBetween(first, recentFrom);
+  // Full calendar months only: the month under way is never compared.
+  const monthStart = (n: number) => {
+    const d = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() - n);
+    return d.toISOString().slice(0, 10);
+  };
+  const recentFrom = monthStart(RECENT_MONTHS);
+  const beforeFrom = monthStart(RECENT_MONTHS + BEFORE_MONTHS);
+  const changeTo = addDays(monthStart(0), -1);
+  // Only accounts whose history reaches the start of the comparison: one linked in the summer
+  // would otherwise look like new spending.
+  const firstOf = new Map<string, string>();
+  for (const t of txns) {
+    const f = firstOf.get(t.account_id);
+    if (!f || t.date < f) firstOf.set(t.account_id, t.date);
+  }
+  const coveredAccounts = new Set(
+    [...firstOf]
+      .filter(([, f]) => daysBetween(f, beforeFrom) >= -COVERAGE_SLACK_DAYS)
+      .map(([id]) => id),
+  );
+  const comparable = coveredAccounts.size > 0;
+  const monthIndex = (date: string) =>
+    (Number(date.slice(0, 4)) - Number(beforeFrom.slice(0, 4))) * 12 +
+    Number(date.slice(5, 7)) -
+    Number(beforeFrom.slice(5, 7));
+  const byMonth = new Map<string, Big[]>();
+  for (const t of txns) {
+    if (t.date < beforeFrom || t.date > changeTo || !coveredAccounts.has(t.account_id)) continue;
+    const key = categoryOf(t.category_primary, t.category_detailed);
+    const months =
+      byMonth.get(key) ?? Array.from({ length: RECENT_MONTHS + BEFORE_MONTHS }, () => new Big(0));
+    const i = monthIndex(t.date);
+    months[i] = (months[i] as Big).plus(t.amount);
+    byMonth.set(key, months);
+  }
 
   const cats = new Map<
     string,
     {
       amount: Big;
       onCards: Big;
-      recent: Big;
-      before: Big;
       payees: Map<string, { payee: string; amount: Big; n: number }>;
     }
   >();
@@ -405,15 +447,11 @@ export function analyzeSpending(
     const c = cats.get(key) ?? {
       amount: new Big(0),
       onCards: new Big(0),
-      recent: new Big(0),
-      before: new Big(0),
       payees: new Map(),
     };
     const amt = new Big(t.amount);
     c.amount = c.amount.plus(amt);
     if (t.account_type === "credit") c.onCards = c.onCards.plus(amt);
-    if (t.date >= recentFrom) c.recent = c.recent.plus(amt);
-    else c.before = c.before.plus(amt);
     const mk = merchantKey(t.payee);
     const p = c.payees.get(mk) ?? { payee: t.payee, amount: new Big(0), n: 0 };
     p.amount = p.amount.plus(amt);
@@ -428,14 +466,22 @@ export function analyzeSpending(
     .filter(([, c]) => c.amount.gt(0))
     .sort((a, b) => b[1].amount.cmp(a[1].amount))
     .map(([key, c]) => {
-      const recentM = comparable ? monthly(c.recent, RECENT_DAYS) : null;
-      const beforeM = comparable ? monthly(c.before, beforeDays) : null;
+      const months = byMonth.get(key);
+      const sum = (xs: Big[]) => xs.reduce((x, y) => x.plus(y), new Big(0));
+      const recent = months?.slice(BEFORE_MONTHS) ?? [];
+      const recentM = comparable && months ? sum(recent).div(RECENT_MONTHS) : null;
+      const beforeM =
+        comparable && months ? sum(months.slice(0, BEFORE_MONTHS)).div(BEFORE_MONTHS) : null;
       let change: SpendingCategory["change"] = null;
       if (recentM && beforeM && !LUMPY.has(key)) {
         const diff = recentM.minus(beforeM);
-        if (diff.abs().gte(CHANGE_MIN_MONTHLY) && diff.abs().gte(beforeM.times(CHANGE_SHARE))) {
-          change = diff.gt(0) ? "up" : "down";
-        }
+        const big =
+          diff.abs().gte(CHANGE_MIN_MONTHLY) && diff.abs().gte(beforeM.times(CHANGE_SHARE));
+        // Every recent month on the same side: one big month (a trip, a bill) isn't a trend.
+        const up = recent.every((m) => m.gt(beforeM));
+        const down = recent.every((m) => m.lt(beforeM));
+        if (big && diff.gt(0) && up) change = "up";
+        if (big && diff.lt(0) && down) change = "down";
       }
       return {
         key,
@@ -528,12 +574,15 @@ export function analyzeSpending(
     monthly: money(monthly(total, covered)),
     covered_days: covered,
     by_category: byCategory,
+    change_window: comparable
+      ? { recent: [recentFrom, changeTo], before: [beforeFrom, addDays(recentFrom, -1)] }
+      : null,
     recurring,
     recurring_yearly: money(recurring.reduce((s, r) => s.plus(r.yearly), new Big(0))),
     stopped,
     assumptions: [
       "Spending is every purchase on linked cards and bank accounts over the last year, net of refunds. Transfers between your own accounts, card and loan payments, pay and bank fees are left out.",
-      `A charge repeats when the same payee was paid about every month, three months or year, at least three times (twice for yearly). A subscription's price is its latest charge; a bill that moves, like electricity, is priced at its recent average. Changes compare the last ${RECENT_DAYS} days with the rest of the year, shown once a category moved by at least ${fmt(CHANGE_MIN_MONTHLY)} a month and a fifth.`,
+      `A charge repeats when the same payee was paid about every month, three months or year, at least three times (twice for yearly). A subscription's price is its latest charge; a bill that moves, like electricity, is priced at its recent average. A category's change compares the last ${RECENT_MONTHS} full months with the ${BEFORE_MONTHS} full months before them (never the month under way), counting only accounts whose history covers all ${RECENT_MONTHS + BEFORE_MONTHS}. It shows once the monthly average moved by at least ${fmt(CHANGE_MIN_MONTHLY)} and a fifth, and each of the ${RECENT_MONTHS} months was on that side.`,
       "A price rise counts when the new price replaced one that held for at least two charges (one for a yearly charge), within the last year.",
     ],
   };

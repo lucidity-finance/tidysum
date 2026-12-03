@@ -191,6 +191,43 @@ describe("spending analysis", () => {
     expect(rent?.change).toBeNull();
   });
 
+  it("calls a category up or down only on full months, covered accounts and a steady move", () => {
+    const eat = (w: typeof card, date: string, amount: string) =>
+      tx(w, date, amount, "Chipotle", "FOOD_AND_DRINK_FAST_FOOD", "FOOD_AND_DRINK");
+    const out: SpendTxn[] = [];
+    // A year of eating out at about $100 a month, then $200 a month from September.
+    for (let m = 0; m < 12; m++) {
+      const d = new Date(Date.UTC(2025, 11 + m, 10)).toISOString().slice(0, 10);
+      out.push(eat(card, d, m >= 9 ? "200.00" : "100.00"));
+    }
+    // A big spree in the month under way doesn't count.
+    out.push(eat(card, "2026-12-02", "900.00"));
+    // Nor does a card linked in August: its spending would look new.
+    const late = { account_id: "card-2", account_type: "credit", account_name: "Savor" };
+    for (const d of ["2026-08-05", "2026-09-05", "2026-10-05", "2026-11-05"]) {
+      out.push(tx(late, d, "700.00", "Kroger", "FOOD_AND_DRINK_GROCERIES", "FOOD_AND_DRINK"));
+    }
+    // Health: one big bill in October isn't a trend.
+    for (let m = 0; m < 12; m++) {
+      const d = new Date(Date.UTC(2025, 11 + m, 15)).toISOString().slice(0, 10);
+      out.push(tx(card, d, m === 10 ? "600.00" : "40.00", "CVS", "MEDICAL_PHARMACIES", "MEDICAL"));
+    }
+    out.sort((a, b) => a.date.localeCompare(b.date));
+    const r = analyzeSpending(out, [], TODAY, "USD");
+    expect(r.change_window).toEqual({
+      recent: ["2026-09-01", "2026-11-30"],
+      before: ["2025-12-01", "2026-08-31"],
+    });
+    const cat = (k: string) => r.by_category.find((c) => c.key === k);
+    expect(cat("eating_out")).toMatchObject({
+      recent_monthly: "200.00",
+      before_monthly: "100.00",
+      change: "up",
+    });
+    expect(cat("groceries")?.change).toBeNull();
+    expect(cat("health")?.change).toBeNull();
+  });
+
   it("keys a payee by its words, whatever the bank adds", () => {
     expect(merchantKey("NETFLIX.COM 866-579-7172")).toBe("netflix");
     expect(merchantKey("Netflix")).toBe("netflix");

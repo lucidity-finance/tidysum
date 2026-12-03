@@ -6335,13 +6335,19 @@ function recurringGroup(title, list, finds) {
 }
 
 /** One category's bar: on cards and from the bank, its monthly average, and what moved. */
-function spendCategory(c, max) {
+/** "Sep–Nov" for the months a change compares. */
+function monthSpan([from, to]) {
+  const m = (d) => toDate(d).toLocaleDateString(undefined, { month: "short" });
+  return m(from) === m(to) ? m(from) : `${m(from)}–${m(to)}`;
+}
+
+function spendCategory(c, max, window) {
   const onCards = cents(c.on_cards);
   const fromBank = cents(c.amount) - onCards;
   const width = (v) => `${(Number(v) / Number(max)) * 100}%`;
   const change =
-    c.change && c.recent_monthly && c.before_monthly
-      ? `${c.change === "up" ? "Up" : "Down"} to ${usd0(c.recent_monthly)} a month lately, from ${usd0(c.before_monthly)}`
+    c.change && c.recent_monthly && c.before_monthly && window
+      ? `${usd0(c.recent_monthly)} a month in ${monthSpan(window.recent)}, ${c.change} from ${usd0(c.before_monthly)} in ${monthSpan(window.before)}`
       : null;
   const d = h(
     "details",
@@ -6509,7 +6515,7 @@ function renderSpending() {
     h(
       "div",
       { class: "panel spend" },
-      r.by_category.map((c) => spendCategory(c, max)),
+      r.by_category.map((c) => spendCategory(c, max, r.change_window)),
     ),
   );
 
