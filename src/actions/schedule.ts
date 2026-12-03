@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.js";
 import {
@@ -631,7 +631,7 @@ export async function checkSchedule(
   // The daily check-in (item 10): once a day the agent looks everything over, work or not.
   const day = opts.day ?? today;
   const canWake = !!opts.wake && !opts.busy?.() && inHours(opts.hour, opts.hours);
-  const checkedIn = canWake ? await wokenOn(db, userId, day) : true;
+  const checkedIn = canWake ? await checkedInOn(db, userId, day, queue.length) : true;
   if (!open.length && !held.length && !work.length && checkedIn) return result;
   const ids = [...new Set([...open, ...held, ...work].map((a) => a.id))];
   const seen = await db
@@ -797,9 +797,18 @@ async function noteWoken(
 }
 
 /** Whether the agent already had its check-in on `day` (hand-overs before item 10 count too). */
-async function wokenOn(db: Db, userId: string, day: string): Promise<boolean> {
-  const [row] = await db
-    .select({ id: auditEvent.id })
+/** How many check-ins a day Tidysum starts before it leaves a failing one until tomorrow. */
+const CHECK_INS_A_DAY = 3;
+
+/**
+ * Whether the day's check-in is done. Being started isn't enough: one whose agent couldn't reach
+ * Tidysum (its tools failed to start, say) leaves the owner's list in no order. So while two or
+ * more actions wait for approval, the check-in counts once the agent put them in order since its
+ * first start that day, or after three starts; the hourly pass starts it again until then.
+ */
+async function checkedInOn(db: Db, userId: string, day: string, waiting: number): Promise<boolean> {
+  const rows = await db
+    .select({ id: auditEvent.id, event: auditEvent.event })
     .from(auditEvent)
     .where(
       and(
@@ -807,9 +816,24 @@ async function wokenOn(db: Db, userId: string, day: string): Promise<boolean> {
         inArray(auditEvent.event, ["agent.woken", "proposal.dispatched"]),
         sql`${auditEvent.data}->>'day' = ${day}`,
       ),
+    );
+  if (!rows.length) return false;
+  const starts = rows.filter((r) => r.event === "agent.woken");
+  // Hand-overs from before the check-in (item 10) count as the day's start.
+  if (!starts.length || starts.length >= CHECK_INS_A_DAY || waiting < 2) return true;
+  const first = Math.min(...starts.map((r) => r.id));
+  const [ordered] = await db
+    .select({ id: auditEvent.id })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.userId, userId),
+        eq(auditEvent.event, "actions.ordered"),
+        gt(auditEvent.id, first),
+      ),
     )
     .limit(1);
-  return !!row;
+  return !!ordered;
 }
 
 function inHours(hour: number | undefined, hours: [number, number] | undefined): boolean {
@@ -891,7 +915,8 @@ export class AgentRuns {
 
   async status(today: string, now = new Date()): Promise<AgentRunStatus> {
     const { command, hours } = this.settings();
-    const work = agentWork(await listActions(this.agentDb, today), now);
+    const actions = await listActions(this.agentDb, today);
+    const work = agentWork(actions, now);
     const latest = async (events: string[]) =>
       (
         await this.db
@@ -940,7 +965,7 @@ export class AgentRuns {
             (e) => e.proposalId === a.id && (e.data as { day?: string } | null)?.day === day,
           ),
       );
-      const checkedIn = await wokenOn(this.db, this.userId, day);
+      const checkedIn = await checkedInOn(this.db, this.userId, day, actions.queue.length);
       const coming = [this.soonAt, this.nextCheck]
         .filter((t): t is Date => !!t && t > now)
         .sort((a, b) => a.getTime() - b.getTime());

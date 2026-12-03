@@ -193,7 +193,9 @@ runs again that day only when something new is ready (an action approved or come
 never while its last run is still going, and hands one action over at most three times between
 pauses. Approving an action starts the agent on it five minutes later (several approvals in a
 row make one run), within its hours. If the computer slept through the morning check-in, it runs
-as the computer wakes, still once a day. The Actions page shows when the agent last checked in
+as the computer wakes, still once a day. A check-in that didn't put the waiting actions in order
+(its agent couldn't reach Tidysum, say) is started again on the next hourly pass, up to three times
+a day. The Actions page shows when the agent last checked in
 and checks in next, what it said last time, and a **Wake agent now** button that starts a
 check-in at once, whatever the hour (`POST /api/agent/wake`; it doesn't use up the three tries).
 

@@ -148,6 +148,13 @@ actions a day when the fix has one.
     The agent's questions reach the owner in its run summary, and they answer in their agent's app.
     Not chosen: a box in Tidysum to write to the agent (built, then dropped before release: it
     would be a second place to talk to the agent, beside the app people already use).
+13. **A check-in that didn't take is tried again** (owner, 2026-12-03: "why aren't the 'to approve'
+    stuff ordered by the agent?"). The first check-in after item 10 shipped started an agent that
+    couldn't reach Tidysum (its tools didn't start under launchd), so it ordered nothing, yet it
+    counted as the day's check-in and nothing tried again. Now, while two or more actions wait for
+    approval, the day's check-in counts only once the agent ordered them (`actions.ordered`) since
+    its first start that day; the hourly pass starts it again until then, three starts a day at
+    most, and the agent card shows the next try.
 
 ## Not chosen
 

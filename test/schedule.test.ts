@@ -906,6 +906,79 @@ describe("the daily check-in", () => {
 });
 
 describe("what the agent did, on the action's page", () => {
+  it("starts the check-in again when the agent didn't put the list in order", async () => {
+    const [u] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Check-in retry test" })
+      .returning({ id: appUser.id });
+    if (!u) throw new Error("no user");
+    await activatePolicy(owner.db, u.id, policy);
+    const [pv] = await owner.db
+      .select({ id: policyVersion.id })
+      .from(policyVersion)
+      .where(eq(policyVersion.userId, u.id));
+    if (!pv) throw new Error("no policy");
+    const db = connectAgent(inject("databaseUrl"), u.id);
+    const prop = connectProposer(inject("databaseUrl"), u.id);
+    try {
+      const add = async (title: string) => {
+        const [row] = await owner.db
+          .insert(proposal)
+          .values({
+            id: crypto.randomUUID(),
+            userId: u.id,
+            policyVersionId: pv.id,
+            source: "tidysum",
+            title,
+            rationale: "Money in the wrong place.",
+            state: "proposed",
+            category: "cash",
+            expectedAnnualValue: "10.00",
+            validation: { violations: [], warnings: [], numbers: {} },
+            steps: [{ text: "Do it", by: "agent" }],
+          })
+          .returning({ id: proposal.id });
+        if (!row) throw new Error("no proposal");
+        return row.id;
+      };
+      const one = await add("One");
+      const two = await add("Two");
+      const today = isoToday();
+      let runs = 0;
+      const pass = (hour: number, day = today) =>
+        checkSchedule(owner.db, db, u.id, day, {
+          wake: async () => void runs++,
+          hour,
+          hours: [8, 21],
+          day,
+          now: new Date(`${day}T${String(hour).padStart(2, "0")}:05:00`),
+        });
+      // The morning check-in; its agent couldn't reach Tidysum, so nothing got ordered.
+      expect((await pass(8)).woke).toBe(true);
+      // The next pass tries again, and the agent card says a check-in is still coming today.
+      const agentRuns = new AgentRuns(owner.db, db, u.id, () => ({
+        command: "my-agent",
+        hours: [8, 21],
+      }));
+      const at = new Date(`${today}T08:30:00`);
+      agentRuns.nextCheck = new Date(`${today}T09:05:00`);
+      expect((await agentRuns.status(today, at)).next).toBe(agentRuns.nextCheck.toISOString());
+      expect((await pass(9)).woke).toBe(true);
+      // This time it put them in order: done for the day.
+      await orderActions(db, prop, { ids: [two, one] }, "mcp:claude-code");
+      expect((await pass(10)).woke).toBe(false);
+      expect(runs).toBe(2);
+
+      // A check-in that keeps failing is started three times a day at most.
+      const tomorrow = plusDays(today, 1);
+      for (const hour of [8, 9, 10, 11, 12]) await pass(hour, tomorrow);
+      expect(runs).toBe(5);
+    } finally {
+      await db.end();
+      await prop.end();
+    }
+  });
+
   it("keeps the end of what a run printed, without escape codes or long numbers", () => {
     expect(runOutput("\u001b[32mDone.\u001b[0m\r\nCode 123456 used on 2026-12-02.")).toBe(
       "Done.\nCode •••• used on 2026-12-02.",
