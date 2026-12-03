@@ -31,7 +31,7 @@ card an account is: the agent could only read it. Generic bank names ("CREDIT CA
   and the catalog), `add_card`, `remove_card`, `identify_card`. The proposer role may write these
   three tables for its own user only, and a restrictive row-level policy makes every row it
   writes say `agent`. Every change is an audit event (`card.added`, `card.restored`,
-  `card.removed`, `card.identified`) and shows in Lately.
+  `card.removed`, `card.identified`) and shows in the Agent page's history (Everything).
 - The CLI matches: `card-add <card_id>`, `card-remove <id>`, `card-set <account_id> <card_id|none>`.
 - Cards are only as good as the catalog: a card it doesn't have can't be added until someone adds
   its terms to `catalog/credit-cards.json` from the issuer's own page.

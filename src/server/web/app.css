@@ -2087,8 +2087,76 @@ a.task:hover .task-cta svg {
   margin-left: -6px;
 }
 
-.instructions-what {
-  margin: -8px 0 12px;
+/* Folded: one line per section, heading and first line. */
+.instructions-outline {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+
+.instructions-outline li + li {
+  border-top: 1px solid var(--line);
+}
+
+.outline-row {
+  display: grid;
+  grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr);
+  gap: 16px;
+  align-items: baseline;
+  width: 100%;
+  padding: 11px 20px;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.outline-row:hover .outline-title {
+  color: var(--brand);
+}
+
+.outline-title {
+  font-family: var(--font-display);
+  font-size: 15.5px;
+  font-weight: 600;
+}
+
+.outline-first {
+  font-size: 14px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.instructions-text.is-clamped {
+  max-height: 220px;
+  overflow: hidden;
+  cursor: pointer;
+  -webkit-mask-image: linear-gradient(#000 60%, transparent);
+  mask-image: linear-gradient(#000 60%, transparent);
+}
+
+.instructions-text h1,
+.instructions-text h2,
+.instructions-text h3,
+.instructions-text h4 {
+  scroll-margin-top: 90px;
+}
+
+.instructions-toggle {
+  margin-top: 10px;
+}
+
+.instructions-toggle svg {
+  width: 15px;
+  height: 15px;
+}
+
+.instructions-toggle.is-open svg {
+  transform: rotate(180deg);
 }
 
 /* The instructions as written, laid out like a README. */
@@ -2274,6 +2342,12 @@ a.task:hover .task-cta svg {
   .instructions-text {
     padding: 20px 18px 22px;
     font-size: 14.5px;
+  }
+
+  .outline-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 10px 16px;
   }
 
   .md h2 {
@@ -3127,10 +3201,6 @@ a.task:hover .task-cta svg {
 .instructions-empty p {
   max-width: 60ch;
   font-size: 14px;
-}
-
-.instructions + .section {
-  margin-top: 44px;
 }
 
 /* Connections ------------------------------------------------------------------------------ */
@@ -4775,6 +4845,14 @@ body.is-sorting * {
 
 /* Activity feed */
 
+.history-link {
+  margin-top: 28px;
+}
+
+#agent-log {
+  scroll-margin-top: 80px;
+}
+
 .feed {
   list-style: none;
   margin: 0;
@@ -4893,10 +4971,49 @@ body.is-sorting * {
   align-items: flex-start;
 }
 
-.agent-panel-head h3 {
+.agent-panel-head h2 {
   margin: 1px 0 2px;
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 600;
+}
+
+/* The page's first card: no gap under the page title. */
+.agent-top {
+  margin-top: 0;
+}
+
+.agent-panel.is-connected {
+  padding-bottom: 8px;
+}
+
+.agent-panel-head {
+  align-items: center;
+}
+
+/* "What it can do" and "Connect another agent" side by side; an open one takes the full width. */
+.agent-folds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  margin-top: 8px;
+  padding-left: 52px;
+}
+
+.agent-folds .fold {
+  margin-top: 0;
+}
+
+.agent-folds .fold[open] {
+  flex-basis: 100%;
+  order: 1;
+}
+
+.agent-folds .agent-can {
+  margin-top: 2px;
+}
+
+.agent-connect {
+  margin-top: 12px;
 }
 
 .agent-panel-head p {
@@ -5761,14 +5878,89 @@ body.is-sorting * {
   margin-top: 12px;
 }
 
+/* One line per thing the owner told their agent; open for the replies. */
+.note-list {
+  padding: 2px 0;
+}
+
+.note-row + .note-row {
+  border-top: 1px solid var(--line);
+}
+
+.note-row > summary,
+.log-session > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 11px 18px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.note-row > summary::-webkit-details-marker,
+.log-session > summary::-webkit-details-marker {
+  display: none;
+}
+
+.note-row > summary > svg,
+.log-session > summary > svg {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 3px;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+  transform: rotate(-90deg);
+  transition: transform 0.2s var(--ease);
+}
+
+.note-row[open] > summary > svg,
+.log-session[open] > summary > svg {
+  transform: none;
+}
+
+.note-line {
+  flex: 1;
+  min-width: 0;
+  font-size: 14.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.note-row[open] .note-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-row.is-closed .note-line {
+  color: var(--text-2);
+}
+
+.note-status {
+  flex: none;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.note-status.is-new {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.note-detail {
+  padding: 0 18px 14px 43px;
+}
+
+.note-detail .note-reply {
+  margin-top: 10px;
+}
+
 /* What the owner's agent did (decision 0020): one card per check-in or session, by day. */
 .log-section-head {
   align-items: center;
   margin-bottom: 6px;
-}
-
-.log-lede {
-  margin: 0 0 16px;
 }
 
 .log-day + .log-day {
@@ -5783,46 +5975,50 @@ body.is-sorting * {
   color: var(--muted);
 }
 
-.log-session {
-  padding: 14px 16px 10px;
+/* A day's check-ins and changes in one card, one line each. */
+.log-list {
+  padding: 2px 0;
 }
 
-.log-session + .log-session,
-.log-loose + .log-session,
-.log-session + .log-loose,
-.log-loose + .log-loose {
-  margin-top: 10px;
+.log-list > * + * {
+  border-top: 1px solid var(--line);
 }
 
-.log-session.is-failed {
-  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+.log-session.is-failed > summary strong {
+  color: var(--warn);
 }
 
-.log-head {
+.log-head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.log-title {
   display: flex;
-  gap: 12px;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 14.5px;
 }
 
-.log-head .handoff-icon {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-}
-
-.log-head .handoff-icon svg {
-  width: 15px;
-  height: 15px;
-}
-
-.log-head h3 {
-  margin: 0 0 1px;
-  font-size: 15px;
+.log-title strong {
   font-weight: 600;
 }
 
-.log-head p {
-  margin: 0;
+.log-gist {
+  margin: 2px 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.log-session-body {
+  padding: 0 18px 12px 43px;
+}
+
+.log-session-body > .log-lines {
+  margin-top: 0;
 }
 
 .log-lines {
@@ -5833,7 +6029,7 @@ body.is-sorting * {
 
 .log-loose {
   margin: 0;
-  padding: 2px 16px;
+  padding: 4px 18px;
 }
 
 .log-line {
@@ -5949,7 +6145,12 @@ body.is-sorting * {
 }
 
 .log-earlier {
-  margin-top: 14px;
+  margin-top: 12px;
+}
+
+.log-earlier svg {
+  width: 15px;
+  height: 15px;
 }
 
 @media (max-width: 640px) {
@@ -5959,6 +6160,20 @@ body.is-sorting * {
   }
 
   .log-loose {
-    padding: 2px 4px;
+    padding: 4px 14px;
+  }
+
+  .note-row > summary,
+  .log-session > summary {
+    padding: 11px 14px;
+  }
+
+  .note-detail,
+  .log-session-body {
+    padding: 0 14px 12px;
+  }
+
+  .agent-folds {
+    padding-left: 0;
   }
 }

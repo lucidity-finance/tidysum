@@ -29,6 +29,8 @@ Each piece goes where it belongs, and the Plan page goes away.
   `TIDYSUM_PLAN_FILE` only while nothing is stored (`--if-missing`), so the page is the source of
   truth and an edit is never overwritten. The agent connection panel moves here too. Storage stays
   in `financial_plan`.
+  Since the Agent page was made to read at a glance, the instructions start folded to one line per
+  main section (its heading and first line); a section, or Show all, opens the full text there.
 - **Accounts page (`#accounts`, renamed from Connections): accounts and their jobs.** A tab of its
   own. Each institution lists its accounts, and each account has a one-line job (`account.job`, at
   most 200 characters). The owner's agent writes them by default: `todays_work` lists accounts

@@ -33,6 +33,10 @@ Tidysum's own drafts pushed the agent out of it and it read days old.
   each call; each change says what happened and the reason the agent gave. A check-in that called
   no tool says so. "Everything" adds Tidysum's own changes and the owner's, bursts of drafts and
   findings as one line. 400 events a page, then Show earlier.
+  Each check-in is one line (what it was, when, how much it did, and the first line of what it
+  said at the end) that opens to the rest; the latest four show, then Show more.
+- **One history.** The Actions page's short "Lately" feed showed the same events as "Everything"
+  here, so it is gone: Actions keeps one line that opens this history with Everything on.
 - "Last used Tidysum" on the agent card is the newest event any agent wrote, reads included.
 
 ## Not covered
