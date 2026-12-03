@@ -357,6 +357,36 @@
       "match": ["robinhood gold", "robinhood credit"],
       "source_url": "https://robinhood.com/creditcard/",
       "verified_on": "2026-11-19"
+    },
+    {
+      "id": "gemini-credit-card",
+      "issuer": "Gemini",
+      "name": "Gemini Credit Card",
+      "annual_fee": "0",
+      "foreign_transaction_fee": "0",
+      "reward": { "currency": "cash" },
+      "network": "mastercard",
+      "base_rate": "1",
+      "rates": [
+        {
+          "category": "gas",
+          "label": "gas and EV charging",
+          "rate": "4",
+          "cap": { "amount": "300", "period": "month", "shared": "gas_ev_transit" }
+        },
+        {
+          "category": "transit",
+          "label": "transit",
+          "rate": "4",
+          "cap": { "amount": "300", "period": "month", "shared": "gas_ev_transit" }
+        },
+        { "category": "dining", "label": "dining", "rate": "3" },
+        { "category": "groceries", "label": "groceries", "rate": "2" }
+      ],
+      "notes": "Issued by WebBank. Rewards are paid in bitcoin or another crypto you pick, counted here at their dollar value when earned. The 4% on gas, EV charging and transit shares one $300-a-month cap; past it those earn 1%. Leaves out 10% merchant offers.",
+      "match": ["gemini"],
+      "source_url": "https://www.gemini.com/credit-card",
+      "verified_on": "2026-12-03"
     }
   ]
 }

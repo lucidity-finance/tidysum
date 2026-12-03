@@ -269,7 +269,7 @@ function computeOptions(
       ...(chosen ? { chosen } : {}),
       ...(r.cap
         ? {
-            capKey: `${card.id}#${i}`,
+            capKey: `${card.id}#${r.cap.shared ?? i}`,
             capAmount: new Big(r.cap.amount).times(PERIODS[r.cap.period]),
           }
         : {}),

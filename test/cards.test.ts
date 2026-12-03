@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import Big from "big.js";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { cardsPath } from "../src/config.js";
@@ -10,6 +11,7 @@ import { createTidysumMcpServer } from "../src/mcp/server.js";
 import { loadCardCatalogFile, parseCardCatalog } from "../src/products/cardCatalog.js";
 import {
   adviseOnPurchase,
+  bestRewards,
   type CardReport,
   compareCards,
   type HeldCardRow,
@@ -893,5 +895,65 @@ describe("the owner's cards", () => {
       await writer.close();
       await clean();
     }
+  });
+});
+
+describe("shared caps", () => {
+  it("rates naming the same cap key share one cap; others keep their own", () => {
+    const shared = { amount: "100", period: "year", shared: "gas_transit" };
+    const c = parseCardCatalog({
+      version: 1,
+      categories: {
+        gas: { label: "Gas", codes: { plaid: ["TRANSPORTATION_GAS"] } },
+        transit: { label: "Transit", codes: { plaid: ["TRANSPORTATION_PUBLIC_TRANSIT"] } },
+      },
+      cards: [
+        card({
+          id: "four",
+          name: "Four",
+          rates: [
+            { category: "gas", label: "gas", rate: "4", cap: shared },
+            { category: "transit", label: "transit", rate: "4", cap: shared },
+          ],
+        }),
+      ],
+    });
+    const four = c.cards[0];
+    if (!four) throw new Error("no card");
+    const rows = [
+      { category: "gas", merchant: null, amount: new Big(100) },
+      { category: "transit", merchant: null, amount: new Big(100) },
+    ];
+    // 100 at 4% fills the shared cap; the other 100 earns the 1% base rate.
+    expect(bestRewards(c, [four], rows).total.toFixed(2)).toBe("5.00");
+    const own = parseCardCatalog({
+      ...c,
+      cards: [
+        card({
+          id: "four",
+          name: "Four",
+          rates: [
+            { category: "gas", label: "gas", rate: "4", cap: { amount: "100", period: "year" } },
+            {
+              category: "transit",
+              label: "transit",
+              rate: "4",
+              cap: { amount: "100", period: "year" },
+            },
+          ],
+        }),
+      ],
+    });
+    const ownCard = own.cards[0];
+    if (!ownCard) throw new Error("no card");
+    expect(bestRewards(own, [ownCard], rows).total.toFixed(2)).toBe("8.00");
+  });
+
+  it("the shipped catalog parses, Gemini card included", async () => {
+    const shipped = await loadCardCatalogFile(cardsPath());
+    expect(shipped.cards.find((k) => k.id === "gemini-credit-card")).toMatchObject({
+      network: "mastercard",
+      annual_fee: "0",
+    });
   });
 });

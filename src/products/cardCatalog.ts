@@ -54,7 +54,17 @@ const Acceptance = z
   })
   .strict();
 
-const Cap = z.object({ amount, period: z.enum(["month", "quarter", "year"]) }).strict();
+const Cap = z
+  .object({
+    amount,
+    period: z.enum(["month", "quarter", "year"]),
+    /**
+     * Rates of one card naming the same key share one cap (Gemini's 4% on gas and transit
+     * together); without it each rate has its own.
+     */
+    shared: key.optional(),
+  })
+  .strict();
 
 const Rate = z
   .object({
