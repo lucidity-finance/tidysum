@@ -7,7 +7,7 @@ import { identifyCards, readHeldCards } from "./cards.js";
 // by hand from the catalog. A linked card is identified from its reported name, or by the owner's
 // agent when the name doesn't say (identify_card). Nobody edits a card in place: a wrong one is
 // removed and the right one added. Removing a linked card only stops it counting as one of the
-// owner's cards; the bank stays linked. The owner (Cards page, CLI) and their agent (MCP) do the
+// owner's cards; the bank stays linked. The owner (Spending page, CLI) and their agent (MCP) do the
 // same things through the same functions, each marked as theirs.
 
 type Pool = Pick<pg.Pool, "query">;

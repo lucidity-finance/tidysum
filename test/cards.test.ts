@@ -495,6 +495,25 @@ describe("compareCards: a rewards debit card", () => {
     expect(r.rewards.current).toBe("666.00");
   });
 
+  it("says what to use each card for: where it earns the most of the spending, biggest first", () => {
+    const r = compareCards(
+      cat,
+      [
+        row(WALLET, "FOOD_AND_DRINK_GROCERIES", "kroger", "300"),
+        spend("credit", "FOOD_AND_DRINK_RESTAURANT", "cafe", "15000"),
+      ],
+      mine,
+      TODAY,
+    );
+    // The wallet takes dining up to its cap; the flat card, at its one rate, everything else.
+    expect(r.held_cards[1]?.use_for).toEqual([
+      { category: "Restaurants", spend: "12000.00", percent: "5.00" },
+    ]);
+    expect(r.held_cards[0]?.use_for).toEqual([
+      { category: "Everything else", spend: "3300.00", percent: "2.00" },
+    ]);
+  });
+
   it("doesn't count a payee as movable to a debit card that earns nothing there", () => {
     const r = compareCards(
       cat,

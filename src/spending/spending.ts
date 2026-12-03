@@ -136,7 +136,7 @@ export interface Recurring {
     by_hand: boolean;
     basis: "last_charge" | "switch" | "recorded";
   };
-  /** A card's payment: the issuer it names ("Gemini"), so the Cards page can put it by its card. */
+  /** A card's payment: the issuer it names ("Gemini"), so the Spending page can put it by its card. */
   issuer?: string | null;
 }
 

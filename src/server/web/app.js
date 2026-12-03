@@ -140,9 +140,11 @@ function themeMenu(open) {
   if (open) $("#theme-pop [aria-checked='true']")?.focus();
 }
 
-const VIEWS = ["actions", "cash", "investments", "spending", "cards", "accounts", "agent"];
-/** Old addresses still land somewhere sensible. */
-const VIEW_ALIASES = { plan: "agent", connections: "accounts" };
+const VIEWS = ["actions", "cash", "investments", "spending", "accounts", "agent"];
+/** Old addresses still land somewhere sensible. Cards is a section of Spending (decision 0025). */
+const VIEW_ALIASES = { plan: "agent", connections: "accounts", cards: "spending" };
+/** Set by a #cards link: the Spending page scrolls to its cards once it's drawn. */
+let jumpToCards = false;
 
 // DOM ---------------------------------------------------------------------------------------
 
@@ -958,16 +960,6 @@ function fineprint({ notes = [], assumptions = [], notCovered = [] }) {
     notCovered.length
       ? fold("not-covered", "What Tidysum doesn't check yet", bullets(notCovered))
       : null,
-  );
-}
-
-function stat(label, value, tone, sub) {
-  return h(
-    "div",
-    { class: "stat" },
-    h("div", { class: "stat-label" }, label),
-    h("div", { class: `stat-value num ${tone || ""}` }, value),
-    sub ? h("div", { class: "stat-sub" }, sub) : null,
   );
 }
 
@@ -7330,6 +7322,7 @@ function heldCardRow(card, _i, held) {
             : where
           : `Your agent will work out which card this is. Counted as 1% back until then.`,
       ),
+      useForLine(card),
       (() => {
         const pay = cardPayoff(card, held || []);
         return pay ? autopayFrom(pay, ok("spending"), "Paid off") : null;
@@ -7429,170 +7422,138 @@ function addCardDialog(r) {
   search.focus();
 }
 
-function renderCards() {
-  const root = $("#cards-body");
-  const r = data.cards;
-  if (!r) return fill(root, skeleton(2));
-  if (r.error) return fill(root, failed("Credit cards", r));
-  if (!r.held_cards.length && !r.spending.by_category.length) {
-    return fill(
-      root,
-      empty(
-        "card",
-        "No cards yet",
-        toConnections("Link your accounts to see what your cards earn, or add the cards you have."),
-        r.catalog_cards?.length
-          ? h(
-              "button",
-              { class: "btn", type: "button", onclick: () => addCardDialog(r) },
-              icon("plus"),
-              "Add card",
-            )
-          : null,
-      ),
-    );
-  }
-  const gain = cents(r.recommended_wallet.annual_gain);
+/** "Groceries 5% · Dining 3% · Everything else 1.5%": where a card earns the most of yours. */
+function useForLine(card) {
+  const list = card.use_for || [];
+  if (!list.length) return null;
+  const shown = list.slice(0, 3).map((u) => `${u.category.toLowerCase()} ${rate(u.percent)}`);
+  if (list.length > 3) shown.push(`${list.length - 3} more`);
+  return h("div", { class: "held-use" }, h("span", null, "Use it for "), shown.join(" · "));
+}
 
-  const summary = h(
+/** One card that would pay more: what it adds after fees, where it earns, and its terms. */
+function recCard(c) {
+  return h(
+    "article",
+    { class: "panel rec" },
+    h(
+      "div",
+      { class: "rec-head" },
+      h(
+        "div",
+        { class: "card-art card-art-lg", style: { "--hue": hue(`${c.issuer} ${c.name}`) } },
+        h("span", null, initials(c.issuer)),
+      ),
+      h(
+        "div",
+        { class: "big-figure gain" },
+        h("span", { class: "num" }, `+${usd0(c.annual_gain)}`),
+        h("small", null, "a year, after fees"),
+      ),
+    ),
+    h("h3", null, c.name),
+    h(
+      "div",
+      { class: "muted small" },
+      `${c.issuer} · ${cents(c.annual_fee) === 0n ? "No annual fee" : `${usd0(c.annual_fee)} annual fee`}`,
+    ),
+    c.earns_on.length
+      ? h(
+          "div",
+          { class: "chips" },
+          earnsSummary(c.earns_on)
+            .slice(0, 3)
+            .map((t) => h("span", { class: "chip-static" }, t)),
+        )
+      : null,
+    c.requires
+      ? h(
+          "p",
+          { class: "muted small" },
+          `Needs ${c.requires.replace(/^[A-Z]/, (x) => x.toLowerCase())}.`,
+        )
+      : null,
+    actChip(actionFor(`card_wallet:${c.card_id}`)),
+    h(
+      "div",
+      { class: "rec-foot" },
+      extLink("Terms", c.source_url),
+      c.notes
+        ? h(
+            "span",
+            { class: "rec-note", tabindex: "0", "aria-label": prose(c.notes) },
+            icon("info"),
+            h("span", { class: "rec-note-text" }, prose(c.notes)),
+          )
+        : null,
+    ),
+  );
+}
+
+/**
+ * How you pay, on the Spending page (decision 0025): your cards, where each one earns the most
+ * and where its balance gets paid off from, then cards that would pay you more. A card finding
+ * the page's summary doesn't already lead with shows here as one line.
+ */
+function cardSection(c, top) {
+  if (!c) return h("section", { class: "section", id: "pay-cards" }, skeleton(1));
+  if (c.error)
+    return h("section", { class: "section", id: "pay-cards" }, failed("Credit cards", c));
+  const interest = c.warnings.filter(isInterestWarning);
+  const others = (ok("mis")?.items || []).filter(
+    (m) =>
+      m.category === "card" &&
+      m.detector !== "card_wallet" &&
+      m.state !== "dismissed" &&
+      m.key !== top?.key,
+  );
+  const recs = c.recommendations.slice(0, 6).map(recCard);
+  return h(
     "section",
-    { class: "summary" },
+    { class: "section", id: "pay-cards" },
     h(
       "div",
-      null,
-      h(
-        "p",
-        { class: "summary-title" },
-        gain > 0n ? "The right cards would earn you " : "No new card would pay for itself",
-        gain > 0n ? h("span", { class: "gain num" }, usd0(gain)) : null,
-        gain > 0n ? " more a year" : null,
-      ),
-      gain > 0n
+      { class: "section-head" },
+      h("h2", null, "Paying with the right card"),
+      c.catalog_cards?.length
         ? h(
-            "p",
-            { class: "muted" },
-            `With ${r.recommended_wallet.cards
-              .map((c) => c.name)
-              .join(", ")
-              .replace(/, ([^,]*)$/, " and $1")}.`,
+            "button",
+            { class: "btn btn-sm", type: "button", onclick: () => addCardDialog(c) },
+            icon("plus"),
+            "Add card",
           )
-        : h("p", { class: "muted" }, "Your cards already fit how you spend."),
+        : null,
     ),
+    interest.map((w) => notice("danger", prose(w))),
+    others.map((m) => {
+      const v = describe(m);
+      return h(
+        "div",
+        { class: "pay-find" },
+        h("p", null, h("b", null, `${v.title}. `), v.sub),
+        h("div", { class: "rc-year num" }, usd0(m.annual_cost), h("small", null, "a year")),
+        actChip(actionFor(m.key)),
+      );
+    }),
+    c.held_cards.length
+      ? h(
+          "div",
+          { class: "panel list" },
+          c.held_cards.map((card, i, held) => heldCardRow(card, i, held)),
+        )
+      : empty("card", "No cards yet", "Add the cards you have, or link them on Accounts."),
     h(
       "div",
-      { class: "stats" },
-      stat("Rewards now", `${usd0(r.rewards.current)}/yr`),
-      stat("Spent on cards", usd0(r.spending.on_cards)),
-      cents(r.spending.from_bank_card_payable) > 0n
-        ? stat("Could go on a card", usd0(r.spending.from_bank_card_payable), "cost")
-        : null,
-    ),
-  );
-
-  const recs = r.recommendations.slice(0, 6).map((c) =>
-    h(
-      "article",
-      { class: "panel rec" },
-      h(
-        "div",
-        { class: "rec-head" },
-        h(
-          "div",
-          { class: "card-art card-art-lg", style: { "--hue": hue(`${c.issuer} ${c.name}`) } },
-          h("span", null, initials(c.issuer)),
-        ),
-        h(
-          "div",
-          { class: "big-figure gain" },
-          h("span", { class: "num" }, `+${usd0(c.annual_gain)}`),
-          h("small", null, "a year, after fees"),
-        ),
-      ),
-      h("h3", null, c.name),
-      h(
-        "div",
-        { class: "muted small" },
-        `${c.issuer} · ${cents(c.annual_fee) === 0n ? "No annual fee" : `${usd0(c.annual_fee)} annual fee`}`,
-      ),
-      c.earns_on.length
-        ? h(
-            "div",
-            { class: "chips" },
-            earnsSummary(c.earns_on)
-              .slice(0, 3)
-              .map((t) => h("span", { class: "chip-static" }, t)),
-          )
-        : null,
-      c.requires
-        ? h(
-            "p",
-            { class: "muted small" },
-            `Needs ${c.requires.replace(/^[A-Z]/, (x) => x.toLowerCase())}.`,
-          )
-        : null,
-      h(
-        "div",
-        { class: "rec-foot" },
-        extLink("Terms", c.source_url),
-        c.notes
-          ? h(
-              "span",
-              { class: "rec-note", tabindex: "0", "aria-label": prose(c.notes) },
-              icon("info"),
-              h("span", { class: "rec-note-text" }, prose(c.notes)),
-            )
-          : null,
-      ),
-    ),
-  );
-
-  const interest = r.warnings.filter(isInterestWarning);
-  const notes = r.warnings.filter((w) => !isCardQuestion(w) && !isInterestWarning(w));
-
-  fill(
-    root,
-    summary,
-    interest.map((w) => h("div", { class: "section" }, notice("danger", prose(w)))),
-    h(
-      "section",
-      { class: "section" },
-      h(
-        "div",
-        { class: "section-head" },
-        h("h2", null, "Your cards"),
-        r.catalog_cards?.length
-          ? h(
-              "button",
-              { class: "btn btn-sm", type: "button", onclick: () => addCardDialog(r) },
-              icon("plus"),
-              "Add card",
-            )
-          : null,
-      ),
-      r.held_cards.length
-        ? h("div", { class: "panel list" }, r.held_cards.map(heldCardRow))
-        : empty("card", "No cards yet", "Add the cards you have, or link them on Accounts."),
-    ),
-    h(
-      "section",
-      { class: "section" },
-      h(
-        "div",
-        { class: "section-head" },
-        h("h2", null, "Cards that would pay you more"),
-        h("a", { class: "inline-link small", href: "#spending" }, "Based on where you spend"),
-      ),
+      { class: "pay-recs" },
+      h("h3", null, "Cards that would pay you more"),
       recs.length
         ? h("div", { class: "rec-grid" }, recs)
-        : empty(
-            "check",
-            "Your cards are already the best fit",
-            "No card Tidysum knows would pay for itself on your spending.",
-            null,
-            true,
+        : h(
+            "p",
+            { class: "muted small" },
+            "None. No card Tidysum knows would pay for itself on your spending.",
           ),
     ),
-    fineprint({ notes, assumptions: r.assumptions }),
   );
 }
 
@@ -8016,18 +7977,32 @@ function renderSpending() {
   const r = data.spending;
   if (!r) return fill(root, skeleton(2));
   if (r.error) return fill(root, failed("Spending", r));
+  const c = data.cards;
   if (!r.by_category.length) {
+    if (c?.held_cards?.length) return fill(root, cardSection(c, null));
     return fill(
       root,
       empty(
         "receipt",
         "No spending yet",
         toConnections("Link your cards and bank accounts to see where your money goes."),
+        c?.catalog_cards?.length
+          ? h(
+              "button",
+              { class: "btn", type: "button", onclick: () => addCardDialog(c) },
+              icon("plus"),
+              "Add card",
+            )
+          : null,
       ),
     );
   }
   const finds = spendingFinds();
-  const all = [...finds.values()]
+  // What you pay for and how you pay for it: one total, like the Actions page's.
+  const cardFinds = (ok("mis")?.items || []).filter(
+    (m) => m.category === "card" && m.state !== "dismissed",
+  );
+  const all = [...finds.values(), cardFinds]
     .flat()
     .sort((a, b) => (cents(b.annual_cost) > cents(a.annual_cost) ? 1 : -1));
   let save = 0n;
@@ -8046,7 +8021,7 @@ function renderSpending() {
       h(
         "p",
         { class: "summary-title" },
-        save > 0n ? "You could keep about " : "Your repeating charges look right",
+        save > 0n ? "You could keep about " : "Your spending looks right",
         save > 0n ? h("span", { class: "gain num" }, usd0(save)) : null,
         save > 0n ? " more a year" : null,
       ),
@@ -8057,6 +8032,9 @@ function renderSpending() {
         n
           ? `${n === 1 ? "One charge repeats" : `${n} charges repeat`}, ${usd0(r.recurring_yearly)} a year.`
           : "Nothing repeats yet.",
+        c && !c.error && c.held_cards.length
+          ? ` Your cards earn about ${usd0(c.rewards.current)} a year back.`
+          : null,
       ),
       topView
         ? [
@@ -8066,7 +8044,7 @@ function renderSpending() {
               `${topView.title}. `,
               topView.sub,
               all.length > 1
-                ? ` ${all.length === 2 ? "One more charge" : `${all.length - 1} more`} could cost less too.`
+                ? ` ${all.length === 2 ? "One more change" : `${all.length - 1} more changes`} could save you money too.`
                 : null,
             ),
             actLink(actionFor(top.key)),
@@ -8174,7 +8152,20 @@ function renderSpending() {
     ),
   );
 
-  fill(root, summary, recurring, handPaid, where, fineprint({ assumptions: r.assumptions }));
+  const cardNotes = c?.warnings?.filter((w) => !isCardQuestion(w) && !isInterestWarning(w)) || [];
+  fill(
+    root,
+    summary,
+    recurring,
+    handPaid,
+    where,
+    cardSection(c, top),
+    fineprint({ notes: cardNotes, assumptions: [...r.assumptions, ...(c?.assumptions || [])] }),
+  );
+  if (jumpToCards && c) {
+    jumpToCards = false;
+    requestAnimationFrame(() => $("#pay-cards")?.scrollIntoView({ block: "start" }));
+  }
 }
 
 // Shell -------------------------------------------------------------------------------------
@@ -8250,7 +8241,6 @@ function render() {
   renderAccounts();
   renderCash();
   renderSpending();
-  renderCards();
   renderInvestments();
   renderAgent();
   renderBadges();
@@ -8266,7 +8256,17 @@ function enter() {
 
 let currentView = null;
 function route() {
-  const hash = VIEW_ALIASES[location.hash.slice(1)] ?? location.hash.slice(1);
+  const asked = location.hash.slice(1);
+  const hash = VIEW_ALIASES[asked] ?? asked;
+  if (asked === "cards") {
+    // The address says where the page is; the cards are a section of it.
+    history.replaceState(null, "", "#spending");
+    if (currentView === "spending") {
+      $("#pay-cards")?.scrollIntoView({ block: "start", behavior: "smooth" });
+      return;
+    }
+    jumpToCards = true;
+  }
   // In-page anchors (like #in-progress) stay on Actions, the home page; so do old #overview links.
   const view = VIEWS.includes(hash) ? hash : "actions";
   if (view === currentView) return;
@@ -8278,7 +8278,7 @@ function route() {
   for (const s of document.querySelectorAll("[data-view]")) s.hidden = s.dataset.view !== view;
   // The no-referral disclosure is about ranking products, so it sits under the pages that rank
   // them. The not-advice line under it shows on every page.
-  $("#disclosure").hidden = !["actions", "cash", "cards"].includes(view);
+  $("#disclosure").hidden = !["actions", "cash", "spending"].includes(view);
   for (const a of document.querySelectorAll("[data-nav]")) {
     if (a.dataset.nav === view) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -8294,6 +8294,7 @@ function route() {
   const title = document.querySelector(`[data-view="${view}"]`)?.dataset.title;
   document.title = view === "actions" ? "Tidysum" : `${title} · Tidysum`;
   if (VIEWS.includes(hash)) window.scrollTo({ top: 0 });
+  if (jumpToCards) renderSpending();
 }
 
 for (const el of document.querySelectorAll("[data-icon]")) el.replaceWith(icon(el.dataset.icon));

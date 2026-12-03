@@ -12,6 +12,8 @@ import { DISCLOSURE } from "./disclosure.js";
 
 const WINDOW_DAYS = 365;
 const OTHER = "other";
+/** The label of a card's base rate, the one it earns where no other rate applies. */
+const BASE_LABEL = "everything else";
 /** Rates for cards Tidysum can't identify: most basic cards pay 1% on everything. */
 const UNKNOWN_CARD_RATE = "1";
 /** The usual fee for cards whose page doesn't state one. */
@@ -280,7 +282,7 @@ function computeOptions(
     add(r, card.rates.length + i, true);
   }
   if (isPayable(catalog, category)) {
-    out.push({ card, percent: cashPercent(card, card.base_rate), label: "everything else" });
+    out.push({ card, percent: cashPercent(card, card.base_rate), label: BASE_LABEL });
   }
   return out.sort((a, b) => b.percent.cmp(a.percent));
 }
@@ -473,6 +475,12 @@ export interface HeldCard {
    * Set by compareCards.
    */
   pick?: { label: string; choice: string } | null;
+  /**
+   * Where to use this card: the spending it earns the most on among the cards held, biggest
+   * first, with the rate it earns there (percent, "5.00"). Spending at the card's base rate is
+   * one "Everything else" entry, last. Set by compareCards.
+   */
+  use_for?: { category: string; spend: string; percent: string }[];
 }
 
 /**
@@ -722,7 +730,7 @@ export function compareCards(
         `${h.account_name}: the bank reports it as "${h.card_name.replace(/ \(unidentified.*$/, "")}", ` +
           "which doesn't say which card it is, so it's assumed to earn 1% on everything. " +
           "The owner's agent works out which card it is (identify_card), or the owner can remove it " +
-          "and add the right card on the Cards page.",
+          "and add the right card on the Spending page.",
       );
     }
   }
@@ -861,6 +869,38 @@ export function compareCards(
         choice: rate.category ? label(rate.category) : rate.label,
       };
     }
+  }
+
+  // Which card to use where: each held card's share of the spending from here on, by category.
+  const useFor = new Map<string, Map<string, { spend: Big; percent: Big }>>();
+  base.allocations.forEach((as, i) => {
+    for (const a of as) {
+      const byCat = useFor.get(a.card_id) ?? new Map<string, { spend: Big; percent: Big }>();
+      // At the card's base rate it's simply the card for everything else.
+      const k = a.label === BASE_LABEL ? OTHER : (allRows[i]?.category ?? OTHER);
+      const e = byCat.get(k) ?? { spend: new Big(0), percent: a.percent };
+      e.spend = e.spend.plus(a.amount);
+      if (a.percent.gt(e.percent)) e.percent = a.percent;
+      byCat.set(k, e);
+      useFor.set(a.card_id, byCat);
+    }
+  });
+  const seen = new Set<string>();
+  for (const [i, h] of held.entries()) {
+    const id = heldCards[i]?.id;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    h.use_for = [...(useFor.get(id)?.entries() ?? [])]
+      .filter(([, e]) => e.spend.gte(1) && e.percent.gt(0))
+      // Everything else reads last, after the places the card earns more.
+      .sort(
+        ([ka, a], [kb, b]) => Number(ka === OTHER) - Number(kb === OTHER) || b.spend.cmp(a.spend),
+      )
+      .map(([k, e]) => ({
+        category: label(k),
+        spend: money(e.spend),
+        percent: e.percent.toFixed(2),
+      }));
   }
 
   const heldIds = new Set(heldCards.map((c) => c.id));

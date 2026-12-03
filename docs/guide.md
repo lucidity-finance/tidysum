@@ -536,7 +536,7 @@ past purchases at that merchant, or pass `--category`.
   `identify_card` records it in `card_assignment`; `pnpm tidysum card-set <account_id> <card_id>`
   does the same from a terminal). `--card <account_id>=<card_id>` (or `cards` over MCP)
   overrides it for one run.
-- Add a card you have that no linked account shows with **Add card** on the Cards page, `pnpm
+- Add a card you have that no linked account shows with **Add card** on the Spending page, `pnpm
   tidysum card-add <card_id>` or your agent's `add_card`. It counts for which card to use and
   which new cards would pay for themselves, but brings no transactions. Remove any card with its
   trash button, `pnpm tidysum card-remove <id>` or `remove_card`: a card added by hand is
@@ -553,7 +553,9 @@ money, and rankings use only what a product would gain you.
 ## Spending
 
 The Spending page shows where the money went over the last year, and what keeps charging
-(decision 0018). It reads synced purchases on cards and bank accounts alike; transfers, card and
+(decision 0018), then how you pay for it: **Paying with the right card** lists your cards, the
+spending each one earns the most on, where each balance gets paid off from, and cards that would
+pay you more (decision 0025; there is no separate Cards page, and `#cards` links land there). It reads synced purchases on cards and bank accounts alike; transfers, card and
 loan payments, pay and bank fees aren't spending.
 
 - **Where you spend**: the year by category (rent apart from bills, groceries apart from eating
@@ -564,7 +566,7 @@ loan payments, pay and bank fees aren't spending.
   months is on that side. Each side is its median month, so one big purchase doesn't move it.
   Only accounts whose history covers the whole span count, so a card linked in the summer doesn't
   look like new spending. Travel, rent, taxes and giving come
-  in lumps and never say so. The card comparison on the Cards page works from the same purchases.
+  in lumps and never say so. The card section further down the same page works from the same purchases.
 - **What keeps charging**: payees paid about every month, three months or year (three charges,
   two for yearly), as subscriptions or bills. A fixed price is priced a year at its latest
   charge; a bill that moves, like electricity, at its recent average. Ones that stopped in the
@@ -581,7 +583,7 @@ loan payments, pay and bank fees aren't spending.
 - A finding counts as acted on when the charge stops, gets cheaper or drops to one account.
 - **Autopays** (decision 0021): that list is every autopay, with what leaves a bank account the
   same way without buying anything added in its own groups: a loan, a transfer into investing.
-  Paying off a card shows by its card on the Cards page instead ("Paid off from ...", decision
+  Paying off a card shows by its card under **Paying with the right card** instead ("Paid off from ...", decision
   0024). Each row says the account it's paid from and when the next one is due; the
   buttons above the list show one account's autopays at a time. **Change** picks another linked
   bank account or card (a card can't pay a card, a loan or an investing transfer). That pick is

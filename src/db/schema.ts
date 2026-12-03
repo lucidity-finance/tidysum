@@ -294,7 +294,7 @@ export const cardAssignment = pgTable(
  * A card the owner has that no linked account shows (a card at a bank they haven't linked), from
  * catalog/credit-cards.json. It counts in the card comparison like a linked card, for which card
  * to use and which new cards would pay for themselves; no transactions come with it. Added and
- * removed on the Cards page, by the CLI or by the owner's agent.
+ * removed on the Spending page, by the CLI or by the owner's agent.
  */
 export const addedCard = pgTable(
   "added_card",

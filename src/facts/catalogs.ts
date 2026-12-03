@@ -80,7 +80,7 @@ export function forUserRegion<T extends Loaders>(loaders: T, db: AgentDb): T {
 
 /**
  * The card catalog as the session user's own rules allow (policy `preferences`): with crypto left
- * out, cards paying rewards in crypto earn nothing (withoutCryptoRewards), so the Cards page, the
+ * out, cards paying rewards in crypto earn nothing (withoutCryptoRewards), so the Spending page, the
  * agent's card tools and the findings all agree.
  */
 export function forOwnerPreferences<T extends Loaders>(loaders: T, db: AgentDb): T {

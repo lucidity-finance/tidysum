@@ -211,7 +211,7 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
           needs_you: "Credit check consent and signature",
         },
         { text: "Link it on the Accounts page when it arrives", by: "you" },
-        { text: "Use it where it earns the most (the Cards page says where)", by: "you" },
+        { text: "Use it where it earns the most (the Spending page says where)", by: "you" },
       ];
     }
     case "foreign_fees":
