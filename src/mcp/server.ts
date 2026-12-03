@@ -486,7 +486,8 @@ function registerPolicyTools(
     {
       title: "Check policy",
       description:
-        "Runs the deterministic policy checks against the latest synced data: cash vs buffer, " +
+        "Runs the deterministic policy checks against the latest synced data: cash vs buffer " +
+        "(above or short both today and on average over 90 days), " +
         "card statements due, extra debt payments, allocation drift. Amounts are in the user's " +
         "currency; accounts in another currency are left out and listed. status 'action' means " +
         "something should move; each finding includes the numbers it used. " +
@@ -1036,7 +1037,10 @@ function registerProductTools(
         "buckets catch up without selling; catch_up is how much new money that takes as a percent " +
         "of today's portfolio), and the moves that would rebalance by selling instead (as a " +
         "percent of each position, tax-advantaged accounts and losses first). Funds that span " +
-        "classes are split using the security catalog. Percentages by default: present it in " +
+        "classes are split using the security catalog. bank_cash says how bank cash counts: the " +
+        "buffer stays outside the mix as emergency money, and cash above it (both today and on " +
+        "average over 90 days) counts in the cash bucket, the same amount check_policy and the " +
+        "spare_cash finding use. Percentages by default: present it in " +
         "percentages too. Only when show_amounts is true (the owner turned amounts on) does it " +
         "carry amounts (what each bucket and the whole portfolio hold, in amounts.currency); " +
         "then you may name them. state 'off' means " +

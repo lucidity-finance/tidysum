@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import Big from "big.js";
 import { eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
@@ -473,7 +474,12 @@ describe("policy and proposals", () => {
     const r = await call("check_policy");
     expect(r.policy_version).toBe(policy.versionId);
     const cash = r.findings.find((f: { check: string }) => f.check === "cash_buffer");
-    expect(cash).toMatchObject({ status: "action", amount: "1000.00" });
+    // Above the 500 buffer both today (1,500) and on average over 90 days, read from the same
+    // daily balances the Cash page averages.
+    expect(cash.numbers).toMatchObject({ liquid: "1500.00", buffer: "500.00" });
+    const average = new Big(cash.numbers.average);
+    expect(average.lte("1500")).toBe(true);
+    expect(cash).toMatchObject({ status: "action", amount: average.minus(500).toFixed(2) });
     expect(cash.numbers.cash_accounts).toEqual([
       expect.objectContaining({ id: ids.checking, spendable: "1500.00" }),
     ]);

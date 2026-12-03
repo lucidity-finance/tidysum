@@ -1,12 +1,15 @@
 import Big from "big.js";
 import type { AgentDb } from "../mcp/agentDb.js";
-import { cashPosition } from "../policy/engine.js";
+import { rebuildBalances } from "../policy/balances.js";
+import { cashPosition } from "../policy/cash.js";
 import type { Policy } from "../policy/policy.js";
 import { readSnapshot } from "../policy/snapshot.js";
 import { loadActivePolicy } from "../policy/store.js";
 import { readAgentRegion } from "../users.js";
 import { apyFor, type Catalog, type Product } from "./catalog.js";
 import { DISCLOSURE } from "./disclosure.js";
+
+export { rebuildBalances };
 
 // What idle cash has already cost: each cash account's balance on every day of its history,
 // the part above the user's buffer, and what that part would have earned in a high-yield
@@ -258,33 +261,6 @@ const ASSUMPTIONS = [
   "Interest you actually earned on any of these accounts, including on the buffer, is " +
     "subtracted, so the loss errs low.",
 ];
-
-/**
- * An account's closing balance on each day from `from` to `to`, rebuilt from its latest balance
- * (`latest`, synced on `latestOn`) and its posted flows (Plaid's sign: positive = money out):
- * B(d) = latest + (flows dated after d, up to latestOn) - (flows dated after latestOn, up to d).
- * Flows dated before `from` cancel out, so callers only need to pass flows from `from` on.
- */
-export function rebuildBalances(
-  latest: string,
-  latestOn: string,
-  flows: { date: string; amount: string }[],
-  from: string,
-  to: string,
-): Map<string, Big> {
-  const byDay = new Map<string, Big>();
-  for (const f of flows) byDay.set(f.date, (byDay.get(f.date) ?? ZERO).plus(f.amount));
-  const totalUpTo = (day: string) =>
-    flows.reduce((s, f) => (f.date <= day ? s.plus(f.amount) : s), ZERO);
-  const base = new Big(latest).plus(totalUpTo(latestOn));
-  const out = new Map<string, Big>();
-  let cumulative = totalUpTo(addDays(from, -1));
-  for (let d = from; d <= to; d = addDays(d, 1)) {
-    cumulative = cumulative.plus(byDay.get(d) ?? ZERO);
-    out.set(d, base.minus(cumulative));
-  }
-  return out;
-}
 
 export function cashHistory(input: CashHistoryInput, catalog: Catalog): CashHistory {
   const { today } = input;

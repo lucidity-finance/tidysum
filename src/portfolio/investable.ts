@@ -1,11 +1,16 @@
 import Big from "big.js";
+import { cashPosition } from "../policy/cash.js";
 import type { Policy } from "../policy/policy.js";
 import type { Snapshot, SnapshotHolding } from "../policy/snapshot.js";
 import { countOnce, type Overlap } from "./overlap.js";
 
 // What counts as the owner's investable assets, and which part of it is the research sleeve.
-// The allocation report, the policy checks and proposal validation all start here, so they
-// agree on the same numbers.
+// The allocation report, the policy checks, proposal validation and the actions all start here,
+// so they agree on the same numbers.
+//
+// Bank cash counts the way an adviser counts it (decision 0021): the buffer is emergency money
+// and stays outside the mix, and cash above it (src/policy/cash.ts) is part of the portfolio's
+// cash, next to brokerage cash, money market funds and Treasuries entered by hand.
 
 /** Holdings entered by hand, as holdings in their own pseudo-accounts. */
 export function manualAsHoldings(snapshot: Snapshot): SnapshotHolding[] {
@@ -21,9 +26,39 @@ export function manualAsHoldings(snapshot: Snapshot): SnapshotHolding[] {
   }));
 }
 
+/** The pseudo-account bank cash above the buffer is counted under. */
+export const BANK_CASH_ID = "bank:above_buffer";
+
+/** Whether some bucket of the target holds cash, so bank cash has somewhere to count. */
+export function hasCashBucket(policy: Policy): boolean {
+  return Object.entries(policy.allocation?.buckets ?? {}).some(
+    ([name, b]) => b.cash_equivalents || (b.asset_classes ?? name.split("_and_")).includes("cash"),
+  );
+}
+
+/**
+ * Bank cash above the buffer, as a holding of cash, when the target has a cash bucket and there
+ * is any. Holds nothing for a target without cash: that owner keeps no cash in the mix.
+ */
+export function bankCashHolding(policy: Policy, snapshot: Snapshot): SnapshotHolding | null {
+  if (!hasCashBucket(policy)) return null;
+  const above = cashPosition(policy, snapshot).aboveBuffer;
+  if (above.lte(0)) return null;
+  return {
+    account_id: BANK_CASH_ID,
+    security_id: BANK_CASH_ID,
+    ticker_symbol: null,
+    security_name: "Bank cash above your buffer",
+    is_cash_equivalent: true,
+    security_type: "cash",
+    institution_value: above.toFixed(2),
+    asset_class: "cash",
+  };
+}
+
 /**
  * Every position in the allocation's accounts (all investment accounts by default), each counted
- * once, plus holdings entered by hand.
+ * once, plus holdings entered by hand and bank cash above the buffer.
  */
 export function investableHoldings(
   policy: Policy,
@@ -40,7 +75,11 @@ export function investableHoldings(
   );
   return {
     accountIds,
-    holdings: [...counted.holdings, ...manualAsHoldings(snapshot)],
+    holdings: [
+      ...counted.holdings,
+      ...manualAsHoldings(snapshot),
+      ...[bankCashHolding(policy, snapshot)].filter((h) => h !== null),
+    ],
     overlaps: counted.overlaps,
   };
 }

@@ -1,6 +1,7 @@
 import type { AgentDb } from "../mcp/agentDb.js";
 import { regionOf } from "../region.js";
 import { asPlanFund, findFund, readWorkplacePlans } from "../retirement/workplace.js";
+import { readAverageBalances } from "./balances.js";
 
 // The numbers the policy engine works from, read in one go so every finding and every
 // validation in a call uses the same data. All money is decimal strings.
@@ -16,6 +17,11 @@ export interface SnapshotAccount {
   current: string | null;
   available: string | null;
   balance_as_of: string | null;
+  /**
+   * Cash accounts only: the 90-day average balance (src/policy/balances.ts), the same one the
+   * Cash page shows. Undefined or null when unknown; today's balance stands in.
+   */
+  average_balance?: string | null;
 }
 
 export interface SnapshotLiability {
@@ -169,6 +175,13 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
         [runs.rows.map((r) => r.run_id)],
       )
     : { rows: [] };
+  const depository = accounts.rows.filter((a) => a.type === "depository");
+  const averages = await readAverageBalances(
+    db,
+    today,
+    depository.map((a) => a.id),
+  );
+  for (const a of depository) a.average_balance = averages.get(a.id)?.average_balance ?? null;
   // An account with no currency is taken as the home one, as Plaid leaves it off rarely.
   const other = accounts.rows.filter((a) => a.currency !== null && a.currency !== currency);
   const otherIds = new Set(other.map((a) => a.id));
