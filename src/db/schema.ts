@@ -257,10 +257,13 @@ export const liability = pgTable(
   ],
 );
 
+export const cardSetBy = ["owner", "agent"] as const;
+
 /**
- * Which catalog card (catalog/credit-cards.json) a linked credit card account is, as the user
- * said. Banks often report a generic name ("Ultimate Rewards"), so this is how the card
- * comparison knows what a card earns. Set from the admin page or CLI; agents only read it.
+ * Which catalog card (catalog/credit-cards.json) a linked card account is, when its reported name
+ * doesn't say. Banks often report a generic name ("Ultimate Rewards"), so this is how the card
+ * comparison knows what a card earns. The owner's agent works it out (identify_card); the owner
+ * can set it with the CLI.
  */
 export const cardAssignment = pgTable(
   "card_assignment",
@@ -269,10 +272,51 @@ export const cardAssignment = pgTable(
     userId: userId(),
     cardId: text("card_id").notNull(),
     setAt: tstz("set_at").notNull().defaultNow(),
+    setBy: text("set_by", { enum: cardSetBy }).notNull().default("owner"),
   },
   (t) => [
     foreignKey({
       name: "card_assignment_account_fk",
+      columns: [t.accountId, t.userId],
+      foreignColumns: [account.id, account.userId],
+    }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * A card the owner has that no linked account shows (a card at a bank they haven't linked), from
+ * catalog/credit-cards.json. It counts in the card comparison like a linked card, for which card
+ * to use and which new cards would pay for themselves; no transactions come with it. Added and
+ * removed on the Cards page, by the CLI or by the owner's agent.
+ */
+export const addedCard = pgTable(
+  "added_card",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: userId(),
+    cardId: text("card_id").notNull(),
+    addedBy: text("added_by", { enum: cardSetBy }).notNull(),
+    addedAt: tstz("added_at").notNull().defaultNow(),
+  },
+  (t) => [unique("added_card_user_card_unique").on(t.userId, t.cardId)],
+);
+
+/**
+ * A linked card account the owner removed from their cards: it no longer counts as a card they
+ * hold, though the bank stays linked and its transactions still count as spending. Adding the
+ * same card back brings it back.
+ */
+export const removedCard = pgTable(
+  "removed_card",
+  {
+    accountId: uuid("account_id").primaryKey(),
+    userId: userId(),
+    removedBy: text("removed_by", { enum: cardSetBy }).notNull(),
+    removedAt: tstz("removed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "removed_card_account_fk",
       columns: [t.accountId, t.userId],
       foreignColumns: [account.id, account.userId],
     }).onDelete("cascade"),

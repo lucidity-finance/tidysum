@@ -576,7 +576,7 @@ function cardFindings(
         "earning no rewards.",
       annual_cost: money(usage),
       currency,
-      account_ids: report.held_cards.map((h) => h.account_id),
+      account_ids: report.held_cards.flatMap((h) => (h.account_id ? [h.account_id] : [])),
       product_id: null,
       action: "Pay these bills and purchases with your best card, then pay the card in full.",
       inputs: {

@@ -5,9 +5,8 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { cardsPath } from "../src/config.js";
 import { connect } from "../src/db/client.js";
 import { account, item, transaction } from "../src/db/schema.js";
-import { connectAgent } from "../src/mcp/agentDb.js";
+import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
 import { createTidysumMcpServer } from "../src/mcp/server.js";
-import { setCardAssignment } from "../src/products/cardAssignments.js";
 import { loadCardCatalogFile, parseCardCatalog } from "../src/products/cardCatalog.js";
 import {
   adviseOnPurchase,
@@ -19,6 +18,14 @@ import {
   readSpending,
   type SpendRow,
 } from "../src/products/cards.js";
+import {
+  addCard,
+  agentCards,
+  identifyCard,
+  ownerCards,
+  removeCard,
+  setCardAssignment,
+} from "../src/products/cardWallet.js";
 import { createUser } from "../src/users.js";
 import { ownerUserId } from "./users.js";
 
@@ -507,6 +514,7 @@ describe("adviseOnPurchase", () => {
 const owner = connect(inject("databaseUrl"));
 const userId = await ownerUserId(owner.db);
 const agentDb = connectAgent(inject("databaseUrl"), userId);
+const proposer = connectProposer(inject("databaseUrl"), userId);
 let client: Client;
 const ids = { card: "", checking: "" };
 
@@ -593,6 +601,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await client.close();
   await agentDb.end();
+  await proposer.end();
   await owner.close();
 });
 
@@ -711,5 +720,178 @@ describe("card assignments", () => {
       agentDb.query("delete from card_assignment where account_id = $1", [ids.card]),
     ).rejects.toThrow(/read-only transaction|permission denied/);
     await setCardAssignment(owner.db, catalog, userId, ids.card, null);
+  });
+});
+
+describe("the owner's cards", () => {
+  const report = async () =>
+    compareCards(catalog, await readSpending(agentDb, TODAY), await readHeldCards(agentDb), TODAY);
+  const clean = () =>
+    owner.db.execute(
+      sql`delete from added_card; delete from removed_card; delete from card_assignment`,
+    );
+
+  it("a card added by hand counts like a linked one, without transactions", async () => {
+    const me = ownerCards(owner.db, userId);
+    try {
+      const added = await addCard(me, catalog, "grocer-6");
+      expect(added).toMatchObject({ added: true, card_id: "grocer-6", card_name: "Grocer Six" });
+      const r = await report();
+      expect(r.held_cards).toEqual([
+        expect.objectContaining({ account_id: ids.card, card_id: "flat-2" }),
+        expect.objectContaining({
+          account_id: null,
+          added_id: "id" in added ? added.id : "",
+          card_id: "grocer-6",
+          identified_by: "added",
+        }),
+      ]);
+      // Spending is unchanged; the groceries now earn 6% on the added card.
+      expect(r.spending.on_cards).toBe("150.00");
+      expect(r.recommendations.map((c) => c.card_id)).not.toContain("grocer-6");
+      await expect(addCard(me, catalog, "grocer-6")).rejects.toThrow(/already one of the cards/);
+      await expect(addCard(me, catalog, "flat-2")).rejects.toThrow(/already one of the cards/);
+      await expect(addCard(me, catalog, "nope")).rejects.toThrow(/unknown card id/);
+      await removeCard(me, catalog, "id" in added ? added.id : "");
+      expect((await report()).held_cards).toHaveLength(1);
+    } finally {
+      await clean();
+    }
+  });
+
+  it("removing a linked card keeps the bank and its spending; adding the card back restores it", async () => {
+    const me = ownerCards(owner.db, userId);
+    try {
+      expect(await removeCard(me, catalog, ids.card)).toEqual({
+        removed: true,
+        id: ids.card,
+        linked: true,
+      });
+      const r = await report();
+      expect(r.held_cards).toEqual([]);
+      expect(r.spending.on_cards).toBe("150.00");
+      const back = await addCard(me, catalog, "flat-2");
+      expect(back).toMatchObject({ account_id: ids.card, restored: true });
+      expect((await report()).held_cards).toEqual([
+        expect.objectContaining({ account_id: ids.card, card_id: "flat-2" }),
+      ]);
+      await expect(removeCard(me, catalog, MYSTERY)).rejects.toThrow(/no card/);
+      const { rows } = await owner.db.$client.query(
+        "select event, data->>'card_name' as card_name from audit_event where event like 'card.%' order by id desc limit 2",
+      );
+      expect(rows).toEqual([
+        { event: "card.restored", card_name: "Flat Two" },
+        { event: "card.removed", card_name: "Flat Two" },
+      ]);
+    } finally {
+      await clean();
+    }
+  });
+
+  it("the agent adds, removes and identifies cards, marked as its own, for its user only", async () => {
+    const agent = await agentCards(proposer, "mcp:test");
+    expect(agent).toMatchObject({ userId, by: "agent" });
+    try {
+      const added = await addCard(agent, catalog, "diner-points");
+      const { rows } = await agentDb.query("select card_id, added_by from added_card");
+      expect(rows).toEqual([{ card_id: "diner-points", added_by: "agent" }]);
+      await identifyCard(agent, catalog, ids.card, "amazon-5");
+      expect((await agentDb.query("select card_id, set_by from card_assignment")).rows).toEqual([
+        { card_id: "amazon-5", set_by: "agent" },
+      ]);
+      await expect(identifyCard(agent, catalog, ids.checking, "flat-2")).rejects.toThrow(
+        /is a credit card, but .* is a depository account/,
+      );
+      // Never as the owner, and never another user's cards.
+      await expect(
+        proposer.query(
+          "insert into added_card (user_id, card_id, added_by) values (tidysum_session_user(), 'rent-card', 'owner')",
+        ),
+      ).rejects.toThrow(/row-level security/);
+      const other = await createUser(owner.db, "Card stranger");
+      const theirs = connectProposer(inject("databaseUrl"), other);
+      try {
+        const stranger = await agentCards(theirs, "mcp:test");
+        await expect(removeCard(stranger, catalog, ids.card)).rejects.toThrow(/no card/);
+        await removeCard(stranger, catalog, "id" in added ? added.id : "").catch(() => {});
+        expect((await agentDb.query("select count(*)::int as n from added_card")).rows).toEqual([
+          { n: 1 },
+        ]);
+      } finally {
+        await theirs.end();
+      }
+      await removeCard(agent, catalog, ids.card);
+      expect((await agentDb.query("select removed_by from removed_card")).rows).toEqual([
+        { removed_by: "agent" },
+      ]);
+    } finally {
+      await clean();
+    }
+  });
+
+  it("the MCP tools list, add, remove and identify cards, and todays_work asks for unknown ones", async () => {
+    const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+    await createTidysumMcpServer(
+      agentDb,
+      {
+        proposer,
+        loadPolicy: async () => {
+          throw new Error("not used");
+        },
+        today: () => TODAY,
+      },
+      {
+        loadCatalog: async () => {
+          throw new Error("not used");
+        },
+        loadCardCatalog: async () => catalog,
+        today: () => TODAY,
+      },
+    ).connect(serverT);
+    const writer = new Client({ name: "test", version: "0" });
+    await writer.connect(clientT);
+    const tool = async (name: string, args: Record<string, unknown> = {}) => {
+      const res = await writer.callTool({ name, arguments: args });
+      const [first] = res.content as { text: string }[];
+      if (res.isError) throw new Error(first?.text);
+      return JSON.parse(first?.text ?? "null");
+    };
+    try {
+      const listed = await tool("list_cards");
+      expect(listed.your_cards).toEqual([
+        expect.objectContaining({ id: ids.card, linked: true, card_id: "flat-2" }),
+      ]);
+      expect(listed.catalog.map((c: { card_id: string }) => c.card_id)).toContain("grocer-6");
+      const added = await tool("add_card", { card_id: "grocer-6" });
+      expect((await tool("list_cards")).your_cards[1]).toMatchObject({
+        id: added.id,
+        linked: false,
+        identified_by: "added",
+      });
+      await tool("remove_card", { id: added.id });
+      expect((await tool("list_cards")).your_cards).toHaveLength(1);
+
+      expect((await tool("todays_work")).cards_to_identify).toBeUndefined();
+      await owner.db
+        .update(account)
+        .set({ officialName: null })
+        .where(sql`${account.id} = ${ids.card}`);
+      const work = await tool("todays_work");
+      expect(work.cards_to_identify).toEqual([
+        { account_id: ids.card, name: "CREDIT CARD", institution_name: "Chase" },
+      ]);
+      await tool("identify_card", { account_id: ids.card, card_id: "flat-2" });
+      expect((await tool("todays_work")).cards_to_identify).toBeUndefined();
+      expect((await tool("list_cards")).your_cards[0]).toMatchObject({
+        identified_by: "assigned",
+      });
+    } finally {
+      await owner.db
+        .update(account)
+        .set({ officialName: "Flat Two Rewards" })
+        .where(sql`${account.id} = ${ids.card}`);
+      await writer.close();
+      await clean();
+    }
   });
 });

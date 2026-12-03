@@ -111,6 +111,15 @@
         <button class="btn" type="button" id="banks-cancel">Cancel</button>
       </div>
     </dialog>
+    <dialog class="dialog" id="add-card">
+      <h2>Add a card</h2>
+      <p class="muted small">Pick a card you have. Tidysum counts it when it compares cards; nothing gets linked.</p>
+      <input class="input" type="search" id="add-card-search" placeholder="Search cards" autocomplete="off" aria-label="Search cards" />
+      <div class="bank-list" id="add-card-list"></div>
+      <div class="dialog-actions">
+        <button class="btn" type="button" id="add-card-cancel">Cancel</button>
+      </div>
+    </dialog>
     <dialog class="dialog" id="providers">
       <h2>Link institutions</h2>
       <p class="muted small">Pick how Tidysum reads your accounts. Either way it only reads.</p>

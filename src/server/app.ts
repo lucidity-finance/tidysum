@@ -50,7 +50,6 @@ import { approveProposal, listProposals } from "../policy/proposals.js";
 import { readOwnerPolicy, setStyle } from "../policy/store.js";
 import { listStyles } from "../policy/styles.js";
 import { allocationForPage, readAllocation } from "../portfolio/allocation.js";
-import { setCardAssignment } from "../products/cardAssignments.js";
 import {
   compareCards,
   readCardFees,
@@ -59,6 +58,7 @@ import {
   readSpending,
   totalInterest,
 } from "../products/cards.js";
+import { addCard, ownerCards, removeCard } from "../products/cardWallet.js";
 import { readCashHistoryReport } from "../products/cashHistory.js";
 import { readAndCompare } from "../products/compare.js";
 import { setDepositChoice } from "../products/depositChoices.js";
@@ -159,14 +159,7 @@ const StyleBody = z
   })
   .strict();
 
-const CardAssignmentBody = z
-  .object({
-    cardId: z
-      .string()
-      .regex(/^[a-z0-9-]{1,60}$/)
-      .nullable(),
-  })
-  .strict();
+const AddCardBody = z.object({ cardId: z.string().regex(/^[a-z0-9-]{1,60}$/) }).strict();
 const PhoneBody = z.object({ phone: z.string().max(40).nullable() }).strict();
 const JobBody = z.object({ job: z.string().max(MAX_JOB_LENGTH).nullable() }).strict();
 // Blank clears them.
@@ -700,19 +693,49 @@ export function createApp(deps: AppDeps) {
     });
   }
 
-  // The user says which catalog card a linked card is (or clears it with null).
-  app.post("/api/cards/:accountId", async (c) => {
+  // The owner adds a catalog card they have, or removes one (decision 0017). Findings and
+  // actions follow at once, so a card they have stops being recommended.
+  const cardsChanged = async () => {
+    const products = deps.products;
+    if (!products) return;
+    await refreshMisallocations(
+      deps.db,
+      deps.agentDb,
+      deps.userId,
+      await loadCatalogs(products),
+      today(),
+    );
+    await draftActions(deps.db, deps.userId);
+  };
+
+  app.post("/api/cards/add", async (c) => {
     const loadCards = deps.products?.loadCardCatalog;
     if (!loadCards) return c.json({ error: "no card catalog configured" }, 404);
-    const id = z.uuid().safeParse(c.req.param("accountId"));
-    const body = CardAssignmentBody.safeParse(await c.req.json().catch(() => null));
-    if (!id.success || !body.success) return c.json({ error: "invalid request" }, 400);
+    const body = AddCardBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "invalid request" }, 400);
+    let done: Awaited<ReturnType<typeof addCard>>;
     try {
-      await setCardAssignment(deps.db, await loadCards(), deps.userId, id.data, body.data.cardId);
+      done = await addCard(ownerCards(deps.db, deps.userId), await loadCards(), body.data.cardId);
     } catch (err) {
       return c.json({ error: (err as Error).message }, 400);
     }
-    return c.json({ ok: true });
+    await cardsChanged();
+    return c.json(done);
+  });
+
+  app.post("/api/cards/:id/remove", async (c) => {
+    const id = z.uuid().safeParse(c.req.param("id"));
+    if (!id.success) return c.json({ error: "invalid id" }, 400);
+    let done: Awaited<ReturnType<typeof removeCard>>;
+    try {
+      const loadCards = deps.products?.loadCardCatalog;
+      if (!loadCards) return c.json({ error: "no card catalog configured" }, 404);
+      done = await removeCard(ownerCards(deps.db, deps.userId), await loadCards(), id.data);
+    } catch (err) {
+      return c.json({ error: (err as Error).message }, 404);
+    }
+    await cardsChanged();
+    return c.json(done);
   });
 
   // The owner picks where a cash account's spare money goes (or clears it with null). The

@@ -107,7 +107,6 @@ import {
   setManualHolding,
 } from "./portfolio/manualHoldings.js";
 import { loadSecurityCatalogFile } from "./portfolio/securityCatalog.js";
-import { setCardAssignment } from "./products/cardAssignments.js";
 import { loadCardCatalogFile } from "./products/cardCatalog.js";
 import {
   adviseOnPurchase,
@@ -119,6 +118,7 @@ import {
   readSpending,
   totalInterest,
 } from "./products/cards.js";
+import { addCard, ownerCards, removeCard, setCardAssignment } from "./products/cardWallet.js";
 import { readCashHistoryReport } from "./products/cashHistory.js";
 import { loadCatalogFile } from "./products/catalog.js";
 import { readAndCompare } from "./products/compare.js";
@@ -251,6 +251,10 @@ const USAGE = `tidysum <command>
                                    cost per year, and what acting on past findings gained
   misallocation dismiss|undismiss <id>
                                    say a finding isn't for you, or take that back
+  card-add <card_id>               add a catalog card you have that no linked account shows
+  card-remove <id>                 remove one of your cards (the id \`cards\` prints): a card
+                                   added by hand is deleted, a linked one stops counting as a
+                                   card while the bank stays linked
   card-set <account_id> <card_id|none>
                                    say which catalog card a linked account is, when the
                                    bank's name for it is too generic
@@ -1086,7 +1090,10 @@ async function runCards(args: string[]) {
     console.log("Your cards:");
     for (const h of r.held_cards) {
       const pick = h.pick ? `; pick ${h.pick.choice} as ${h.pick.label}` : "";
-      console.log(`  ${h.account_name} (${h.account_id}): ${h.card_name}${pick}`);
+      const added = h.added_id ? "added by hand, " : "";
+      console.log(
+        `  ${h.account_name} (${added}${h.account_id ?? h.added_id}): ${h.card_name}${pick}`,
+      );
     }
     console.log(
       `Rewards per year: ${r.rewards.current} now, ${r.rewards.with_bank_spending_on_cards} with ` +
@@ -1636,6 +1643,18 @@ async function main(argv: string[]) {
         console.log(
           ok ? `${arg}ed` : `no ${arg === "dismiss" ? "open" : "dismissed"} finding ${id}`,
         );
+        break;
+      }
+      case "card-add":
+      case "card-remove": {
+        const [, id] = argv;
+        if (!id) throw new Error(`${command} needs a card id\n\n${USAGE}`);
+        const owner = ownerCards(h.db, await resolveUserId(h.db));
+        const r =
+          command === "card-add"
+            ? await addCard(owner, await loadCardCatalogFile(cardsPath()), id)
+            : await removeCard(owner, await loadCardCatalogFile(cardsPath()), id);
+        console.log(JSON.stringify(r, null, 2));
         break;
       }
       case "card-set": {

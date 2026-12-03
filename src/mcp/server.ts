@@ -27,6 +27,7 @@ import type { CardCatalog } from "../products/cardCatalog.js";
 import {
   adviseOnPurchase,
   compareCards,
+  identifyCards,
   merchantCategory,
   readCardFees,
   readHeldCards,
@@ -34,6 +35,7 @@ import {
   readSpending,
   totalInterest,
 } from "../products/cards.js";
+import { addCard, agentCards, identifyCard, removeCard } from "../products/cardWallet.js";
 import { readCashHistoryReport } from "../products/cashHistory.js";
 import type { Catalog } from "../products/catalog.js";
 import { readAndCompare } from "../products/compare.js";
@@ -89,7 +91,9 @@ To find where the owner is losing money, call find_misallocations: one ranked li
 item's yearly cost and fix. To dig into accounts (higher interest, lower fees), call compare_products;
 to see what idle cash has already cost over the last two years, call idle_cash_history. For credit cards,
 best_card_for_purchase says which of the owner's cards to use, and compare_cards which new cards
-would pay for themselves given the last year of spending. Cite each product's
+would pay for themselves given the last year of spending. list_cards has the owner's cards: linked
+ones plus any added by hand. When the owner tells you about a card they have or dropped, add_card or
+remove_card; when a linked card's name doesn't say which card it is, identify_card. Cite each product's
 source_url and verified_on date, mention any condition it needs (requires), and say when a rate
 is stale.
 
@@ -407,13 +411,9 @@ export function createTidysumMcpServer(
 
   if (policy) registerPolicyTools(server, db, policy, products, options.proposals ?? true);
   if (products) {
-    registerProductTools(server, db, products);
-    registerFactTools(
-      server,
-      db,
-      { ...products, today: products.today ?? today },
-      policy && (options.proposals ?? true) ? policy.proposer : undefined,
-    );
+    const proposer = policy && (options.proposals ?? true) ? policy.proposer : undefined;
+    registerProductTools(server, db, products, proposer);
+    registerFactTools(server, db, { ...products, today: products.today ?? today }, proposer);
   }
   return server;
 }
@@ -896,6 +896,18 @@ function registerPolicyTools(
       const work = agentWork(await listActions(db, now()));
       // Accounts nobody has said the job of yet: the agent fills them in on its daily run.
       const jobs = proposals ? await accountsWithoutJob(db) : [];
+      // Linked cards whose name doesn't say which card they are: the agent identifies them.
+      const loadCards = products?.loadCardCatalog;
+      const unknownCards =
+        proposals && loadCards
+          ? identifyCards(await loadCards(), await readHeldCards(db))
+              .held.filter((h) => h.identified_by === "assumed")
+              .map((h) => ({
+                account_id: h.account_id,
+                name: h.account_name,
+                institution_name: h.institution_name,
+              }))
+          : [];
       return json({
         actions: work.map((a) => ({
           id: a.id,
@@ -913,6 +925,13 @@ function registerPolicyTools(
               account_jobs: jobs,
               account_jobs_next:
                 "These accounts have no job yet. Work out what each is for from its transactions and the owner's instructions, and write it with set_account_job.",
+            }
+          : {}),
+        ...(unknownCards.length
+          ? {
+              cards_to_identify: unknownCards,
+              cards_to_identify_next:
+                "Tidysum can't tell which card these linked accounts are, so it counts them as 1% back. Work out each from its name, transactions and the owner's instructions, and say so with identify_card (list_cards has the catalog). Leave one you can't tell.",
             }
           : {}),
       });
@@ -938,7 +957,13 @@ function registerPolicyTools(
   );
 }
 
-function registerProductTools(server: McpServer, db: AgentDb, p: ProductTools) {
+function registerProductTools(
+  server: McpServer,
+  db: AgentDb,
+  p: ProductTools,
+  /** The proposer pool, when this server may write: then the owner's cards can be changed. */
+  proposer?: AgentDb,
+) {
   const now = p.today ?? today;
 
   server.registerTool(
@@ -1135,5 +1160,122 @@ function registerProductTools(server: McpServer, db: AgentDb, p: ProductTools) {
         ),
       );
     },
+  );
+
+  // The owner's cards (decision 0017): linked card accounts plus cards added by hand.
+  server.registerTool(
+    "list_cards",
+    {
+      title: "List the owner's cards",
+      description:
+        "The owner's cards and Tidysum's card catalog. your_cards: each card with id (the " +
+        "account id of a linked card, or the added card's id), linked (false for one added by " +
+        "hand, which has no transactions), card_id and card_name (the catalog card) and " +
+        "identified_by: official_name (its reported name says), assigned (said with " +
+        "identify_card), added (added by hand) or assumed (nobody knows yet, counted as 1% " +
+        "back). catalog: every card you can add or identify a linked card as. " +
+        UNTRUSTED,
+      annotations: readOnly,
+    },
+    async () => {
+      const catalog = await loadCards();
+      const { held } = identifyCards(catalog, await readHeldCards(db));
+      return json({
+        your_cards: held.map((h) => ({
+          id: h.account_id ?? h.added_id,
+          linked: !!h.account_id,
+          name: h.account_name,
+          institution_name: h.institution_name,
+          kind: h.kind,
+          card_id: h.card_id,
+          card_name: h.card_id ? h.card_name : null,
+          identified_by: h.identified_by,
+        })),
+        catalog: catalog.cards.map((c) => ({
+          card_id: c.id,
+          name: c.name,
+          issuer: c.issuer,
+          kind: c.kind,
+          annual_fee: c.annual_fee,
+        })),
+      });
+    },
+  );
+
+  if (!proposer) return;
+  const agent = () => `mcp:${server.server.getClientVersion()?.name ?? "unknown"}`;
+  const write = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  } as const;
+  const cardId = z
+    .string()
+    .regex(/^[a-z0-9-]{1,60}$/)
+    .describe("a catalog card_id from list_cards");
+  const changed =
+    "Card comparisons use it at once; findings and actions catch up on Tidysum's next refresh.";
+
+  server.registerTool(
+    "add_card",
+    {
+      title: "Add a card the owner has",
+      description:
+        "Adds a catalog card the owner has but no linked account shows (a card at a bank they " +
+        "haven't linked, or one they told you about), so card advice counts it. If they removed " +
+        "a linked account that is this card, that one comes back instead. Refused when they " +
+        "already have it. Only add a card the owner said they have. " +
+        changed,
+      inputSchema: { card_id: cardId },
+      annotations: write,
+    },
+    async (a) =>
+      json(await addCard(await agentCards(proposer, agent()), await loadCards(), a.card_id)),
+  );
+
+  server.registerTool(
+    "remove_card",
+    {
+      title: "Remove one of the owner's cards",
+      description:
+        "Removes a card from the owner's cards, by its id from list_cards: a card added by hand " +
+        "is deleted; a linked card stops counting as one of their cards (the bank stays linked " +
+        "and its spending still counts). Use it when the owner says they no longer have a card, " +
+        "or for a card added wrongly. " +
+        changed,
+      inputSchema: { id: z.uuid().describe("the card's id from list_cards") },
+      annotations: { ...write, destructiveHint: true },
+    },
+    async (a) =>
+      json(await removeCard(await agentCards(proposer, agent()), await loadCards(), a.id)),
+  );
+
+  server.registerTool(
+    "identify_card",
+    {
+      title: "Say which card a linked account is",
+      description:
+        "Says which catalog card a linked card account is, when its reported name doesn't say " +
+        "(identified_by assumed in list_cards), or corrects a wrong one. Work it out from the " +
+        "account's name, its transactions (annual fee charges, reward credits, the issuer) and " +
+        "what the owner told you; if you can't tell, or no catalog card fits, leave it. A credit " +
+        "account takes a credit card, a bank or wallet account a debit card. null clears it. " +
+        changed,
+      inputSchema: {
+        account_id: z.uuid().describe("the linked card's id from list_cards"),
+        card_id: cardId.nullable(),
+      },
+      annotations: write,
+    },
+    async (a) =>
+      json(
+        await identifyCard(
+          await agentCards(proposer, agent()),
+          await loadCards(),
+          a.account_id,
+          a.card_id,
+        ),
+      ),
   );
 }

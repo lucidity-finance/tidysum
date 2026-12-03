@@ -1830,6 +1830,10 @@ const ACTIVITY_EVENTS = [
   ...AGENT_EVENTS,
   "misallocation.found",
   "misallocation.resolved",
+  "card.added",
+  "card.restored",
+  "card.removed",
+  "card.identified",
 ] as const;
 
 export interface ActivityEvent {
@@ -1856,7 +1860,7 @@ export interface ActivityEvent {
 export async function listActivity(db: AgentDb, limit = 30): Promise<ActivityEvent[]> {
   const { rows } = await db.query<ActivityEvent>(
     `select e.id, e.at, e.actor, e.event, e.proposal_id,
-        coalesce(p.title, m.summary) as title,
+        coalesce(p.title, m.summary, e.data->>'card_name') as title,
         coalesce(p.category, m.category) as category,
         (e.data->>'step')::int as step,
         e.data->>'note' as note,

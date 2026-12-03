@@ -689,6 +689,8 @@ describe("tenant isolation", () => {
     "proposal_action",
     "audit_event",
     "card_assignment",
+    "added_card",
+    "removed_card",
     "deposit_choice",
     "action_order",
     "misallocation",

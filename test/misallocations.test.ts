@@ -35,9 +35,9 @@ import {
 import { PlaidWebhookVerifier } from "../src/plaid/webhookVerifier.js";
 import { loadPolicyFile } from "../src/policy/policy.js";
 import { activatePolicy, setStyle } from "../src/policy/store.js";
-import { setCardAssignment } from "../src/products/cardAssignments.js";
 import { parseCardCatalog } from "../src/products/cardCatalog.js";
 import type { CardReport } from "../src/products/cards.js";
+import { setCardAssignment } from "../src/products/cardWallet.js";
 import { parseCatalog } from "../src/products/catalog.js";
 import { setIraYear } from "../src/retirement/ira.js";
 import { createApp } from "../src/server/app.js";

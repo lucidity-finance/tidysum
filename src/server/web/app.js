@@ -494,27 +494,6 @@ async function load(...keys) {
 const ALL = Object.keys(SOURCES);
 const ok = (k) => (data[k] && !data[k].error ? data[k] : null);
 
-// Per-browser memory of cards the user said aren't in the catalog. A convenience only: losing it
-// just brings the question back.
-const NOT_LISTED_KEY = "tidysum.cardsNotListed";
-function notListed() {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(NOT_LISTED_KEY) || "[]"));
-  } catch {
-    return new Set();
-  }
-}
-function setNotListed(accountId, on) {
-  const s = notListed();
-  if (on) s.add(accountId);
-  else s.delete(accountId);
-  try {
-    localStorage.setItem(NOT_LISTED_KEY, JSON.stringify([...s]));
-  } catch {
-    // Private windows can refuse storage; the question just stays.
-  }
-}
-
 // Plaid Link --------------------------------------------------------------------------------
 
 /**
@@ -1511,85 +1490,10 @@ function findingRow(m) {
   });
 }
 
-// Cards: which catalog card each linked card is ------------------------------------------------
-
-function cardOptions(card, all) {
-  // A debit card (PayPal Debit) can only be a bank or wallet account, and a credit card only a
-  // credit account.
-  const catalog = all.filter((k) => (k.kind || "credit") === (card.kind || "credit"));
-  const inst = tidyName(card.institution_name).toLowerCase();
-  const first = inst.split(" ")[0];
-  const fromIssuer = (k) =>
-    !!first &&
-    (String(k.issuer || "")
-      .toLowerCase()
-      .includes(first) ||
-      k.name.toLowerCase().startsWith(first));
-  const mine = catalog.filter(fromIssuer);
-  const others = catalog.filter((k) => !fromIssuer(k));
-  const skipped = !card.card_id && notListed().has(card.account_id);
-  const opt = (k) => h("option", { value: k.id, selected: k.id === card.card_id }, k.name);
-  return [
-    h("option", { value: "", selected: !card.card_id && !skipped }, "Pick the card…"),
-    mine.length
-      ? h("optgroup", { label: `${tidyName(card.institution_name)} cards` }, mine.map(opt))
-      : null,
-    h("optgroup", { label: mine.length ? "Other cards" : "Cards Tidysum knows" }, others.map(opt)),
-    h(
-      "optgroup",
-      { label: "Not there?" },
-      h("option", { value: NOT_LISTED, selected: skipped }, "It's not on this list"),
-    ),
-  ];
-}
-
-const NOT_LISTED = "__none";
-
-/**
- * Saves which card an account is. "Not on this list" also clears any card picked before, so a
- * wrong pick can be undone; the server then falls back to the bank's name, or to 1% back.
- */
-async function saveCardChoice(card, value, catalog) {
-  const notOnList = value === NOT_LISTED;
-  await api(`/api/cards/${card.account_id}`, { cardId: notOnList || !value ? null : value });
-  setNotListed(card.account_id, notOnList);
-  await load("cards", "mis");
-  const now = ok("cards")?.held_cards.find((c) => c.account_id === card.account_id);
-  const picked = catalog.find((k) => k.id === value);
-  if (picked) return `Saved as ${picked.name}. Your numbers are updated.`;
-  if (now?.card_id) return `Tidysum recognizes it as ${now.card_name} from the bank's name.`;
-  return notOnList
-    ? "Got it. Tidysum counts it as 1% back until it knows that card."
-    : "Cleared. Tidysum counts it as 1% back until you pick one.";
-}
-
-function cardPicker(card, catalog, opts = {}) {
-  return h(
-    "select",
-    {
-      class: `select ${opts.compact ? "select-sm" : ""}`,
-      "aria-label": `Which card is ${accountLabel(card.account_name, card.institution_name)}?`,
-      onchange: async (ev) => {
-        const s = ev.currentTarget;
-        s.disabled = true;
-        try {
-          toast(await saveCardChoice(card, s.value, catalog), "ok");
-        } catch (e) {
-          toast(e.message, "error");
-          s.disabled = false;
-        }
-      },
-    },
-    cardOptions(card, catalog),
-  );
-}
-
-const reportedName = (card) => tidyName(card.card_name.replace(/ \(unidentified.*$/, ""));
-
 /**
  * Questions only the user can answer. The Actions page lists them, and each one links to the single
- * place it's answered (the card picker on Cards, Reconnect on Accounts), so there is one way
- * to do each thing.
+ * place it's answered (Reconnect on Accounts, a step in progress), so there is one way to do each
+ * thing.
  */
 function needsYouRow(href, art, title, sub, cta, warn) {
   return h(
@@ -1606,14 +1510,12 @@ function needsYouRow(href, art, title, sub, cta, warn) {
   );
 }
 
-/** What's stuck until the owner acts: a broken connection, a card to identify, a step handed back. */
+/**
+ * What's stuck until the owner acts: a broken connection, a step handed back. Which card a linked
+ * card is isn't one: the owner's agent works that out (identify_card).
+ */
 function stuckRows() {
   const items = ok("items")?.items || [];
-  const cards = ok("cards");
-  const skip = notListed();
-  const unknown = cards
-    ? cards.held_cards.filter((c) => c.identified_by === "assumed" && !skip.has(c.account_id))
-    : [];
   const rows = [
     ...items.filter(needsAttention).map((it) => {
       const name = institutionName(it.institutionName) || "A connection";
@@ -1624,20 +1526,6 @@ function stuckRows() {
         `Last synced ${ago(it.lastSyncedAt)}`,
         "Fix",
         true,
-      );
-    }),
-    ...unknown.map((c) => {
-      const inst = tidyName(c.institution_name) || "Your bank";
-      return needsYouRow(
-        "#cards",
-        h(
-          "span",
-          { class: "card-art", style: { "--hue": hue(`${c.institution_name} ${c.account_name}`) } },
-          h("span", null, initials(inst)),
-        ),
-        `Which ${inst} card is “${reportedName(c)}”?`,
-        "Counted as 1% back until you pick it",
-        "Pick",
       );
     }),
   ];
@@ -3347,6 +3235,15 @@ function activityText(e, count) {
         : `found: ${prose(e.title || "a new leak")}`;
     case "misallocation.resolved":
       return `saw it's fixed: ${prose(e.title || "a leak")}`;
+    case "card.added":
+    case "card.restored":
+      return `added ${e.title || "a card"} to your cards`;
+    case "card.removed":
+      return `removed ${e.title || "a card"} from your cards`;
+    case "card.identified":
+      return e.title
+        ? `worked out a linked card is ${e.title}`
+        : "cleared which card a linked card is";
     default:
       return e.event;
   }
@@ -5965,44 +5862,135 @@ function renderAgent() {
 
 // Cards -------------------------------------------------------------------------------------
 
-function heldCardRow(card, catalog) {
-  const assumed = card.identified_by === "assumed";
-  const skipped = assumed && notListed().has(card.account_id);
-  const name = accountLabel(card.account_name, card.institution_name);
+// The owner's cards (decision 0017): linked ones Tidysum identifies from the bank's name (or the
+// owner's agent does), plus cards added by hand from the catalog. Nobody edits a card in place:
+// a wrong one is removed and the right one added.
+
+const cardId = (card) => card.account_id || card.added_id;
+
+function heldCardRow(card) {
+  const known = !!card.card_id;
+  const linked = !!card.account_id;
+  const name = known ? card.card_name : accountLabel(card.account_name, card.institution_name);
+  const issuer = tidyName(card.institution_name) || name;
+  const where = linked ? `Linked at ${issuer}` : "Added by you, not linked";
   return h(
     "div",
-    { class: `held ${assumed && !skipped ? "is-question" : ""}` },
+    { class: "held" },
     h(
       "div",
       {
         class: "card-art",
-        style: { "--hue": hue(`${card.institution_name} ${card.account_name}`) },
+        style: { "--hue": hue(linked ? `${card.institution_name} ${card.account_name}` : issuer) },
       },
-      h("span", null, initials(tidyName(card.institution_name) || name)),
+      h("span", null, initials(issuer)),
     ),
     h(
       "div",
       { class: "held-id" },
       h("div", { class: "held-name" }, name),
-      card.pick
-        ? h("div", { class: "held-sub" }, `Pick ${card.pick.choice} as ${card.pick.label}`)
-        : null,
-      assumed
-        ? h(
-            "div",
-            { class: "held-sub" },
-            skipped
-              ? "Not in Tidysum's list yet, so counted as 1% back"
-              : h(
-                  "span",
-                  { class: "warn" },
-                  `Bank calls it “${reportedName(card)}”. Counted as 1% back until you pick it.`,
-                ),
-          )
-        : null,
+      h(
+        "div",
+        { class: "held-sub" },
+        known
+          ? card.pick
+            ? `${where} · Pick ${card.pick.choice} as ${card.pick.label}`
+            : where
+          : `Your agent will work out which card this is. Counted as 1% back until then.`,
+      ),
     ),
-    cardPicker(card, catalog, { compact: true }),
+    h(
+      "button",
+      {
+        class: "btn btn-sm btn-quiet btn-icon",
+        type: "button",
+        title: `Remove ${name}`,
+        "aria-label": `Remove ${name}`,
+        onclick: async (ev) => {
+          const b = ev.currentTarget;
+          const yes = await confirmDialog(
+            `Remove ${name}?`,
+            linked
+              ? `Tidysum stops counting it as one of your cards. ${issuer} stays linked, and its spending still counts. Add it back any time.`
+              : "Tidysum stops counting it as one of your cards. Add it back any time.",
+            "Remove",
+          );
+          if (yes) {
+            act(b, () => api(`/api/cards/${cardId(card)}/remove`, {}), `Removed ${name}.`, [
+              "cards",
+              "mis",
+              "actions",
+            ]);
+          }
+        },
+      },
+      icon("trash"),
+    ),
   );
+}
+
+/** Picks a catalog card to add, in a dialog: the cards the owner doesn't have yet. */
+function addCardDialog(r) {
+  const dialog = $("#add-card");
+  const list = $("#add-card-list");
+  const search = $("#add-card-search");
+  const have = new Set(r.held_cards.map((c) => c.card_id).filter(Boolean));
+  const choices = r.catalog_cards.filter((k) => !have.has(k.id));
+  search.value = "";
+  $("#add-card-cancel").onclick = () => dialog.close();
+  const show = () => {
+    const q = search.value.trim().toLowerCase();
+    const hits = choices.filter((k) => !q || `${k.name} ${k.issuer}`.toLowerCase().includes(q));
+    fill(
+      list,
+      hits.length
+        ? hits.map((k) =>
+            h(
+              "button",
+              {
+                class: "bank-choice",
+                type: "button",
+                onclick: async (ev) => {
+                  ev.currentTarget.disabled = true;
+                  try {
+                    await api("/api/cards/add", { cardId: k.id });
+                    dialog.close();
+                    toast(`Added ${k.name}. Your numbers are updated.`, "ok");
+                    await load("cards", "mis", "actions");
+                  } catch (e) {
+                    dialog.close();
+                    toast(e.message, "error");
+                  }
+                },
+              },
+              h(
+                "span",
+                { class: "card-art", style: { "--hue": hue(k.issuer) } },
+                h("span", null, initials(k.issuer)),
+              ),
+              h(
+                "span",
+                { class: "add-card-text" },
+                h("span", null, k.name),
+                h(
+                  "small",
+                  { class: "muted" },
+                  k.kind === "debit" ? `${k.issuer} · debit card` : k.issuer,
+                ),
+              ),
+            ),
+          )
+        : h(
+            "p",
+            { class: "muted small" },
+            choices.length ? "No card by that name." : "You have every card Tidysum knows.",
+          ),
+    );
+  };
+  search.oninput = show;
+  show();
+  dialog.showModal();
+  search.focus();
 }
 
 function renderCards() {
@@ -6013,7 +6001,19 @@ function renderCards() {
   if (!r.held_cards.length && !r.spending.by_category.length) {
     return fill(
       root,
-      empty("card", "No credit cards linked", toConnections("Link a card to see what it earns.")),
+      empty(
+        "card",
+        "No cards yet",
+        toConnections("Link your accounts to see what your cards earn, or add the cards you have."),
+        r.catalog_cards?.length
+          ? h(
+              "button",
+              { class: "btn", type: "button", onclick: () => addCardDialog(r) },
+              icon("plus"),
+              "Add card",
+            )
+          : null,
+      ),
     );
   }
   const gain = cents(r.recommended_wallet.annual_gain);
@@ -6156,17 +6156,35 @@ function renderCards() {
     h(
       "section",
       { class: "section" },
-      sectionHead("Your cards"),
+      h(
+        "div",
+        { class: "section-head" },
+        h("h2", null, "Your cards"),
+        r.catalog_cards?.length
+          ? h(
+              "button",
+              { class: "btn btn-sm", type: "button", onclick: () => addCardDialog(r) },
+              icon("plus"),
+              "Add card",
+            )
+          : null,
+      ),
       r.held_cards.length
-        ? h(
-            "div",
-            { class: "panel list" },
-            r.held_cards.map((k) => heldCardRow(k, r.catalog_cards)),
-          )
+        ? h("div", { class: "panel list" }, r.held_cards.map(heldCardRow))
+        : empty("card", "No cards yet", "Add the cards you have, or link them on Accounts."),
+    ),
+    h(
+      "section",
+      { class: "section" },
+      sectionHead("Cards that would pay you more"),
+      recs.length
+        ? h("div", { class: "rec-grid" }, recs)
         : empty(
-            "card",
-            "No credit cards linked",
-            toConnections("Link a card to see what it earns."),
+            "check",
+            "Your cards are already the best fit",
+            "No card Tidysum knows would pay for itself on your spending.",
+            null,
+            true,
           ),
     ),
     rows.length
@@ -6192,20 +6210,6 @@ function renderCards() {
           spend,
         )
       : null,
-    h(
-      "section",
-      { class: "section" },
-      sectionHead("Cards that would pay you more"),
-      recs.length
-        ? h("div", { class: "rec-grid" }, recs)
-        : empty(
-            "check",
-            "Your cards are already the best fit",
-            "No card Tidysum knows would pay for itself on your spending.",
-            null,
-            true,
-          ),
-    ),
     fineprint({ notes, assumptions: r.assumptions }),
   );
 }

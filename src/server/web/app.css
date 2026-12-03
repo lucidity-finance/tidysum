@@ -2247,10 +2247,6 @@ a.task:hover .task-cta svg {
   border-top: 1px solid var(--line);
 }
 
-.held.is-question {
-  background: color-mix(in srgb, var(--warn-soft) 55%, transparent);
-}
-
 .held-id {
   flex: 1;
   min-width: 0;
@@ -3282,14 +3278,6 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
 
   .rung-bar {
     display: none;
-  }
-
-  .held {
-    flex-wrap: wrap;
-  }
-
-  .held .select {
-    width: 100%;
   }
 
   .conn {
@@ -4908,12 +4896,23 @@ body.is-sorting * {
 }
 
 /* The bank picker for UK and EU banks (Enable Banking). */
-#banks {
+#banks,
+#add-card {
   width: min(28rem, calc(100vw - 2rem));
 }
-#banks .input {
+#banks .input,
+#add-card .input {
   width: 100%;
   margin: 0.75rem 0;
+}
+/* Adding a card: the card's name over its issuer. */
+.add-card-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.add-card-text small {
+  font-size: 12.5px;
 }
 .bank-list {
   display: flex;

@@ -485,11 +485,19 @@ past purchases at that merchant, or pass `--category`.
   fees are not spending. Rent, taxes and donations only count for cards with a rate for them.
 - Points are valued at their cash or statement-credit value. Portal-only rates, rotating
   quarterly categories and welcome bonuses are left out. Caps are honoured.
-- Linked cards are matched to the catalog by the name the bank reports. When that name is too
-  generic, the card is assumed to pay 1% and flagged. Say which card it is with the picker on
-  the admin page or `pnpm tidysum card-set <account_id> <card_id>`; it's stored per user in
-  `card_assignment`, which agents can read but not change. `--card <account_id>=<card_id>` (or
-  `cards` over MCP) overrides it for one run.
+- Your cards are the linked card accounts plus any you add by hand (decision 0017). Linked cards
+  are matched to the catalog by the name the bank reports. When that name is too generic, the
+  card counts as 1% back until your agent works out which card it is (`todays_work` lists it,
+  `identify_card` records it in `card_assignment`; `pnpm tidysum card-set <account_id> <card_id>`
+  does the same from a terminal). `--card <account_id>=<card_id>` (or `cards` over MCP)
+  overrides it for one run.
+- Add a card you have that no linked account shows with **Add card** on the Cards page, `pnpm
+  tidysum card-add <card_id>` or your agent's `add_card`. It counts for which card to use and
+  which new cards would pay for themselves, but brings no transactions. Remove any card with its
+  trash button, `pnpm tidysum card-remove <id>` or `remove_card`: a card added by hand is
+  deleted, and a linked one stops counting as a card while the bank stays linked and its
+  spending still counts. Nobody edits a card in place; a wrong one is removed and the right one
+  added (adding a linked card you removed brings it back).
 - Purchases on cards that aren't linked can't be seen, so link every card you use.
 - When cards charged interest in the last year, the report says so first: interest on a carried
   balance outweighs any rewards.

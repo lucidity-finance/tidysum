@@ -49,9 +49,12 @@ export interface SpendRow {
 }
 
 export interface HeldCardRow {
-  account_id: string;
+  /** The linked account, or null for a card the owner added by hand (added_id). */
+  account_id: string | null;
+  /** A card the owner added by hand (added_card): assigned_card_id is that card. */
+  added_id?: string | null;
   /** credit for a credit card; depository for a bank or wallet account that may be a debit card. */
-  type?: "credit" | "depository";
+  type?: "credit" | "depository" | null;
   name: string;
   official_name: string | null;
   institution_name: string | null;
@@ -82,16 +85,35 @@ export async function readSpending(db: AgentDb, today: string): Promise<SpendRow
   return rows;
 }
 
-export async function readHeldCards(db: AgentDb): Promise<HeldCardRow[]> {
+/**
+ * The owner's cards: linked card accounts (and bank or wallet accounts, which may be a debit card)
+ * they haven't removed, then the cards they added by hand. Agents see only their own user's rows
+ * (row-level security); the owner side passes userId, since its connection sees everyone's.
+ */
+export async function readHeldCards(
+  db: Pick<AgentDb, "query">,
+  userId: string | null = null,
+): Promise<HeldCardRow[]> {
   const { rows } = await db.query<HeldCardRow>(
-    `select a.id as account_id, a.type, a.name, a.official_name, i.institution_name,
-       ca.card_id as assigned_card_id
-     from account a join item i on i.id = a.item_id
-     left join card_assignment ca on ca.account_id = a.id
-     where (a.type = 'credit' and coalesce(a.subtype, 'credit card') = 'credit card'
-         or a.type = 'depository')
-       and i.status <> 'disconnected'
-     order by a.type, i.institution_name nulls last, a.name`,
+    `select account_id, added_id, type, name, official_name, institution_name, assigned_card_id
+     from (
+       select a.id as account_id, null::uuid as added_id, a.type, a.name, a.official_name,
+         i.institution_name, ca.card_id as assigned_card_id,
+         case a.type when 'credit' then 0 else 1 end as o1, a.created_at as o2
+       from account a join item i on i.id = a.item_id
+       left join card_assignment ca on ca.account_id = a.id
+       where (a.type = 'credit' and coalesce(a.subtype, 'credit card') = 'credit card'
+           or a.type = 'depository')
+         and i.status <> 'disconnected'
+         and not exists (select 1 from removed_card r where r.account_id = a.id)
+         and ($1::uuid is null or a.user_id = $1)
+       union all
+       select null, ac.id, null, ac.card_id, null, null, ac.card_id, 2, ac.added_at
+       from added_card ac
+       where $1::uuid is null or ac.user_id = $1
+     ) held
+     order by o1, institution_name nulls last, name, o2`,
+    [userId],
   );
   return rows;
 }
@@ -429,13 +451,20 @@ const membershipPaid = (card: Card, paidMemberships: readonly string[]) =>
   paidMemberships.some((m) => m.toLowerCase() === card.membership?.name.toLowerCase());
 
 export interface HeldCard {
-  account_id: string;
+  /** The linked account, or null for a card the owner added by hand. */
+  account_id: string | null;
+  /** The added_card row of a card added by hand, or null for a linked one. */
+  added_id: string | null;
   account_name: string;
   institution_name: string | null;
   /** The catalog card, or null when Tidysum couldn't tell which card this is. */
   card_id: string | null;
   card_name: string;
-  identified_by: "override" | "assigned" | "official_name" | "assumed";
+  /**
+   * added: the owner added it by hand. assigned: someone said which card the linked account is.
+   * official_name: its reported name says. assumed: nobody knows yet (1% back).
+   */
+  identified_by: "override" | "added" | "assigned" | "official_name" | "assumed";
   /** debit: a bank or wallet account that is a rewards debit card in the catalog. */
   kind: "credit" | "debit";
   /**
@@ -447,8 +476,9 @@ export interface HeldCard {
 }
 
 /**
- * Matches linked cards to the catalog: an explicit override first, then the card the user
- * assigned, then the account's reported name. A credit card that can't be identified is treated
+ * Matches the owner's cards to the catalog. A card added by hand is the card it names (left out
+ * once that card leaves the catalog). A linked one: an explicit override first, then the card
+ * someone assigned, then the account's reported name. A credit card that can't be identified is treated
  * as paying 1% on everything. A bank or wallet account only counts when it is a catalog debit
  * card (PayPal Debit on a PayPal account); any other is left out, since it earns nothing. An
  * assignment naming a card no longer in the catalog, or of the wrong kind, is ignored.
@@ -462,10 +492,27 @@ export function identifyCards(
   const cards: Card[] = [];
   const held: HeldCard[] = [];
   for (const r of rows) {
+    if (r.added_id) {
+      const card = r.assigned_card_id ? byId.get(r.assigned_card_id) : undefined;
+      if (!card) continue;
+      cards.push(card);
+      held.push({
+        account_id: null,
+        added_id: r.added_id,
+        account_name: card.name,
+        institution_name: card.issuer,
+        kind: card.kind,
+        card_id: card.id,
+        card_name: card.name,
+        identified_by: "added",
+      });
+      continue;
+    }
     const kind = r.type === "depository" ? "debit" : "credit";
     const fits = (c: Card | undefined) => (c?.kind === kind ? c : undefined);
     const base = {
       account_id: r.account_id,
+      added_id: null,
       account_name: r.name,
       institution_name: r.institution_name,
       kind,
@@ -474,7 +521,7 @@ export function identifyCards(
       cards.push(card);
       held.push({ ...base, card_id: card.id, card_name: card.name, identified_by });
     };
-    const forced = overrides[r.account_id];
+    const forced = r.account_id ? overrides[r.account_id] : undefined;
     if (forced) {
       const card = byId.get(forced);
       if (!card) throw new Error(`unknown card id ${forced}`);
@@ -668,7 +715,8 @@ export function compareCards(
       warnings.push(
         `${h.account_name}: the bank reports it as "${h.card_name.replace(/ \(unidentified.*$/, "")}", ` +
           "which doesn't say which card it is, so it's assumed to earn 1% on everything. " +
-          "Say which card it is on the admin page or with `tidysum card-set`.",
+          "The owner's agent works out which card it is (identify_card), or the owner can remove it " +
+          "and add the right card on the Cards page.",
       );
     }
   }
@@ -931,7 +979,8 @@ export interface PurchaseAdvice {
   category_basis: string;
   /** Your cards, best first. */
   your_cards: {
-    account_id: string;
+    /** The linked account, or null for a card added by hand. */
+    account_id: string | null;
     card_name: string;
     percent: string;
     rate_label: string;
