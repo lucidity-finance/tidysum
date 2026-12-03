@@ -198,7 +198,7 @@ if [[ -f "$DB" && ! -f "$BACKUPS/signals.before-schedule.db" ]]; then
 fi
 (cd "$MINER_DIR" && "$UV" sync --frozen --extra web >/dev/null)
 
-cat > "$MINER_PLIST" <<PLIST
+MINER_PLIST_NEW="$(cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -237,6 +237,26 @@ cat > "$MINER_PLIST" <<PLIST
 </dict>
 </plist>
 PLIST
-reload_agent "$MINER_LABEL" "$MINER_PLIST"
-echo "started $MINER_LABEL (scans per $MINER_DIR/config.yaml; dashboard http://127.0.0.1:8000)"
+)"
+# Every Tidysum deploy runs this script, and restarting the miner kills a scan in progress (it
+# ends "interrupted"). So restart it only when something it runs on changed: its agent file, its
+# code (git HEAD) or its dependencies, or when it isn't loaded at all.
+MINER_STAMP="$HOME/Library/Application Support/tidysum/investment-miner-agent.sha"
+miner_fingerprint="$(
+  {
+    printf '%s\n' "$MINER_PLIST_NEW"
+    git -C "$MINER_DIR" rev-parse HEAD 2>/dev/null || true
+    cat "$MINER_DIR/uv.lock" "$MINER_DIR/pyproject.toml" 2>/dev/null || true
+  } | shasum -a 256 | cut -d' ' -f1
+)"
+if [[ -f "$MINER_PLIST" && "$(cat "$MINER_STAMP" 2>/dev/null)" == "$miner_fingerprint" ]] &&
+  launchctl print "$DOMAIN/$MINER_LABEL" >/dev/null 2>&1; then
+  echo "$MINER_LABEL unchanged; left running (scans per $MINER_DIR/config.yaml)"
+else
+  printf '%s\n' "$MINER_PLIST_NEW" >"$MINER_PLIST"
+  reload_agent "$MINER_LABEL" "$MINER_PLIST"
+  mkdir -p "$(dirname "$MINER_STAMP")"
+  printf '%s\n' "$miner_fingerprint" >"$MINER_STAMP"
+  echo "started $MINER_LABEL (scans per $MINER_DIR/config.yaml; dashboard http://127.0.0.1:8000)"
+fi
 echo "logs: $LOGS/investment-miner.log"
