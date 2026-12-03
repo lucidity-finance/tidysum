@@ -22,9 +22,9 @@ Each piece goes where it belongs, and the Plan page goes away.
 - **Agent page (`#agent`): instructions.** The written plan becomes the owner's _instructions for
   their agent_, free Markdown edited on the page, like an AGENTS.md: what the money is for, goals,
   where each dollar goes, rules, how they like to work. Agents read it with `get_instructions`
-  (renamed from `get_plan`; the tidysum-actions skill reads it first). The page shows it as the
-  plain text it is, in one box, and Edit (or a click on the box) turns that into a textarea
-  (100,000 characters). `tidysum instructions
+  (renamed from `get_plan`; the tidysum-actions skill reads it first). The page lays it out like a
+  README (headings, lists, quotes, tables; links open only for web and mail addresses), and Edit
+  (or a click on the text) turns it into a plain-text textarea (100,000 characters). `tidysum instructions
   set|show|clear` does the same from a terminal; `plan` still works as the old name. A deploy loads
   `TIDYSUM_PLAN_FILE` only while nothing is stored (`--if-missing`), so the page is the source of
   truth and an edit is never overwritten. The agent connection panel moves here too. Storage stays
@@ -38,7 +38,7 @@ Each piece goes where it belongs, and the Plan page goes away.
   keeps the agent role off it. Clearing one hands it back to the agent. Agents read jobs with
   `list_accounts`. The Accounts tab carries a small light, green while every connection works and
   amber when one needs the owner; the top bar no longer says when things synced, and the
-  light/dark switch moved to the foot of the page.
+  light/dark switch is a quiet icon at its right end.
 - **Investments page: money style.** The style sets the target mix, cash buffer and card rules.
   The page tells one story: the target (from the style), what you have now, and how each
   paycheck you invest is split, with a plain reason for each part (below target, capped, or held

@@ -65,7 +65,7 @@ async function agent(name: string) {
 
 const STEPS: ActionStep[] = [
   { text: "Open a Better Bank HY Savings", by: "agent", needs_you: "Identity check and signature" },
-  { text: "Link the new account in Connections", by: "you" },
+  { text: "Link the new account on the Accounts page", by: "you" },
   { text: "Move about $9,000 from Checking into it", by: "agent", needs_you: "Two-factor code" },
 ];
 
@@ -328,7 +328,7 @@ describe("an action paused part way", () => {
       by: "agent",
       needs_you: "Credit check consent and signature",
     },
-    { text: "Link it in Connections when it arrives", by: "you" },
+    { text: "Link it on the Accounts page when it arrives", by: "you" },
   ];
 
   it("waits under scheduled with its next step as the headline, then resumes with done steps kept", async () => {

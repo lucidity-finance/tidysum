@@ -82,11 +82,12 @@ function savedTheme() {
 
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  // A quiet switch at the foot of every page: set once, rarely touched again.
-  $("#theme").replaceChildren(
-    icon(theme === "dark" ? "sun" : "moon"),
-    theme === "dark" ? "Light mode" : "Dark mode",
-  );
+  // A quiet icon at the right end of the top bar: set once, rarely touched again.
+  const label = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
+  const btn = $("#theme");
+  btn.replaceChildren(icon(theme === "dark" ? "sun" : "moon"));
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
 }
 
 const VIEWS = ["actions", "cash", "investments", "cards", "accounts", "agent"];
@@ -5307,8 +5308,204 @@ function stylePanel() {
 }
 
 // Agent ---------------------------------------------------------------------------------------
+// Markdown, read only ------------------------------------------------------------------------
+
+/**
+ * The instructions laid out like a README: headings, paragraphs, lists, quotes, tables and code.
+ * Built with h(), so the owner's text only ever reaches the page as text. Links open only when
+ * they are web or mail addresses; any other link shows as its words.
+ */
+function markdownInline(text) {
+  const out = [];
+  const re =
+    /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)|\*\*(.+?)\*\*|__(.+?)__|\*(?!\s)(.+?)\*|(?<![\w])_(?!\s)(.+?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
+  let at = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index > at) out.push(text.slice(at, m.index));
+    at = m.index + m[0].length;
+    if (m[1]) out.push(h("code", null, m[2].trim()));
+    else if (m[3] || m[4]) out.push(h("strong", null, markdownInline(m[3] || m[4])));
+    else if (m[5] || m[6]) out.push(h("em", null, markdownInline(m[5] || m[6])));
+    else if (m[7]) {
+      const safe = /^(https?:|mailto:)/i.test(m[8]);
+      out.push(
+        safe
+          ? h("a", { href: m[8], target: "_blank", rel: "noreferrer" }, markdownInline(m[7]))
+          : markdownInline(m[7]),
+      );
+    } else if (m[9]) out.push(h("a", { href: m[9], target: "_blank", rel: "noreferrer" }, m[9]));
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+
+const MD_LIST = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+const MD_TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+
+function markdownCells(line) {
+  return line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((c) => c.trim());
+}
+
+/** Lines -> block elements. Lists nest by indent; a lazy line carries on the item above it. */
+function markdownBlocks(lines) {
+  const out = [];
+  let i = 0;
+  const blank = (l) => !l.trim();
+  const startsBlock = (l) =>
+    /^\s{0,3}(#{1,6}\s|>|```|~~~)/.test(l) ||
+    MD_LIST.test(l) ||
+    /^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(l);
+  while (i < lines.length) {
+    const line = lines[i];
+    if (blank(line)) {
+      i++;
+      continue;
+    }
+    const fence = /^\s{0,3}(```|~~~)/.exec(line);
+    if (fence) {
+      const body = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) body.push(lines[i++]);
+      i++;
+      out.push(h("pre", null, h("code", null, body.join("\n"))));
+      continue;
+    }
+    const heading = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    if (heading) {
+      const level = Math.min(heading[1].length + 1, 6);
+      out.push(h(`h${level}`, null, markdownInline(heading[2])));
+      i++;
+      continue;
+    }
+    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      out.push(h("hr"));
+      i++;
+      continue;
+    }
+    if (/^\s{0,3}>/.test(line)) {
+      const body = [];
+      while (i < lines.length && /^\s{0,3}>/.test(lines[i]))
+        body.push(lines[i++].replace(/^\s{0,3}>\s?/, ""));
+      out.push(h("blockquote", null, markdownBlocks(body)));
+      continue;
+    }
+    if (line.includes("|") && i + 1 < lines.length && MD_TABLE_RULE.test(lines[i + 1])) {
+      const head = markdownCells(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].includes("|") && !blank(lines[i]))
+        rows.push(markdownCells(lines[i++]));
+      out.push(
+        h(
+          "div",
+          { class: "md-table" },
+          h(
+            "table",
+            null,
+            h(
+              "thead",
+              null,
+              h(
+                "tr",
+                null,
+                head.map((c) => h("th", null, markdownInline(c))),
+              ),
+            ),
+            h(
+              "tbody",
+              null,
+              rows.map((r) =>
+                h(
+                  "tr",
+                  null,
+                  head.map((_, k) => h("td", null, markdownInline(r[k] ?? ""))),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      continue;
+    }
+    const item = MD_LIST.exec(line);
+    if (item) {
+      const indent = item[1].length;
+      const ordered = /\d/.test(item[2]);
+      const items = [];
+      while (i < lines.length) {
+        const m = MD_LIST.exec(lines[i]);
+        if (!m || m[1].length !== indent || /\d/.test(m[2]) !== ordered) break;
+        const body = [m[3]];
+        i++;
+        // The item's own lines: anything indented past the marker, or a lazy carry-on line.
+        while (i < lines.length) {
+          const l = lines[i];
+          if (blank(l)) {
+            const next = lines[i + 1];
+            if (next !== undefined && /^\s+/.test(next) && next.search(/\S/) > indent) {
+              body.push("");
+              i++;
+              continue;
+            }
+            break;
+          }
+          const sub = MD_LIST.exec(l);
+          if (sub && sub[1].length <= indent) break;
+          if (!sub && l.search(/\S/) <= indent && startsBlock(l)) break;
+          body.push(sub ? l : l.trim());
+          i++;
+        }
+        const nested = body.findIndex((l, k) => k > 0 && (MD_LIST.test(l) || !l));
+        const text = nested === -1 ? body : body.slice(0, nested);
+        const rest = nested === -1 ? [] : body.slice(nested);
+        const minIndent = Math.min(
+          ...rest.filter((l) => l.trim()).map((l) => l.search(/\S/)),
+          Number.POSITIVE_INFINITY,
+        );
+        items.push(
+          h(
+            "li",
+            null,
+            markdownInline(text.join(" ")),
+            rest.length
+              ? markdownBlocks(rest.map((l) => l.slice(Math.min(minIndent, l.search(/\S|$/)))))
+              : null,
+          ),
+        );
+        while (
+          i < lines.length &&
+          blank(lines[i]) &&
+          MD_LIST.exec(lines[i + 1] ?? "")?.[1].length === indent
+        )
+          i++;
+      }
+      const start = ordered ? Number.parseInt(item[2], 10) : 1;
+      out.push(h(ordered ? "ol" : "ul", ordered && start !== 1 ? { start } : null, items));
+      continue;
+    }
+    const para = [];
+    while (i < lines.length && !blank(lines[i]) && !(para.length && startsBlock(lines[i])))
+      para.push(lines[i++].trim());
+    out.push(h("p", null, markdownInline(para.join(" "))));
+  }
+  return out;
+}
+
+function markdown(text) {
+  return markdownBlocks(
+    String(text ?? "")
+      .replace(/\r\n?/g, "\n")
+      .split("\n"),
+  );
+}
+
 // The owner's instructions for their agent, like an AGENTS.md: free text every agent reads first
-// (get_instructions), then how to connect one. Shown laid out; Edit turns it into plain Markdown.
+// (get_instructions), then how to connect one. Shown laid out; Edit turns it into plain text.
 
 const INSTRUCTIONS_MAX = 100_000;
 const INSTRUCTIONS_PLACEHOLDER = `## What my money is for
@@ -5389,8 +5586,9 @@ function instructionsEditor(r) {
 }
 
 /**
- * The instructions as the owner wrote them: plain text in a box, like an AGENTS.md or a project's
- * instructions for a coding agent. No layout of its own; clicking it (or Edit) opens the editor.
+ * The instructions as the owner wrote them, laid out like a README: headings, lists and tables.
+ * Clicking the text (or Edit) opens the plain-text editor; selecting text or following a link
+ * doesn't.
  */
 function instructionsView(r, canEdit) {
   const edit = () => {
@@ -5423,12 +5621,17 @@ function instructionsView(r, canEdit) {
       "Every agent you connect reads these first, like an AGENTS.md.",
     ),
     h(
-      canEdit ? "button" : "div",
+      "div",
       {
-        ...(canEdit ? { type: "button", onclick: edit, title: "Edit" } : {}),
-        class: "panel instructions-text",
+        class: `panel instructions-text md${canEdit ? " is-editable" : ""}`,
+        onclick: canEdit
+          ? (ev) => {
+              if (ev.target.closest("a") || !window.getSelection()?.isCollapsed) return;
+              edit();
+            }
+          : null,
       },
-      r.markdown,
+      markdown(r.markdown),
     ),
   ];
 }

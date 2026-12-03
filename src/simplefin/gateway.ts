@@ -409,7 +409,7 @@ export class SimpleFinGateway implements SyncGateway {
 
   /**
    * SimpleFIN has no way for an app to give its access back: the person turns it off at the
-   * Bridge (the Connections page says so). Removing the item here forgets the access URL.
+   * Bridge (the Accounts page says so). Removing the item here forgets the access URL.
    */
   async removeItem(): Promise<void> {}
 }

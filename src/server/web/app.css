@@ -35,6 +35,18 @@
   --cat-card: #85779f;
   --cat-debt: #b06a5f;
   --cat-securities: #b49450;
+  /* Parts of an investment mix: muted, and dark enough for white words on them. */
+  --mix-us: #1e4d3d;
+  --mix-intl: #4f7894;
+  --mix-bonds: #a07f3c;
+  --mix-short-bonds: #b89a5c;
+  --mix-gold: #8f7a3a;
+  --mix-commodities: #94583c;
+  --mix-cash: #858d88;
+  --mix-n0: #7c6e98;
+  --mix-n1: #3f7f7a;
+  --mix-n2: #9c5d70;
+  --mix-n3: #6f7d3f;
   --shadow: 0 1px 2px rgb(23 33 28 / 0.04);
   --shadow-hover: 0 1px 2px rgb(23 33 28 / 0.05), 0 6px 16px -8px rgb(23 33 28 / 0.12);
   --shadow-lg: 0 16px 36px -14px rgb(23 33 28 / 0.25), 0 3px 8px -4px rgb(23 33 28 / 0.08);
@@ -76,6 +88,17 @@
   --cat-card: #ab9fc6;
   --cat-debt: #d39389;
   --cat-securities: #cfb27c;
+  --mix-us: #3d755e;
+  --mix-intl: #4c6f8b;
+  --mix-bonds: #8c7236;
+  --mix-short-bonds: #9d8650;
+  --mix-gold: #7f6d34;
+  --mix-commodities: #84513a;
+  --mix-cash: #646d68;
+  --mix-n0: #6c6087;
+  --mix-n1: #3a6f6a;
+  --mix-n2: #865264;
+  --mix-n3: #5f6c37;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-hover: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 20px -10px rgb(0 0 0 / 0.6);
   --shadow-lg: 0 20px 44px -14px rgb(0 0 0 / 0.7);
@@ -189,7 +212,7 @@ h3 {
   padding: 12px 24px;
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 36px;
 }
 
 .brand {
@@ -212,9 +235,9 @@ h3 {
 
 .tabs {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   max-width: 100%;
-  gap: 2px;
+  gap: 6px;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -228,8 +251,8 @@ h3 {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 11px;
+  gap: 8px;
+  padding: 8px 13px;
   border-radius: 9px;
   color: var(--muted);
   text-decoration: none;
@@ -279,32 +302,33 @@ h3 {
   animation: pulse 1.8s ease-in-out infinite;
 }
 
-/* Light or dark: a quiet switch at the foot of every page. */
-.site-foot .foot-tools {
-  margin-top: 14px;
-}
-
+/* Light or dark: a quiet icon at the right end of the top bar. */
 .theme-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 0;
+  flex: none;
+  margin-left: auto;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
   border: 0;
+  border-radius: 9px;
   background: none;
   color: var(--muted);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 560;
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .theme-btn:hover {
   color: var(--text);
+  background: var(--surface-2);
 }
 
 .theme-btn svg {
-  width: 14px;
-  height: 14px;
+  width: 17px;
+  height: 17px;
 }
 
 @keyframes pulse {
@@ -989,12 +1013,11 @@ a.task:hover .task-cta svg {
   font: 600 10px / 1 var(--font);
   letter-spacing: 0.04em;
   color: rgb(255 255 255 / 0.9);
-  background:
-    radial-gradient(120% 90% at 0% 0%, hsl(var(--hue) 80% 72% / 0.9), transparent 60%),
-    linear-gradient(135deg, hsl(var(--hue) 55% 45%), hsl(calc(var(--hue) + 40) 55% 28%));
+  /* A quiet card face: a muted tone of the issuer's hue, no shine. */
+  background: linear-gradient(135deg, hsl(var(--hue) 26% 42%), hsl(calc(var(--hue) + 20) 28% 30%));
   box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.18),
-    0 3px 8px -3px hsl(var(--hue) 50% 25% / 0.6);
+    inset 0 0 0 1px rgb(255 255 255 / 0.12),
+    0 1px 2px rgb(23 33 28 / 0.12);
 }
 
 .card-art::before {
@@ -1005,7 +1028,8 @@ a.task:hover .task-cta svg {
   width: 10px;
   height: 8px;
   border-radius: 2px;
-  background: linear-gradient(135deg, #f6e3a6, #c9a64e);
+  background: #d6c391;
+  opacity: 0.9;
 }
 
 .card-art-lg {
@@ -1468,7 +1492,7 @@ a.task:hover .task-cta svg {
 
 .summary-title {
   margin: 0 0 6px;
-  max-width: 22ch;
+  max-width: 30ch;
   font: 500 28px / 1.2 var(--font-display);
   letter-spacing: -0.01em;
   text-wrap: balance;
@@ -1991,39 +2015,216 @@ a.task:hover .task-cta svg {
   margin: -8px 0 12px;
 }
 
-/* The instructions as written: plain text in a box, like a project's instructions. */
+/* The instructions as written, laid out like a README. */
 .instructions-text {
   display: block;
   width: 100%;
-  padding: 18px 20px;
-  color: var(--text);
-  font: inherit;
-  font-size: 14.5px;
-  line-height: 1.6;
-  text-align: left;
-  white-space: pre-wrap;
+  padding: 28px 36px 30px;
+  color: var(--text-2);
+  font-size: 15px;
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
 
-button.instructions-text {
+.instructions-text.is-editable {
   cursor: text;
+  transition: border-color 0.15s;
 }
 
-button.instructions-text:hover {
+.instructions-text.is-editable:hover {
   border-color: var(--line-strong);
 }
 
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md h2,
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  color: var(--text);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.md h2 {
+  margin: 0 0 14px;
+  font-size: 24px;
+  line-height: 1.25;
+}
+
+.md h3 {
+  margin: 30px 0 10px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+  font-size: 18.5px;
+  line-height: 1.3;
+}
+
+.md h2 + h3 {
+  margin-top: 22px;
+}
+
+.md h4,
+.md h5,
+.md h6 {
+  margin: 22px 0 6px;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.md p {
+  margin: 0 0 12px;
+  max-width: 72ch;
+}
+
+.md ol,
+.md ul {
+  margin: 0 0 14px;
+  padding-left: 26px;
+  max-width: 72ch;
+}
+
+.md li {
+  padding-left: 4px;
+}
+
+.md li + li {
+  margin-top: 6px;
+}
+
+.md li::marker {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.md li > ol,
+.md li > ul,
+.md li > p {
+  margin: 6px 0 0;
+}
+
+.md strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.md a {
+  color: var(--brand);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--brand) 35%, transparent);
+  text-underline-offset: 3px;
+}
+
+.md code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  font:
+    0.88em / 1 ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+.md pre {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  overflow-x: auto;
+}
+
+.md pre code {
+  padding: 0;
+  background: none;
+  line-height: 1.55;
+}
+
+.md blockquote {
+  margin: 0 0 16px;
+  padding: 2px 0 2px 16px;
+  border-left: 3px solid var(--line-strong);
+  color: var(--muted);
+}
+
+.md blockquote p {
+  margin-bottom: 6px;
+}
+
+.md hr {
+  margin: 24px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.md-table {
+  margin: 0 0 14px;
+  overflow-x: auto;
+}
+
+.md table {
+  border-collapse: collapse;
+  font-size: 14px;
+  min-width: min(100%, 480px);
+}
+
+.md th,
+.md td {
+  padding: 8px 18px 8px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+
+.md th {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.md tr:last-child td {
+  border-bottom: 0;
+}
+
+@media (max-width: 640px) {
+  .instructions-text {
+    padding: 20px 18px 22px;
+    font-size: 14.5px;
+  }
+
+  .md h2 {
+    font-size: 21px;
+  }
+
+  .md h3 {
+    font-size: 17px;
+  }
+
+  .md ol,
+  .md ul {
+    padding-left: 22px;
+  }
+}
+
 .seg-n0 {
-  --c: #8b6fd6;
+  --c: var(--mix-n0);
 }
 .seg-n1 {
-  --c: #2fa6a0;
+  --c: var(--mix-n1);
 }
 .seg-n2 {
-  --c: #d0708c;
+  --c: var(--mix-n2);
 }
 .seg-n3 {
-  --c: #7d8f3a;
+  --c: var(--mix-n3);
 }
 
 /* Cards ------------------------------------------------------------------------------------ */
@@ -2452,7 +2653,7 @@ button.instructions-text:hover {
 
 .accounts-tip {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
 }
 
@@ -2460,6 +2661,7 @@ button.instructions-text:hover {
   flex: none;
   width: 14px;
   height: 14px;
+  margin-top: 2px;
   color: var(--brand);
 }
 
@@ -2778,14 +2980,35 @@ button.instructions-text:hover {
 
 /* Small screens ---------------------------------------------------------------------------- */
 
-/* Narrower: the tab icons go before the labels would get cut off. */
-@media (max-width: 900px) {
-  .top-inner {
-    gap: 16px;
-  }
-
+/* Narrower: the tab icons go before the labels would get cut off, then some of the air. */
+@media (max-width: 1000px) {
   .tabs a > svg {
     display: none;
+  }
+}
+
+@media (max-width: 840px) {
+  .top-inner {
+    gap: 20px;
+  }
+
+  .tabs {
+    gap: 2px;
+  }
+
+  .tabs a {
+    padding: 8px 10px;
+  }
+}
+
+@media (max-width: 760px) {
+  .top-inner {
+    gap: 12px;
+  }
+
+  .tabs a {
+    padding: 8px 7px;
+    font-size: 14px;
   }
 }
 
@@ -2822,12 +3045,13 @@ button.instructions-text:hover {
     border-top: 1px solid var(--line);
   }
 
+  /* Each tab as wide as its word plus an equal share of the rest, so long labels never touch. */
   .tabs a {
-    flex: 1 1 0;
+    flex: 1 1 auto;
     min-width: 0;
     flex-direction: column;
     gap: 3px;
-    padding: 6px 2px 4px;
+    padding: 6px 0 4px;
     border-radius: 12px;
     font-size: 11px;
     font-weight: 600;
@@ -2864,6 +3088,12 @@ button.instructions-text:hover {
 
   .toasts {
     bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 360px) {
+  .tabs a {
+    font-size: 10px;
   }
 }
 
@@ -3849,8 +4079,7 @@ body.is-sorting * {
   margin-bottom: 10px;
   padding: 14px 16px;
   border-radius: var(--radius);
-  background:
-    radial-gradient(120% 160% at 0% 0%, var(--brand-soft), transparent 70%), var(--surface);
+  background: color-mix(in srgb, var(--brand-soft) 40%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--brand) 25%, var(--line));
 }
 
@@ -4265,11 +4494,8 @@ body.is-sorting * {
   gap: 18px 28px;
   margin-bottom: 14px;
   padding: 16px 20px;
-  border-color: var(--brand);
-  box-shadow:
-    0 0 0 1px var(--brand),
-    var(--shadow);
-  background: linear-gradient(90deg, var(--brand-soft), var(--surface) 60%);
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
+  background: color-mix(in srgb, var(--brand-soft) 40%, var(--surface));
 }
 
 .style-now-name {
@@ -4358,7 +4584,7 @@ body.is-sorting * {
   box-shadow:
     0 0 0 1px var(--brand),
     var(--shadow);
-  background: linear-gradient(180deg, var(--brand-soft), var(--surface) 70%);
+  background: color-mix(in srgb, var(--brand-soft) 40%, var(--surface));
 }
 
 .style-head {
@@ -4448,26 +4674,26 @@ body.is-sorting * {
 }
 
 .seg-us_stocks {
-  --c: var(--brand);
+  --c: var(--mix-us);
 }
 .seg-intl_stocks {
-  --c: #3f86c6;
+  --c: var(--mix-intl);
 }
 .seg-bonds_and_cash,
 .seg-long_treasuries {
-  --c: #d39b2c;
+  --c: var(--mix-bonds);
 }
 .seg-intermediate_treasuries {
-  --c: #e9c46a;
+  --c: var(--mix-short-bonds);
 }
 .seg-gold {
-  --c: #c9a227;
+  --c: var(--mix-gold);
 }
 .seg-commodities {
-  --c: #b0643c;
+  --c: var(--mix-commodities);
 }
 .seg-cash {
-  --c: #9aa39f;
+  --c: var(--mix-cash);
 }
 
 .style-chips {
@@ -4847,13 +5073,6 @@ body.is-sorting * {
   font-size: 12.5px;
   font-weight: 650;
   white-space: nowrap;
-  text-shadow: 0 1px 1px rgb(0 0 0 / 18%);
-}
-
-/* The brand green turns light in dark mode, so its words turn dark. */
-.seg-us_stocks > .story-seg-text {
-  color: var(--on-brand);
-  text-shadow: none;
 }
 
 .story-rows {

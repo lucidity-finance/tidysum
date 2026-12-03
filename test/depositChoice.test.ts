@@ -129,7 +129,7 @@ describe("the owner's pick of where spare cash goes", () => {
     expect(queue.map((a) => a.title)).toEqual(["Move the balance to Top Rate Cash Account."]);
     expect(queue[0]?.steps.map((s) => s.text)).toEqual([
       "Open a Top Rate Cash Account",
-      "Link the new account in Connections",
+      "Link the new account on the Accounts page",
       "Move about $10,000 from Checking into it",
     ]);
   });
@@ -153,7 +153,7 @@ describe("the owner's pick of where spare cash goes", () => {
         by: "agent",
         needs_you: "Identity check and signature",
       },
-      { text: "Link the new account in Connections", by: "you" },
+      { text: "Link the new account on the Accounts page", by: "you" },
       {
         text: "Send your paycheck's direct deposit to it",
         by: "agent",

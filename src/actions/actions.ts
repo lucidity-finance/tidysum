@@ -147,7 +147,7 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
           by: "agent",
           needs_you: "Identity check and signature",
         },
-        { text: "Link the new account in Connections", by: "you" },
+        { text: "Link the new account on the Accounts page", by: "you" },
         ...(paycheck
           ? [
               {
@@ -194,7 +194,7 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
           by: "agent",
           needs_you: "Credit check consent and signature",
         },
-        { text: "Link it in Connections when it arrives", by: "you" },
+        { text: "Link it on the Accounts page when it arrives", by: "you" },
         { text: "Use it where it earns the most (the Cards page says where)", by: "you" },
       ];
     }

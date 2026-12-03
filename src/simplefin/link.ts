@@ -7,7 +7,7 @@ import type { SimpleFinClient } from "./client.js";
 import { connectionsOf, isSfToken, parseSfToken, sfToken } from "./gateway.js";
 
 // Linking through SimpleFIN Bridge (decision 0013): the person connects their banks at the
-// Bridge, makes a setup token for Tidysum there and pastes it on the Connections page. Tidysum
+// Bridge, makes a setup token for Tidysum there and pastes it on the Accounts page. Tidysum
 // claims it for an access URL and makes one item per bank the Bridge shares. Pasting a new token
 // later renews the banks already here (same connection id) and adds any new ones. Without a
 // token, the stored access URL is asked again, for banks added at the Bridge since.

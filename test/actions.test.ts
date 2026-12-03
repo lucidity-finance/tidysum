@@ -197,7 +197,7 @@ describe("actions queue", () => {
         by: "agent",
         needs_you: "Identity check and signature",
       },
-      { text: "Link the new account in Connections", by: "you" },
+      { text: "Link the new account on the Accounts page", by: "you" },
       {
         text: "Move about $10,000 from Checking into it",
         by: "agent",
