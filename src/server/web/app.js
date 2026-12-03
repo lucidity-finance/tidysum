@@ -5018,8 +5018,10 @@ function renderInvestments() {
   // Calm by design: one story, from the money style's target to where things stand to what the
   // next paycheck buys, in the same colors all the way down. Nothing asks you to sell, and
   // nothing shows ups and downs. Amounts stay hidden unless the user asks for them.
+  // The money style comes first: it sets the target everything below is measured against.
   fill(
     root,
+    style,
     mixStory(r, amounts),
     Number(r.unclassified.percent) > 0
       ? h(
@@ -5028,7 +5030,6 @@ function renderInvestments() {
           `${share(r.unclassified.percent)} of your holdings${amounts ? ` (${usd0(amounts.unclassified)})` : ""} fit no bucket and are left out.`,
         )
       : null,
-    style,
     researchSection(),
     fineprint({
       notes: [
@@ -5280,7 +5281,10 @@ function styleCard({ name, who, tagline, selected, badge, body, chips, actions }
   );
 }
 
-/** What the owner runs on now: their own rules or a style, with its mix and key rules. */
+/**
+ * What the owner runs on now: their own rules or a style, and its key rules. Its target mix is
+ * the first bar of the story card right under it, so it isn't drawn twice.
+ */
 function styleNow(now, mine, toggle) {
   const tweaks = now?.tweaks ?? [];
   return h(
@@ -5299,7 +5303,6 @@ function styleNow(now, mine, toggle) {
           )
         : h("span", { class: "muted small" }, now ? now.advocates : "Rules you set yourself"),
     ),
-    styleMix(mine.mix),
     styleChips(mine),
     toggle,
   );
@@ -5359,7 +5362,7 @@ function stylePanel() {
   return h(
     "section",
     { class: "styles section" },
-    sectionHead("Money style", "Sets the target above, your cash buffer and card rules"),
+    sectionHead("Money style", "Sets your target, cash buffer and card rules"),
     r.mine ? styleNow(now, r.mine, toggle) : null,
     open
       ? h(
