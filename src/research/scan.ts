@@ -327,18 +327,28 @@ export function runStarted(runId: string): Date | null {
 /** Statuses that mean a scan happened (or is happening). A failed or interrupted one is retried. */
 const RAN = new Set(["completed", "partial", "running"]);
 
+/** Watchlists that ran in the two weeks before a slot are the ones expected to run again. */
+const EXPECTED_DAYS = 14;
+
 /**
- * The slot a catch-up scan should cover, or null when the latest one already has a scan (any
- * watchlist that completed, ran partly or is still running, started at or after the slot).
+ * The slot a catch-up scan should cover, or null when every watchlist that ran in the two weeks
+ * before it has a scan since (one that completed, ran partly or is still running, started at or
+ * after the slot). With no recent runs at all, the latest slot counts as missed.
  */
 export function missedSlot(runs: RunListing[], schedule: MinerSchedule, now: Date): Date | null {
   const slot = lastSlot(schedule, now);
   if (!slot) return null;
-  const covered = runs.some((r) => {
-    const started = runStarted(r.run_id);
-    return RAN.has(r.status) && started !== null && started.getTime() >= slot.getTime();
-  });
-  return covered ? null : slot;
+  const since = slot.getTime() - EXPECTED_DAYS * 86_400_000;
+  const expected = new Set<string>();
+  const covered = new Set<string>();
+  for (const r of runs) {
+    const started = runStarted(r.run_id)?.getTime();
+    if (started === undefined || started < since) continue;
+    expected.add(r.watchlist);
+    if (RAN.has(r.status) && started >= slot.getTime()) covered.add(r.watchlist);
+  }
+  if (expected.size === 0) return slot;
+  return [...expected].every((w) => covered.has(w)) ? null : slot;
 }
 
 /**

@@ -357,10 +357,13 @@ agent when `TIDYSUM_MINER_DIR` is set. Its built-in scheduler runs the scans in 
 stop the agent before running the miner's own `just serve`. The miner drops a scheduled scan it
 missed by more than an hour, which happens whenever the computer is asleep at that time. So
 `serve` checks every hour and as the computer wakes: when the latest weekday's scan time passed
-over 70 minutes ago and no scan has started since (a failed or interrupted one doesn't count), it
+over 70 minutes ago and a watchlist that ran in the two weeks before has had no scan since (a
+failed or interrupted one doesn't count), it
 asks the miner's API for that evening's scans, assets then institutional, once per missed
 evening. It reads the times from the miner's `config.yaml` and leaves the timing alone when the
-miner's scheduler is off or uses another time zone or other days. The first time, it backs the miner's
+miner's scheduler is off or uses another time zone or other days. A deploy restarts the miner's
+agent only when its agent file, its code (git `HEAD`) or its dependencies changed, since a restart
+interrupts a running scan. The first time, it backs the miner's
 database up to `~/Library/Application Support/tidysum/investment-miner-backups/`, since the
 miner upgrades an older database on start.
 

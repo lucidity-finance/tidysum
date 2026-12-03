@@ -197,6 +197,33 @@ describe("catching up a missed miner scan", () => {
     expect(runStarted("legacy")).toBeNull();
   });
 
+  it("catches up a watchlist whose scan was interrupted while another finished", () => {
+    const s = { times: DEFAULT_MINER_TIMES };
+    const now = new Date("2026-12-03T05:00:00Z");
+    const assets = (id: string, status = "completed") => ({
+      run_id: id,
+      watchlist: "watchlist-assets.yaml",
+      status,
+    });
+    const before = [run("20261126_221500_a"), assets("20261126_220000_b")];
+    expect(
+      missedSlot(
+        [run("20261203_042123_c", "interrupted"), assets("20261203_042123_d"), ...before],
+        s,
+        now,
+      )?.toISOString(),
+    ).toBe("2026-12-02T22:00:00.000Z");
+    expect(
+      missedSlot(
+        [run("20261203_043500_e", "running"), assets("20261203_042123_d"), ...before],
+        s,
+        now,
+      ),
+    ).toBeNull();
+    // A watchlist last seen over two weeks ago isn't waited for.
+    expect(missedSlot([assets("20261203_042123_d"), run("20261101_221500_f")], s, now)).toBeNull();
+  });
+
   it("counts a scan that ran, not one that failed", () => {
     const s = { times: DEFAULT_MINER_TIMES };
     const now = new Date("2026-12-02T15:00:00Z");
