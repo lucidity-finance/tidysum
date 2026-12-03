@@ -183,7 +183,7 @@ export const PolicySchema = z
       .optional(),
     robinhood: z
       .object({
-        /** How much the owner keeps in the Robinhood agentic account, the only place trades run. */
+        /** How much the owner keeps in the Robinhood agentic account, where Tidysum's own trades will run (Phase 4). */
         agentic_account_funding: amount,
       })
       .strict()

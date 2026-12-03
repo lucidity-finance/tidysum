@@ -1662,7 +1662,45 @@ function actionText(a) {
     const d = describe({ ...a.finding, category: a.category });
     return { title: d.title, sub: d.sub, notes: d.notes.filter(Boolean), d };
   }
-  return { title: prose(a.title), sub: prose(a.rationale), notes: [], d: null };
+  const { lead, more } = splitRationale(a.rationale);
+  return { title: prose(a.title), sub: prose(lead), more: more.map(prose), notes: [], d: null };
+}
+
+const LEAD_MAX = 220;
+
+/**
+ * An agent's rationale as a short lead and the details to fold away: its first paragraph when it
+ * has several (agents are asked to write it that way), or else its first sentence or two.
+ */
+function splitRationale(text) {
+  const paragraphs = String(text ?? "")
+    .trim()
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  if (paragraphs.length > 1) return { lead: paragraphs[0], more: paragraphs.slice(1) };
+  const all = paragraphs[0] ?? "";
+  if (all.length <= LEAD_MAX) return { lead: all, more: [] };
+  // Sentence ends: a stop and a space before a capital, not after a lone initial ("U.S. ").
+  const sentences = all.split(/(?<=[a-z0-9%)"'”][.!?])\s+(?=[A-Z$"“(])/);
+  let lead = sentences[0];
+  let i = 1;
+  while (i < sentences.length && i < 2 && lead.length + sentences[i].length < LEAD_MAX) {
+    lead = `${lead} ${sentences[i]}`;
+    i++;
+  }
+  const rest = sentences.slice(i).join(" ");
+  return { lead, more: rest ? [rest] : [] };
+}
+
+/**
+ * The policy's notes on an action, for the owner: once each, without the "action 2:" the checks
+ * number them by (the plan below lists the steps).
+ */
+function checkNotes(list) {
+  return [
+    ...new Set((list || []).map((x) => prose(String(x).replace(/^action \d+:\s*/i, "")))),
+  ].map((x) => x.charAt(0).toUpperCase() + x.slice(1));
 }
 
 /**
@@ -1964,7 +2002,7 @@ function newMoneySplit() {
 }
 
 function actionCard(a, position, count) {
-  const { title, sub, notes, d } = actionText(a);
+  const { title, sub, more = [], notes, d } = actionText(a);
   const value = a.expected_annual_value ? cents(a.expected_annual_value) : 0n;
   const blocked = a.state === "blocked";
   const v = a.validation || { violations: [], warnings: [] };
@@ -2030,8 +2068,15 @@ function actionCard(a, position, count) {
         ? h("p", { class: "action-sub" }, sub)
         : null,
     bankChooser(a),
-    v.violations.map((x) => notice("danger", prose(x))),
-    v.warnings.map((x) => notice("warn", prose(x))),
+    more.length
+      ? fold(
+          `details-${a.id}`,
+          "Details",
+          more.map((x) => h("p", null, x)),
+        )
+      : null,
+    checkNotes(v.violations).map((x) => notice("danger", x)),
+    checkNotes(v.warnings).map((x) => notice("warn", x)),
     a.steps.length
       ? h(
           "div",

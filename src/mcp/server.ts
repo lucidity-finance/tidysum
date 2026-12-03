@@ -3,11 +3,13 @@ import { z } from "zod";
 import { setAccountJobAsAgent } from "../accounts.js";
 import { getAction, listActions } from "../actions/actions.js";
 import {
+  ACTION_WRITING,
   AGENT_RULES,
   endAction,
   orderActions,
   pauseAction,
   reportStep,
+  rewordAction,
   startAction,
 } from "../actions/agentRun.js";
 import { listNotes, NOTE_MAX, saveNote, updateNote } from "../actions/notes.js";
@@ -521,7 +523,7 @@ function registerPolicyTools(
             .string()
             .min(10)
             .max(4000)
-            .describe("why, citing the check_policy findings and numbers"),
+            .describe(`why, with the check_policy findings and numbers. ${ACTION_WRITING}`),
           actions: z.array(ProposedAction).min(1).max(10),
           expected_annual_value: z
             .string()
@@ -692,6 +694,26 @@ function registerPolicyTools(
     );
 
     server.registerTool(
+      "reword_action",
+      {
+        title: "Reword an action you suggested",
+        description:
+          "Rewrites the title or rationale of an action an agent suggested (create_proposal or " +
+          "schedule_action) while it still waits for the owner's approval: its words only, never " +
+          "its amounts, steps or days. Use it when one reads badly: too long, written about the " +
+          "owner instead of to them, or citing rule numbers, chat dates or internal names. " +
+          `${ACTION_WRITING} Keep every fact and number; only the wording changes.`,
+        inputSchema: {
+          id: z.uuid().describe("the action's id from list_actions (queue)"),
+          title: z.string().min(3).max(120).optional(),
+          rationale: z.string().min(10).max(4000).optional(),
+        },
+        annotations: { ...write, idempotentHint: true },
+      },
+      async (a) => json(await rewordAction(p.proposer, a, agent())),
+    );
+
+    server.registerTool(
       "save_owner_note",
       {
         title: "Save what the owner told you",
@@ -767,7 +789,7 @@ function registerPolicyTools(
             .string()
             .min(10)
             .max(4000)
-            .describe("why, and why on that day, with the numbers"),
+            .describe(`why, and why on that day, with the numbers. ${ACTION_WRITING}`),
           category: z.enum(["cash", "card", "debt", "securities", "spending"]),
           steps: z
             .array(
