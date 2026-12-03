@@ -21,6 +21,7 @@ import {
 import { spendingFindings } from "../src/spending/findings.js";
 import {
   analyzeSpending,
+  cardPaymentName,
   cleanPayee,
   merchantKey,
   type RecurringReview,
@@ -312,7 +313,7 @@ describe("spending analysis", () => {
     const by = Object.fromEntries(r.payments.map((x) => [x.key, x]));
     expect(Object.keys(by).sort()).toEqual(["chase-credit-crd-autopay", "robinhood"]);
     expect(by["chase-credit-crd-autopay"]).toMatchObject({
-      payee: "Chase Credit CRD Autopay",
+      payee: "Chase card payment",
       kind: "card_payment",
       category_label: "Card payment",
       cadence: "monthly",
@@ -408,6 +409,16 @@ describe("spending analysis", () => {
       by_hand: false,
       basis: "switch",
     });
+  });
+
+  it("names a card's payment by its issuer, not the bank's code for it", () => {
+    expect(cardPaymentName("Gemini CardPymt")).toBe("Gemini card payment");
+    expect(cardPaymentName("Payment to Chase card ending in 1882")).toBe(
+      "Chase card payment (••1882)",
+    );
+    expect(cardPaymentName("AMEX EPAYMENT ACH PMT")).toBe("American Express card payment");
+    expect(cardPaymentName("Applecard Gsbank Payment")).toBe("Apple Card payment");
+    expect(cardPaymentName("Some Credit Union Visa")).toBe("Some Credit Union Visa");
   });
 
   it("names a payee the way a person would", () => {
@@ -768,7 +779,7 @@ describe("spending through the database", () => {
     const report = () => readSpendingReport(me.agentDb, TODAY, "USD");
     const r0 = await report();
     expect(r0.payments.map((x) => [x.key, x.payee])).toEqual([
-      ["capital-one-mobile-pmt", "Capital One Mobile PMT"],
+      ["capital-one-mobile-pmt", "Capital One card payment"],
     ]);
     expect(r0.pay_from.map((a) => a.name).sort()).toEqual(["Sapphire", "SoFi Checking"]);
     const sapphire = r0.pay_from.find((a) => a.type === "credit");

@@ -7586,6 +7586,7 @@ const SPENDING_DETECTORS = new Set([
 
 /** A charge to the cent under a hundred ("$12.99"), whole above ("$2,650"). */
 const price = (s) => (cents(s) < 10000n ? usd(s) : usd0(s));
+const PER_YEAR = { monthly: 12, quarterly: 4, yearly: 1 };
 const perCharge = (cadence) =>
   cadence === "monthly" ? "a month" : cadence === "quarterly" ? "a quarter" : "a year";
 
@@ -7838,8 +7839,10 @@ function recurringRow(x, findsByKey, r) {
     h(
       "div",
       { class: "rc-charge num" },
+      // What moves from charge to charge (a bill, a card's statement) shows its average, the one
+      // its yearly cost is priced at, so the two columns agree; the latest charge can be far off.
       x.kind === "bill" || x.kind === "card_payment" || x.kind === "loan"
-        ? `~${usd0(x.amount)}`
+        ? `~${usd0(cents(x.yearly) / BigInt(PER_YEAR[x.cadence] || 12))}`
         : price(x.amount),
       h("small", null, perCharge(x.cadence)),
     ),

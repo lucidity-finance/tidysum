@@ -511,6 +511,39 @@ export function cleanPayee(payee: string): string {
   );
 }
 
+/** Card issuers as their payments name them, and as a person says them. First match wins. */
+const ISSUERS: [RegExp, string][] = [
+  [/\bgemini\b/i, "Gemini"],
+  [/\bamex\b|american\s*express/i, "American Express"],
+  [/capital\s*one|\bcap\s*one\b|\bcapone\b/i, "Capital One"],
+  [/\bapple\s*card\b|\bgs\s*bank\b|goldman/i, "Apple"],
+  [/\bchase\b/i, "Chase"],
+  [/\bciti(?:bank|cards?)?\b/i, "Citi"],
+  [/\bdiscover\b/i, "Discover"],
+  [/wells\s*fargo/i, "Wells Fargo"],
+  [/bank\s*of\s*america|\bbk\s*of\s*amer|\bboa\b/i, "Bank of America"],
+  [/barclay/i, "Barclays"],
+  [/synchrony|\bsyncb\b/i, "Synchrony"],
+  [/\bu\.?\s?s\.?\s*bank\b|\busbank\b/i, "U.S. Bank"],
+  [/\bbilt\b/i, "Bilt"],
+  [/\bpaypal\b/i, "PayPal"],
+  [/\brobinhood\b/i, "Robinhood"],
+  [/\bfidelity\b|\belan\b/i, "Fidelity"],
+];
+
+/**
+ * A card's payment as a person would name it ("Gemini card payment"), from what the bank calls it
+ * ("GEMINI CARDPYMT", "Payment to Chase card ending in 1882"), with its last digits when given.
+ * Unknown issuers keep the bank's words.
+ */
+export function cardPaymentName(payee: string): string {
+  const issuer = ISSUERS.find(([re]) => re.test(payee))?.[1];
+  if (!issuer) return payee;
+  const digits = /(?:ending\s+(?:in\s+)?|[x*•]{2,}\s*)(\d{4})\b/i.exec(payee)?.[1];
+  const name = issuer === "Apple" ? "Apple Card payment" : `${issuer} card payment`;
+  return digits ? `${name} (••${digits})` : name;
+}
+
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY_MS);
 const addDays = (day: string, n: number) =>
   new Date(Date.parse(day) + Math.round(n) * DAY_MS).toISOString().slice(0, 10);
@@ -925,6 +958,7 @@ export function analyzeSpending(
     r.review = { ...review, stale };
   }
   const payments = repeating(extra.payments ?? [], today, paymentKind);
+  for (const r of payments) if (r.kind === "card_payment") r.payee = cardPaymentName(r.payee);
   applyMoves(payments, today, switches, sources, seen);
   const recurring = all
     .filter((r) => r.active)
