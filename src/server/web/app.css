@@ -1,5 +1,6 @@
 /* Calm and plain, like a good private bank: paper and ink, one deep green, a serif for headings,
-   numbers that inform rather than shout. Light by default; dark is a choice in the top bar. */
+   numbers that inform rather than shout. Light or dark follows the computer, and the top bar
+   switches it. */
 
 @font-face {
   font-family: "Source Serif 4";

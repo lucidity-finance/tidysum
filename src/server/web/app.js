@@ -69,14 +69,21 @@ const CATEGORIES = {
   securities: { label: "Investments", icon: "up", view: "#investments" },
 };
 
-// Light unless the user switched to dark in the top bar; not the system setting.
-const THEME_KEY = "tidysum-theme";
+// The computer's light or dark setting, unless the owner picked the other one in the top bar.
+// A new key: choices saved under the old light-by-default "tidysum-theme" start fresh.
+const THEME_KEY = "tidysum-theme-choice";
+const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)");
+
+function systemTheme() {
+  return systemDark?.matches ? "dark" : "light";
+}
 
 function savedTheme() {
   try {
-    return localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+    const t = localStorage.getItem(THEME_KEY);
+    return t === "dark" || t === "light" ? t : systemTheme();
   } catch {
-    return "light";
+    return systemTheme();
   }
 }
 
@@ -6203,13 +6210,16 @@ function route() {
 
 for (const el of document.querySelectorAll("[data-icon]")) el.replaceWith(icon(el.dataset.icon));
 setTheme(savedTheme());
+// Switching back to what the computer uses means following it again.
 $("#theme").addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   setTheme(next);
   try {
-    localStorage.setItem(THEME_KEY, next);
+    if (next === systemTheme()) localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, next);
   } catch {}
 });
+systemDark?.addEventListener?.("change", () => setTheme(savedTheme()));
 // The one place new institutions are linked. Every other page points here.
 $("#link-new").addEventListener("click", (ev) => startLink(ev.currentTarget));
 window.addEventListener("hashchange", route);
