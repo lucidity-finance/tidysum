@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, inject, it } from "vitest";
+import { saveNote } from "../src/actions/notes.js";
 import { ScheduleRefused } from "../src/actions/schedule.js";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
 import { connect } from "../src/db/client.js";
@@ -13,7 +14,7 @@ import {
   transaction,
 } from "../src/db/schema.js";
 import { setInstructions } from "../src/instructions/instructions.js";
-import { connectAgent } from "../src/mcp/agentDb.js";
+import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
 import { PlaidWebhookVerifier } from "../src/plaid/webhookVerifier.js";
 import { type AppDeps, createApp } from "../src/server/app.js";
 import { linkItem } from "../src/sync/items.js";
@@ -492,6 +493,56 @@ describe("the owner's agent", () => {
     const none = await app.request(`/api/actions/${crypto.randomUUID()}/log`, { headers: auth });
     expect(none.status).toBe(200);
     expect(await none.json()).toEqual({ entries: [] });
+  });
+
+  it("shows what the owner told their agent, and lets them mark it done", async () => {
+    const user = await createUser(db, "Notes route test");
+    const agent = connectAgent(inject("databaseUrl"), user);
+    const proposer = connectProposer(inject("databaseUrl"), user);
+    try {
+      const { app } = setup({ user, agent });
+      expect((await app.request("/api/notes")).status).toBe(401);
+      expect(await (await app.request("/api/notes", { headers: auth })).json()).toEqual({
+        notes: [],
+      });
+      const note = await saveNote(
+        agent,
+        proposer,
+        { text: "My rent goes up in March." },
+        "mcp:claude-code",
+      );
+      const { notes } = (await (await app.request("/api/notes", { headers: auth })).json()) as {
+        notes: { id: number; open: boolean; saved_by: string }[];
+      };
+      expect(notes).toMatchObject([{ id: note.id, open: true, saved_by: "mcp:claude-code" }]);
+      // Notes come from the agent, not the page.
+      const post = await app.request("/api/notes", {
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({ text: "hi" }),
+      });
+      expect(post.status).toBe(404);
+
+      const close = (id: unknown, on = app) =>
+        on.request(`/api/notes/${id}/close`, { method: "POST", headers: json, body: "{}" });
+      expect((await close("nope")).status).toBe(400);
+      expect((await close(note.id + 1_000_000)).status).toBe(404);
+      // Another user's page can't see or close it.
+      const { app: theirs } = setup();
+      const seen = (await (await theirs.request("/api/notes", { headers: auth })).json()) as {
+        notes: { id: number }[];
+      };
+      expect(seen.notes.map((n) => n.id)).not.toContain(note.id);
+      expect((await close(note.id, theirs)).status).toBe(404);
+      expect((await close(note.id)).status).toBe(200);
+      const after = (await (await app.request("/api/notes", { headers: auth })).json()) as {
+        notes: { open: boolean; done: boolean }[];
+      };
+      expect(after.notes).toMatchObject([{ open: false, done: true }]);
+    } finally {
+      await agent.end();
+      await proposer.end();
+    }
   });
 });
 

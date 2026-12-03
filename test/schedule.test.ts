@@ -474,6 +474,8 @@ describe("the daily run", () => {
     const quiet = agentPrompt([]);
     expect(quiet).toContain("order_actions");
     expect(quiet).toContain("Nothing I approved is ready for you today");
+    // And works on what the owner told it in their chats.
+    expect(quiet).toMatch(/owner_notes.*update_owner_note/s);
     expect(quiet).not.toContain("todays_work");
   });
 

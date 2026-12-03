@@ -459,6 +459,7 @@ const SOURCES = {
   styles: () => `/api/styles${styleAge ? `?age=${styleAge}` : ""}`,
   activity: "/api/activity",
   agent: "/api/agent",
+  notes: "/api/notes",
 };
 
 /** The age typed for a style whose mix depends on it, so what it would change can be shown. */
@@ -2898,6 +2899,7 @@ function agentHandoff(going) {
       h("strong", null, title),
       h("span", null, `${last} ${next}`.trim()),
       gaveUp ? h("span", { class: "handoff-note" }, gaveUp) : null,
+      notesLine(),
       lastRun(st.last_run),
     ),
     h(
@@ -2921,6 +2923,21 @@ function agentHandoff(going) {
       },
       "Wake agent now",
     ),
+  );
+}
+
+/** On the agent card: news on what the owner told it, or how much it's still working on. */
+function notesLine() {
+  const open = (ok("notes")?.notes || []).filter((n) => n.open).length;
+  const unread = unreadUpdates().count;
+  if (!unread && !open) return null;
+  return h(
+    "span",
+    { class: "handoff-note" },
+    unread
+      ? "It has news on something you told it. "
+      : `It's working on ${open === 1 ? "one thing" : `${open} things`} you told it. `,
+    h("a", { class: "inline-link", href: "#agent" }, unread ? "Read it" : "See them"),
   );
 }
 
@@ -5473,11 +5490,140 @@ function instructionsPanel() {
   return instructionsView(r, canEdit);
 }
 
+// What you told your agent (decision 0006, item 12). The owner talks to their agent in its own
+// app; it saves worries, ideas and plans that matter later, works on them at each check-in, and
+// records what it did. This page only shows them.
+
+const NOTES_SEEN_KEY = "tidysum.notes-seen";
+
+function notesSeen() {
+  try {
+    return localStorage.getItem(NOTES_SEEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+/** The owner opened the Agent page: the agent's updates so far are read. */
+function markNotesSeen() {
+  const latest = unreadUpdates().latest;
+  if (!latest || latest <= notesSeen()) return;
+  try {
+    localStorage.setItem(NOTES_SEEN_KEY, latest);
+  } catch {}
+}
+
+/** The agent's updates on notes the owner hasn't seen yet, and the newest one's time. */
+function unreadUpdates() {
+  const seen = notesSeen();
+  const times = (ok("notes")?.notes || []).flatMap((n) => n.updates.map((u) => u.at));
+  return {
+    count: times.filter((at) => at > seen).length,
+    latest: times.sort().at(-1) || "",
+  };
+}
+
+function noteCard(n) {
+  const updates = n.updates.map((u) =>
+    h(
+      "div",
+      { class: "note-reply" },
+      h(
+        "div",
+        { class: "note-meta" },
+        h("span", { class: "handoff-icon note-who" }, icon("sparkle")),
+        h("strong", null, agentName(u.actor)),
+        h("span", { class: "muted small" }, dayAndTime(u.at)),
+        u.done ? h("span", { class: "pill" }, "Done") : null,
+      ),
+      h("p", { class: "note-body" }, u.text),
+    ),
+  );
+  const demo = ok("items")?.demo === "online";
+  const done =
+    n.done || demo
+      ? null
+      : h(
+          "button",
+          {
+            type: "button",
+            class: "btn btn-sm btn-quiet",
+            title: "Nothing more to do: your agent stops working on it",
+            onclick: (ev) =>
+              act(
+                ev.currentTarget,
+                () => api(`/api/notes/${n.id}/close`, {}),
+                "Marked done. Your agent leaves it be.",
+                ["notes"],
+              ),
+          },
+          "Mark done",
+        );
+  return h(
+    "article",
+    { class: `note${n.open ? " is-open" : ""}${n.done ? " is-closed" : ""}` },
+    h(
+      "div",
+      { class: "note-meta" },
+      h("strong", null, "You told it"),
+      h("span", { class: "muted small" }, dayAndTime(n.at)),
+      h("span", { class: "note-tools" }, done),
+    ),
+    h("p", { class: "note-body" }, n.text),
+    updates.length
+      ? updates
+      : n.done
+        ? null
+        : h(
+            "p",
+            { class: "muted small note-waiting" },
+            "Your agent works on it at its next check-in.",
+          ),
+  );
+}
+
+function notesPanel() {
+  const r = data.notes;
+  if (!r) return skeleton(2);
+  if (r.error) return failed("What you told your agent", r);
+  const current = r.notes.filter((n) => !n.done);
+  const earlier = r.notes.filter((n) => n.done);
+  return [
+    sectionHead("What you told your agent", "It saves these from your chats and works on them"),
+    current.length
+      ? h("div", { class: "notes" }, current.map(noteCard))
+      : h(
+          "div",
+          { class: "panel notes-empty" },
+          h(
+            "p",
+            { class: "muted" },
+            "Tell your agent about a worry, an idea or something coming up, in its own app: ",
+            h("q", null, "My rent goes up in March."),
+            " It saves what matters later here, works on it at each check-in, and says what it did.",
+          ),
+        ),
+    earlier.length
+      ? fold(
+          "notes-earlier",
+          `Done (${earlier.length})`,
+          h("div", { class: "notes" }, earlier.map(noteCard)),
+        )
+      : null,
+  ];
+}
+
 function renderAgent() {
   const root = $("#agent-body");
   // Writing: don't rebuild the editor under the cursor.
   if (instructionsDraft !== null && root.querySelector("#instructions-editor")) return;
-  fill(root, h("section", { class: "instructions" }, instructionsPanel()), agentPanel());
+  if (currentView === "agent") markNotesSeen();
+  fill(
+    root,
+    h("section", { class: "instructions" }, instructionsPanel()),
+    h("section", { class: "section agent-notes" }, notesPanel()),
+    agentPanel(),
+  );
 }
 
 // Cards -------------------------------------------------------------------------------------
@@ -5762,6 +5908,12 @@ function renderBadges() {
   const badge = $("#badge-actions");
   badge.hidden = waiting === 0;
   badge.textContent = String(waiting);
+  // Answers from the agent to the owner's notes that they haven't read yet.
+  const unread = currentView === "agent" ? 0 : unreadUpdates().count;
+  const agentBadge = $("#badge-agent");
+  agentBadge.hidden = unread === 0;
+  agentBadge.textContent = String(unread);
+  agentBadge.title = unread ? "Your agent has news on something you told it" : "";
 }
 
 /** Every report carries the same no-referral disclosure; the page shows it once, at the foot. */
@@ -5820,6 +5972,10 @@ function route() {
   const view = VIEWS.includes(hash) ? hash : "actions";
   if (view === currentView) return;
   currentView = view;
+  if (view === "agent") {
+    markNotesSeen();
+    renderBadges();
+  }
   enter();
   for (const s of document.querySelectorAll("[data-view]")) s.hidden = s.dataset.view !== view;
   // The no-referral disclosure is about ranking products, so it sits under the pages that rank

@@ -250,6 +250,8 @@ describe("MCP tools", () => {
       "pause_action",
       "order_actions",
       "set_account_job",
+      "save_owner_note",
+      "update_owner_note",
     ];
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
@@ -268,14 +270,17 @@ describe("MCP tools", () => {
       "list_styles",
       "net_worth_history",
       "order_actions",
+      "owner_notes",
       "pause_action",
       "query_transactions",
       "report_step",
+      "save_owner_note",
       "schedule_action",
       "set_account_job",
       "start_action",
       "stop_action",
       "todays_work",
+      "update_owner_note",
     ]);
     for (const t of tools) {
       expect(t.annotations?.readOnlyHint, t.name).toBe(!writes.includes(t.name));

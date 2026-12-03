@@ -511,18 +511,22 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     "1. Look everything over: call list_stale_facts and check any it lists (submit_fact_check), " +
     "then list_actions, and put the actions waiting for my approval in the order I should " +
     "decide them, most worth it first given my instructions (get_instructions), money and deadlines (order_actions). " +
+    "2. Go through what I told you (owner_notes): worries, ideas and plans you saved from our " +
+    "chats. Work on each open one if there's something to do now (look into it, propose an " +
+    "action if one is needed), and record what you found or did with update_owner_note, with " +
+    "done: true once it's settled. " +
     (work.length
-      ? `2. Carry out the actions I approved that are ready for you (${ids}): call todays_work ` +
+      ? `3. Carry out the actions I approved that are ready for you (${ids}): call todays_work ` +
         "for the list, in order, and carry out each one as the tidysum-actions skill (or the " +
         "carry_out_action prompt) says: start_action, report every step, finish_action. When a " +
         "step needs me (a sign-in, a code, a signature, the Submit button on a trade), report it " +
         "with report_step status your_turn, saying exactly what to do, and go on to the next " +
         "action instead of waiting. If one can't go on, call stop_action with why. "
-      : "2. Nothing I approved is ready for you today, so there's nothing to carry out. ") +
-    "3. Don't guess: if something looks wrong or you're unsure (a number that doesn't match, " +
+      : "3. Nothing I approved is ready for you today, so there's nothing to carry out. ") +
+    "4. Don't guess: if something looks wrong or you're unsure (a number that doesn't match, " +
     "an action that no longer makes sense), stop that action with why, or say it in your " +
     "summary. Do nothing else. End with a short summary: the order you set and why, what you " +
-    "did on each action, what's left, and any question for me. I read it in Tidysum."
+    "did on each action and on what I told you, what's left, and any question for me. I read it in Tidysum."
   );
 }
 

@@ -278,7 +278,9 @@ You don't have to ask, either. Setup also makes it the agent Tidysum wakes **onc
 everything over: it puts what waits for your approval in the order to decide it, and carries out
 everything you approved that is ready, scheduled steps included (`tidysum work` shows the list).
 You approve; it drives. Anything that needs you, like a sign-in or a Submit button, waits for you
-on the Actions page.
+on the Actions page. Something on your mind? Tell your agent, in its own app. It saves what
+matters later to Tidysum, so each check-in keeps working on it, and you see what it did on the
+Agent page.
 
 Tidysum doesn't care which agent or model you use. Any other MCP client works the same way: run
 `tidysum mcp` as a stdio server, or set `TIDYSUM_MCP_TOKEN` and use the Streamable HTTP endpoint

@@ -4958,3 +4958,83 @@ body.is-sorting * {
     gap: 10px;
   }
 }
+
+/* What the owner told their agent, and what it did (decision 0006, item 12). */
+.notes-empty {
+  padding: 14px 16px;
+}
+
+.notes-empty p {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.notes-empty q {
+  color: var(--text);
+}
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.note {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.note.is-open {
+  border-color: color-mix(in srgb, var(--brand) 35%, var(--line));
+}
+
+.note.is-closed {
+  background: transparent;
+}
+
+.note-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.note-tools {
+  margin-left: auto;
+}
+
+.note-body {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-reply {
+  margin-top: 12px;
+  padding: 10px 0 0 12px;
+  border-left: 2px solid color-mix(in srgb, var(--brand) 45%, transparent);
+}
+
+.handoff-icon.note-who {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+}
+
+.handoff-icon.note-who svg {
+  width: 13px;
+  height: 13px;
+}
+
+.note-waiting {
+  margin: 8px 0 0;
+}
+
+.agent-notes .fold {
+  margin-top: 12px;
+}

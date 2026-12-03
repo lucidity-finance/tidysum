@@ -17,6 +17,7 @@ import {
   setActionOrder,
   settleFinished,
 } from "../actions/actions.js";
+import { closeNote, listNotes } from "../actions/notes.js";
 import { type AgentRuns, ScheduleRefused } from "../actions/schedule.js";
 import { isLoopbackHost } from "../config.js";
 import type { TokenCipher } from "../crypto/tokenCipher.js";
@@ -546,6 +547,17 @@ export function createApp(deps: AppDeps) {
   app.get("/api/activity", async (c) =>
     c.json({ mcp: deps.mcp !== undefined, events: await listActivity(deps.agentDb) }),
   );
+
+  // What the owner told their agent, as it saved it, with what it did about each (decision 0006,
+  // item 12). Read-only here: the owner talks to their agent in its own app. Marking one done stops
+  // the agent working on it.
+  app.get("/api/notes", async (c) => c.json({ notes: await listNotes(deps.agentDb) }));
+  app.post("/api/notes/:id/close", async (c) => {
+    const id = z.coerce.number().int().positive().safeParse(c.req.param("id"));
+    if (!id.success) return c.json({ error: "invalid id" }, 400);
+    const found = await closeNote(deps.db, deps.userId, id.data);
+    return found ? c.json({ ok: true }) : c.json({ error: "no note with that id" }, 404);
+  });
 
   // The owner's instructions for their agent, laid out as plain text runs, so the page never
   // renders HTML from them; the Markdown comes too, for the editor.

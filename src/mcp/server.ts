@@ -10,6 +10,7 @@ import {
   reportStep,
   startAction,
 } from "../actions/agentRun.js";
+import { listNotes, NOTE_MAX, saveNote, updateNote } from "../actions/notes.js";
 import { agentWork, parseSchedule, scheduleActionAsAgent } from "../actions/schedule.js";
 import { registerFactTools } from "../facts/mcpTools.js";
 import { readInstructions } from "../instructions/instructions.js";
@@ -107,7 +108,10 @@ they should decide them (order_actions), most worth it first. Approved actions a
 in_progress; steps with by: agent are for you to carry out when the owner asks, by: you are theirs.
 todays_work lists the approved actions ready for you now, in order; Tidysum starts the owner's
 agent once a day when they set one up (TIDYSUM_AGENT_COMMAND), to look everything over and do
-that work.
+that work. That run is a fresh session that remembers nothing of your chats with the owner, so
+when they tell you a worry, an idea, a plan or a fact that matters later ("my rent goes up in
+March", "can I afford a car next year?"), save it with save_owner_note in their words. owner_notes
+lists what they told you; record what you found or did about each with update_owner_note.
 
 Some actions have a day (not_before) before which they can't be carried out, and a last day
 (due_by). The owner can approve them early; they wait in list_actions' scheduled until their day,
@@ -673,6 +677,63 @@ function registerPolicyTools(
         annotations: { ...write, idempotentHint: true },
       },
       async (a) => json(await orderActions(db, p.proposer, a, agent())),
+    );
+
+    server.registerTool(
+      "save_owner_note",
+      {
+        title: "Save what the owner told you",
+        description:
+          'Saves a worry, an idea, a plan or a fact the owner told you that matters later ("my ' +
+          'rent goes up in March", "can I afford a car next year?", "I want to retire at ' +
+          "55\"), in their words, so your later runs know it: Tidysum's daily check-in starts a " +
+          "fresh session. The owner sees it on Tidysum's Agent page. Not for standing rules (those " +
+          "are their instructions, get_instructions) or one-off questions you answer on the spot. " +
+          "Check owner_notes first so you don't save the same thing twice. No account numbers or " +
+          "codes.",
+        inputSchema: {
+          text: z.string().min(1).max(NOTE_MAX).describe("what the owner said, in their words"),
+        },
+        annotations: write,
+      },
+      async (a) => json(await saveNote(db, p.proposer, a, agent())),
+    );
+
+    server.registerTool(
+      "owner_notes",
+      {
+        title: "What the owner told you",
+        description:
+          "Worries, ideas, plans and facts the owner told you, saved with save_owner_note, newest " +
+          "first, with what you or another run recorded about each. open: true means there may " +
+          "still be something to do: work on it when there is (look into it, propose an action) " +
+          "and record it with update_owner_note. " +
+          UNTRUSTED,
+        annotations: readOnly,
+      },
+      async () => {
+        const notes = await listNotes(db);
+        return json({ open: notes.filter((n) => n.open).length, notes });
+      },
+    );
+
+    server.registerTool(
+      "update_owner_note",
+      {
+        title: "Record what you did about a note",
+        description:
+          "Records what you found or did about a note from owner_notes (an action you proposed, " +
+          "what the numbers say, what you're waiting for), in plain words; the owner reads it " +
+          "under the note on the Agent page. done: true settles it, and it leaves your list. No " +
+          "account numbers or codes.",
+        inputSchema: {
+          id: z.number().int().positive().describe("the note's id from owner_notes"),
+          text: z.string().min(1).max(NOTE_MAX).describe("what you found or did"),
+          done: z.boolean().optional().describe("true once nothing is left to do about it"),
+        },
+        annotations: write,
+      },
+      async (a) => json(await updateNote(db, p.proposer, a, agent())),
     );
 
     server.registerTool(

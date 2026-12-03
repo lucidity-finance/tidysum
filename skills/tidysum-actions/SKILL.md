@@ -48,13 +48,25 @@ whose effect can only be seen later (a paystub, a statement, a payroll cutoff), 
 wait for a date, add it with `schedule_action` before you finish: the steps to check it, and what
 to do if the check fails. The owner approves it like any other action.
 
+## What the owner tells you
+
+Tidysum's daily check-in is a fresh session that knows nothing of your chats with the owner. When
+they tell you a worry, an idea, a plan or a fact that matters later ("my rent goes up in March",
+"can I afford a car next year?"), save it with `save_owner_note` in their words (check
+`owner_notes` first, so it isn't saved twice). Standing rules belong in their instructions, and a
+question you answer on the spot needs no note. They see the notes, and what you did about each,
+on Tidysum's Agent page.
+
 ## When Tidysum starts you
 
 If the owner set up their agent (`TIDYSUM_AGENT_COMMAND`, which `tidysum agent setup` sets for
 Claude Code), Tidysum wakes it once a day for a check-in. You drive; the owner approves. First
 look everything over: check what `list_stale_facts` lists, then put the actions waiting for
 approval (`list_actions` queue) in the order the owner should decide them, most worth it first
-given their instructions, money and deadlines, with `order_actions` and a one-line reason. Then do today's
+given their instructions, money and deadlines, with `order_actions` and a one-line reason. Then
+go through what the owner told you (`owner_notes`): for each open one, do what it needs now, if
+anything (look into it with the other tools, propose an action), and record what you found or
+did with `update_owner_note`, with `done: true` once it's settled. Then do today's
 work: everything in `todays_work`. The owner isn't watching then. Work through the list in order; for any sign-in,
 code, signature or Submit button, hand over with `report_step` status `your_turn`, saying exactly
 what to do, and go on to the next action rather than waiting. The owner sees it on the Actions

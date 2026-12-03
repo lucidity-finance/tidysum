@@ -133,6 +133,21 @@ actions a day when the fix has one.
     that finds far more than a minute passed) and runs the pass at once instead of up to an hour
     later. Not chosen: several fixed check-ins a day (each costs a full look-over, and nothing
     changes between them that an approval or a sync doesn't already start).
+12. **What the owner tells their agent, remembered** (owner, 2026-12-02: "the human can bring
+    up worries or ideas and have the agent work on those if necessary"; 2026-12-03: "people will
+    mostly control this interface by directly talking to their agent through the existing agent
+    interface"). The owner talks to their agent in its own app, not in Tidysum. What Tidysum adds is
+    memory: the daily check-in is a fresh session that knows nothing of those chats. So when the
+    owner mentions a worry, an idea, a plan or a fact that matters later, the agent saves it with
+    the MCP tool `save_owner_note` (an `owner.note` audit event, in the owner's words). Every
+    check-in reads them (`owner_notes`), works on the open ones, and records what it found or did
+    with `update_owner_note` (`owner.note_update`; `done: true` settles the note). Both are checked
+    like the agent's other notes: no account numbers or codes. The Agent page shows the notes and
+    the agent's updates read-only, under the instructions; the owner can only mark one done
+    (`owner.note_closed`), and the Agent tab shows a dot while there's an update they haven't seen.
+    The agent's questions reach the owner in its run summary, and they answer in their agent's app.
+    Not chosen: a box in Tidysum to write to the agent (built, then dropped before release: it
+    would be a second place to talk to the agent, beside the app people already use).
 
 ## Not chosen
 

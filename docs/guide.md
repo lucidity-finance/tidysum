@@ -197,6 +197,13 @@ as the computer wakes, still once a day. The Actions page shows when the agent l
 and checks in next, what it said last time, and a **Wake agent now** button that starts a
 check-in at once, whatever the hour (`POST /api/agent/wake`; it doesn't use up the three tries).
 
+The owner talks to their agent in its own app. When they mention a worry, an idea, a plan or a
+fact that matters later ("my rent goes up in March"), the agent saves it to Tidysum with the MCP
+tool `save_owner_note`, because the daily check-in is a fresh session that remembers nothing of
+that chat. Each check-in works on the open notes (`owner_notes`) and records what it did with
+`update_owner_note`. The Agent page lists them with the agent's updates, read-only; the owner can
+mark one done, and the Agent tab shows a dot when there's an update they haven't seen.
+
 The command is any agent's: Tidysum runs it with `/bin/sh` and passes the request in
 `TIDYSUM_AGENT_PROMPT` and the actions' ids in `TIDYSUM_ACTION_IDS`. The request asks for today's
 work through `todays_work` and the tidysum-actions skill (or the `carry_out_action` prompt), and
