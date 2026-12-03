@@ -1,6 +1,7 @@
 import type { AgentDb } from "../mcp/agentDb.js";
 import { regionOf } from "../region.js";
 import { asPlanFund, findFund, readWorkplacePlans } from "../retirement/workplace.js";
+import { readMonthlySpending, type SpendingMonth } from "../spending/spending.js";
 import { readAverageBalances } from "./balances.js";
 
 // The numbers the policy engine works from, read in one go so every finding and every
@@ -82,8 +83,11 @@ export interface Snapshot {
   holdings: SnapshotHolding[];
   /** Investments entered by hand; they belong to no account. */
   manual_holdings?: ManualHolding[];
-  /** Posted spending per calendar month for the three full months before `today`. */
-  spending: { month: string; outflow: string }[];
+  /**
+   * Spending per calendar month for the three full months before `today`, as the Spending page
+   * counts it, plus loan payments (`outflow`). The fixture form needs only month and outflow.
+   */
+  spending: ({ month: string; outflow: string } & Partial<SpendingMonth>)[];
   /**
    * investment-miner's newest completed run per list and the tickers it ranks: research
    * evidence for the research sleeve, shared by every user (not personal data).
@@ -149,21 +153,9 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
     `select id, name, asset_class, value::text as value, as_of::text as as_of
      from manual_holding order by name`,
   );
-  // Same exclusions as cash_flow_summary: transfers between own accounts and card payments
-  // would count twice. Refunds are not netted out, so this errs high, which is the safe side
-  // for a buffer.
-  const spending = await db.query<{ month: string; outflow: string }>(
-    `select to_char(t.date, 'YYYY-MM') as month, sum(t.amount)::text as outflow
-     from transaction t
-     where t.removed_at is null and not t.pending and t.amount > 0
-       and t.date >= date_trunc('month', $1::date) - interval '3 months'
-       and t.date < date_trunc('month', $1::date)
-       and coalesce(t.category_primary, '') not in ('TRANSFER_IN', 'TRANSFER_OUT')
-       and coalesce(t.category_detailed, '') <> 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT'
-       and coalesce(t.currency, $2) = $2
-     group by 1 order by 1`,
-    [today, currency],
-  );
+  // The buffer's months: the spending the Spending page counts, plus loan payments
+  // (src/spending/spending.ts), so the two pages never disagree about what was spent.
+  const spending = await readMonthlySpending(db, today, currency);
   const runs = await db.query<ResearchSnapshot["runs"][number]>(
     `select distinct on (product, watchlist) run_id, product, watchlist,
        to_char(as_of at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as as_of
@@ -205,7 +197,7 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
     liabilities: home(liabilities.rows),
     holdings: home(holdings.rows),
     manual_holdings: manual.rows,
-    spending: spending.rows,
+    spending,
     research: { runs: runs.rows, tickers: ranked.rows.map((r) => r.ticker) },
   };
 }

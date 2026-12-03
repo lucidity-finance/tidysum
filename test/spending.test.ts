@@ -11,6 +11,7 @@ import { createTidysumMcpServer } from "../src/mcp/server.js";
 import { detectMisallocations } from "../src/misallocation/detect.js";
 import { actedOn } from "../src/misallocation/ledger.js";
 import { parsePolicy } from "../src/policy/policy.js";
+import { readSnapshot } from "../src/policy/snapshot.js";
 import { activatePolicy, loadActivePolicy } from "../src/policy/store.js";
 import {
   settleAutopaySwitches,
@@ -521,6 +522,65 @@ describe("spending through the database", () => {
     for (const c of clients) await c.close();
     for (const p of pools) await p.end();
     await owner.close();
+  });
+
+  it("gives the cash buffer the spending this page counts, plus loan payments", async () => {
+    const u = await newUser("Buffer months");
+    const [it] = await owner.db
+      .insert(item)
+      .values({
+        userId: u.id,
+        source: "plaid",
+        plaidItemId: `bank-${u.id}`,
+        institutionName: "Chase",
+      })
+      .returning();
+    if (!it) throw new Error("no item");
+    const [bank] = await owner.db
+      .insert(account)
+      .values({
+        userId: u.id,
+        itemId: it.id,
+        name: "Checking",
+        type: "depository",
+        subtype: "checking",
+      })
+      .returning();
+    const [sapphire] = await owner.db
+      .select({ id: account.id })
+      .from(account)
+      .where(sql`${account.userId} = ${u.id} and ${account.type} = 'credit'`);
+    if (!bank || !sapphire) throw new Error("no accounts");
+    const row = (accountId: string, amount: string, primary: string, detailed: string) => ({
+      userId: u.id,
+      accountId,
+      date: "2026-11-15",
+      amount,
+      name: detailed,
+      categoryPrimary: primary,
+      categoryDetailed: detailed,
+      pending: false,
+    });
+    await owner.db.insert(transaction).values([
+      row(sapphire.id, "100.00", "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+      // A refund nets out, the way the Spending page counts it.
+      row(sapphire.id, "-20.00", "FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES"),
+      row(bank.id, "500.00", "TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER"),
+      row(bank.id, "300.00", "LOAN_PAYMENTS", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"),
+      row(bank.id, "1000.00", "LOAN_PAYMENTS", "LOAN_PAYMENTS_MORTGAGE_PAYMENT"),
+      row(bank.id, "-2000.00", "INCOME", "INCOME_WAGES"),
+      row(bank.id, "5.00", "BANK_FEES", "BANK_FEES_OTHER_BANK_FEES"),
+    ]);
+    const snapshot = await readSnapshot(u.agentDb, TODAY);
+    const november = snapshot.spending.find((m) => m.month === "2026-11");
+    // Netflix 17.99 and groceries 80 net of the refund; the mortgage on top, for the buffer.
+    expect(november).toEqual({
+      month: "2026-11",
+      spending: "97.9900",
+      loan_payments: "1000.0000",
+      outflow: "1097.9900",
+    });
+    expect(snapshot.spending.map((m) => m.month)).toEqual(["2026-09", "2026-10", "2026-11"]);
   });
 
   it("lets the agent review a charge, which becomes a finding, for its own owner only", async () => {

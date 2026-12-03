@@ -306,6 +306,58 @@ export async function readSwitches(db: AgentDb): Promise<AutopaySwitch[]> {
   return out;
 }
 
+export interface SpendingMonth {
+  month: string;
+  /** What the buffer covers for this month: `spending` plus `loan_payments`. */
+  outflow: string;
+  /** Spending as the Spending page counts it: cards and bank accounts, refunds netted. */
+  spending: string;
+  /**
+   * Payments on loans other than cards (a mortgage, a student or car loan). They aren't spending,
+   * so the Spending page leaves them out, but an emergency still has to cover them.
+   */
+  loan_payments: string;
+}
+
+/**
+ * Spending per calendar month over the `months` full months before `today`, for the cash buffer
+ * (decision 0021): the same transactions the Spending page counts, plus loan payments. Months
+ * with nothing in them are left out.
+ */
+export async function readMonthlySpending(
+  db: AgentDb,
+  today: string,
+  currency: string,
+  months = 3,
+): Promise<SpendingMonth[]> {
+  const { rows } = await db.query<SpendingMonth>(
+    `with picked as (
+       select to_char(t.date, 'YYYY-MM') as month,
+         case when coalesce(t.category_primary, '') <> all($3::text[])
+                and not (t.category_primary is null and t.category_detailed like any($4::text[]))
+              then t.amount else 0 end as spending,
+         case when t.amount > 0 and a.type = 'depository'
+                and coalesce(t.category_primary, '') = 'LOAN_PAYMENTS'
+                and coalesce(t.category_detailed, '') <> 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT'
+              then t.amount else 0 end as loan_payments
+       from transaction t
+       join account a on a.id = t.account_id
+       where t.removed_at is null and not t.pending
+         and a.type in ('credit', 'depository')
+         and t.date >= date_trunc('month', $1::date) - make_interval(months => $5::int)
+         and t.date < date_trunc('month', $1::date)
+         and coalesce(t.currency, $2) = $2
+     )
+     select month, (sum(spending) + sum(loan_payments))::text as outflow,
+       sum(spending)::text as spending, sum(loan_payments)::text as loan_payments
+     from picked group by month
+     having sum(spending) + sum(loan_payments) <> 0
+     order by month`,
+    [today, currency, NOT_SPENDING, NOT_SPENDING.map((p) => `${p}%`), months],
+  );
+  return rows;
+}
+
 export async function readReviews(db: AgentDb): Promise<RecurringReview[]> {
   const { rows } = await db.query<RecurringReview>(
     `select merchant, verdict, reason, annual_saving::text as annual_saving,

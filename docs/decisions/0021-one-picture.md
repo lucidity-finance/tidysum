@@ -35,12 +35,16 @@ to the report's, and the spare-cash finding summed the balances a third time.
 - **Both pages say so.** Investments says the buffer stays outside the mix and how much of the mix
   is bank cash above it (a percent, an amount only with amounts on). Cash says the buffer stays
   there and what above it counts in the mix. `get_allocation` carries `bank_cash`.
+- **The buffer's months of spending are the Spending page's spending** (`readMonthlySpending` in
+  `src/spending/spending.ts`, added the same day at the owner's request): cards and bank accounts,
+  refunds netted, transfers, income and fees left out, over the last three full months, plus
+  payments on loans other than cards, which the Spending page leaves out because they aren't
+  spending but an emergency still has to cover. Before, the buffer counted every dollar that left
+  any account and didn't net refunds, so it ran higher than the spending the owner could see.
 
 ## Not unified, on purpose
 
-- **The buffer's months of spending** are the last three full months of everything that left the
-  accounts, loan payments included and refunds not netted, so the buffer errs high. The Spending
-  page leaves debt payments out and nets refunds, since it shows where money goes. The two answer
-  different questions; the buffer's basis is in `check_policy`'s numbers.
 - **Proposal limits use today's balance only**: an approved move can't take money that isn't there
   today, whatever the average says.
+- **Yearly interest on the Cash page uses the 90-day average**, not today's balance, so a paycheck
+  that just landed doesn't inflate it. The page shows today's balance and the average beside it.
