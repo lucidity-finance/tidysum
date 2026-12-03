@@ -120,6 +120,16 @@ interface BrokerageCashInputs {
   invest_toward_mix?: boolean;
 }
 
+interface SpareCashInputs {
+  spare?: string;
+  buffer?: string;
+  keep_in?: string | null;
+  from?: { name: string }[];
+  to?: { name?: string } | null;
+  alternative?: { ticker?: string };
+  invest_toward_mix?: boolean;
+}
+
 /** Findings whose action is the new-money action rather than one drafted for them. */
 const NEW_MONEY_FINDINGS = new Set(["allocation_drift"]);
 
@@ -342,6 +352,38 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
           text: i.invest_toward_mix
             ? `In ${acct}, invest the uninvested cash the way the new-money action splits each paycheck, and buy ${alt} with any part you want to keep as cash`
             : `In ${acct}, buy ${alt} with the uninvested cash you don't need to keep as cash`,
+          by: "agent",
+          needs_you: SUBMIT,
+        },
+      ];
+    }
+    case "spare_cash": {
+      const i = f.inputs as SpareCashInputs;
+      const to = i.to?.name;
+      const fund = i.alternative?.ticker ?? "a Treasury bill fund";
+      const banks = [...new Set((i.from ?? []).map((x) => x.name))];
+      const fromText = banks.length ? ` from ${banks.join(" and ")}` : "";
+      const keep = i.keep_in ? ` in ${i.keep_in}` : " in the bank";
+      return [
+        ...(to
+          ? []
+          : [
+              {
+                text: "Open a brokerage account in your name, at a broker that buys ETFs without a commission",
+                by: "agent",
+                needs_you: "Identity check and signature",
+              } satisfies ActionStep,
+              { text: "Link it on the Accounts page", by: "you" } satisfies ActionStep,
+            ]),
+        {
+          text: `Move about ${dollars(i.spare)}${fromText} to ${to ?? "the brokerage account"}, keeping your ${dollars(i.buffer)} buffer${keep}`,
+          by: "agent",
+          needs_you: "Two-factor code",
+        },
+        {
+          text: i.invest_toward_mix
+            ? `In ${to ?? "the brokerage account"}, invest it the way the new-money action splits each paycheck, and buy ${fund} with any part you want to keep as cash`
+            : `In ${to ?? "the brokerage account"}, buy ${fund} with it`,
           by: "agent",
           needs_you: SUBMIT,
         },

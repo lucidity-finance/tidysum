@@ -1,0 +1,211 @@
+import Big from "big.js";
+import { beforeAll, describe, expect, it } from "vitest";
+import { SUBMIT, stepsFor } from "../src/actions/actions.js";
+import { actedOn } from "../src/misallocation/ledger.js";
+import type { SnapshotAccount } from "../src/policy/snapshot.js";
+import { cashFund } from "../src/portfolio/brokerage.js";
+import { loadSecurityCatalogFile, type SecurityCatalog } from "../src/portfolio/securityCatalog.js";
+import { type SpareCashInput, spareCash } from "../src/portfolio/spareCash.js";
+import type { AccountComparison, Alternative, Comparison } from "../src/products/compare.js";
+import { regionOf } from "../src/region.js";
+
+const CHASE = "00000000-0000-4000-8000-000000000201";
+const SOFI = "00000000-0000-4000-8000-000000000202";
+const CASHPLUS = "00000000-0000-4000-8000-000000000203";
+const ROBINHOOD = "00000000-0000-4000-8000-000000000204";
+const ROTH = "00000000-0000-4000-8000-000000000205";
+
+const BENCHMARK = {
+  name: "13-week (3-month) US Treasury bill yield",
+  yield: "4.31",
+  as_of: "2026-11-30",
+  source_url: "https://home.treasury.gov/",
+};
+
+let catalog: SecurityCatalog;
+beforeAll(async () => {
+  catalog = await loadSecurityCatalogFile("catalog/securities.json");
+});
+
+function alt(product_id: string, provider: string, name: string, apy: string, gain: string) {
+  return {
+    product_id,
+    provider,
+    name,
+    apy,
+    annual_gain: gain,
+  } as Alternative;
+}
+
+function acct(
+  id: string,
+  name: string,
+  institution: string,
+  balance: string,
+  apy: string,
+  extra: Partial<AccountComparison> = {},
+): AccountComparison {
+  return {
+    account_id: id,
+    account_name: name,
+    institution_name: institution,
+    subtype: "checking",
+    balance,
+    balance_basis: "average",
+    current: {
+      annual_interest: "0",
+      annual_fees: "0",
+      effective_apy: apy,
+      observed_days: 365,
+      basis: "",
+    },
+    alternatives: [],
+    chosen_product_id: null,
+    ...extra,
+  };
+}
+
+/** Checking at 0% headed to a picked savings account, and a little in a cash sweep. */
+const OWNER: AccountComparison[] = [
+  acct(CHASE, "Everyday Checking", "First Bank", "8000.00", "0.00", {
+    chosen_product_id: "sofi-savings",
+    alternatives: [alt("sofi-savings", "SoFi Bank, N.A.", "SoFi Savings", "3.30", "264.00")],
+  }),
+  acct(SOFI, "SoFi Savings", "SoFi", "2000.00", "3.30", { holds_choice: true }),
+  acct(CASHPLUS, "Vanguard Cash Plus Account", "Vanguard", "10.00", "3.86"),
+];
+
+function broker(id: string, name: string, subtype: string, current: string): SnapshotAccount {
+  return {
+    id,
+    name,
+    institution_name: "Robinhood",
+    type: "investment",
+    subtype,
+    currency: "USD",
+    current,
+    available: null,
+    balance_as_of: "2026-12-02",
+  };
+}
+
+function run(over: Partial<SpareCashInput> = {}) {
+  const region = regionOf("US");
+  const comparison = { accounts: over.comparison?.accounts ?? OWNER } as Comparison;
+  return spareCash({
+    region,
+    comparison,
+    cashAccountIds: null,
+    buffer: new Big("5000"),
+    tolerance: "500",
+    debtFirst: false,
+    fund: cashFund({
+      region,
+      catalog,
+      secFees: new Map([["SGOV", { expense_ratio: "0.09", as_of: null, source_url: null }]]),
+      benchmark: BENCHMARK,
+    }),
+    benchmark: BENCHMARK,
+    brokerages: [
+      broker(ROTH, "Roth IRA", "roth", "40000"),
+      broker(ROBINHOOD, "Robinhood individual", "brokerage", "20000"),
+    ],
+    investTowardMix: true,
+    ...over,
+  });
+}
+
+describe("spare_cash", () => {
+  it("keeps the buffer at the owner's pick and prices the rest at the Treasury bill fund", () => {
+    const r = run();
+    expect(r.ran).toBe(true);
+    expect(r.spare).toBe("5010.00");
+    const f = r.item;
+    expect(f).toMatchObject({
+      key: "spare_cash",
+      detector: "spare_cash",
+      category: "securities",
+      action: "Move the cash above your buffer to Robinhood individual",
+      account_ids: [CHASE, ROBINHOOD],
+    });
+    // 5,010 × (4.31 − 0.09 − 3.30)% = 46.09: the step after the move to SoFi, not on top of 0%.
+    expect(f?.annual_cost).toBe("46.09");
+    expect(f?.inputs).toMatchObject({
+      spare: "5010.00",
+      buffer: "5000.00",
+      keep_in: "SoFi Savings",
+      bank_apy: "3.30",
+      from: [{ account_id: CHASE, amount: "5010.00", apy_after_move: "3.30" }],
+      to: { id: ROBINHOOD, name: "Robinhood individual" },
+      alternative: { ticker: "SGOV", yield: "4.22" },
+      invest_toward_mix: true,
+    });
+  });
+
+  it("says nothing while the cash above the buffer is within the tolerance", () => {
+    const r = run({ buffer: new Big("10000") });
+    expect(r.ran).toBe(true);
+    expect(r.spare).toBe("10.00");
+    expect(r.item).toBeNull();
+  });
+
+  it("leaves spare cash to debt when an extra payment claims it", () => {
+    expect(run({ debtFirst: true })).toMatchObject({ ran: false, item: null });
+  });
+
+  it("doesn't run without a buffer or a yardstick", () => {
+    expect(run({ buffer: null }).ran).toBe(false);
+    expect(run({ benchmark: null }).ran).toBe(false);
+  });
+
+  it("leaves money where the bank already pays what the fund would", () => {
+    const r = run({
+      comparison: {
+        accounts: [acct(SOFI, "High Savings", "Somebank", "20000", "4.50")],
+      } as Comparison,
+    });
+    expect(r.spare).toBe("15000.00");
+    expect(r.item).toBeNull();
+  });
+
+  it("names opening a brokerage when the owner has only retirement accounts", () => {
+    const r = run({ brokerages: [broker(ROTH, "Roth IRA", "roth", "40000")] });
+    expect(r.item?.action).toBe("Move the cash above your buffer to a brokerage account");
+    expect(r.item?.inputs.to).toBeNull();
+  });
+
+  it("counts as acted on once most of the spare cash left the bank", () => {
+    const row = {
+      detector: "spare_cash",
+      inputs: { spare: "5010.00" },
+      accountIds: [CHASE],
+      productId: null,
+    };
+    const holdings = { card_ids: [], cash_institutions: [] };
+    expect(actedOn(row, { ...holdings, spare_cash: "400.00" })).toBe(true);
+    expect(actedOn(row, { ...holdings, spare_cash: "5000.00" })).toBe(false);
+    expect(actedOn(row, holdings)).toBe(false);
+  });
+
+  it("drafts steps that keep the buffer in the bank and invest the rest toward the mix", () => {
+    const f = run().item;
+    const steps = stepsFor(
+      { detector: "spare_cash", inputs: f?.inputs, accountIds: f?.account_ids } as Parameters<
+        typeof stepsFor
+      >[0],
+      () => null,
+    );
+    expect(steps).toEqual([
+      {
+        text: "Move about $5,010 from Everyday Checking to Robinhood individual, keeping your $5,000 buffer in SoFi Savings",
+        by: "agent",
+        needs_you: "Two-factor code",
+      },
+      {
+        text: "In Robinhood individual, invest it the way the new-money action splits each paycheck, and buy SGOV with any part you want to keep as cash",
+        by: "agent",
+        needs_you: SUBMIT,
+      },
+    ]);
+  });
+});

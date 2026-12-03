@@ -618,6 +618,13 @@ checks ([decision 0012](decisions/0012-brokerage-pricing.md)), with investing en
   list it under `memberships`). A money market fund used as the brokerage's cash (VMFXX, SPAXX)
   is a fund, not idle cash. The action invests the cash toward your target mix, keeping only
   what should stay cash in the Treasury bill fund.
+- **spare_cash:** bank cash above your buffer (90-day average balances less the policy's
+  buffer, beyond the tolerance), priced at the same Treasury bill fund over what the bank pays
+  once `deposit_rate`'s move is made, so the two never count the same point twice. Your buffer
+  stays at the bank you picked; the rest goes to your biggest taxable brokerage account and is
+  invested toward your target mix like new money, with only what should stay cash in the fund.
+  The fund takes a business day or two to get back and isn't FDIC insured. Skipped when an
+  `extra_payment` claims the spare cash. Decision 0016.
 - **allocation_drift:** a bucket outside the drift band, priced as the risk-adjusted return a mix
   you didn't choose gives up: ½·γ·dᵀΣd of what the buckets hold, with Σ from J.P. Morgan's
   long-run volatilities and correlations (`risk` in the catalog) and γ how much return your own
@@ -640,6 +647,7 @@ runs every detector and lists what is costing you money, ranked by cost per year
 | `holding_fee`      | securities | a brokerage or IRA fund that costs more than one holding the same index                                                    |
 | `brokerage_cash`   | securities | uninvested brokerage cash earning less than a Treasury bill fund                                                           |
 | `allocation_drift` | securities | a mix outside its drift band, priced as the risk you didn't choose                                                         |
+| `spare_cash`       | securities | bank cash above the buffer earning less than a Treasury bill fund                                                          |
 
 Each finding has a stable `key`, a `category` (`cash`, `card`, `debt`, `securities`), the action
 that fixes it, and the `inputs` it was priced from, including the sha256 of the catalog it used.

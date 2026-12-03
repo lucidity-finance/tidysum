@@ -1204,6 +1204,32 @@ function describe(m) {
     };
   }
 
+  if (m.detector === "spare_cash" && i.alternative) {
+    const to = i.to?.name ? accountLabel(i.to.name, i.to.institution) : "a brokerage account";
+    return {
+      ...base,
+      title: `Move the cash above your buffer to ${to}`,
+      sub: `About ${usd0(i.spare)} sits above your ${usd0(i.buffer)} buffer at ${rate(i.bank_apy)}. ${i.alternative.name} (${i.alternative.ticker}) pays about ${rate(i.alternative.yield)} after its fee.`,
+      notes: [
+        `Your ${usd0(i.buffer)} buffer stays${i.keep_in ? ` in ${i.keep_in}` : " in the bank"}, there the same day.`,
+        i.invest_toward_mix
+          ? `Invest it like the new-money action splits each paycheck; keep in ${i.alternative.ticker} only what should stay cash.`
+          : null,
+        m.currency === "USD"
+          ? `The trade-off: ${i.alternative.ticker} sells in market hours and the money reaches your bank a business day or two later. It holds US Treasury bills, so its price barely moves, but it isn't FDIC insured.`
+          : `The trade-off: ${i.alternative.ticker} sells in market hours and the money reaches your bank a business day or two later. Its price barely moves, but deposit insurance doesn't cover it.`,
+        m.currency === "USD"
+          ? "Treasury bill income is free of state income tax, which adds to the gain in states that have one."
+          : null,
+        i.alternative.fee_assumed
+          ? "The fund's fee isn't recorded, so a typical cash fund fee is taken off."
+          : null,
+      ],
+      todo: prose(m.action),
+      primary: { label: "Cash", href: "#cash" },
+    };
+  }
+
   if (m.detector === "allocation_drift" && i.buckets) {
     const off = i.buckets.filter((b) => b.status !== "ok");
     return {
@@ -4173,15 +4199,24 @@ function cashState(a) {
   return { kind: "move", best, picked: best.product_id === a.chosen_product_id };
 }
 
-/** The action that moves this account's cash, if Tidysum or an agent drafted one. */
-function cashAction(a) {
+/** The action that fixes a finding, by its key, if Tidysum or an agent drafted one. */
+function actionFor(key) {
   const r = ok("actions");
-  const key = `deposit_rate:${a.account_id}`;
   for (const list of ["in_progress", "scheduled", "queue"]) {
     const hit = (r?.[list] || []).find((x) => x.finding_key === key);
     if (hit) return { ...hit, list };
   }
   return null;
+}
+
+/** The action that moves this account's cash. */
+const cashAction = (a) => actionFor(`deposit_rate:${a.account_id}`);
+
+/** Cash above the buffer that a Treasury bill fund would pay more on, unless it was dismissed. */
+function spareFinding() {
+  return (
+    ok("mis")?.items.find((m) => m.detector === "spare_cash" && m.state !== "dismissed") || null
+  );
 }
 
 const cashName = (a) => accountLabel(a.account_name, a.institution_name);
@@ -4213,27 +4248,51 @@ function cashMove(rows) {
         ? ` ${more === 1 ? "One more account" : `${more} more accounts`} could earn more too.`
         : null,
     ),
-    act
-      ? h(
-          "a",
-          { class: `cash-act is-${act.list}`, href: "#actions" },
-          icon(act.list === "queue" ? "arrow" : act.list === "scheduled" ? "clock" : "check"),
-          h(
-            "span",
-            null,
-            h(
-              "b",
-              null,
-              act.list === "queue"
-                ? "Waiting for your approval"
-                : act.list === "scheduled"
-                  ? `Scheduled${act.starts_on ? ` for ${day(act.starts_on)}` : ""}`
-                  : "Already under way",
-            ),
-            h("span", null, act.title),
-          ),
-        )
-      : null,
+    actLink(act),
+  ];
+}
+
+/** Where an action stands, as a link to it on the Actions page. */
+function actLink(act) {
+  if (!act) return null;
+  return h(
+    "a",
+    { class: `cash-act is-${act.list}`, href: "#actions" },
+    icon(act.list === "queue" ? "arrow" : act.list === "scheduled" ? "clock" : "check"),
+    h(
+      "span",
+      null,
+      h(
+        "b",
+        null,
+        act.list === "queue"
+          ? "Waiting for your approval"
+          : act.list === "scheduled"
+            ? `Scheduled${act.starts_on ? ` for ${day(act.starts_on)}` : ""}`
+            : "Already under way",
+      ),
+      h("span", null, act.title),
+    ),
+  );
+}
+
+/** The step after the bank: cash above the buffer into a Treasury bill fund, in a sentence. */
+function spareMove(m) {
+  if (!m) return null;
+  const i = m.inputs || {};
+  const fund = i.alternative?.ticker
+    ? `a Treasury bill fund (${i.alternative.ticker})`
+    : "a Treasury bill fund";
+  const to = i.to?.name ? ` at ${accountLabel(i.to.name, i.to.institution)}` : "";
+  return [
+    h(
+      "p",
+      { class: "cash-move" },
+      `Above your ${usd0(i.buffer)} buffer, about ${usd0(i.spare)} could earn ${rate(i.alternative?.yield)} in ${fund}${to} instead of ${rate(i.bank_apy)}: `,
+      h("b", { class: "gain" }, `+${usd0(m.annual_cost)} a year`),
+      ". Getting it back takes a business day or two.",
+    ),
+    actLink(actionFor(m.key)),
   ];
 }
 
@@ -4419,7 +4478,8 @@ function renderCash() {
     .sort((x, y) => (cents(y.a.balance) > cents(x.a.balance) ? 1 : -1));
   const shown = rows.filter((x) => x.st.kind !== "empty");
   const empties = rows.filter((x) => x.st.kind === "empty");
-  const loss = cents(r.annual_loss);
+  const spare = spareFinding();
+  const loss = cents(r.annual_loss) + (spare ? cents(spare.annual_cost) : 0n);
   fill(
     root,
     h(
@@ -4436,6 +4496,7 @@ function renderCash() {
           loss > 0n ? " more a year" : null,
         ),
         cashMove(rows),
+        spareMove(spare),
       ),
     ),
     h(

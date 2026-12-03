@@ -1,0 +1,209 @@
+import Big from "big.js";
+import type { Misallocation } from "../misallocation/detect.js";
+import type { SnapshotAccount } from "../policy/snapshot.js";
+import type { AccountComparison, Comparison } from "../products/compare.js";
+import { productLabel } from "../products/compare.js";
+import type { Region } from "../region.js";
+import { isTaxAdvantaged } from "./allocation.js";
+import type { CashFund } from "./brokerage.js";
+
+// spare_cash: cash that sits in the bank above the owner's buffer, priced as what a Treasury bill
+// fund would pay on it over the best rate the bank side offers (decision 0016).
+//
+// A bank is the right home for the buffer: the money is there the same day and FDIC insured. Money
+// above the buffer doesn't need that, and a Treasury bill fund in a brokerage the owner already
+// has pays about the T-bill yield less a small fee, which is usually more than any savings
+// account. The cost is a day or two to get it back (the fund sells in market hours and the cash
+// settles the next business day) and no FDIC cover, only US Treasury bills.
+//
+// It adds to deposit_rate rather than replacing it: deposit_rate prices moving each account to
+// the bank the owner picked (or the best one), and this prices the step after, on the part above
+// the buffer only, from the rate the bank side pays once deposit_rate's moves are made. The two
+// never count the same percentage point twice.
+//
+// When the owner has a target mix, money above the buffer is new money: the action invests it the
+// way the new-money action splits each paycheck and keeps in the fund only what should stay cash.
+// It is still priced at the fund's yield, never at a forecast of what stocks would return.
+//
+// It only runs for users with investing enabled, since a fund is a security.
+
+const ZERO = new Big(0);
+const money = (b: Big) => b.toFixed(2);
+const trim = (s: string) => (s.includes(".") ? s.replace(/\.?0+$/, "") : s);
+
+/** Below this a move isn't worth the owner's time. */
+const MIN_GAIN = new Big(1);
+
+export interface SpareCashInput {
+  region: Region;
+  /** deposit_rate's comparison: each account's balance and its rate after deposit_rate's move. */
+  comparison: Comparison;
+  /** The policy's cash accounts, or null for every compared account. */
+  cashAccountIds: string[] | null;
+  /** The owner's cash buffer, or null when it can't be worked out yet. */
+  buffer: Big | null;
+  /** Ignore spare cash smaller than this. */
+  tolerance: string;
+  /** An extra-payment finding claims the spare cash for debt, which beats any yield. */
+  debtFirst: boolean;
+  fund: CashFund | null;
+  benchmark: { name: string; yield: string; as_of: string; source_url: string } | null;
+  /** Investment accounts outside workplace plans: the taxable ones can take the money. */
+  brokerages: SnapshotAccount[];
+  /** Whether the owner has a target mix, so the money is invested toward it. */
+  investTowardMix: boolean;
+}
+
+export interface SpareCashResult {
+  item: Misallocation | null;
+  /** Cash above the buffer, when it could be worked out: tells "moved" from "rates changed". */
+  spare: string | null;
+  /** Whether the detector ran (it needs the buffer, the fund and the yardstick). */
+  ran: boolean;
+  warnings: string[];
+}
+
+/**
+ * The rate an account pays once deposit_rate's move is made: the alternative deposit_rate would
+ * suggest, or what it earns now when nothing better is suggested (or the owner's pick is it).
+ */
+export function rateAfterMove(a: AccountComparison): { apy: Big; product: string | null } {
+  const best = a.alternatives[0];
+  const suggested =
+    !!best &&
+    new Big(best.annual_gain).gte(MIN_GAIN) &&
+    (!a.chosen_product_id || best.product_id === a.chosen_product_id);
+  return suggested && best
+    ? { apy: new Big(best.apy), product: productLabel(best.provider, best.name) }
+    : { apy: new Big(a.current.effective_apy), product: null };
+}
+
+const accountName = (a: AccountComparison) => a.account_name;
+
+/** The brokerage account the money goes to: the biggest taxable one the owner already has. */
+function destination(brokerages: SnapshotAccount[]): SnapshotAccount | null {
+  return (
+    brokerages
+      .filter((b) => !isTaxAdvantaged(b))
+      .sort((x, y) => new Big(y.current ?? 0).cmp(new Big(x.current ?? 0)))[0] ?? null
+  );
+}
+
+/**
+ * Where the buffer stays: the owner's pick when they made one, otherwise wherever the most bank
+ * money is left once the spare cash and deposit_rate's moves are gone.
+ */
+function bufferHome(
+  ranked: { a: AccountComparison; after: { product: string | null } }[],
+  from: { account_id: string; amount: string }[],
+): string | null {
+  const holder = ranked.find((r) => r.a.holds_choice);
+  if (holder) return accountName(holder.a);
+  const picked = ranked.find(
+    (r) => r.a.chosen_product_id && r.a.alternatives[0]?.product_id === r.a.chosen_product_id,
+  );
+  if (picked?.after.product) return picked.after.product;
+  const left = new Map<string, Big>();
+  for (const { a, after } of ranked) {
+    const taken = from.find((f) => f.account_id === a.account_id)?.amount ?? "0";
+    const where = after.product ?? accountName(a);
+    left.set(where, (left.get(where) ?? ZERO).plus(new Big(a.balance).minus(taken)));
+  }
+  return [...left].sort((x, y) => y[1].cmp(x[1]))[0]?.[0] ?? null;
+}
+
+export function spareCash(input: SpareCashInput): SpareCashResult {
+  const out: SpareCashResult = { item: null, spare: null, ran: false, warnings: [] };
+  const { fund, benchmark, buffer, comparison, region } = input;
+  if (!fund || !benchmark || !buffer || input.debtFirst) return out;
+  out.ran = true;
+
+  const wanted = input.cashAccountIds ? new Set(input.cashAccountIds) : null;
+  const accounts = comparison.accounts.filter(
+    (a) => (!wanted || wanted.has(a.account_id)) && !a.skipped && new Big(a.balance).gt(0),
+  );
+  // Average balances, not today's: a paycheck landing yesterday isn't spare cash.
+  const total = accounts.reduce((s, a) => s.plus(a.balance), ZERO);
+  const spare = total.minus(buffer);
+  out.spare = money(spare.gt(0) ? spare : ZERO);
+  if (spare.lte(input.tolerance)) return out;
+
+  // Take the spare cash from where it would earn least once deposit_rate's moves are made, and
+  // among those from what earns least today: the buffer keeps the best-paying bank money.
+  const ranked = accounts
+    .map((a) => ({ a, after: rateAfterMove(a) }))
+    .sort(
+      (x, y) =>
+        x.after.apy.cmp(y.after.apy) ||
+        new Big(x.a.current.effective_apy).cmp(y.a.current.effective_apy) ||
+        new Big(y.a.balance).cmp(x.a.balance),
+    );
+  const from: {
+    account_id: string;
+    name: string;
+    institution: string | null;
+    amount: string;
+    apy_after_move: string;
+    moves_to: string | null;
+  }[] = [];
+  let left = spare;
+  let gain = ZERO;
+  let moved = ZERO;
+  for (const { a, after } of ranked) {
+    if (left.lte(0)) break;
+    // The bank already pays what the fund would: the rest can stay where it is.
+    if (after.apy.gte(fund.yardstick)) break;
+    const take = left.lt(a.balance) ? left : new Big(a.balance);
+    gain = gain.plus(take.times(fund.yardstick.minus(after.apy)).div(100));
+    moved = moved.plus(take);
+    left = left.minus(take);
+    from.push({
+      account_id: a.account_id,
+      name: accountName(a),
+      institution: a.institution_name,
+      amount: money(take),
+      apy_after_move: after.apy.toFixed(2),
+      moves_to: after.product,
+    });
+  }
+  if (gain.lt(MIN_GAIN) || moved.lte(input.tolerance)) return out;
+
+  const bankRate = from.reduce((s, f) => s.plus(new Big(f.amount).times(f.apy_after_move)), ZERO);
+  const bankApy = bankRate.div(moved);
+  const to = destination(input.brokerages);
+  const keepIn = bufferHome(ranked, from);
+  const fundName = `${fund.security.name} (${fund.ticker})`;
+
+  out.item = {
+    key: "spare_cash",
+    category: "securities",
+    detector: "spare_cash",
+    summary:
+      `About ${money(moved)} of cash sits above your ${money(buffer)} buffer at about ${trim(bankApy.toFixed(2))}% in the bank. ` +
+      `${fundName} pays about ${fund.yardstick.toFixed(2)}% after its fee, in line with the ${benchmark.name} ` +
+      `(${trim(benchmark.yield)}% on ${benchmark.as_of}).`,
+    annual_cost: money(gain),
+    currency: region.currency,
+    account_ids: [...from.map((f) => f.account_id), ...(to ? [to.id] : [])],
+    product_id: null,
+    action: `Move the cash above your buffer to ${to ? to.name : "a brokerage account"}`,
+    inputs: {
+      spare: money(moved),
+      buffer: money(buffer),
+      keep_in: keepIn,
+      bank_apy: bankApy.toFixed(2),
+      from,
+      to: to ? { id: to.id, name: to.name, institution: to.institution_name ?? null } : null,
+      benchmark,
+      alternative: {
+        ticker: fund.ticker,
+        name: fund.security.name,
+        expense_ratio: fund.fee.toString(),
+        fee_assumed: fund.assumed,
+        yield: fund.yardstick.toFixed(2),
+      },
+      invest_toward_mix: input.investTowardMix,
+    },
+  };
+  return out;
+}

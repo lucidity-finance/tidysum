@@ -100,6 +100,12 @@ export function actedOn(
       const now = row.accountIds[0] ? holdings.brokerage_cash?.[row.accountIds[0]] : undefined;
       return !!before && now !== undefined && new Big(now).lt(new Big(before).div(2));
     }
+    // Most of the cash above the buffer left the bank. Still there, the rates moved instead.
+    case "spare_cash": {
+      const before = (row.inputs as { spare?: string } | null)?.spare;
+      const now = holdings.spare_cash;
+      return !!before && now !== undefined && new Big(now).lt(new Big(before).div(2));
+    }
     // The mix is back inside its band.
     case "allocation_drift":
     case "foreign_fees":

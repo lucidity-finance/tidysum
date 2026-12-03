@@ -110,7 +110,9 @@ export function feeOf(
 }
 
 /** Accounts these detectors price: investment accounts outside a workplace plan and its window. */
-function pricedAccounts(input: BrokerageInput): SnapshotAccount[] {
+export function pricedAccounts(
+  input: Pick<BrokerageInput, "snapshot" | "planAccountIds">,
+): SnapshotAccount[] {
   const plans = new Set(input.planAccountIds);
   const windows = new Set(
     findOverlaps(input.snapshot.accounts, input.snapshot.holdings)
@@ -320,6 +322,32 @@ function cheapestCopy(
 
 // brokerage_cash ---------------------------------------------------------------------------------
 
+/** The market's Treasury bill fund and what it pays after its fee, in line with the yardstick. */
+export interface CashFund {
+  ticker: string;
+  security: CatalogSecurity;
+  /** Its yearly fee in percent. */
+  fee: Big;
+  /** Whether the fee is assumed because neither the SEC nor the catalog records one. */
+  assumed: boolean;
+  /** The cash yardstick's yield minus the fee: what the fund pays, about. */
+  yardstick: Big;
+}
+
+export function cashFund(
+  input: Pick<BrokerageInput, "region" | "catalog" | "secFees" | "benchmark">,
+): CashFund | null {
+  const { catalog, region, benchmark } = input;
+  if (!benchmark) return null;
+  const market = fundMarket(region.country);
+  const ticker = catalog.default_buy_by_country[market]?.cash ?? catalog.default_buy.cash;
+  const security = ticker ? catalog.securities.find((s) => s.ticker === ticker) : undefined;
+  if (!ticker || !security) return null;
+  const known = feeOf(ticker, catalog, input.secFees);
+  const fee = known ? new Big(known.expense_ratio) : ASSUMED_CASH_FUND_FEE;
+  return { ticker, security, fee, assumed: !known, yardstick: new Big(benchmark.yield).minus(fee) };
+}
+
 function idleCash(input: BrokerageInput, accounts: SnapshotAccount[], out: BrokerageResult) {
   const { catalog, region, benchmark } = input;
   const withCash = accounts.filter((a) => new Big(out.cash[a.id] ?? 0).gt(0));
@@ -331,13 +359,9 @@ function idleCash(input: BrokerageInput, accounts: SnapshotAccount[], out: Broke
     }
     return;
   }
-  const market = fundMarket(region.country);
-  const altTicker = catalog.default_buy_by_country[market]?.cash ?? catalog.default_buy.cash;
-  const alt = altTicker ? catalog.securities.find((s) => s.ticker === altTicker) : undefined;
-  if (!altTicker || !alt) return;
-  const altFee = feeOf(altTicker, catalog, input.secFees);
-  const fundFee = altFee ? new Big(altFee.expense_ratio) : ASSUMED_CASH_FUND_FEE;
-  const yardstick = new Big(benchmark.yield).minus(fundFee);
+  const fund = cashFund(input);
+  if (!fund) return;
+  const { ticker: altTicker, security: alt, fee: fundFee, assumed, yardstick } = fund;
   out.ran.push("brokerage_cash");
   const held = new Set(input.memberships.map((m) => m.toLowerCase()));
 
@@ -394,7 +418,7 @@ function idleCash(input: BrokerageInput, accounts: SnapshotAccount[], out: Broke
           ticker: altTicker,
           name: alt.name,
           expense_ratio: fundFee.toString(),
-          fee_assumed: !altFee,
+          fee_assumed: assumed,
           yield: yardstick.toFixed(2),
         },
         invest_toward_mix: !!input.policy?.allocation,

@@ -2,12 +2,13 @@ import { createHash } from "node:crypto";
 import Big from "big.js";
 import { readFundFees, readTreasuryBenchmark } from "../facts/read.js";
 import type { AgentDb } from "../mcp/agentDb.js";
-import { evaluatePolicy, type KeyedFinding } from "../policy/engine.js";
+import { cashPosition, evaluatePolicy, type KeyedFinding } from "../policy/engine.js";
 import { canonical } from "../policy/policy.js";
 import { readSnapshot } from "../policy/snapshot.js";
 import { loadActivePolicy } from "../policy/store.js";
-import { brokerageFindings, type Fee } from "../portfolio/brokerage.js";
+import { brokerageFindings, cashFund, type Fee, pricedAccounts } from "../portfolio/brokerage.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
+import { spareCash } from "../portfolio/spareCash.js";
 import type { CardCatalog } from "../products/cardCatalog.js";
 import {
   compareCards,
@@ -20,7 +21,12 @@ import {
   totalInterest,
 } from "../products/cards.js";
 import type { Catalog } from "../products/catalog.js";
-import { compareProducts, productLabel, readCashAccounts } from "../products/compare.js";
+import {
+  type Comparison,
+  compareProducts,
+  productLabel,
+  readCashAccounts,
+} from "../products/compare.js";
 import { DISCLOSURE } from "../products/disclosure.js";
 import { features } from "../region.js";
 import { readIraYears, rothIraFindings } from "../retirement/ira.js";
@@ -48,6 +54,7 @@ export const DETECTORS = [
   "holding_fee",
   "brokerage_cash",
   "allocation_drift",
+  "spare_cash",
 ] as const;
 export type Detector = (typeof DETECTORS)[number];
 
@@ -116,6 +123,8 @@ export interface Detection {
     brokerage_tickers?: Record<string, string[]>;
     /** Uninvested cash in each of those accounts, by account id. */
     brokerage_cash?: Record<string, string>;
+    /** Bank cash above the owner's buffer (spare_cash), when it could be worked out. */
+    spare_cash?: string;
   };
   /**
    * Accounts whose data may be out of date: the connection needs repair or hasn't synced
@@ -166,6 +175,7 @@ export async function detectMisallocations(
   const stale = await staleAccounts(db, today, warnings);
   const region = await readAgentRegion(db);
 
+  let deposits: Comparison | null = null;
   if (catalogs.deposits) {
     const facts = await readCashAccounts(db, today);
     holdings.cash_institutions = [
@@ -173,13 +183,8 @@ export async function detectMisallocations(
         facts.flatMap((f) => (f.institution_name ? [f.institution_name.toLowerCase()] : [])),
       ),
     ];
-    items.push(
-      ...depositFindings(
-        compareProducts(catalogs.deposits, facts, today),
-        catalogs.deposits,
-        region.currency,
-      ),
-    );
+    deposits = compareProducts(catalogs.deposits, facts, today);
+    items.push(...depositFindings(deposits, catalogs.deposits, region.currency));
     ran.push("deposit_rate");
   }
 
@@ -195,6 +200,19 @@ export async function detectMisallocations(
     items.push(
       ...(await investmentFindings(db, catalogs.securities, today, ran, warnings, holdings)),
     );
+    if (deposits) {
+      items.push(
+        ...(await spareCashFindings(
+          db,
+          catalogs.securities,
+          deposits,
+          today,
+          ran,
+          warnings,
+          holdings,
+        )),
+      );
+    }
   }
 
   const fees = await readCardFees(db, today);
@@ -370,6 +388,58 @@ async function investmentFindings(
   holdings.brokerage_tickers = found.tickers;
   holdings.brokerage_cash = found.cash;
   return found.items;
+}
+
+/**
+ * Bank cash above the buffer, priced against a Treasury bill fund (src/portfolio/spareCash.ts).
+ * A fund is a security, so only for users with investing enabled.
+ */
+async function spareCashFindings(
+  db: AgentDb,
+  securities: SecurityCatalog,
+  deposits: Comparison,
+  today: string,
+  ran: Detector[],
+  warnings: string[],
+  holdings: Detection["holdings"],
+): Promise<Misallocation[]> {
+  const snapshot = await readSnapshot(db, today);
+  if (!snapshot.investing_enabled) return [];
+  const { rows: policies } = await db.query("select 1 from policy_version limit 1");
+  if (policies.length === 0) return [];
+  const policy = (await loadActivePolicy(db)).policy;
+  const region = await readAgentRegion(db);
+  const fundTickers = securities.securities.filter((s) => s.mix.cash).map((s) => s.ticker);
+  const secFees = new Map<string, Fee>();
+  if (features(region).usPublicFacts) {
+    for (const [t, f] of await readFundFees(db, fundTickers)) {
+      secFees.set(t, { expense_ratio: f.expense_ratio, as_of: f.as_of, source_url: f.source_url });
+    }
+  }
+  const b = await readTreasuryBenchmark(db);
+  const benchmark = b && { name: b.name, yield: b.yield, as_of: b.as_of, source_url: b.source_url };
+  const { rows: plans } = await db.query<{ account_id: string }>(
+    "select account_id from workplace_plan",
+  );
+  const debtFirst = evaluatePolicy(policy, snapshot).some(
+    (f) => f.check === "extra_payment" && f.status === "action",
+  );
+  const found = spareCash({
+    region,
+    comparison: deposits,
+    cashAccountIds: policy.cash.account_ids ?? null,
+    buffer: cashPosition(policy, snapshot).buffer,
+    tolerance: policy.cash.tolerance,
+    debtFirst,
+    fund: cashFund({ region, catalog: securities, secFees, benchmark }),
+    benchmark,
+    brokerages: pricedAccounts({ snapshot, planAccountIds: plans.map((p) => p.account_id) }),
+    investTowardMix: !!policy.allocation,
+  });
+  if (found.ran) ran.push("spare_cash");
+  if (found.spare !== null) holdings.spare_cash = found.spare;
+  warnings.push(...found.warnings);
+  return found.item ? [found.item] : [];
 }
 
 const POLICY_ACTIONS: Partial<Record<KeyedFinding["check"], string>> = {
@@ -606,7 +676,7 @@ const NOT_COVERED = [
   "securities: uninvested brokerage cash is priced only at brokerages whose cash rate Tidysum lists (brokerage_cash); brokerages that report cash only in the balance, not as a holding, aren't seen.",
   "securities: IRA contributions are known only as recorded (roth_ira); Plaid doesn't say which tax year a contribution counts for.",
   "debt: loan refinancing is not priced yet.",
-  "cash above the buffer is priced by deposit_rate, at the account it sits in, not separately.",
+  "cash above the buffer is priced against a Treasury bill fund only for users with investing enabled (spare_cash); for others deposit_rate prices it at the best bank rate.",
   "Cards and accounts that aren't linked are invisible, so spending on them is missing.",
 ];
 
