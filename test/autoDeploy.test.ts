@@ -1,9 +1,17 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -35,11 +43,17 @@ async function git(cwd: string, ...args: string[]): Promise<string> {
   return stdout.trim();
 }
 
-async function commit(file: string, content: string, message: string): Promise<string> {
+async function commit(
+  file: string,
+  content: string,
+  message: string,
+  branch = "main",
+): Promise<string> {
+  mkdirSync(dirname(join(dev, file)), { recursive: true });
   writeFileSync(join(dev, file), content);
   await git(dev, "add", "-A");
   await git(dev, "commit", "-q", "-m", message);
-  await git(dev, "push", "-q", "origin", "main");
+  await git(dev, "push", "-q", "origin", `HEAD:${branch}`);
   return git(dev, "rev-parse", "HEAD");
 }
 
@@ -53,6 +67,10 @@ async function autoDeploy(env: Record<string, string> = {}) {
       TIDYSUM_READY_CHECK: "true",
       TIDYSUM_HEALTH_URL: healthUrl,
       TIDYSUM_HEALTH_TRIES: "1",
+      TIDYSUM_POLL_FOR: "0",
+      TIDYSUM_DEPLOY_BRANCH: "",
+      TIDYSUM_BACKUP_DIR: join(root, "backups"),
+      TIDYSUM_BACKUP: join(root, "backup.sh"),
       CALLS: calls(),
       ...env,
     },
@@ -77,6 +95,12 @@ beforeEach(async () => {
     '[[ -f broken ]] && exit 1\ngit rev-parse HEAD >> "$CALLS"\n',
   );
   writeFileSync(join(root, "notify.sh"), `echo "$1" >> ${notices()}\n`, { mode: 0o755 });
+  // A backup "fails" while the file no-backup exists next to the repos.
+  writeFileSync(
+    join(root, "backup.sh"),
+    `[[ -f ${join(root, "no-backup")} ]] && exit 1\necho dump > "$1"\n`,
+    { mode: 0o755 },
+  );
   const origin = join(root, "origin.git");
   await run("git", ["init", "-q", "--bare", "-b", "main", origin]);
   dev = join(root, "dev");
@@ -156,9 +180,43 @@ describe("auto-deploy", () => {
     expect(status().message).toBe("the clone is on experiment, not main");
   });
 
+  it("follows the branch .env names, moving a clone on main to it", async () => {
+    writeFileSync(join(mac, ".env"), "PORT=8080\nTIDYSUM_DEPLOY_BRANCH=dev\n");
+    await git(dev, "checkout", "-q", "-b", "dev");
+    const onDev = await commit("app.txt", "v2", "on dev", "dev");
+    await autoDeploy();
+    expect(await git(mac, "symbolic-ref", "--short", "HEAD")).toBe("dev");
+    expect(await git(mac, "rev-parse", "HEAD")).toBe(onDev);
+    expect(status()).toMatchObject({ result: "ok", commit: onDev, message: "deployed: on dev" });
+
+    const next = await commit("app.txt", "v3", "next on dev", "dev");
+    await autoDeploy();
+    expect(readLines(calls())).toEqual([onDev, next]);
+  });
+
+  it("backs up the database before an update with migrations, and stops if it can't", async () => {
+    await commit("app.txt", "v2", "no migrations");
+    await autoDeploy();
+    expect(existsSync(join(root, "backups"))).toBe(false);
+
+    writeFileSync(join(root, "no-backup"), "");
+    const migration = await commit("drizzle/0001_new.sql", "select 1;", "a migration");
+    const before = await git(mac, "rev-parse", "HEAD");
+    await autoDeploy();
+    expect(await git(mac, "rev-parse", "HEAD")).toBe(before);
+    expect(status().message).toContain("could not back up the database");
+
+    rmSync(join(root, "no-backup"));
+    await autoDeploy();
+    expect(await git(mac, "rev-parse", "HEAD")).toBe(migration);
+    const backups = readdirSync(join(root, "backups"));
+    expect(backups).toHaveLength(1);
+    expect(backups[0]).toMatch(/-before-[0-9a-f]+\.dump$/);
+  });
+
   it("waits for Docker without spending a retry", async () => {
     const second = await commit("app.txt", "v2", "second");
-    for (let i = 0; i < 5; i++) await autoDeploy({ TIDYSUM_READY_CHECK: "false" });
+    for (let i = 0; i < 20; i++) await autoDeploy({ TIDYSUM_READY_CHECK: "false" });
     expect(readLines(calls())).toEqual([]);
     expect(readLines(notices())).toEqual([
       "Not deploying second yet: Docker Desktop isn't running.",

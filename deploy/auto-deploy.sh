@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Deploys main to this Mac by itself whenever main moves, so a merged change goes live without
-# anyone running a deploy. deploy/macos-setup.sh installs it as the launchd agent
-# com.tidysum.auto-deploy, which runs this every minute. Each run:
+# Deploys a branch to this Mac by itself whenever it moves, so a merged change goes live without
+# anyone running a deploy. The branch is main unless TIDYSUM_DEPLOY_BRANCH in .env names another
+# (a maintainer's Mac follows dev, where changes land before they are released to main).
+# deploy/macos-setup.sh installs this as the launchd agent com.tidysum.auto-deploy, which starts it
+# every minute; a run checks every 15 seconds for most of that minute. Each check:
 #
-#   1. fetches origin/main (over the clone's own remote; falls back to `gh` over HTTPS),
+#   1. fetches the branch from origin (over the clone's own remote; falls back to `gh` over HTTPS),
 #   2. does nothing if that commit is already deployed,
-#   3. otherwise fast-forwards the clone, runs deploy/macos-setup.sh and waits for /healthz.
+#   3. otherwise backs up the database if the update brings new migrations (drizzle/), fast-forwards
+#      the clone, runs deploy/macos-setup.sh and waits for /healthz.
 #
 # A run with nothing to do writes nothing. What happened last is in .deploy/status (one line
 # per field, readable by agents through the clone) and the full history in
@@ -13,8 +16,9 @@
 # and another when deploys work again. A failed deploy is retried twice, then left until main
 # moves again.
 #
-# It never deploys a clone that isn't on main, has edited tracked files, or has local commits
-# main doesn't have: it says why and waits. Set TIDYSUM_AUTO_DEPLOY=off in .env and re-run
+# It never deploys a clone that is on another branch, has edited tracked files, or has local commits
+# the branch doesn't have: it says why and waits. A clone on main moves to the deploy branch by
+# itself when that is only a fast-forward. Set TIDYSUM_AUTO_DEPLOY=off in .env and re-run
 # deploy/macos-setup.sh to turn it off.
 #
 # Everything is in functions and the last line exits, so a pull that rewrites this file can't
@@ -28,9 +32,16 @@ NOTIFY="${TIDYSUM_NOTIFY:-osascript}"
 READY_CHECK="${TIDYSUM_READY_CHECK:-docker info}"
 HEALTH_TRIES="${TIDYSUM_HEALTH_TRIES:-45}"
 MAX_ATTEMPTS=3
+# A run keeps checking for this many seconds, every POLL_EVERY seconds, so a change goes live
+# within about 15 seconds while launchd starts a run only once a minute.
+POLL_FOR="${TIDYSUM_POLL_FOR:-40}"
+POLL_EVERY="${TIDYSUM_POLL_EVERY:-15}"
 # Fetch failures are usually just the Mac being offline or asleep; only say so after this many
-# in a row (one run a minute).
-FETCH_FAILURES_BEFORE_NOTICE=15
+# in a row (about a quarter of an hour).
+FETCH_FAILURES_BEFORE_NOTICE=60
+# Copies of the database from before each update that brought migrations; the newest are kept.
+BACKUPS="${TIDYSUM_BACKUP_DIR:-$HOME/Library/Application Support/tidysum/db-backups}"
+KEEP_BACKUPS=10
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 log() { echo "$(now) $*"; }
@@ -77,17 +88,28 @@ status() {
   log "$result $commit: $message"
 }
 
-fetch_main() {
-  export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=20}"
+# The branch to deploy: TIDYSUM_DEPLOY_BRANCH from the environment or .env, main by default.
+deploy_branch() {
+  local branch="${TIDYSUM_DEPLOY_BRANCH:-}"
+  [[ -n "$branch" ]] || branch="$(sed -n 's/^TIDYSUM_DEPLOY_BRANCH=//p' "$REPO/.env" 2>/dev/null | tail -1 | tr -d "\"' ")"
+  echo "${branch:-main}"
+}
+
+fetch_branch() {
+  local branch="$1"
+  # core.sshCommand, when the clone sets one, picks the key; otherwise this adds batch options.
+  if [[ -z "$(git config core.sshCommand)" ]]; then
+    export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=20}"
+  fi
   export GIT_TERMINAL_PROMPT=0
-  if git fetch --quiet origin main 2>"$STATE/fetch.err"; then return 0; fi
+  if git fetch --quiet origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>"$STATE/fetch.err"; then return 0; fi
   # launchd jobs don't always see the SSH agent that a terminal does; gh's token works anywhere.
   local url https
   url="$(git remote get-url origin)"
   https="$(sed -E 's#^(ssh://)?git@github\.com[:/]#https://github.com/#' <<<"$url")"
   if [[ "$https" == https://github.com/* ]] && command -v gh >/dev/null &&
     git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
-      fetch --quiet "$https" "+refs/heads/main:refs/remotes/origin/main" 2>>"$STATE/fetch.err"; then
+      fetch --quiet "$https" "+refs/heads/$branch:refs/remotes/origin/$branch" 2>>"$STATE/fetch.err"; then
     return 0
   fi
   return 1
@@ -106,10 +128,45 @@ healthy() {
 
 run_setup() { TIDYSUM_AUTO_DEPLOY_RUN=1 bash "$SETUP" >>"$STATE/last-deploy.log" 2>&1; }
 
+# Dumps the database (pg_dump custom format) to the file given. Uses the Postgres container from
+# docker-compose.yml, whose pg_dump matches the server, and a pg_dump on PATH otherwise.
+dump_database() {
+  local out="$1" url
+  url="$(sed -n 's/^DATABASE_URL=//p' "$REPO/.env" 2>/dev/null | tail -1 | tr -d "\"' ")"
+  [[ -n "$url" ]] || { echo "DATABASE_URL is not set in .env"; return 1; }
+  if [[ "$url" =~ @(localhost|127\.0\.0\.1)(:5432)?/ ]] &&
+    docker compose exec -T postgres pg_dump --format=custom --dbname="$url" >"$out" 2>>"$STATE/last-deploy.log"; then
+    return 0
+  fi
+  command -v pg_dump >/dev/null && pg_dump --format=custom --dbname="$url" >"$out" 2>>"$STATE/last-deploy.log"
+}
+
+# Migrations change the database for good, and putting the old code back after a failed deploy
+# doesn't undo them, so keep a copy from before any update that brings new ones.
+backup_before_migrations() {
+  local from="$1" to="$2" file
+  [[ -n "$(git diff --name-only "$from" "$to" -- drizzle/)" ]] || return 0
+  mkdir -p "$BACKUPS"
+  file="$BACKUPS/$(date -u +%Y%m%d-%H%M%S)-before-$(git rev-parse --short "$to").dump"
+  if [[ -n "${TIDYSUM_BACKUP:-}" ]]; then
+    "$TIDYSUM_BACKUP" "$file" || { rm -f "$file"; return 1; }
+  else
+    dump_database "$file" && [[ -s "$file" ]] || { rm -f "$file"; return 1; }
+  fi
+  echo "backed up the database to $file" >>"$STATE/last-deploy.log"
+  # shellcheck disable=SC2012 # names are our own timestamps
+  ls -1t "$BACKUPS"/*.dump 2>/dev/null | tail -n +$((KEEP_BACKUPS + 1)) | while read -r old; do rm -f "$old"; done
+  return 0
+}
+
 deploy() {
   local target="$1" subject="$2" previous="$3" problem=""
   log "deploying $target ($subject)"
   : >"$STATE/last-deploy.log"
+  if ! backup_before_migrations "$previous" "$target"; then
+    status failed "$target" "could not back up the database before new migrations; nothing changed (see .deploy/last-deploy.log)"
+    return 1
+  fi
   if ! git merge --ff-only --quiet "$target"; then
     status failed "$target" "could not fast-forward the clone to $target"
     return 1
@@ -138,6 +195,91 @@ deploy() {
   return 1
 }
 
+# One check. Returns 2 after it tried a deploy (so the run ends and the next one starts from the
+# script as deployed), 0 otherwise.
+check_once() {
+  local want
+  want="$(deploy_branch)"
+  if ! fetch_branch "$want"; then
+    local failures
+    failures=$(($(read_state fetch-failures) + 1))
+    write_state fetch-failures "$failures"
+    if ((failures == FETCH_FAILURES_BEFORE_NOTICE)); then
+      log "fetch failing for $failures checks: $(tr '\n' ' ' <"$STATE/fetch.err")"
+      status fetch_failed "" "can't fetch $want from GitHub: $(head -1 "$STATE/fetch.err")"
+      notify fetch "Auto-deploy can't reach GitHub to check for updates. Details: ~/Library/Logs/tidysum/auto-deploy.log"
+    fi
+    return 0
+  fi
+  rm -f "$STATE/fetch-failures"
+
+  local target head deployed subject
+  target="$(git rev-parse "origin/$want")"
+  head="$(git rev-parse HEAD)"
+  deployed="$(read_state deployed)"
+  [[ "$target" == "$deployed" ]] && return 0
+  subject="$(git log -1 --format=%s "$target")"
+
+  local branch
+  branch="$(git symbolic-ref --quiet --short HEAD || echo detached)"
+  # A clone on main (or on the branch it followed before) moves to the deploy branch by itself when
+  # that is only a fast-forward: the local branch is created where the clone is, then deployed as usual.
+  if [[ "$branch" != "$want" && ("$branch" == main || "$branch" == "$(read_state branch)") ]] &&
+    git merge-base --is-ancestor "$head" "$target" &&
+    { ! git rev-parse --verify --quiet "refs/heads/$want" >/dev/null ||
+      git merge-base --is-ancestor "refs/heads/$want" "$target"; }; then
+    git checkout --quiet -B "$want" HEAD && git branch --quiet --set-upstream-to="origin/$want" "$want" &&
+      log "switched the clone from $branch to $want" && branch="$want"
+  fi
+  if [[ "$branch" != "$want" ]]; then
+    status skipped "$target" "the clone is on $branch, not $want"
+    notify "branch:$branch" "Not deploying: your Tidysum folder is on branch $branch, not $want."
+    return 0
+  fi
+  write_state branch "$want"
+  if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+    status skipped "$target" "tracked files are edited in the clone"
+    notify "dirty:$target" "Not deploying $subject: files in your Tidysum folder have local edits."
+    return 0
+  fi
+  if ! git merge-base --is-ancestor "$head" "$target"; then
+    status skipped "$target" "the clone has commits $want doesn't have"
+    notify "diverged:$head" "Not deploying: your Tidysum folder has local commits that aren't on $want."
+    return 0
+  fi
+
+  # Postgres runs in Docker Desktop; deploying before it's up (just after login) only fails.
+  if ! $READY_CHECK >/dev/null 2>&1; then
+    local waits
+    waits=$(($(read_state docker-waits) + 1))
+    write_state docker-waits "$waits"
+    status skipped "$target" "waiting for Docker Desktop to start"
+    ((waits >= 20)) && notify docker "Not deploying $subject yet: Docker Desktop isn't running."
+    return 0
+  fi
+  rm -f "$STATE/docker-waits"
+
+  # Retry a failing commit a couple of times (Docker may still be starting after login), then
+  # leave it until the branch moves.
+  local attempts=0
+  [[ "$(read_state failed-commit)" == "$target" ]] && attempts="$(read_state failed-attempts)"
+  if ((attempts >= MAX_ATTEMPTS)); then return 0; fi
+
+  if deploy "$target" "$subject" "$head"; then
+    rm -f "$STATE/failed-commit" "$STATE/failed-attempts"
+    all_clear "$subject"
+  else
+    write_state failed-commit "$target"
+    write_state failed-attempts $((attempts + 1))
+    if ((attempts + 1 >= MAX_ATTEMPTS)); then
+      local note=""
+      [[ -n "$(git diff --name-only "$head" "$target" -- drizzle/)" ]] && note=" A copy of the database from before is in $BACKUPS."
+      notify "failed:$target" "Deploy failed: $subject. Tidysum went back to the previous version.$note Details: .deploy/last-deploy.log"
+    fi
+  fi
+  return 2
+}
+
 main() {
   export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.docker/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
   cd "$REPO" || exit 1
@@ -154,72 +296,12 @@ main() {
   fi
   trap 'rm -rf "$STATE/lock"' EXIT
 
-  if ! fetch_main; then
-    local failures
-    failures=$(($(read_state fetch-failures) + 1))
-    write_state fetch-failures "$failures"
-    if ((failures == FETCH_FAILURES_BEFORE_NOTICE)); then
-      log "fetch failing for $failures runs: $(tr '\n' ' ' <"$STATE/fetch.err")"
-      status fetch_failed "" "can't fetch main from GitHub: $(head -1 "$STATE/fetch.err")"
-      notify fetch "Auto-deploy can't reach GitHub to check for updates. Details: ~/Library/Logs/tidysum/auto-deploy.log"
-    fi
-    return 0
-  fi
-  rm -f "$STATE/fetch-failures"
-
-  local target head deployed subject
-  target="$(git rev-parse origin/main)"
-  head="$(git rev-parse HEAD)"
-  deployed="$(read_state deployed)"
-  [[ "$target" == "$deployed" ]] && return 0
-  subject="$(git log -1 --format=%s "$target")"
-
-  local branch
-  branch="$(git symbolic-ref --quiet --short HEAD || echo detached)"
-  if [[ "$branch" != main ]]; then
-    status skipped "$target" "the clone is on $branch, not main"
-    notify "branch:$branch" "Not deploying: your Tidysum folder is on branch $branch, not main."
-    return 0
-  fi
-  if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
-    status skipped "$target" "tracked files are edited in the clone"
-    notify "dirty:$target" "Not deploying $subject: files in your Tidysum folder have local edits."
-    return 0
-  fi
-  if ! git merge-base --is-ancestor "$head" "$target"; then
-    status skipped "$target" "the clone has commits main doesn't have"
-    notify "diverged:$head" "Not deploying: your Tidysum folder has local commits that aren't on main."
-    return 0
-  fi
-
-  # Postgres runs in Docker Desktop; deploying before it's up (just after login) only fails.
-  if ! $READY_CHECK >/dev/null 2>&1; then
-    local waits
-    waits=$(($(read_state docker-waits) + 1))
-    write_state docker-waits "$waits"
-    status skipped "$target" "waiting for Docker Desktop to start"
-    ((waits >= 5)) && notify docker "Not deploying $subject yet: Docker Desktop isn't running."
-    return 0
-  fi
-  rm -f "$STATE/docker-waits"
-
-  # Retry a failing commit a couple of times (Docker may still be starting after login), then
-  # leave it until main moves.
-  local attempts=0
-  [[ "$(read_state failed-commit)" == "$target" ]] && attempts="$(read_state failed-attempts)"
-  if ((attempts >= MAX_ATTEMPTS)); then return 0; fi
-
-  if deploy "$target" "$subject" "$head"; then
-    rm -f "$STATE/failed-commit" "$STATE/failed-attempts"
-    all_clear "$subject"
-  else
-    write_state failed-commit "$target"
-    write_state failed-attempts $((attempts + 1))
-    if ((attempts + 1 >= MAX_ATTEMPTS)); then
-      notify "failed:$target" "Deploy failed: $subject. Tidysum went back to the previous version. Details: .deploy/last-deploy.log"
-    fi
-  fi
-  return 0
+  local until=$((SECONDS + POLL_FOR))
+  while true; do
+    check_once || return 0
+    ((SECONDS + POLL_EVERY <= until)) || return 0
+    sleep "$POLL_EVERY"
+  done
 }
 
 main "$@"; exit $?

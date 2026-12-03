@@ -18,6 +18,10 @@
   failed CI run emails the account owner, so a branch must never be pushed red.
 - CI runs on GitHub-hosted `ubuntu-latest`, free for this public repository. Never add a
   self-hosted runner: on a public repository a fork's pull request could run code on it.
-- Every commit that lands on main deploys to the owner's Mac by itself within about a minute
-  (`deploy/auto-deploy.sh`, launchd agent `com.tidysum.auto-deploy`). Don't run deploys by hand;
-  to confirm one, read `.deploy/status` in the Mac's clone (`result=ok` and the merge commit).
+- Changes land on the `dev` branch first; `main` is what users install, and a release
+  fast-forwards it to a `dev` commit whose ci passed. Base new work on `origin/dev`.
+- The owner's Mac follows `dev` (`TIDYSUM_DEPLOY_BRANCH=dev` in its `.env`) and deploys every new
+  commit there by itself within about a minute, before ci finishes, so run the checks above
+  first (`deploy/auto-deploy.sh`, launchd agent `com.tidysum.auto-deploy`). It backs up the
+  database before an update with migrations. Don't run deploys by hand; to confirm one, read
+  `.deploy/status` in the Mac's clone (`result=ok` and the commit).

@@ -3,9 +3,9 @@
 # 127.0.0.1, scheduled Plaid sync) as a per-user launchd agent that starts at login and restarts
 # if it exits. Safe to re-run; it replaces the agent with the current settings.
 #
-# A third agent, com.tidysum.auto-deploy, runs deploy/auto-deploy.sh every minute: when main moves
-# on GitHub it pulls and re-runs this script, so merged changes go live by themselves. Set
-# TIDYSUM_AUTO_DEPLOY=off in .env to leave it out.
+# A third agent, com.tidysum.auto-deploy, runs deploy/auto-deploy.sh every minute: when main (or the
+# branch TIDYSUM_DEPLOY_BRANCH in .env names) moves on GitHub it pulls and re-runs this script, so
+# merged changes go live by themselves. Set TIDYSUM_AUTO_DEPLOY=off in .env to leave it out.
 #
 # With TIDYSUM_MINER_DIR in .env, investment-miner (the research sleeve's source) runs next to it
 # as a second agent: the miner's own API server on 127.0.0.1:8000, whose scheduler runs the scans

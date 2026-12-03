@@ -773,8 +773,12 @@ refuses requests whose Host isn't loopback, so a web page can't reach it by DNS 
 `~/Library/Logs/tidysum/serve.log`. `deploy/macos-setup.sh uninstall` removes the agents.
 
 After that the Mac deploys itself. A second agent, `com.tidysum.auto-deploy`, runs
-`deploy/auto-deploy.sh` every minute: when `main` on GitHub has a commit the Mac isn't running, it
-fast-forwards the clone, re-runs `deploy/macos-setup.sh` and waits for `/healthz`. If that fails it
+`deploy/auto-deploy.sh`, which checks GitHub every 15 seconds: when `main` has a commit the Mac
+isn't running, it fast-forwards the clone, re-runs `deploy/macos-setup.sh` and waits for `/healthz`.
+`TIDYSUM_DEPLOY_BRANCH=dev` in `.env` follows `dev` instead, where changes land before a release
+moves them to `main`. When an update brings new migrations it first saves a copy of the database
+(`pg_dump`) to `~/Library/Application Support/tidysum/db-backups/` (the newest ten are kept), and
+it doesn't deploy if that copy fails. If the deploy fails it
 puts the previous commit back, retries twice, and then shows a macOS notification. It won't touch a
 clone that is on another branch or has local edits or commits, and it waits for Docker Desktop
 after login. The last result is in `.deploy/status` in the clone, the full history in
