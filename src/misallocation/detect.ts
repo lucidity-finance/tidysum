@@ -441,6 +441,7 @@ async function spareCashFindings(
   const { rows: plans } = await db.query<{ account_id: string }>(
     "select account_id from workplace_plan",
   );
+  const cash = cashPosition(policy, snapshot);
   const debtFirst = evaluatePolicy(policy, snapshot).some(
     (f) => f.check === "extra_payment" && f.status === "action",
   );
@@ -448,7 +449,8 @@ async function spareCashFindings(
     region,
     comparison: deposits,
     cashAccountIds: policy.cash.account_ids ?? null,
-    buffer: cashPosition(policy, snapshot).buffer,
+    buffer: cash.buffer,
+    aboveBuffer: cash.aboveBuffer,
     tolerance: policy.cash.tolerance,
     debtFirst,
     fund: cashFund({ region, catalog: securities, secFees, benchmark }),

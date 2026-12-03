@@ -1,10 +1,17 @@
 import Big from "big.js";
 import type { AgentDb } from "../mcp/agentDb.js";
+import { cashPosition } from "../policy/cash.js";
 import type { Policy } from "../policy/policy.js";
 import { readSnapshot, type Snapshot, type SnapshotHolding } from "../policy/snapshot.js";
 import { loadActivePolicy } from "../policy/store.js";
 import { fundMarket } from "../region.js";
-import { investableHoldings, sleevePosition, splitSleeve } from "./investable.js";
+import {
+  BANK_CASH_ID,
+  hasCashBucket,
+  investableHoldings,
+  sleevePosition,
+  splitSleeve,
+} from "./investable.js";
 import type { Overlap } from "./overlap.js";
 import { classMix, type SecurityCatalog, targetDateMix } from "./securityCatalog.js";
 
@@ -401,6 +408,8 @@ export interface AllocationReport {
   };
   /** Positions left out because they are another account counted a second time. */
   counted_once: Overlap[];
+  /** How bank cash is counted: the buffer stays out, cash above it is in the mix. */
+  bank_cash: BankCash;
   /**
    * The research sleeve against its cap, in percent of investable assets; null when the policy
    * has none. Its positions are left out of the buckets above.
@@ -466,27 +475,48 @@ function topBySecurity(
 
 type Empty = "no_target" | "no_holdings" | "nothing_classified";
 
-export function buildAllocationReport(
+/**
+ * The mix, measured once: what each bucket holds, what no bucket covers and what the research
+ * sleeve holds, out of everything investable (src/portfolio/investable.ts). The allocation report
+ * and the policy engine's allocation checks both read it, so the page, the agent's policy check
+ * and the actions see the same percentages.
+ */
+export interface Mix {
+  /** Every investable holding with a positive value, research sleeve included. */
+  all: SnapshotHolding[];
+  /** What `all` is worth. */
+  grand: Big;
+  /** `all` without the research sleeve: what the buckets measure. */
+  core: SnapshotHolding[];
+  classified: Classified[];
+  /** Each bucket's value, by key. */
+  values: Map<string, Big>;
+  inBucket: Map<string, { h: SnapshotHolding; value: Big }[]>;
+  /** The parts of holdings no bucket covers. */
+  loose: { h: SnapshotHolding; value: Big }[];
+  unclassifiedValue: Big;
+  sleeveValue: Big;
+  /** What the buckets hold together: the base every percentage of the mix is of. */
+  total: Big;
+  accountIds: Set<string>;
+  overlaps: Overlap[];
+}
+
+export function measureMix(
   policy: Policy,
   snapshot: Snapshot,
   catalog?: SecurityCatalog,
-  /** Add money amounts: only for a user who turned them on. */
-  opts: { amounts?: boolean } = {},
-): AllocationReport | { as_of: string; empty: Empty } {
+): Mix | null {
   const allocation = policy.allocation;
-  if (!allocation) return { as_of: snapshot.today, empty: "no_target" };
-  const accounts = new Map(snapshot.accounts.map((a) => [a.id, a]));
+  if (!allocation) return null;
   const investable = investableHoldings(policy, snapshot);
-  const counted = { overlaps: investable.overlaps };
   const all = investable.holdings.filter((h) => new Big(h.institution_value).gt(0));
   const grand = all.reduce((s, h) => s.plus(h.institution_value), ZERO);
-  if (grand.lte(0)) return { as_of: snapshot.today, empty: "no_holdings" };
   // Research-sleeve positions count toward the sleeve's cap, not toward any bucket.
-  const holdings = splitSleeve(policy, all).core;
-
+  const core = splitSleeve(policy, all).core;
   const classified = classifyHoldings(
     allocation,
-    holdings,
+    core,
     catalog,
     Number(snapshot.today.slice(0, 4)),
   );
@@ -503,8 +533,113 @@ export function buildAllocationReport(
     if (c.unclassified.gt(0)) loose.push({ h: c.holding, value: value.times(c.unclassified) });
   }
   const unclassifiedValue = loose.reduce((s, r) => s.plus(r.value), ZERO);
-  const sleeveValue = grand.minus(holdings.reduce((s, h) => s.plus(h.institution_value), ZERO));
-  const total = grand.minus(unclassifiedValue).minus(sleeveValue);
+  const sleeveValue = grand.minus(core.reduce((s, h) => s.plus(h.institution_value), ZERO));
+  return {
+    all,
+    grand,
+    core,
+    classified,
+    values,
+    inBucket,
+    loose,
+    unclassifiedValue,
+    sleeveValue,
+    total: grand.minus(unclassifiedValue).minus(sleeveValue),
+    accountIds: investable.accountIds,
+    overlaps: investable.overlaps,
+  };
+}
+
+/**
+ * How bank cash is counted (decision 0021): the buffer stays outside the mix as emergency money,
+ * and cash above it counts in the bucket that holds cash. Amounts are cash, which the Cash page
+ * shows anyway; `percent` is of the mix.
+ */
+export interface BankCash {
+  /** The bucket bank cash above the buffer counts in; null when no bucket holds cash. */
+  bucket: string | null;
+  /** The policy's buffer, or null when it can't be worked out yet. */
+  buffer: string | null;
+  /** How the buffer is set: a fixed amount or months of spending. */
+  buffer_basis: { fixed: string } | { months_of_spending: number } | { while_in_debt: string };
+  /** Bank cash, spendable today and on average over 90 days. */
+  today: string;
+  average: string;
+  /** Counted in the mix: above the buffer both today and on average. */
+  counted: string;
+  /** `counted` as a percent of the mix, like "2.1". */
+  percent: string;
+  /** above: some counts; within: it's all buffer; short: below the buffer both ways. */
+  state: "above" | "within" | "short" | "unknown";
+  /** Short of the buffer both today and on average. */
+  short: string;
+}
+
+function bankCash(policy: Policy, snapshot: Snapshot, mix: Mix, catalog?: SecurityCatalog) {
+  const cash = cashPosition(policy, snapshot);
+  const counted = mix.all.find((h) => h.account_id === BANK_CASH_ID)?.institution_value ?? "0.00";
+  const allocation = policy.allocation;
+  const bucket = allocation
+    ? (classifyHoldings(
+        allocation,
+        [{ ...BANK_CASH_PROBE }],
+        catalog,
+        Number(snapshot.today.slice(0, 4)),
+      )[0]?.parts[0]?.bucket ?? null)
+    : null;
+  const basis = cash.bufferBasis;
+  const rule = policy.cash.buffer;
+  return {
+    bucket: hasCashBucket(policy) ? bucket : null,
+    buffer: cash.buffer ? cash.buffer.toFixed(2) : null,
+    buffer_basis:
+      typeof basis.while_in_debt === "string"
+        ? { while_in_debt: basis.while_in_debt }
+        : "amount" in rule
+          ? { fixed: rule.amount }
+          : { months_of_spending: rule.months_of_spending },
+    today: cash.liquid.toFixed(2),
+    average: cash.steady.toFixed(2),
+    counted: new Big(counted).toFixed(2),
+    percent: mix.total.gt(0) ? pct(new Big(counted).div(mix.total)) : "0.0",
+    state: !cash.buffer
+      ? "unknown"
+      : cash.aboveBuffer.gt(0)
+        ? "above"
+        : cash.shortOfBuffer.gt(0)
+          ? "short"
+          : "within",
+    short: cash.shortOfBuffer.toFixed(2),
+  } satisfies BankCash;
+}
+
+/** A stand-in cash holding, to ask the classifier which bucket bank cash lands in. */
+const BANK_CASH_PROBE: SnapshotHolding = {
+  account_id: BANK_CASH_ID,
+  ticker_symbol: null,
+  security_name: null,
+  is_cash_equivalent: true,
+  security_type: "cash",
+  institution_value: "1",
+  asset_class: "cash",
+};
+
+export function buildAllocationReport(
+  policy: Policy,
+  snapshot: Snapshot,
+  catalog?: SecurityCatalog,
+  /** Add money amounts: only for a user who turned them on. */
+  opts: { amounts?: boolean } = {},
+): AllocationReport | { as_of: string; empty: Empty } {
+  const allocation = policy.allocation;
+  const mix = measureMix(policy, snapshot, catalog);
+  if (!allocation || !mix) return { as_of: snapshot.today, empty: "no_target" };
+  const accounts = new Map(snapshot.accounts.map((a) => [a.id, a]));
+  const counted = { overlaps: mix.overlaps };
+  const { all, grand, classified, values, inBucket, loose, unclassifiedValue, sleeveValue } = mix;
+  const holdings = mix.core;
+  if (grand.lte(0)) return { as_of: snapshot.today, empty: "no_holdings" };
+  const total = mix.total;
   const notes: string[] = [];
   if (total.lte(0)) return { as_of: snapshot.today, empty: "nothing_classified" };
 
@@ -627,7 +762,8 @@ export function buildAllocationReport(
             ticker: h.ticker_symbol,
             name: h.security_name,
             account_id: h.account_id,
-            account_name: accounts.get(h.account_id)?.name ?? "",
+            // Bank cash and hand-entered holdings sit in no account: their own name says where.
+            account_name: accounts.get(h.account_id)?.name ?? h.security_name ?? "",
             tax_advantaged: advantaged(h.account_id),
             percent_of_position: take.div(lot.points).times(100).toFixed(0),
             gain: gain ? gain.times(100).toFixed(0) : null,
@@ -674,6 +810,7 @@ export function buildAllocationReport(
       holdings: topBySecurity(loose, grand, 20),
     },
     counted_once: counted.overlaps,
+    bank_cash: bankCash(policy, snapshot, mix, catalog),
     sleeve: sleeveSummary(policy, snapshot),
     concentration: {
       single_stocks: pct(stocks.div(grand)),
@@ -752,6 +889,7 @@ export function allocationForPage(r: AllocationResult) {
     buckets: r.buckets.map(({ holdings: _, ...b }) => b),
     new_money: r.new_money,
     unclassified: { percent: r.unclassified.percent },
+    bank_cash: r.bank_cash,
     counted_once: r.counted_once.map((o) => ({
       account: o.same_as_account_name,
       institution: o.same_as_institution_name,

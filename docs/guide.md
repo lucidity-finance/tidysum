@@ -604,6 +604,11 @@ to split each new contribution. It never shows what anything is worth.
   says which fund to buy; `catch_up` is n, so "until about 38% more has gone in". Once nothing
   is under target, new money follows the targets. The report recomputes it on every sync, so the
   split shifts as markets move.
+- **Bank cash counts above the buffer** (decision 0021). The buffer stays in the bank as
+  emergency money, outside the mix. Cash above it, both today and on average over 90 days, counts
+  in the bucket that holds cash, next to brokerage cash, money market funds and bonds; the page
+  says how much of the mix it is, and the Cash page says the same from its side. The buffer check,
+  the spare-cash finding and the mix all use this one amount (`src/policy/cash.ts`).
 - **Holdings you enter by hand** cover what no data source reaches, such as Treasuries at
   TreasuryDirect. Each has a name, one asset class from the catalog and a value, per user, in
   `manual_holding`:

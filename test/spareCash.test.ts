@@ -92,11 +92,15 @@ function broker(id: string, name: string, subtype: string, current: string): Sna
 function run(over: Partial<SpareCashInput> = {}) {
   const region = regionOf("US");
   const comparison = { accounts: over.comparison?.accounts ?? OWNER } as Comparison;
+  // What the shared cash position would say when today's balances equal the averages.
+  const buffer = over.buffer === undefined ? new Big("5000") : over.buffer;
+  const total = comparison.accounts.reduce((s, a) => s.plus(a.balance), new Big(0));
   return spareCash({
     region,
     comparison,
     cashAccountIds: null,
-    buffer: new Big("5000"),
+    buffer,
+    aboveBuffer: buffer && total.gt(buffer) ? total.minus(buffer) : new Big(0),
     tolerance: "500",
     debtFirst: false,
     fund: cashFund({

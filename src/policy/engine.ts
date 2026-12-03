@@ -1,20 +1,28 @@
 import Big from "big.js";
-import { classifyHoldings } from "../portfolio/allocation.js";
+import { measureMix } from "../portfolio/allocation.js";
 import {
   investableHoldings,
   sleevePosition,
   sleeveRoom,
   sleeveTickers,
-  splitSleeve,
 } from "../portfolio/investable.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
+import {
+  type CashPosition,
+  cashAccounts,
+  cashPosition,
+  consumerDebts,
+  payableDebts,
+  spendable,
+} from "./cash.js";
 import type { Policy } from "./policy.js";
-import type { Snapshot, SnapshotAccount, SnapshotLiability } from "./snapshot.js";
+import type { Snapshot } from "./snapshot.js";
+
+export { type CashPosition, cashAccounts, cashPosition, consumerDebts, payableDebts };
 
 // Deterministic policy checks. The agent explains and drafts; this code does the arithmetic,
 // in exact decimals, and every finding carries the numbers it came from.
 
-const CASH_SUBTYPES = new Set(["checking", "savings", "money market", "cash management"]);
 const LIABILITY_TYPES = new Set(["credit", "loan"]);
 
 const money = (b: Big) => b.toFixed(2);
@@ -41,107 +49,12 @@ export interface Finding {
 /** Yearly interest on `amount` at an APR given in percent. */
 const yearlyInterest = (amount: Big, aprPercentage: string) => amount.times(aprPercentage).div(100);
 
-export function cashAccounts(policy: Policy, snapshot: Snapshot): SnapshotAccount[] {
-  const ids = policy.cash.account_ids;
-  return snapshot.accounts.filter((a) =>
-    ids ? ids.includes(a.id) : a.type === "depository" && CASH_SUBTYPES.has(a.subtype ?? ""),
-  );
-}
-
-/**
- * Spendable cash: the lower of current and available. Available already nets out pending debits,
- * but some banks (Chase) fold an overdraft line or uncleared holds into it, which can push it
- * above the money actually in the account.
- */
-function spendable(a: SnapshotAccount): Big {
-  if (a.available === null) return big(a.current);
-  if (a.current === null) return big(a.available);
-  return min(big(a.available), big(a.current));
-}
-
-export interface CashPosition {
-  accounts: { id: string; name: string; spendable: string; as_of: string | null }[];
-  liquid: Big;
-  /** null when months_of_spending is set but there is no spending history to average. */
-  buffer: Big | null;
-  bufferBasis: Record<string, unknown>;
-}
-
-/**
- * Debt worth paying off early: loans with a balance (a mortgage only when `withMortgage`) and
- * cards that charged interest in the last year. A card paid in full each month has a balance
- * too, but early payments on it save nothing.
- */
-export function payableDebts(snapshot: Snapshot, withMortgage = true): SnapshotLiability[] {
-  return snapshot.liabilities.filter(
-    (l) =>
-      big(l.current_balance).gt(0) &&
-      (withMortgage || l.kind !== "mortgage") &&
-      (l.kind !== "credit" || big(l.interest_charged_365d).gt(0)),
-  );
-}
-
-/** Consumer debt, the kind "Debt-free first" clears before anything else: all of it but the house. */
-export const consumerDebts = (snapshot: Snapshot) => payableDebts(snapshot, false);
-
-export function cashPosition(policy: Policy, snapshot: Snapshot): CashPosition {
-  const accounts = cashAccounts(policy, snapshot);
-  const liquid = accounts.reduce((sum, a) => sum.plus(spendable(a)), new Big(0));
-  const listed = accounts.map((a) => ({
-    id: a.id,
-    name: a.name,
-    spendable: money(spendable(a)),
-    as_of: a.balance_as_of,
-  }));
-  const starter = policy.cash.buffer_while_in_debt;
-  const debts = starter ? consumerDebts(snapshot) : [];
-  if (starter && debts.length > 0) {
-    return {
-      accounts: listed,
-      liquid,
-      buffer: big(starter.amount),
-      bufferBasis: {
-        while_in_debt: starter.amount,
-        debts: debts.map((d) => ({ account_id: d.account_id, kind: d.kind })),
-      },
-    };
-  }
-  const rule = policy.cash.buffer;
-  if ("amount" in rule) {
-    return {
-      accounts: listed,
-      liquid,
-      buffer: big(rule.amount),
-      bufferBasis: { fixed: rule.amount },
-    };
-  }
-  const months = snapshot.spending;
-  if (months.length === 0) {
-    return {
-      accounts: listed,
-      liquid,
-      buffer: null,
-      bufferBasis: { months_of_spending: rule.months_of_spending, spending: [] },
-    };
-  }
-  const average = months.reduce((sum, m) => sum.plus(m.outflow), new Big(0)).div(months.length);
-  return {
-    accounts: listed,
-    liquid,
-    buffer: average.times(rule.months_of_spending),
-    bufferBasis: {
-      months_of_spending: rule.months_of_spending,
-      spending: months,
-      average_monthly_spending: money(average),
-    },
-  };
-}
-
 function cashBufferFinding(policy: Policy, cash: CashPosition): Finding {
   const ids = cash.accounts.map((a) => a.id);
   const numbers = {
     cash_accounts: cash.accounts,
     liquid: money(cash.liquid),
+    average: money(cash.steady),
     buffer: cash.buffer ? money(cash.buffer) : null,
     tolerance: policy.cash.tolerance,
     ...cash.bufferBasis,
@@ -155,34 +68,36 @@ function cashBufferFinding(policy: Policy, cash: CashPosition): Finding {
       numbers,
     };
   }
-  const excess = cash.liquid.minus(cash.buffer);
+  // Above or short both today and on average (src/policy/cash.ts): the same dollars the Cash
+  // page, the spare-cash finding and the investment mix count.
   const tolerance = big(policy.cash.tolerance);
-  if (excess.gt(tolerance)) {
+  const both = `today ${money(cash.liquid)}, ${money(cash.steady)} on average over 90 days`;
+  if (cash.aboveBuffer.gt(tolerance)) {
     return {
       check: "cash_buffer",
       status: "action",
-      summary: `Cash is ${money(excess)} above the ${money(cash.buffer)} buffer.`,
-      amount: money(excess),
+      summary: `Cash is ${money(cash.aboveBuffer)} above the ${money(cash.buffer)} buffer (${both}).`,
+      amount: money(cash.aboveBuffer),
       account_ids: ids,
-      numbers: { ...numbers, excess: money(excess) },
+      numbers: { ...numbers, excess: money(cash.aboveBuffer) },
     };
   }
-  if (excess.lt(tolerance.times(-1))) {
+  if (cash.shortOfBuffer.gt(tolerance)) {
     return {
       check: "cash_buffer",
       status: "warning",
-      summary: `Cash is ${money(excess.abs())} below the ${money(cash.buffer)} buffer.`,
-      amount: money(excess.abs()),
+      summary: `Cash is ${money(cash.shortOfBuffer)} below the ${money(cash.buffer)} buffer (${both}).`,
+      amount: money(cash.shortOfBuffer),
       account_ids: ids,
-      numbers: { ...numbers, shortfall: money(excess.abs()) },
+      numbers: { ...numbers, shortfall: money(cash.shortOfBuffer) },
     };
   }
   return {
     check: "cash_buffer",
     status: "ok",
-    summary: `Cash is within ${policy.cash.tolerance} of the ${money(cash.buffer)} buffer.`,
+    summary: `Cash is at about the ${money(cash.buffer)} buffer (${both}).`,
     account_ids: ids,
-    numbers: { ...numbers, excess: money(excess) },
+    numbers: { ...numbers, excess: money(cash.aboveBuffer) },
   };
 }
 
@@ -235,7 +150,7 @@ function extraPaymentFinding(
 ): Finding | undefined {
   const order = policy.debt.extra_payments;
   if (order === "none" || !cash.buffer) return undefined;
-  const spare = cash.liquid.minus(cash.buffer).minus(cardsDue);
+  const spare = cash.aboveBuffer.minus(cardsDue);
   if (spare.lte(policy.cash.tolerance)) return undefined;
   const target =
     order === "highest_apr"
@@ -282,30 +197,20 @@ function allocationFindings(
   securities?: SecurityCatalog,
 ): Finding[] {
   const allocation = policy.allocation;
-  if (!allocation) return [];
-  const investable = investableHoldings(policy, snapshot);
-  const accountIds = investable.accountIds;
-  // Research-sleeve positions count toward the sleeve's cap, not toward any bucket.
-  const holdings = splitSleeve(policy, investable.holdings).core;
+  // The same measurement the Investments page shows (src/portfolio/allocation.ts).
+  const mix = measureMix(policy, snapshot, securities);
+  if (!allocation || !mix) return [];
+  const accountIds = mix.accountIds;
+  const holdings = mix.core;
   const buckets = Object.entries(allocation.buckets);
-  const values = new Map(buckets.map(([name]) => [name, new Big(0)]));
-  const unclassified: { ticker: string | null; name: string | null; value: string }[] = [];
-  const year = Number(snapshot.today.slice(0, 4));
-  for (const c of classifyHoldings(allocation, holdings, securities, year)) {
-    const value = big(c.holding.institution_value);
-    for (const p of c.parts) {
-      values.set(p.bucket, (values.get(p.bucket) ?? new Big(0)).plus(value.times(p.fraction)));
-    }
-    if (c.unclassified.gt(0)) {
-      unclassified.push({
-        ticker: c.holding.ticker_symbol,
-        name: c.holding.security_name,
-        value: money(value.times(c.unclassified)),
-      });
-    }
-  }
+  const values = mix.values;
+  const unclassified = mix.loose.map((r) => ({
+    ticker: r.h.ticker_symbol,
+    name: r.h.security_name,
+    value: money(r.value),
+  }));
   // Weights are shares of what could be classified; the rest is reported separately.
-  const total = [...values.values()].reduce((sum, v) => sum.plus(v), new Big(0));
+  const total = mix.total;
   if (total.lte(0)) {
     return [
       {

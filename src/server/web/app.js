@@ -4689,6 +4689,23 @@ function cashRow({ a, st }) {
   );
 }
 
+/** Where the buffer and the cash above it fit the investment mix, when there is one. */
+function cashInMix() {
+  const r = ok("allocation");
+  const c = r?.state === "ready" ? r.bank_cash : null;
+  if (!c?.bucket || !c.buffer) return null;
+  const label = (r.buckets.find((b) => b.key === c.bucket)?.label ?? "cash").toLowerCase();
+  return h(
+    "p",
+    { class: "cash-move muted" },
+    `Your ${usd0(c.buffer)} buffer${bufferWhy(c.buffer_basis)} stays here for emergencies. `,
+    c.state === "above"
+      ? `The ${usd0(c.counted)} above it counts in your investment mix as ${label}. `
+      : `Cash above it would count in your investment mix as ${label}. `,
+    h("a", { class: "inline-link", href: "#investments" }, "See Investments"),
+  );
+}
+
 function renderCash() {
   const root = $("#cash-body");
   const r = data.products;
@@ -4735,6 +4752,7 @@ function renderCash() {
         ),
         cashMove(rows),
         spareMove(spare),
+        cashInMix(),
       ),
     ),
     h(
@@ -5294,6 +5312,47 @@ function amountsSwitch(on) {
   );
 }
 
+/** Why the buffer is what it is, as a short aside: " (3 months of your spending)". */
+function bufferWhy(basis) {
+  if (basis?.months_of_spending)
+    return ` (${basis.months_of_spending} month${basis.months_of_spending === 1 ? "" : "s"} of your spending)`;
+  if (basis?.while_in_debt) return " (kept small while you pay off debt)";
+  return "";
+}
+
+/** "2%" of the mix, or "under 1%" so a small amount doesn't read as none. */
+const smallShare = (s) => (Number(s) > 0 && Number(s) < 0.5 ? "under 1%" : share(s));
+
+/**
+ * How bank cash fits the mix (decision 0021): the buffer stays out as emergency money, and cash
+ * above it counts in the bucket that holds cash, next to brokerage cash and bonds.
+ */
+function bankCashNote(r, amounts) {
+  const c = r.bank_cash;
+  if (!c?.bucket) return null;
+  const label = r.buckets.find((b) => b.key === c.bucket)?.label ?? "cash";
+  const buffer = c.buffer
+    ? `Your ${usd0(c.buffer)} cash buffer${bufferWhy(c.buffer_basis)} stays in the bank as emergency money, outside this mix.`
+    : "Your cash buffer can't be worked out yet, so bank cash stays outside this mix.";
+  const others = "brokerage cash, money market funds and bonds";
+  const rest =
+    c.state === "above"
+      ? `The cash above it, ${smallShare(c.percent)} of your mix${amounts ? ` (${usd0(c.counted)})` : ""}, counts in ${label}, along with ${others}.`
+      : `${
+          c.state === "short"
+            ? `Your bank cash is about ${usd0(c.short)} short of it, so none of it counts here.`
+            : c.state === "within"
+              ? "Your bank cash is all buffer right now, so none of it counts here."
+              : ""
+        } ${label} holds ${others}.`;
+  return h(
+    "p",
+    { class: "bank-cash muted small" },
+    `${buffer} ${rest.trim()} `,
+    h("a", { class: "inline-link", href: "#cash" }, "See Cash"),
+  );
+}
+
 function renderInvestments() {
   const root = $("#investments-body");
   const r = data.allocation;
@@ -5322,6 +5381,7 @@ function renderInvestments() {
     root,
     style,
     mixStory(r, amounts),
+    bankCashNote(r, amounts),
     Number(r.unclassified.percent) > 0
       ? h(
           "p",

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { evaluatePolicy, proposalCategory, validateProposal } from "../src/policy/engine.js";
 import { parsePolicy } from "../src/policy/policy.js";
 import type { Snapshot } from "../src/policy/snapshot.js";
+import { buildAllocationReport } from "../src/portfolio/allocation.js";
 
 const CHECKING = "00000000-0000-4000-8000-000000000001";
 const SAVINGS = "00000000-0000-4000-8000-000000000002";
@@ -169,7 +170,9 @@ describe("policy checks", () => {
   });
 
   it("measures allocation drift and counts cash equivalents where the policy says", () => {
-    const findings = byCheck(evaluatePolicy(parsePolicy(base).policy, snapshot()), "allocation");
+    // A buffer above all the bank cash, so only the brokerage counts.
+    const all = { ...base, cash: { buffer: { amount: "20000.00" }, tolerance: "500" } };
+    const findings = byCheck(evaluatePolicy(parsePolicy(all).policy, snapshot()), "allocation");
     const us = findings.find((f) => f.summary.startsWith("us:"));
     const intl = findings.find((f) => f.summary.startsWith("intl:"));
     const bonds = findings.find((f) => f.summary.startsWith("bonds:"));
@@ -179,6 +182,63 @@ describe("policy checks", () => {
     expect(intl?.status).toBe("ok");
     expect(bonds).toMatchObject({ status: "ok", numbers: { value: "500.00", weight: "0.0500" } });
     expect(findings.some((f) => f.status === "warning")).toBe(false);
+  });
+
+  it("counts bank cash above the buffer in the cash bucket and keeps the buffer out", () => {
+    const findings = byCheck(evaluatePolicy(parsePolicy(base).policy, snapshot()), "allocation");
+    const bonds = findings.find((f) => f.summary.startsWith("bonds:"));
+    // 12,000.10 of bank cash less the 5,000 buffer, next to the 500 cash sweep.
+    expect(bonds?.numbers).toMatchObject({ value: "7500.10", total: "17000.10" });
+    const report = buildAllocationReport(parsePolicy(base).policy, snapshot());
+    if ("empty" in report) throw new Error("expected a report");
+    expect(report.bank_cash).toMatchObject({
+      bucket: "bonds",
+      buffer: "5000.00",
+      buffer_basis: { fixed: "5000.00" },
+      counted: "7000.10",
+      state: "above",
+      percent: "41.2",
+    });
+    expect(report.buckets.find((b) => b.key === "bonds")?.current).toBe("44.1");
+    // A target with no cash bucket keeps bank cash out of the mix altogether.
+    const noCash = parsePolicy({
+      ...base,
+      allocation: {
+        drift_band: "0.05",
+        buckets: {
+          us: { target: "0.7", tickers: ["VTI"] },
+          intl: { target: "0.3", tickers: ["VXUS"] },
+        },
+      },
+    }).policy;
+    const stocks = buildAllocationReport(noCash, snapshot());
+    if ("empty" in stocks) throw new Error("expected a report");
+    expect(stocks.bank_cash).toMatchObject({ bucket: null, counted: "0.00" });
+  });
+
+  it("counts cash above the buffer only when it is there both today and on average", () => {
+    const s = snapshot();
+    const [checking, savings] = s.accounts;
+    if (checking) checking.average_balance = "1000.00";
+    if (savings) savings.average_balance = "9000.00";
+    const [cash] = byCheck(evaluatePolicy(parsePolicy(base).policy, s), "cash_buffer");
+    // Today 12,000.10, on average 10,000: 5,000 above the 5,000 buffer either way.
+    expect(cash).toMatchObject({ status: "action", amount: "5000.00" });
+    expect(cash?.numbers).toMatchObject({ liquid: "12000.10", average: "10000.00" });
+    const report = buildAllocationReport(parsePolicy(base).policy, s);
+    if ("empty" in report) throw new Error("expected a report");
+    expect(report.bank_cash).toMatchObject({ counted: "5000.00", state: "above" });
+    // Between the two: neither above nor short, so nothing counts and nothing is flagged.
+    const mid = { ...base, cash: { buffer: { amount: "11000.00" }, tolerance: "500" } };
+    const [around] = byCheck(evaluatePolicy(parsePolicy(mid).policy, s), "cash_buffer");
+    expect(around?.status).toBe("ok");
+    const between = buildAllocationReport(parsePolicy(mid).policy, s);
+    if ("empty" in between) throw new Error("expected a report");
+    expect(between.bank_cash).toMatchObject({ counted: "0.00", state: "within" });
+    // Short both ways: below today's 12,000.10 by 2,999.90.
+    const high = { ...base, cash: { buffer: { amount: "15000.00" }, tolerance: "500" } };
+    const [short] = byCheck(evaluatePolicy(parsePolicy(high).policy, s), "cash_buffer");
+    expect(short).toMatchObject({ status: "warning", amount: "2999.90" });
   });
 
   it("falls back to the Plaid security type when no bucket lists the ticker", () => {

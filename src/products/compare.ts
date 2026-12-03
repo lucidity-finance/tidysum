@@ -1,7 +1,7 @@
 import Big from "big.js";
 import type { AgentDb } from "../mcp/agentDb.js";
+import { AVERAGE_BALANCE_DAYS, readAverageBalances } from "../policy/balances.js";
 import { regionOf } from "../region.js";
-import { rebuildBalances } from "./cashHistory.js";
 import { apyFor, atInstitution, type Catalog, type Product } from "./catalog.js";
 import { DISCLOSURE } from "./disclosure.js";
 
@@ -15,7 +15,6 @@ import { DISCLOSURE } from "./disclosure.js";
 /** Rates older than this are flagged so they get re-checked at the source. */
 export const STALE_AFTER_DAYS = 30;
 const WINDOW_DAYS = 365;
-const AVERAGE_BALANCE_DAYS = 90;
 /**
  * Banks post interest once a month, so a few weeks of history annualizes one payment over a
  * handful of days (SoFi's first $2.67 over 8 days read as 6.38%). Below this, an account Tidysum
@@ -65,7 +64,6 @@ export async function readCashAccounts(db: AgentDb, today: string): Promise<Cash
        dc.product_id as chosen_product_id,
        latest.current::text as latest_balance,
        to_char(latest.as_of at time zone 'UTC', 'YYYY-MM-DD') as latest_balance_on,
-       avgb.average_balance, coalesce(avgb.days, 0)::int as balance_days,
        first_t.first_date::text as first_transaction,
        coalesce(flows.interest, 0)::text as interest,
        coalesce(flows.maintenance, 0)::text as maintenance_fees,
@@ -78,14 +76,6 @@ export async function readCashAccounts(db: AgentDb, today: string): Promise<Cash
        where s.account_id = a.id and s.current is not null
        order by s.as_of desc limit 1
      ) latest on true
-     left join lateral (
-       select avg(d.current)::text as average_balance, count(*) as days from (
-         select distinct on (s.as_of::date) s.current from balance_snapshot s
-         where s.account_id = a.id and s.current is not null
-           and s.as_of >= $1::date - ${AVERAGE_BALANCE_DAYS} and s.as_of < $1::date + 1
-         order by s.as_of::date, s.as_of desc
-       ) d
-     ) avgb on true
      left join lateral (
        select min(t.date) as first_date from transaction t
        where t.account_id = a.id and t.removed_at is null
@@ -103,40 +93,23 @@ export async function readCashAccounts(db: AgentDb, today: string): Promise<Cash
      order by i.institution_name nulls last, a.name`,
     [today, MAINTENANCE_FEES, OVERDRAFT_FEES, Object.keys(CANDIDATES)],
   );
-  // A few days of snapshots (a newly linked account) can land on a payday and say little about
-  // the usual balance, so when the transactions cover the whole window, rebuild every day.
-  const from = addDays(today, -(AVERAGE_BALANCE_DAYS - 1));
-  return Promise.all(
-    rows.map(async ({ latest_balance_on, ...f }): Promise<CashAccountFacts> => {
-      if (f.latest_balance === null || latest_balance_on === null) return f;
-      const { rows: firsts } = await db.query<{ first: string | null }>(
-        `select min(t.date)::text as first from transaction t
-         where t.account_id = $1 and t.removed_at is null and not t.pending`,
-        [f.id],
-      );
-      const first = firsts[0]?.first;
-      if (!first || first > from) return f;
-      const { rows: flows } = await db.query<{ date: string; amount: string }>(
-        `select t.date::text as date, sum(t.amount)::text as amount
-         from transaction t
-         where t.account_id = $1 and t.removed_at is null and not t.pending and t.date >= $2::date
-         group by t.date order by t.date`,
-        [f.id, from],
-      );
-      const balances = rebuildBalances(f.latest_balance, latest_balance_on, flows, from, today);
-      const sum = [...balances.values()].reduce((s, b) => s.plus(b), new Big(0));
-      return {
-        ...f,
-        average_balance: sum.div(balances.size).toFixed(4),
-        balance_days: balances.size,
-        balance_rebuilt: true,
-      };
-    }),
+  // The same 90-day average the shared cash position uses (src/policy/balances.ts).
+  const averages = await readAverageBalances(
+    db,
+    today,
+    rows.map((r) => r.id),
   );
-}
-
-function addDays(day: string, n: number): string {
-  return new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+  return rows.map(({ latest_balance_on: _, ...f }): CashAccountFacts => {
+    const a = averages.get(f.id);
+    return a
+      ? {
+          ...f,
+          average_balance: a.average_balance,
+          balance_days: a.balance_days,
+          ...(a.balance_rebuilt ? { balance_rebuilt: true } : {}),
+        }
+      : { ...f, average_balance: null, balance_days: 0 };
+  });
 }
 
 const money = (b: Big) => b.toFixed(2);

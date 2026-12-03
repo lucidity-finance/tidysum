@@ -42,6 +42,11 @@ export interface SpareCashInput {
   cashAccountIds: string[] | null;
   /** The owner's cash buffer, or null when it can't be worked out yet. */
   buffer: Big | null;
+  /**
+   * Cash above the buffer from the shared cash position (src/policy/cash.ts): above it both today
+   * and on average, the same amount the investment mix counts as cash.
+   */
+  aboveBuffer: Big;
   /** Ignore spare cash smaller than this. */
   tolerance: string;
   /** An extra-payment finding claims the spare cash for debt, which beats any yield. */
@@ -122,10 +127,10 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
   const accounts = comparison.accounts.filter(
     (a) => (!wanted || wanted.has(a.account_id)) && !a.skipped && new Big(a.balance).gt(0),
   );
-  // Average balances, not today's: a paycheck landing yesterday isn't spare cash.
-  const total = accounts.reduce((s, a) => s.plus(a.balance), ZERO);
-  const spare = total.minus(buffer);
-  out.spare = money(spare.gt(0) ? spare : ZERO);
+  // The shared amount above the buffer, never a second sum of the balances here: the mix counts
+  // the same dollars as cash, so moving them and counting them can't disagree.
+  const spare = input.aboveBuffer.gt(0) ? input.aboveBuffer : ZERO;
+  out.spare = money(spare);
   if (spare.lte(input.tolerance)) return out;
 
   // Take the spare cash from where it would earn least once deposit_rate's moves are made, and
