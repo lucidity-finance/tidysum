@@ -31,6 +31,7 @@ import { approveProposal } from "../src/policy/proposals.js";
 import { activatePolicy } from "../src/policy/store.js";
 import type { AllocationResult } from "../src/portfolio/allocation.js";
 import { parseCardCatalog } from "../src/products/cardCatalog.js";
+import { addCard, ownerCards, removeCard } from "../src/products/cardWallet.js";
 import { parseCatalog } from "../src/products/catalog.js";
 
 const TODAY = "2026-10-30";
@@ -384,6 +385,26 @@ describe("actions queue", () => {
       "proposal.snoozed",
       "proposal.withdrawn",
     ]);
+  });
+
+  it("an action never approved isn't confirmed when the owner turns out to have the card", async () => {
+    // The card comes back to the catalog: the finding reopens and a fresh action is drafted.
+    await record("2026-10-30T23:00:00Z");
+    await draftActions(owner.db, userId);
+    const waiting = byKey((await listActions(agentDb, "2026-11-06")).queue).card_wallet;
+    if (!waiting) throw new Error("no card_wallet action");
+    // The owner already had it, just not linked, and adds it by hand.
+    const me = ownerCards(owner.db, userId);
+    const added = await addCard(me, cards, "diner-3");
+    try {
+      expect(await record("2026-10-30T23:30:00Z")).toMatchObject({ resolved: 1 });
+      expect(await draftActions(owner.db, userId)).toMatchObject({ confirmed: 0, withdrawn: 1 });
+      const list = await listActions(agentDb, "2026-11-06");
+      expect(list.finished.map((a) => a.id)).not.toContain(waiting.id);
+      expect((await events(waiting.id)).at(-1)).toBe("proposal.withdrawn");
+    } finally {
+      if ("id" in added) await removeCard(me, cards, added.id);
+    }
   });
 });
 

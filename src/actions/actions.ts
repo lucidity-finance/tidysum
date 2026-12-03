@@ -859,7 +859,12 @@ export async function draftActions(
       const ref = { misallocation_id: f.id, finding_key: f.key };
 
       if (f.state === "resolved") {
-        const done = live.filter((p) => p.state !== "blocked").map((p) => p.id);
+        // Only what the owner approved was acted on. One still waiting for a decision didn't fix
+        // anything (they already had the card, say, or did it some other way): it goes, like any
+        // action whose problem went away, rather than showing as done.
+        const done = live
+          .filter((p) => p.state === "approved" || p.state === "done")
+          .map((p) => p.id);
         await close(done, "confirmed", "confirmed", {
           ...ref,
           expected_annual_value: new Big(f.annualCost).toFixed(2),
@@ -868,6 +873,9 @@ export async function draftActions(
             : null,
         });
         result.confirmed += done.length;
+        const undecided = live.filter((p) => p.state === "proposed").map((p) => p.id);
+        await close(undecided, "dismissed", "withdrawn", { ...ref, finding_state: f.state });
+        result.withdrawn += undecided.length;
         continue;
       }
       if (f.state !== "open") {
