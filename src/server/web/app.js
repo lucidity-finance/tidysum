@@ -3228,7 +3228,7 @@ function renderActions() {
           ),
         )
       : null,
-    activityFeed(),
+    historyLink(),
     dismissed.length
       ? h(
           "section",
@@ -3258,8 +3258,8 @@ document.addEventListener("keydown", (ev) => {
 });
 
 // Activity ---------------------------------------------------------------------------------
-// What Tidysum, the owner's agent and the owner did lately, from the audit log: the agent's work
-// is visible here even when nothing is in progress any more.
+// What Tidysum, the owner's agent and the owner did, from the audit log, in plain words. The
+// history shows on the Agent page only (the agent log; "Everything" adds Tidysum and the owner).
 
 /** Who wrote an audit event: Tidysum's own loop, the owner's agent, or the owner. */
 function actorOf(actor) {
@@ -3343,49 +3343,29 @@ function activityText(e, count) {
   }
 }
 
-/** Drafts and findings land in bursts after a sync; one line says "drafted 7 actions". */
-function groupActivity(events) {
-  const out = [];
-  for (const e of events) {
-    const last = out.at(-1);
-    const burst =
-      last &&
-      ["proposal.created", "misallocation.found"].includes(e.event) &&
-      last.e.event === e.event &&
-      last.e.actor === e.actor &&
-      Math.abs(new Date(last.e.at) - new Date(e.at)) < 10 * 60_000;
-    if (burst) last.count++;
-    else out.push({ e, count: 1 });
-  }
-  return out;
-}
-
-function activityFeed(limit = 6) {
-  const r = ok("activity");
-  if (!r?.events?.length) return null;
-  const rows = groupActivity(r.events).slice(0, limit);
+/**
+ * The Actions page's way to everything that happened: one quiet line to the history on the Agent
+ * page, with Tidysum's and the owner's changes shown too. The history itself lives only there.
+ */
+function historyLink() {
+  if (!ok("activity")?.events?.length) return null;
   return h(
-    "section",
-    { class: "section", id: "lately" },
-    sectionHead("Lately", "Tidysum, your agent and you"),
+    "p",
+    { class: "muted small history-link" },
+    "What Tidysum, your agent and you did lately is in the ",
     h(
-      "ol",
-      { class: "feed panel" },
-      rows.map(({ e, count }) => {
-        const who = actorOf(e.actor);
-        return h(
-          "li",
-          { class: `feed-item is-${who.kind}` },
-          h(
-            "span",
-            { class: "feed-avatar", title: who.name },
-            icon(who.kind === "agent" ? "sparkle" : who.kind === "you" ? "user" : "logo"),
-          ),
-          h("p", { class: "feed-text" }, h("strong", null, who.name), " ", activityText(e, count)),
-          h("time", { class: "feed-time", datetime: e.at, title: day(e.at) }, ago(e.at)),
-        );
-      }),
+      "a",
+      {
+        class: "inline-link",
+        href: "#agent",
+        onclick: () => {
+          showLog(true);
+          scrollToLog = true;
+        },
+      },
+      "history on the Agent page",
     ),
+    ".",
   );
 }
 
@@ -4080,9 +4060,9 @@ function commandRow(label, cmd) {
 }
 
 /**
- * The owner's agent is a connection too: the one that reads all of this and does the legwork
- * (decision 0005). Any MCP client: when Tidysum last heard from it, what it may and may not do,
- * and how to connect one.
+ * The top of the Agent page: who is connected, when it last checked in and when it next will
+ * (decision 0006), in one short card. What it may do and how to connect another stay folded away
+ * once one is connected (decision 0005: any MCP client).
  */
 function agentPanel() {
   const r = ok("activity");
@@ -4094,18 +4074,71 @@ function agentPanel() {
   const seen = log?.last_seen
     ? { at: log.last_seen, actor: fromLog?.actor || r?.agent_seen?.actor || "mcp:agent" }
     : r?.agent_seen || (fromFeed ? { at: fromFeed.at, actor: fromFeed.actor } : null);
-  const daily = st?.set_up
-    ? st.last
-      ? ` Tidysum last woke it ${ago(st.last.at)}.`
-      : " Tidysum wakes it once a day."
-    : "";
+  const when = st?.set_up
+    ? [
+        st.running
+          ? "Checking in now"
+          : st.last
+            ? `Last check-in ${dayAndTime(st.last.at)}`
+            : "No check-in yet",
+        st.next && !st.running ? `Next ${dayAndTime(st.next)}` : null,
+      ]
+    : [
+        seen ? `Last used Tidysum ${ago(seen.at)}` : null,
+        seen ? "Tidysum doesn't wake it yet" : null,
+      ];
+  const can = h(
+    "ul",
+    { class: "agent-can" },
+    h(
+      "li",
+      { class: "is-yes" },
+      icon("tick"),
+      "Reads your accounts, findings, instructions and actions",
+    ),
+    h(
+      "li",
+      { class: "is-yes" },
+      icon("tick"),
+      "Suggests actions, and carries out the ones you approve",
+    ),
+    h(
+      "li",
+      { class: "is-no" },
+      icon("error"),
+      "Can't approve anything, place trades or see your bank logins",
+    ),
+  );
+  const connect = [
+    commandRow("On this computer", "tidysum agent setup"),
+    h(
+      "p",
+      { class: "muted small" },
+      "Run it once in your terminal (in a git checkout: pnpm tidysum agent setup). It finds the agents on this computer and connects each one: Claude Code, Codex, Gemini CLI, Antigravity, Claude Desktop and Cursor, and has Tidysum wake one each day. Name one to connect only that one, like tidysum agent setup codex. Each gets Tidysum's MCP server, its skill where the agent reads skills, and permission to use Tidysum's tools without asking. None of it can move money.",
+    ),
+    commandRow("Any other MCP client", "tidysum agent list"),
+    h(
+      "p",
+      { class: "muted small" },
+      "Prints the server settings to paste into any other client, and which agents are connected. Then ask your agent to “carry out my approved Tidysum actions”.",
+    ),
+    r?.mcp
+      ? [
+          commandRow("Over the network", `${location.origin}/mcp`),
+          h(
+            "p",
+            { class: "muted small" },
+            "Streamable HTTP, with the header Authorization: Bearer and your TIDYSUM_MCP_TOKEN, for an agent on another computer.",
+          ),
+        ]
+      : null,
+  ];
   return h(
     "section",
-    { class: "section" },
-    sectionHead("Your agent"),
+    { class: "section agent-top" },
     h(
       "article",
-      { class: "panel agent-panel" },
+      { class: `panel agent-panel${seen ? " is-connected" : ""}` },
       h(
         "div",
         { class: "agent-panel-head" },
@@ -4113,64 +4146,28 @@ function agentPanel() {
         h(
           "div",
           null,
-          h("h3", null, seen ? `${agentName(seen.actor)} is connected` : "Bring your own agent"),
+          h("h2", null, seen ? `${agentName(seen.actor)} is connected` : "Bring your own agent"),
           h(
             "p",
             { class: "muted small" },
             seen
-              ? `Last used Tidysum ${ago(seen.at)}.${daily} Everything it does here shows in its log below.`
-              : "Any agent that speaks MCP, with any model: Claude, ChatGPT, Codex, Gemini, Cursor and others. Everything it does here shows in its log below.",
+              ? when.filter(Boolean).join(" · ")
+              : "Any agent that speaks MCP, with any model: Claude, ChatGPT, Codex, Gemini, Cursor and others.",
           ),
         ),
       ),
-      h(
-        "ul",
-        { class: "agent-can" },
-        h(
-          "li",
-          { class: "is-yes" },
-          icon("tick"),
-          "Reads your accounts, findings, instructions and actions",
-        ),
-        h(
-          "li",
-          { class: "is-yes" },
-          icon("tick"),
-          "Suggests actions, and carries out the ones you approve",
-        ),
-        h(
-          "li",
-          { class: "is-no" },
-          icon("error"),
-          "Can't approve anything, place trades or see your bank logins",
-        ),
-      ),
-      fold(
-        "agent-connect",
-        "Connect an agent",
-        commandRow("On this computer", "tidysum agent setup"),
-        h(
-          "p",
-          { class: "muted small" },
-          "Run it once in your terminal (in a git checkout: pnpm tidysum agent setup). It finds the agents on this computer and connects each one: Claude Code, Codex, Gemini CLI, Antigravity, Claude Desktop and Cursor. Name one to connect only that one, like tidysum agent setup codex. Each gets Tidysum's MCP server, its skill where the agent reads skills, and permission to use Tidysum's tools without asking. None of it can move money.",
-        ),
-        commandRow("Any other MCP client", "tidysum agent list"),
-        h(
-          "p",
-          { class: "muted small" },
-          "Prints the server settings to paste into any other client, and which agents are connected. Then ask your agent to “carry out my approved Tidysum actions”.",
-        ),
-        r?.mcp
-          ? [
-              commandRow("Over the network", `${location.origin}/mcp`),
-              h(
-                "p",
-                { class: "muted small" },
-                "Streamable HTTP, with the header Authorization: Bearer and your TIDYSUM_MCP_TOKEN, for an agent on another computer.",
-              ),
-            ]
-          : null,
-      ),
+      seen
+        ? h(
+            "div",
+            { class: "agent-folds" },
+            fold("agent-can", "What it can do", can),
+            fold(
+              "agent-connect",
+              st?.set_up ? "Connect another agent" : "Connect an agent",
+              connect,
+            ),
+          )
+        : [can, h("div", { class: "agent-connect" }, connect)],
     ),
   );
 }
@@ -5957,54 +5954,164 @@ function instructionsEditor(r) {
   );
 }
 
+/** Whether the instructions show in full; folded to their outline by default. */
+let instructionsOpen = false;
+
+/** Markdown to one plain line: markers, emphasis and link targets dropped. */
+function plainLine(line) {
+  return line
+    .replace(/^\s{0,3}>\s?/, "")
+    .replace(MD_LIST, "$3")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|`+)(.+?)\1/g, "$2")
+    .replace(/(^|\W)[*_](\S.*?)[*_](?=\W|$)/g, "$1$2")
+    .trim();
+}
+
 /**
- * The instructions as the owner wrote them, laid out like a README: headings, lists and tables.
- * Clicking the text (or Edit) opens the plain-text editor; selecting text or following a link
- * doesn't.
+ * The instructions' main sections, for the folded view: the heading level used more than once,
+ * the highest such, each with its first line of text. Empty when the text has no such sections.
+ */
+function instructionsOutline(text) {
+  const lines = String(text ?? "")
+    .replace(/\r\n?/g, "\n")
+    .split("\n");
+  const heads = [];
+  let fence = null;
+  lines.forEach((l, i) => {
+    const f = /^\s{0,3}(```|~~~)/.exec(l);
+    if (f) {
+      if (!fence) fence = f[1];
+      else if (l.trim().startsWith(fence)) fence = null;
+      return;
+    }
+    if (fence) return;
+    const m = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(l);
+    if (m) heads.push({ level: m[1].length, title: plainLine(m[2]), at: i });
+  });
+  const level = [1, 2, 3, 4, 5, 6].find((n) => heads.filter((x) => x.level === n).length > 1);
+  if (!level) return { level: 0, sections: [] };
+  const sections = heads
+    .filter((x) => x.level === level)
+    .map((x) => {
+      let first = "";
+      for (let i = x.at + 1; i < lines.length && !first; i++) {
+        const l = lines[i];
+        if (/^\s{0,3}#{1,6}\s/.test(l)) break;
+        if (!l.trim() || /^\s{0,3}(```|~~~)/.test(l) || MD_TABLE_RULE.test(l)) continue;
+        if (l.includes("|") && MD_TABLE_RULE.test(lines[i + 1] ?? "")) {
+          // A table: its first row, not the column names.
+          const row = lines[i + 2];
+          first = row?.includes("|") ? markdownCells(row).map(plainLine).join(" · ") : "";
+          break;
+        }
+        first = plainLine(l);
+      }
+      return { title: x.title, first };
+    });
+  return { level, sections };
+}
+
+/**
+ * The instructions as the owner wrote them. Folded, they are one line per section (its heading
+ * and first line), so the whole Agent page reads at a glance; a section opens them all at that
+ * section. Open, they are laid out like a README, and clicking the text (or Edit) opens the
+ * plain-text editor; selecting text or following a link doesn't.
  */
 function instructionsView(r, canEdit) {
   const edit = () => {
     instructionsDraft = r.markdown;
     renderAgent();
   };
-  const when = `Updated ${day(r.updated_at.slice(0, 10))}`;
+  const outline = instructionsOutline(r.markdown);
+  const short = !outline.sections.length && String(r.markdown ?? "").length < 600;
+  const open = instructionsOpen || short;
+  const show = (at) => () => {
+    instructionsOpen = true;
+    renderAgent();
+    if (at === undefined) return;
+    const heads = $("#agent-body .instructions-text")?.querySelectorAll(
+      `h${Math.min(outline.level + 1, 6)}`,
+    );
+    heads?.[at]?.scrollIntoView({ block: "start" });
+  };
+  const toggle = short
+    ? null
+    : h(
+        "button",
+        {
+          type: "button",
+          class: `btn btn-sm btn-quiet instructions-toggle${open ? " is-open" : ""}`,
+          "aria-expanded": String(open),
+          onclick: () => {
+            instructionsOpen = !open;
+            renderAgent();
+          },
+        },
+        icon("chevron"),
+        open ? "Show less" : "Show all",
+      );
+  const body = open
+    ? h(
+        "div",
+        {
+          class: `panel instructions-text md${canEdit ? " is-editable" : ""}`,
+          onclick: canEdit
+            ? (ev) => {
+                if (ev.target.closest("a, button") || !window.getSelection()?.isCollapsed) return;
+                edit();
+              }
+            : null,
+        },
+        markdown(r.markdown),
+      )
+    : outline.sections.length
+      ? h(
+          "ol",
+          { class: "panel instructions-outline" },
+          outline.sections.map((x, i) =>
+            h(
+              "li",
+              null,
+              h(
+                "button",
+                { type: "button", class: "outline-row", onclick: show(i) },
+                h("span", { class: "outline-title" }, x.title),
+                h("span", { class: "outline-first" }, x.first),
+              ),
+            ),
+          ),
+        )
+      : h(
+          "div",
+          { class: "panel instructions-text md is-clamped", onclick: show() },
+          markdown(r.markdown),
+        );
   return [
     h(
       "div",
       { class: "section-head plan-top" },
       h("h2", null, "Instructions"),
-      h("span", { class: "hint" }, when),
-      canEdit
-        ? h(
-            "span",
-            { class: "plan-top-tools" },
-            h(
+      h(
+        "span",
+        { class: "hint", title: "Every agent you connect reads these first, like an AGENTS.md" },
+        `Updated ${day(r.updated_at.slice(0, 10))}`,
+      ),
+      h(
+        "span",
+        { class: "plan-top-tools" },
+        canEdit
+          ? h(
               "button",
               { type: "button", class: "btn btn-sm", onclick: edit },
               icon("pencil"),
               "Edit",
-            ),
-          )
-        : null,
-    ),
-    h(
-      "p",
-      { class: "muted small instructions-what" },
-      "Every agent you connect reads these first, like an AGENTS.md.",
-    ),
-    h(
-      "div",
-      {
-        class: `panel instructions-text md${canEdit ? " is-editable" : ""}`,
-        onclick: canEdit
-          ? (ev) => {
-              if (ev.target.closest("a") || !window.getSelection()?.isCollapsed) return;
-              edit();
-            }
+            )
           : null,
-      },
-      markdown(r.markdown),
+      ),
     ),
+    body,
+    toggle,
   ];
 }
 
@@ -6098,7 +6205,21 @@ function unreadUpdates() {
   };
 }
 
-function noteCard(n) {
+/**
+ * One thing the owner told their agent, as one line: what they said and where it stands. Opened,
+ * it shows when they said it, the agent's replies and Mark done. A reply the owner hasn't read
+ * yet says so.
+ */
+function noteRow(n, fresh) {
+  const key = `note-${n.id}`;
+  const last = n.updates.at(-1);
+  const status = n.done
+    ? "Done"
+    : fresh
+      ? "New reply"
+      : last
+        ? `Replied ${dayShort(last.at)}`
+        : "Waiting";
   const updates = n.updates.map((u) =>
     h(
       "div",
@@ -6134,39 +6255,58 @@ function noteCard(n) {
           },
           "Mark done",
         );
-  return h(
-    "article",
-    { class: `note${n.open ? " is-open" : ""}${n.done ? " is-closed" : ""}` },
+  const d = h(
+    "details",
+    { class: `note-row${n.done ? " is-closed" : ""}`, open: openFolds.has(key) },
+    h(
+      "summary",
+      null,
+      icon("chevron"),
+      h("span", { class: "note-line" }, n.text),
+      h("span", { class: `note-status${fresh ? " is-new" : ""}` }, status),
+    ),
     h(
       "div",
-      { class: "note-meta" },
-      h("strong", null, "You told it"),
-      h("span", { class: "muted small" }, dayAndTime(n.at)),
-      h("span", { class: "note-tools" }, done),
+      { class: "note-detail" },
+      h(
+        "div",
+        { class: "note-meta" },
+        h("span", { class: "muted small" }, `You told it ${dayAndTime(n.at)}`),
+        h("span", { class: "note-tools" }, done),
+      ),
+      updates.length
+        ? updates
+        : n.done
+          ? null
+          : h(
+              "p",
+              { class: "muted small note-waiting" },
+              "Your agent works on it at its next check-in.",
+            ),
     ),
-    h("p", { class: "note-body" }, n.text),
-    updates.length
-      ? updates
-      : n.done
-        ? null
-        : h(
-            "p",
-            { class: "muted small note-waiting" },
-            "Your agent works on it at its next check-in.",
-          ),
   );
+  d.addEventListener("toggle", () => {
+    if (d.open) openFolds.add(key);
+    else openFolds.delete(key);
+  });
+  return d;
 }
 
-function notesPanel() {
+function notesPanel(seen) {
   const r = data.notes;
   if (!r) return skeleton(2);
   if (r.error) return failed("What you told your agent", r);
   const current = r.notes.filter((n) => !n.done);
   const earlier = r.notes.filter((n) => n.done);
+  const fresh = (n) => n.updates.some((u) => u.at > seen);
   return [
     sectionHead("What you told your agent", "It saves these from your chats and works on them"),
     current.length
-      ? h("div", { class: "notes" }, current.map(noteCard))
+      ? h(
+          "div",
+          { class: "panel note-list" },
+          current.map((n) => noteRow(n, fresh(n))),
+        )
       : h(
           "div",
           { class: "panel notes-empty" },
@@ -6182,7 +6322,11 @@ function notesPanel() {
       ? fold(
           "notes-earlier",
           `Done (${earlier.length})`,
-          h("div", { class: "notes" }, earlier.map(noteCard)),
+          h(
+            "div",
+            { class: "panel note-list" },
+            earlier.map((n) => noteRow(n, false)),
+          ),
         )
       : null,
   ];
@@ -6571,6 +6715,10 @@ function tally(events) {
     .join(", ");
 }
 
+/**
+ * A check-in or session as one line: what it was, when, and how much it did, with the agent's
+ * own closing words under it when it left some. Opened, every line of it.
+ */
 function logSession(item) {
   const head =
     item.kind === "run"
@@ -6586,41 +6734,60 @@ function logSession(item) {
           failed: false,
         };
   const said = item.end?.data?.output;
+  const gist = said
+    ?.split("\n")
+    .map((l) => l.replace(/^[#>*\-\s]+/, "").trim())
+    .find(Boolean);
   const quiet = item.kind === "run" && item.end && !item.events.length;
   const counts = tally(item.events);
-  return h(
-    "article",
-    { class: `panel log-session${head.failed ? " is-failed" : ""}` },
+  const key = `log-${item.start?.id ?? item.end?.id ?? item.events[0]?.id}`;
+  const d = h(
+    "details",
+    { class: `log-session${head.failed ? " is-failed" : ""}`, open: openFolds.has(key) },
     h(
-      "header",
+      "summary",
       { class: "log-head" },
-      h("span", { class: "handoff-icon" }, icon("sparkle")),
+      icon("chevron"),
       h(
         "div",
-        null,
-        h("h3", null, head.title),
-        h("p", { class: "muted small" }, counts ? `${head.sub} · ${counts}` : head.sub),
+        { class: "log-head-text" },
+        h(
+          "p",
+          { class: "log-title" },
+          h("strong", null, head.title),
+          h("span", { class: "muted small" }, counts ? `${head.sub} · ${counts}` : head.sub),
+        ),
+        gist ? h("p", { class: "log-gist muted small" }, gist) : null,
       ),
     ),
-    item.events.length
-      ? h("ol", { class: "log-lines" }, sessionLines(item.events, false))
-      : quiet
-        ? h(
-            "p",
-            { class: "muted small log-quiet" },
-            "It didn't use any of Tidysum's tools on this run.",
+    h(
+      "div",
+      { class: "log-session-body" },
+      item.events.length
+        ? h("ol", { class: "log-lines" }, sessionLines(item.events, false))
+        : quiet
+          ? h(
+              "p",
+              { class: "muted small log-quiet" },
+              "It didn't use any of Tidysum's tools on this run.",
+            )
+          : null,
+      item.kind === "run" && item.end
+        ? fold(
+            `log-said-${item.end.id}`,
+            "What it said at the end",
+            said
+              ? h("pre", { class: "run-text" }, said)
+              : h("p", { class: "muted small" }, "It printed nothing."),
           )
         : null,
-    item.kind === "run" && item.end
-      ? fold(
-          `log-said-${item.end.id}`,
-          "What it said at the end",
-          said
-            ? h("pre", { class: "run-text" }, said)
-            : h("p", { class: "muted small" }, "It printed nothing."),
-        )
-      : null,
+    ),
   );
+  d.addEventListener("toggle", () => {
+    if (d.open) openFolds.add(key);
+    else openFolds.delete(key);
+  });
+  return d;
 }
 
 function dayHead(ms) {
@@ -6637,17 +6804,23 @@ function dayHead(ms) {
   });
 }
 
+/** Opening the history from the Actions page: go to it once it has loaded. */
+let scrollToLog = false;
+
+/** Only the agent's own work in the log, or everything (Tidysum's and the owner's too). */
+function showLog(all) {
+  if (logEveryone === all) return;
+  logEveryone = all;
+  try {
+    localStorage.setItem("tidysum.log-all", all ? "1" : "0");
+  } catch {}
+  data.agentLog = undefined;
+  render();
+  load("agentLog");
+}
+
 function logToggle() {
-  const pick = (all) => () => {
-    if (logEveryone === all) return;
-    logEveryone = all;
-    try {
-      localStorage.setItem("tidysum.log-all", all ? "1" : "0");
-    } catch {}
-    data.agentLog = undefined;
-    render();
-    load("agentLog");
-  };
+  const pick = (all) => () => showLog(all);
   return h(
     "span",
     { class: "cand-toggle", role: "group", "aria-label": "Whose changes" },
@@ -6674,17 +6847,30 @@ function logToggle() {
   );
 }
 
+/** How many check-ins and changes the log shows before "Show more". */
+const LOG_GLANCE = 4;
+let logShowAll = false;
+
 function agentLogPanel() {
   const r = data.agentLog;
   const head = h(
     "div",
     { class: "section-head log-section-head" },
-    h("h2", null, "What your agent did"),
+    h(
+      "h2",
+      {
+        title:
+          "Every check-in, everything it looked at in Tidysum, and every change with the reason it gave. Its work on other websites shows as the steps it reported.",
+      },
+      logEveryone ? "Everything that happened" : "What your agent did",
+    ),
     logToggle(),
   );
   if (!r) return h("section", { class: "section", id: "agent-log" }, head, skeleton(3));
   if (r.error) return h("section", { class: "section", id: "agent-log" }, failed("The log", r));
-  const items = gatherBursts(logItems(r.events).sort((a, b) => b.at - a.at));
+  const all = gatherBursts(logItems(r.events).sort((a, b) => b.at - a.at));
+  const items = logShowAll ? all : all.slice(0, LOG_GLANCE);
+  const hidden = all.length - items.length;
   const days = [];
   for (const item of items) {
     const label = dayHead(item.at);
@@ -6695,25 +6881,24 @@ function agentLogPanel() {
     "section",
     { class: "section", id: "agent-log" },
     head,
-    h(
-      "p",
-      { class: "muted small log-lede" },
-      "Every check-in, everything it looked at in Tidysum, and every change with the reason it gave. Its work on other websites shows as the steps it reported.",
-    ),
     days.length
       ? days.map((d) =>
           h(
             "div",
             { class: "log-day" },
             h("h3", { class: "log-day-head" }, d.label),
-            d.items.map((item) =>
-              item.kind === "event"
-                ? h(
-                    "ol",
-                    { class: "log-lines log-loose" },
-                    item.burst ? burstLine(item) : changeLine(item.e, true),
-                  )
-                : logSession(item),
+            h(
+              "div",
+              { class: "panel log-list" },
+              d.items.map((item) =>
+                item.kind === "event"
+                  ? h(
+                      "ol",
+                      { class: "log-lines log-loose" },
+                      item.burst ? burstLine(item) : changeLine(item.e, true),
+                    )
+                  : logSession(item),
+              ),
             ),
           ),
         )
@@ -6722,17 +6907,31 @@ function agentLogPanel() {
           { class: "panel notes-empty" },
           h("p", { class: "muted" }, "Nothing yet. Its next check-in shows up here."),
         ),
-    r.more
+    hidden > 0
       ? h(
           "button",
           {
             class: "btn btn-sm btn-quiet log-earlier",
             type: "button",
-            onclick: (ev) => loadEarlierLog(ev.currentTarget),
+            onclick: () => {
+              logShowAll = true;
+              renderAgent();
+            },
           },
-          "Show earlier",
+          icon("chevron"),
+          `Show ${hidden} more`,
         )
-      : null,
+      : r.more
+        ? h(
+            "button",
+            {
+              class: "btn btn-sm btn-quiet log-earlier",
+              type: "button",
+              onclick: (ev) => loadEarlierLog(ev.currentTarget),
+            },
+            "Show earlier",
+          )
+        : null,
   );
 }
 
@@ -6740,14 +6939,20 @@ function renderAgent() {
   const root = $("#agent-body");
   // Writing: don't rebuild the editor under the cursor.
   if (instructionsDraft !== null && root.querySelector("#instructions-editor")) return;
+  // What was new before this visit, so the replies the owner hasn't read yet still stand out.
+  const seen = notesSeen();
   if (currentView === "agent") markNotesSeen();
   fill(
     root,
-    h("section", { class: "instructions" }, instructionsPanel()),
-    h("section", { class: "section agent-notes" }, notesPanel()),
     agentPanel(),
+    h("section", { class: "section instructions" }, instructionsPanel()),
+    h("section", { class: "section agent-notes" }, notesPanel(seen)),
     agentLogPanel(),
   );
+  if (scrollToLog && currentView === "agent" && ok("agentLog")) {
+    scrollToLog = false;
+    requestAnimationFrame(() => $("#agent-log")?.scrollIntoView({ block: "start" }));
+  }
 }
 
 // Cards -------------------------------------------------------------------------------------
