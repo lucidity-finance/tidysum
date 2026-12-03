@@ -2727,6 +2727,31 @@ a.task:hover .task-cta svg {
   max-width: 100%;
 }
 
+.rc-paid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.rc-paid svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+.rc-paid b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.rc-paid .rc-last::before {
+  content: "· ";
+}
+
 .rc-last {
   color: var(--muted);
   font-size: 13px;

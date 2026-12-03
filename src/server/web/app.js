@@ -7490,13 +7490,10 @@ function autopayAccount(x, r, id) {
 /** It moved since its last payment (decision 0024): the next one comes from somewhere else. */
 const moved = (x) => !!x.next_from && x.next_from.basis !== "last_charge";
 
-/**
- * The accounts an autopay's next payment comes from, by id ("hand" when it's paid by hand from
- * an account nobody named): the ones it's charged to, unless it moved since.
- */
+/** The accounts an autopay's next payment comes from, by id: the ones it's charged to, unless it moved since. */
 function nextIds(x) {
   if (!moved(x)) return x.accounts.map((a) => a.id);
-  return [x.next_from.account_id || "hand"];
+  return x.next_from.account_id ? [x.next_from.account_id] : [];
 }
 
 /**
@@ -7513,6 +7510,22 @@ function autopayFrom(x, r) {
   const card = moved(x)
     ? (r.pay_from || []).find((a) => a.id === n.account_id)?.type === "credit"
     : x.accounts.some((a) => a.type === "credit");
+  const last = x.accounts[0];
+  // Paid by hand: nothing to switch, so only where the money comes from and where it came from.
+  if (n.by_hand) {
+    const lastFrom = last && last.id !== n.account_id ? autopayAccount(x, r, last.id) : null;
+    return h(
+      "p",
+      { class: "rc-paid" },
+      icon("bank"),
+      h("span", null, "From ", h("b", null, to ?? "your bank")),
+      h(
+        "span",
+        { class: "rc-last" },
+        `Last paid ${dayShort(x.last_date)}${lastFrom ? ` from ${lastFrom}` : ""}`,
+      ),
+    );
+  }
   const button = h(
     "button",
     {
@@ -7521,13 +7534,10 @@ function autopayFrom(x, r) {
       title: "Pay it from another account",
       onclick: () => autopayDialog(x),
     },
-    icon(n.by_hand ? "user" : card ? "card" : "bank"),
-    n.by_hand
-      ? h("span", null, to ? ["By hand from ", h("b", null, to)] : "Paid by hand")
-      : h("span", null, moved(x) ? "Next from " : "From ", h("b", null, where)),
+    icon(card ? "card" : "bank"),
+    h("span", null, moved(x) ? "Next from " : "From ", h("b", null, where)),
     h("span", { class: "rc-change" }, "Change"),
   );
-  const last = x.accounts[0];
   if (!moved(x) || !last || (last.id === n.account_id && x.accounts.length === 1)) return button;
   return h(
     "div",
@@ -7570,7 +7580,6 @@ function autopayDialog(x) {
   const dialog = $("#autopay");
   const sw = (r.switches || []).find((s) => s.merchant === x.key);
   const now = new Set(nextIds(x));
-  const hand = !!x.next_from?.by_hand;
   const choices = (r.pay_from || []).filter((a) => a.type !== "credit" || cardCanPay(x));
   $("#autopay-title").textContent = `Pay ${x.payee} from`;
   $("#autopay-cancel").onclick = () => dialog.close();
@@ -7580,11 +7589,9 @@ function autopayDialog(x) {
         ? "Your agent suggests this"
         : "Moving here"
       : now.has(a.id)
-        ? hand
-          ? "You pay it from here by hand · set up an autopay"
-          : sw
-            ? "Pays it now · keep it here"
-            : "Pays it now"
+        ? sw
+          ? "Pays it now · keep it here"
+          : "Pays it now"
         : a.type === "credit"
           ? `Card${a.mask ? ` ··${a.mask}` : ""}`
           : `${sentence(a.subtype || "bank account")}${a.mask ? ` ··${a.mask}` : ""}`;
@@ -7592,7 +7599,7 @@ function autopayDialog(x) {
     $("#autopay-list"),
     choices.map((a) => {
       const label = accountLabel(a.name, a.institution_name);
-      const here = now.has(a.id) && !hand && (moved(x) || x.accounts.length === 1);
+      const here = now.has(a.id) && (moved(x) || x.accounts.length === 1);
       const current = here && !sw;
       return h(
         "button",
@@ -7675,7 +7682,6 @@ function autopayFilter(list, r) {
     render();
   };
   const name = (id) => {
-    if (id === "hand") return "By hand";
     const a = payAccount(r, id);
     if (a) return a.label;
     const any = list.flatMap((x) => x.accounts).find((x) => x.id === id);
@@ -7857,7 +7863,10 @@ function renderSpending() {
 
   // Every autopay, and the account it's paid from (decision 0021): what keeps charging, and what
   // leaves a bank account the same way without buying anything.
-  const autopays = [...r.recurring, ...(r.payments || [])];
+  const repeating = [...r.recurring, ...(r.payments || [])];
+  // Bills the owner pays by hand each time repeat, but aren't autopays: they get their own list.
+  const autopays = repeating.filter((x) => !x.next_from?.by_hand);
+  const byHand = repeating.filter((x) => x.next_from?.by_hand);
   const filter = autopayFilter(autopays, r);
   const shown = autopays.filter((x) => !autopaysFrom || nextIds(x).includes(autopaysFrom));
   const of = (...kinds) => shown.filter((x) => kinds.includes(x.kind));
@@ -7904,6 +7913,27 @@ function renderSpending() {
         ),
       )
     : null;
+  const handPaid = byHand.length
+    ? h(
+        "section",
+        { class: "section" },
+        h(
+          "div",
+          { class: "section-head rc-head" },
+          h("h2", null, "Paid by hand"),
+          h("span", { class: "hint" }, "Repeating bills you pay yourself each time"),
+        ),
+        h(
+          "article",
+          { class: "panel rc-panel" },
+          h(
+            "div",
+            { class: "rc-group" },
+            byHand.map((x) => recurringRow(x, finds, r)),
+          ),
+        ),
+      )
+    : null;
 
   let max = 1n;
   for (const c of r.by_category) if (cents(c.amount) > max) max = cents(c.amount);
@@ -7929,7 +7959,7 @@ function renderSpending() {
     ),
   );
 
-  fill(root, summary, recurring, where, fineprint({ assumptions: r.assumptions }));
+  fill(root, summary, recurring, handPaid, where, fineprint({ assumptions: r.assumptions }));
 }
 
 // Shell -------------------------------------------------------------------------------------

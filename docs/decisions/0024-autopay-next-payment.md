@@ -16,6 +16,11 @@ stopped.
 
 ## Decision
 
+- **Paid by hand isn't an autopay.** A repeating bill the owner pays by hand each time (rent)
+  leaves the Autopays list for its own short list under it, "Paid by hand": where it comes from
+  and when it was last paid, with no Change button, since there is no autopay to move. (It
+  first showed in Autopays as "By hand from SoFi Savings"; the owner: "why is modera rent in
+  autopays if it's not an autopay?")
 - **Two facts, shown apart.** Each autopay has `next_from`: the account its next payment comes
   from, with its basis. `last_charge` while nothing says it moved, and the row reads as before
   ("From Chase Total Checking"). Once it moved, the row reads "Next from SoFi Savings" with "Last
@@ -25,8 +30,7 @@ stopped.
   basis `switch`), or a record in the new table `autopay_source` made since the latest charge
   (basis `recorded`). Tidysum writes one when it confirms a switch. The owner's agent writes one
   with `record_autopay_source` when it moved an autopay inside a bigger action ("switch the bills
-  to SoFi") or the owner told it they pay one by hand (`by_hand`, with the account when known: "By hand
-  from SoFi Savings"). A record moves no money; it is only what the page says.
+  to SoFi") or the owner told it they pay one by hand (`by_hand`, with the account when known). A record moves no money; it is only what the page says.
 - **The data still wins.** A newer charge from another account than the recorded one undoes the
   record. An autopay moved to an account whose charges can't be seen (no transactions lately, or
   paid by hand) stays on the list with its next date rolled forward; one moved to an account that
@@ -40,4 +44,5 @@ stopped.
 
 ## Not done
 
-- No owner control for "I pay it by hand": the owner tells their agent, which records it.
+- No owner control for "I pay it by hand", or to set one up as an autopay again: the owner tells
+  their agent, which records it or suggests the switch.

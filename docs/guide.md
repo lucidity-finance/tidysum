@@ -592,7 +592,9 @@ loan payments, pay and bank fees aren't spending.
 - Once an autopay moved, its row says where the **next** payment comes from and where the last one
   came from (decision 0024): a move your agent finished, or one it recorded with
   `record_autopay_source` because the data can't show it (a bank that shares no transactions, a
-  move inside a bigger action, or one you pay by hand). A newer charge from another account wins.
+  move inside a bigger action). A newer charge from another account wins. A bill you pay by hand
+  each time (your agent records that too) isn't an autopay: it moves to its own **Paid by hand**
+  list under Autopays.
 
 ## Where the numbers come from
 
