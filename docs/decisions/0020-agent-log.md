@@ -37,6 +37,15 @@ Tidysum's own drafts pushed the agent out of it and it read days old.
   said at the end) that opens to the rest; the latest four show, then Show more.
 - **One history.** The Actions page's short "Lately" feed showed the same events as "Everything"
   here, so it is gone: Actions keeps one line that opens this history with Everything on.
+- **Work outside Tidysum** (2026-12-03). The history only knew Tidysum's tool calls, so an agent's
+  work in the owner's browser (checking a bank's fees, switching an autopay) left no trace and the
+  page looked stale while the agent was busy. `log_work` (MCP, a write) records one report,
+  `agent.worked` {note, where}, as the calling agent; `tidysum agent did <text> --where --as` does
+  the same for an agent that can't reach Tidysum's tools. The page checks for new history every
+  30 seconds while it's open and changes nothing on screen until there is some.
+- **No notes section** (2026-12-03). "What you told your agent" listed the notes separately, but
+  the owner talks to the agent in its own app; the notes and the agent's follow-ups show in this
+  history only (`save_owner_note` and `update_owner_note` are unchanged).
 - "Last used Tidysum" on the agent card is the newest event any agent wrote, reads included.
 
 ## Not covered

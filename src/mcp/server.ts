@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { setAccountJobAsAgent } from "../accounts.js";
 import { getAction, listActions } from "../actions/actions.js";
+import { logWork, WORK_MAX } from "../actions/agentLog.js";
 import {
   ACTION_WRITING,
   AGENT_RULES,
@@ -133,7 +134,9 @@ agent once a day when they set one up (TIDYSUM_AGENT_COMMAND), to look everythin
 that work. That run is a fresh session that remembers nothing of your chats with the owner, so
 when they tell you a worry, an idea, a plan or a fact that matters later ("my rent goes up in
 March", "can I afford a car next year?"), save it with save_owner_note in their words. owner_notes
-lists what they told you; record what you found or did about each with update_owner_note.
+lists what they told you; record what you found or did about each with update_owner_note. When you do something
+for them outside Tidysum's tools (in their browser, at a bank, in another app) that isn't a step of
+an approved action, record it with log_work, so their Agent page shows it.
 
 Some actions have a day (not_before) before which they can't be carried out, and a last day
 (due_by). The owner can approve them early; they wait in list_actions' scheduled until their day,
@@ -768,7 +771,7 @@ function registerPolicyTools(
         description:
           "Records what you found or did about a note from owner_notes (an action you proposed, " +
           "what the numbers say, what you're waiting for), in plain words; the owner reads it " +
-          "under the note on the Agent page. done: true settles it, and it leaves your list. No " +
+          "in the history on the Agent page. done: true settles it, and it leaves your list. No " +
           "account numbers or codes.",
         inputSchema: {
           id: z.number().int().positive().describe("the note's id from owner_notes"),
@@ -778,6 +781,35 @@ function registerPolicyTools(
         annotations: write,
       },
       async (a) => json(await updateNote(db, p.proposer, a, agent())),
+    );
+
+    server.registerTool(
+      "log_work",
+      {
+        title: "Record work you did outside Tidysum",
+        description:
+          "Records something you did for the owner outside Tidysum's tools, so it shows in the " +
+          "history on Tidysum's Agent page: a check in their browser (a bank's fee page, a " +
+          "statement), a setting you changed at a bank or broker, a form you filled in, an " +
+          "email you drafted. One report per piece of work, in plain words, with what you found " +
+          "or changed (\"Checked Chase's fee schedule: no monthly fee while a direct deposit " +
+          'lands"). Work on an approved action goes in report_step instead. No account numbers ' +
+          "or codes.",
+        inputSchema: {
+          text: z
+            .string()
+            .min(1)
+            .max(WORK_MAX)
+            .describe("what you did, and what you found or changed"),
+          where: z
+            .string()
+            .max(80)
+            .optional()
+            .describe("the site or app, e.g. chase.com or Robinhood"),
+        },
+        annotations: write,
+      },
+      async (a) => json(await logWork(p.proposer, a, agent())),
     );
 
     server.registerTool(

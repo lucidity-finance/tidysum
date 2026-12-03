@@ -58,7 +58,15 @@ they tell you a worry, an idea, a plan or a fact that matters later ("my rent go
 "can I afford a car next year?"), save it with `save_owner_note` in their words (check
 `owner_notes` first, so it isn't saved twice). Standing rules belong in their instructions, and a
 question you answer on the spot needs no note. They see the notes, and what you did about each,
-on Tidysum's Agent page.
+in the history on Tidysum's Agent page.
+
+## Work outside Tidysum
+
+When you do something for the owner outside Tidysum's tools (a check in their browser, a setting
+you changed at a bank or broker, a form you filled in) that isn't a step of an approved action,
+record it with `log_work`: what you did and what you found or changed, in plain words, and the
+site in `where`. It shows in the history on their Agent page; without it, the history can't show
+the work. Steps of an approved action go in `report_step`.
 
 ## When Tidysum starts you
 

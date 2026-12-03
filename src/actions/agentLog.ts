@@ -1,4 +1,5 @@
 import type { AgentDb } from "../mcp/agentDb.js";
+import { ActionRefused, checkNote } from "./agentRun.js";
 
 // The agent's activity log (decision 0020): everything the owner's agent did in Tidysum, from the
 // audit log, for the Agent page. Each check-in Tidysum started (agent.woken .. agent.run_ended),
@@ -151,4 +152,39 @@ export async function agentLog(
     more: rows.length > limit,
     last_seen: seen[0]?.at ? new Date(seen[0].at).toISOString() : null,
   };
+}
+
+/** The longest work report, in characters. */
+export const WORK_MAX = 1000;
+
+/**
+ * What an agent did for the owner outside Tidysum (in their browser, at a bank, in another app):
+ * one plain report, so the Agent page's history shows the work, not only Tidysum's tool calls.
+ * Checked like every agent note: no codes or account numbers. `where` names the site or app.
+ */
+export function workReport(input: { text: string; where?: string | null }): {
+  note: string;
+  where: string | null;
+} {
+  const note = checkNote(input.text);
+  if (!note) throw new ActionRefused("Say what you did.");
+  if (note.length > WORK_MAX) throw new ActionRefused(`Keep it under ${WORK_MAX} characters.`);
+  const where = checkNote(input.where)?.slice(0, 80) ?? null;
+  return { note, where };
+}
+
+/** Saves a work report as the calling agent (`mcp:<client>`). Runs as tidysum_proposer. */
+export async function logWork(
+  proposer: AgentDb,
+  input: { text: string; where?: string | null },
+  actor: string,
+): Promise<{ logged: true; at: string }> {
+  const data = workReport(input);
+  // The proposer can insert audit events but not read them back.
+  await proposer.query(
+    `insert into audit_event (user_id, actor, event, proposal_id, data)
+     values (tidysum_session_user(), $1, 'agent.worked', null, $2)`,
+    [actor, data],
+  );
+  return { logged: true, at: new Date().toISOString() };
 }

@@ -5874,151 +5874,6 @@ body.is-sorting * {
   color: var(--text);
 }
 
-.notes {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.note {
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-
-.note.is-open {
-  border-color: color-mix(in srgb, var(--brand) 35%, var(--line));
-}
-
-.note.is-closed {
-  background: transparent;
-}
-
-.note-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13.5px;
-}
-
-.note-tools {
-  margin-left: auto;
-}
-
-.note-body {
-  margin: 6px 0 0;
-  font-size: 14px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.note-reply {
-  margin-top: 12px;
-  padding: 10px 0 0 12px;
-  border-left: 2px solid color-mix(in srgb, var(--brand) 45%, transparent);
-}
-
-.handoff-icon.note-who {
-  width: 22px;
-  height: 22px;
-  border-radius: 7px;
-}
-
-.handoff-icon.note-who svg {
-  width: 13px;
-  height: 13px;
-}
-
-.note-waiting {
-  margin: 8px 0 0;
-}
-
-.agent-notes .fold {
-  margin-top: 12px;
-}
-
-/* One line per thing the owner told their agent; open for the replies. */
-.note-list {
-  padding: 2px 0;
-}
-
-.note-row + .note-row {
-  border-top: 1px solid var(--line);
-}
-
-.note-row > summary,
-.log-session > summary {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 11px 18px;
-  list-style: none;
-  cursor: pointer;
-}
-
-.note-row > summary::-webkit-details-marker,
-.log-session > summary::-webkit-details-marker {
-  display: none;
-}
-
-.note-row > summary > svg,
-.log-session > summary > svg {
-  flex: none;
-  align-self: flex-start;
-  margin-top: 3px;
-  width: 15px;
-  height: 15px;
-  color: var(--muted);
-  transform: rotate(-90deg);
-  transition: transform 0.2s var(--ease);
-}
-
-.note-row[open] > summary > svg,
-.log-session[open] > summary > svg {
-  transform: none;
-}
-
-.note-line {
-  flex: 1;
-  min-width: 0;
-  font-size: 14.5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.note-row[open] .note-line {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.note-row.is-closed .note-line {
-  color: var(--text-2);
-}
-
-.note-status {
-  flex: none;
-  font-size: 13px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.note-status.is-new {
-  color: var(--brand);
-  font-weight: 600;
-}
-
-.note-detail {
-  padding: 0 18px 14px 43px;
-}
-
-.note-detail .note-reply {
-  margin-top: 10px;
-}
-
 /* What the owner's agent did (decision 0020): one card per check-in or session, by day. */
 .log-section-head {
   align-items: center;
@@ -6044,6 +5899,34 @@ body.is-sorting * {
 
 .log-list > * + * {
   border-top: 1px solid var(--line);
+}
+
+.log-session > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 11px 18px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.log-session > summary::-webkit-details-marker {
+  display: none;
+}
+
+.log-session > summary > svg {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 3px;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+  transform: rotate(-90deg);
+  transition: transform 0.2s var(--ease);
+}
+
+.log-session[open] > summary > svg {
+  transform: none;
 }
 
 .log-session.is-failed > summary strong {
@@ -6225,12 +6108,10 @@ body.is-sorting * {
     padding: 4px 14px;
   }
 
-  .note-row > summary,
   .log-session > summary {
     padding: 11px 14px;
   }
 
-  .note-detail,
   .log-session-body {
     padding: 0 14px 12px;
   }

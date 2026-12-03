@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { agentLog } from "../src/actions/agentLog.js";
+import { agentLog, workReport } from "../src/actions/agentLog.js";
 import { connect } from "../src/db/client.js";
 import { account, appUser, auditEvent, item } from "../src/db/schema.js";
 import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
@@ -91,6 +91,15 @@ async function agentOf(u: User, opts: { name?: string; proposals?: boolean } = {
 }
 
 describe("the agent's activity log", () => {
+  it("takes a work report in plain words, never with codes", () => {
+    expect(workReport({ text: "  Turned on autopay  ", where: "nespower.com" })).toEqual({
+      note: "Turned on autopay",
+      where: "nespower.com",
+    });
+    expect(() => workReport({ text: " " })).toThrow(/what you did/);
+    expect(() => workReport({ text: "Card 4111 1111 1111 1111" })).toThrow(/codes/);
+  });
+
   it("keeps what a call asked for short, with codes masked and ids and dates kept", () => {
     expect(
       argSummary({
@@ -207,6 +216,26 @@ describe("the agent's activity log", () => {
     expect(first.more).toBe(true);
     const next = await agentLog(me.agentDb, { limit: 2, before: first.events[1]?.id });
     expect(next.events[0]?.id).toBeLessThan(first.events[1]?.id ?? 0);
+  });
+
+  it("keeps work the agent did outside Tidysum, without codes", async () => {
+    const agent = await agentOf(someoneElse, { name: "codex" });
+    await agent("log_work", {
+      text: "Checked the bank's fee schedule: no monthly fee while a direct deposit lands",
+      where: "chase.com",
+    });
+    await expect(
+      agent("log_work", { text: "Entered the code 4829175 to sign in" }),
+    ).rejects.toThrow(/codes/);
+    const log = await agentLog(someoneElse.agentDb);
+    const worked = log.events.filter((e) => e.event === "agent.worked");
+    expect(worked).toHaveLength(1);
+    expect(worked[0]).toMatchObject({
+      actor: "mcp:codex",
+      note: "Checked the bank's fee schedule: no monthly fee while a direct deposit lands",
+      data: { where: "chase.com" },
+    });
+    expect(log.last_seen).toBe(log.events[0]?.at);
   });
 
   it("isn't kept by a read-only server, which may not write at all", async () => {

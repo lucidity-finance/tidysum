@@ -7,6 +7,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { setAccountJob } from "./accounts.js";
 import { decideAction, draftActions, listActions } from "./actions/actions.js";
+import { workReport } from "./actions/agentLog.js";
 import {
   AgentRuns,
   agentWork,
@@ -52,6 +53,7 @@ import {
 import {
   account,
   appUser,
+  auditEvent,
   balanceSnapshot,
   financialPlan,
   iraYear,
@@ -199,6 +201,10 @@ const USAGE = `tidysum <command>
                                    leaves that out)
   agent list                       which agents setup knows, which are here and connected, and
                                    the MCP settings for any other client
+  agent did <text> [--where <site>] [--as <agent>]
+                                   record work an agent did for you outside Tidysum (in your
+                                   browser, at a bank) in the Agent page's history, for agents
+                                   that can't call the log_work tool; --as names the agent
   phone [on] [--no-wait] | phone off | phone status
                                    open Tidysum on your phone, away from home too: puts it on
                                    your own private Tailscale network (free; sign in once here,
@@ -1360,6 +1366,38 @@ async function runInstructions(h: DbHandle, args: string[]) {
   );
 }
 
+/** `tidysum agent did`: an agent's work outside Tidysum, into the Agent page's history. */
+async function runAgentDid(h: DbHandle, args: string[]) {
+  const [sub, ...rest] = args;
+  const flag = (name: string) => {
+    const at = rest.indexOf(name);
+    if (at < 0) return undefined;
+    const v = rest[at + 1];
+    if (!v || v.startsWith("--")) throw new Error(`${name} needs a value`);
+    rest.splice(at, 2);
+    return v;
+  };
+  const where = flag("--where");
+  const as = flag("--as");
+  const text = rest.join(" ").trim();
+  if (sub !== "did" || !text) {
+    throw new Error(`usage: tidysum agent did <text> [--where <site>] [--as <agent>]\n\n${USAGE}`);
+  }
+  const name =
+    (as ?? "agent")
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .slice(0, 40) || "agent";
+  await h.db.insert(auditEvent).values({
+    userId: await resolveUserId(h.db),
+    actor: `mcp:${name}`,
+    event: "agent.worked",
+    proposalId: null,
+    data: workReport({ text, where: where ?? null }),
+  });
+  console.log("recorded in the Agent page's history");
+}
+
 async function runAccountJob(h: DbHandle, args: string[]) {
   const [sub, id, ...rest] = args;
   if (sub !== "job" || !id) {
@@ -1876,6 +1914,9 @@ async function main(argv: string[]) {
         break;
       case "account":
         await runAccountJob(h, argv.slice(1));
+        break;
+      case "agent":
+        await runAgentDid(h, argv.slice(1));
         break;
       case "workplace":
         await runWorkplace(h, argv.slice(1));

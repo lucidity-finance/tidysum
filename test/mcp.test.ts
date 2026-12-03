@@ -254,6 +254,7 @@ describe("MCP tools", () => {
       "set_account_job",
       "save_owner_note",
       "update_owner_note",
+      "log_work",
       "report_tools",
     ];
     const { tools } = await client.listTools();
@@ -271,6 +272,7 @@ describe("MCP tools", () => {
       "list_actions",
       "list_proposals",
       "list_styles",
+      "log_work",
       "net_worth_history",
       "order_actions",
       "owner_notes",
