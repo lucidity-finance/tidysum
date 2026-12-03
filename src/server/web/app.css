@@ -1609,14 +1609,16 @@ a.task:hover .task-cta svg {
   border-radius: 3px;
 }
 
+/* Earning well: the brand green. Could earn more: a soft tone of the cost colour, the same as
+   the missed-interest bars below, calm rather than alarming. */
 .cash-bar .is-good,
 .cash-key .is-good .swatch {
-  background: var(--cat-cash);
+  background: var(--brand);
 }
 
 .cash-bar .is-move,
 .cash-key .is-move .swatch {
-  background: var(--line-strong);
+  background: color-mix(in srgb, var(--cost) 55%, var(--surface));
 }
 
 .cash-key {

@@ -4256,15 +4256,30 @@ function cashSplit(rows) {
       h("span", { class: "muted small" }, "All your cash"),
       h("span", { class: "num" }, usd0(total)),
     ),
+    // Two parts, not one per account: a tiny balance would only show as a sliver.
     h(
       "div",
-      { class: "cash-bar", role: "img", "aria-label": "Your cash by account" },
-      held.map(({ a, st }) =>
-        h("i", {
-          class: st.kind === "move" ? "is-move" : "is-good",
-          title: `${cashName(a)}: ${usd0(a.balance)} at ${pct(a.current.effective_apy)}`,
-          style: { flexGrow: String(Number(cents(a.balance))) },
-        }),
+      {
+        class: "cash-bar",
+        role: "img",
+        "aria-label": `${usd0(total - idle)} earning a good rate, ${usd0(idle)} could earn more`,
+      },
+      [
+        ["is-good", total - idle, held.filter(({ st }) => st.kind !== "move")],
+        ["is-move", idle, held.filter(({ st }) => st.kind === "move")],
+      ].map(([cls, amount, part]) =>
+        amount > 0n
+          ? h("i", {
+              class: cls,
+              title: part
+                .map(
+                  ({ a }) =>
+                    `${cashName(a)}: ${usd0(a.balance)} at ${pct(a.current.effective_apy)}`,
+                )
+                .join("\n"),
+              style: { flexGrow: String(Number(amount)) },
+            })
+          : null,
       ),
     ),
     h(
