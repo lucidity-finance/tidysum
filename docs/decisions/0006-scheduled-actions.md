@@ -94,8 +94,8 @@ actions a day when the fix has one.
    `TIDYSUM_AGENT_PROMPT` and the ids in `TIDYSUM_ACTION_IDS` (`TIDYSUM_ACTION_PROMPT` and
    `TIDYSUM_ACTION_ID` still work for commands written before), and the request names only ids
    and Tidysum's own tools and skill. So it works out of the box, `tidysum agent setup` sets the
-   command for Claude Code (its full path, `-p` with only Tidysum's and its browser's tools
-   allowed) when none is set, and serve reads the agent settings from `.env` afresh every hour,
+   command for the first agent it connects that runs without a window (its full path, and only
+   Tidysum's tools allowed; decision 0019) when none is set, and serve reads the agent settings from `.env` afresh every hour,
    so neither setup nor an edit needs a restart. The Actions page shows when the agent last ran and when
    Tidysum next starts it, and the owner can wake it on everything ready with one button (owner,
    2026-12-02: "if i want to do it now, i should be able to just click a button there"); that

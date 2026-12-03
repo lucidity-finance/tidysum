@@ -1924,6 +1924,23 @@ export async function listActivity(db: AgentDb, limit = 30): Promise<ActivityEve
   return rows;
 }
 
+/**
+ * The last time the owner's agent wrote anything to Tidysum, and which client it was: a report on
+ * an action, but also ordering the queue, a note, an account's job or a fact check. The activity
+ * feed shows only some of those, so a check-in that ordered actions and checked facts left the
+ * Agent page saying it was last heard from days ago. Runs as tidysum_agent.
+ */
+export async function lastAgentContact(db: AgentDb): Promise<{ at: string; actor: string } | null> {
+  const { rows } = await db.query<{ at: Date | string; actor: string }>(
+    `select at, actor from audit_event
+      where actor like 'mcp:%'
+      order by at desc, id desc
+      limit 1`,
+  );
+  const r = rows[0];
+  return r ? { at: new Date(r.at).toISOString(), actor: r.actor } : null;
+}
+
 type Decision = "done" | "snooze" | "dismiss" | "start_now";
 
 const FROM: Record<Decision, readonly string[]> = {

@@ -281,11 +281,22 @@ link_command() {
   path_note=1
 }
 
+# Any agent `tidysum agent setup` knows, by its command or its settings folder.
+has_agent() {
+  for cmd in claude codex gemini agy cursor; do
+    command -v "$cmd" >/dev/null 2>&1 && return 0
+  done
+  for dir in .claude .codex .gemini .cursor "Library/Application Support/Claude" .config/Claude; do
+    [ -d "$HOME/$dir" ] && return 0
+  done
+  return 1
+}
+
 offer_agent() {
-  command -v claude >/dev/null 2>&1 || return 0
+  has_agent || return 0
   # Ask only when there is a terminal to answer in (not under CI, or with no terminal attached).
   (: </dev/tty) 2>/dev/null || return 0
-  printf '\nConnect Claude Code to Tidysum now (its MCP server, skill and permissions, and a daily run on what you approve; nothing that can move money)? [Y/n] '
+  printf '\nConnect your AI agents to Tidysum now (its MCP server and skill in each, and a daily run on what you approve; nothing that can move money)? [Y/n] '
   answer=""
   { read -r answer </dev/tty; } 2>/dev/null || answer=n
   case "$answer" in
@@ -350,7 +361,8 @@ Tidysum is installed in $home.
   Try the demo:       tidysum demo        (a made-up household, no bank needed)
   Connect your banks: a free Plaid account, two keys in $home/.env, then tidysum restart.
                       Your AI agent can do it: https://github.com/$REPO/blob/main/docs/connect-your-accounts.md
-  Connect your agent: tidysum agent setup  (Claude Code), or any MCP client: tidysum mcp
+  Connect your agent: tidysum agent setup  (finds Claude Code, Codex, Gemini, Cursor, ...)
+                      Any other MCP client: tidysum agent list
 
   tidysum status | stop | start | logs | upgrade | uninstall
 EOF

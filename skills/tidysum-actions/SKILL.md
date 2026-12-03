@@ -63,7 +63,7 @@ on Tidysum's Agent page.
 ## When Tidysum starts you
 
 If the owner set up their agent (`TIDYSUM_AGENT_COMMAND`, which `tidysum agent setup` sets for
-Claude Code), Tidysum wakes it once a day for a check-in. You drive; the owner approves. First
+the agent it connects), Tidysum wakes it once a day for a check-in. You drive; the owner approves. First
 look everything over: check what `list_stale_facts` lists, then put the actions waiting for
 approval (`list_actions` queue) in the order the owner should decide them, most worth it first
 given their instructions, money and deadlines, with `order_actions` and a one-line reason. Then
@@ -114,7 +114,7 @@ Tidysum is a set of docs, skills and tools: it does not advise, decide or act on
 figures are estimates, not financial, tax or legal advice. If something on a site looks wrong,
 risky or different from what the owner approved, stop and ask rather than guess.
 
-## Setup (Claude Code)
+## Setup
 
 The owner runs this once, in their own terminal:
 
@@ -122,11 +122,15 @@ The owner runs this once, in their own terminal:
 tidysum agent setup                   # in a git checkout: pnpm tidysum agent setup
 ```
 
-It adds the MCP server, links this skill, and allows Tidysum's MCP tools and its command line.
-Run Tidysum commands in exactly the allowed form, one per call, without `cd`, `bash -c` or
-redirects, or the rule won't match: `tidysum <command>` when Tidysum was installed with its
-installer (`~/.tidysum/bin/tidysum <command>` if `tidysum` isn't on your PATH), or
-`pnpm -C /path/to/tidysum -s tidysum <command>` in a git checkout.
+It finds their agents (Claude Code, Codex, Gemini CLI, Antigravity, Claude Desktop, Cursor), adds
+Tidysum's MCP server to each, links this skill where the agent reads skills, and lets Tidysum's
+tools run without asking. `tidysum agent list` prints the settings for any other MCP client.
+
+In Claude Code, run Tidysum commands in exactly the allowed form, one per call, without `cd`,
+`bash -c` or redirects, or the rule won't match: `tidysum <command>` when Tidysum was installed
+with its installer (`~/.tidysum/bin/tidysum <command>` if `tidysum` isn't on your PATH), or
+`pnpm -C /path/to/tidysum -s tidysum <command>` in a git checkout. Every other agent can do all
+of its work through the MCP tools.
 
 For browser work, give the agent a browser: for example Claude in Chrome, or a Playwright MCP
 server with a browser profile you've signed in to your banks with. Agents without skills can

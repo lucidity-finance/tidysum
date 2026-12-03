@@ -19,9 +19,9 @@ $15 a year, no keys or sign-up form on Tidysum's side, and you can mix the two.
 
 ## The easy way: let your agent do it
 
-Any agent that can run commands and use a browser works, with any model. In
-[Claude Code](https://claude.com/claude-code), add [Claude in Chrome](https://claude.com/chrome) for
-the browser steps. Paste:
+Any agent that can run commands and use a browser works, with any model: Claude Code, Codex,
+Gemini CLI, Cursor or another, with a browser tool for the web steps (Claude in Chrome, or a
+Playwright MCP server). Paste:
 
 ```text
 Set up Tidysum for me: follow

@@ -20,7 +20,7 @@ import {
   scheduleAction,
   sleepWatch,
 } from "./actions/schedule.js";
-import { setupAgent } from "./agentSetup.js";
+import { listAgents, setupAgent } from "./agentSetup.js";
 import {
   agentCommand,
   agentHours,
@@ -166,13 +166,18 @@ const USAGE = `tidysum <command>
   logs [-f]                        installed: serve's log (-f: keep following it)
   upgrade                          installed: update to the newest Tidysum and restart
   uninstall                        installed: remove Tidysum but keep your data (TIDYSUM_HOME)
-  agent setup [--dry-run] [--no-daily]
-                                   connect your own Claude Code to Tidysum, once: adds the MCP
-                                   server and the tidysum-actions skill, and allows Tidysum's MCP
-                                   tools and its command line in this repo so the agent isn't
-                                   stopped at every step (neither can move money); and sets it as
-                                   TIDYSUM_AGENT_COMMAND, so Tidysum starts it once a day on what
-                                   you approved (--no-daily leaves that out)
+  agent setup [agent ...] [--dry-run] [--no-daily] [--daily <agent>]
+                                   connect your own agent to Tidysum, once: every agent found on
+                                   this computer, or the ones named (claude-code, codex, gemini,
+                                   antigravity, claude-desktop, cursor). Adds Tidysum's MCP server,
+                                   links the tidysum-actions skill where the agent reads skills,
+                                   and lets it use Tidysum's tools without asking each time (none
+                                   can move money). Unless TIDYSUM_AGENT_COMMAND is set, the first
+                                   that can run without a window becomes the agent Tidysum starts
+                                   once a day on what you approved (--daily picks it, --no-daily
+                                   leaves that out)
+  agent list                       which agents setup knows, which are here and connected, and
+                                   the MCP settings for any other client
   mcp                              MCP server for agents, over stdio: read tools, policy checks,
                                    and create_proposal (which never executes anything)
   policy set <file> [--if-missing] make a policy file the user's active policy (stored in the
@@ -568,7 +573,7 @@ async function showDemo(
     console.log(`  URL:   ${base}/mcp`);
     console.log(`  Token: Authorization: Bearer ${mcpToken}`);
     console.log(
-      `  Claude Code: claude mcp add --transport http tidysum-demo ${base}/mcp --header "Authorization: Bearer ${mcpToken}"`,
+      `  As settings: {"mcpServers":{"tidysum-demo":{"type":"http","url":"${base}/mcp","headers":{"Authorization":"Bearer ${mcpToken}"}}}}`,
     );
     console.log("\nCtrl+C stops it. Running it again starts a fresh household.");
   });
@@ -669,7 +674,7 @@ async function runWork(h: DbHandle) {
     console.log(
       agentCommand(env)
         ? `Daily run: on. While Tidysum runs, it starts your agent (TIDYSUM_AGENT_COMMAND) on this once a day, between ${from}:00 and ${to}:00.`
-        : `Daily run: off. Run \`tidysum agent setup\` (Claude Code), or set TIDYSUM_AGENT_COMMAND in ${envFile()} to your agent's command.`,
+        : `Daily run: off. Run \`tidysum agent setup\` (it finds your agent), or set TIDYSUM_AGENT_COMMAND in ${envFile()} to your agent's command.`,
     );
   } finally {
     await agentDb.end();
@@ -1533,12 +1538,25 @@ async function main(argv: string[]) {
     console.log(USAGE);
     return;
   }
-  if (command === "agent" && arg === "setup") {
-    for (const line of await setupAgent({
-      dryRun: argv.includes("--dry-run"),
-      daily: !argv.includes("--no-daily"),
-    }))
-      console.log(line);
+  if (command === "agent" && (arg === "setup" || arg === "list")) {
+    const rest = argv.slice(2);
+    const dailyAt = rest.indexOf("--daily");
+    const daily = dailyAt >= 0 ? rest[dailyAt + 1] : undefined;
+    if (dailyAt >= 0 && (!daily || daily.startsWith("-"))) {
+      throw new Error("--daily needs an agent, e.g. --daily codex (tidysum agent list shows them)");
+    }
+    const agents = rest.filter(
+      (a, i) => !a.startsWith("-") && !(dailyAt >= 0 && i === dailyAt + 1),
+    );
+    const lines =
+      arg === "list"
+        ? await listAgents()
+        : await setupAgent({
+            agents,
+            dryRun: rest.includes("--dry-run"),
+            daily: rest.includes("--no-daily") ? false : (daily ?? true),
+          });
+    for (const line of lines) console.log(line);
     return;
   }
   if (await runService(command, argv.slice(1))) return;

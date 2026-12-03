@@ -5,13 +5,17 @@ import { parseEnv } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   agentRules,
+  codexServer,
   dailyCommand,
   installedRules,
+  listAgents,
   mergeAllow,
   type Run,
   repoRoot,
   setupAgent,
+  withCodexServer,
   withDailyCommand,
+  withMcpServer,
 } from "../src/agentSetup.js";
 
 const REPO = "/opt/tidysum";
@@ -25,14 +29,21 @@ afterEach(async () => {
   for (const h of homes.splice(0)) await rm(h, { recursive: true, force: true });
 });
 
-/** A fake `claude` CLI: records calls; `mcp get` fails until `mcp add` ran. */
-function fakeClaude(installed = true) {
+/**
+ * A fake computer with these commands on PATH (`claude` by default): records calls; `claude mcp
+ * get` fails until `mcp add` ran.
+ */
+function fakeClaude(installed: boolean | string[] = true) {
   const calls: string[] = [];
   let added = false;
+  const bins = installed === true ? ["claude"] : installed === false ? [] : installed;
   const run: Run = async (cmd, args) => {
     calls.push([cmd, ...args].join(" "));
-    if (!installed) return { ok: false };
-    if (cmd === "sh") return { ok: true, out: "/usr/local/bin/claude\n" };
+    if (cmd === "sh") {
+      const bin = args[1]?.replace("command -v ", "") ?? "";
+      return bins.includes(bin) ? { ok: true, out: `/usr/local/bin/${bin}\n` } : { ok: false };
+    }
+    if (!bins.includes(cmd)) return { ok: false };
     if (args[0] === "mcp" && args[1] === "get") return { ok: added };
     if (args[0] === "mcp" && args[1] === "add") added = true;
     return { ok: true };
@@ -70,9 +81,10 @@ describe("agent setup", () => {
     const claude = fakeClaude();
 
     const first = await setupAgent({ repo: REPO, home, run: claude.run });
-    expect(first[0]).toMatch(/^Permissions: allowed /);
-    expect(first[1]).toMatch(/^Skill: linked /);
-    expect(first[2]).toBe("MCP server: added tidysum for your user");
+    expect(first[0]).toBe("Claude Code:");
+    expect(first[1]).toMatch(/^ {2}Permissions: allowed /);
+    expect(first[2]).toBe("  MCP server: added tidysum for your user");
+    expect(first[3]).toMatch(/^ {2}Skill: linked /);
     const settings = JSON.parse(await readFile(join(home, ".claude", "settings.json"), "utf8"));
     expect(settings).toEqual({ theme: "dark", permissions: { allow: agentRules(REPO) } });
     const link = join(home, ".claude", "skills", "tidysum-actions");
@@ -83,9 +95,10 @@ describe("agent setup", () => {
 
     const again = await setupAgent({ repo: REPO, home, run: claude.run });
     expect(again).toEqual([
-      `Permissions: already allowed in ${join(home, ".claude", "settings.json")}`,
-      `Skill: already linked at ${link}`,
-      "MCP server: tidysum is already added",
+      "Claude Code:",
+      `  Permissions: already allowed in ${join(home, ".claude", "settings.json")}`,
+      "  MCP server: tidysum is already added",
+      `  Skill: already linked at ${link}`,
       "Daily run: no /opt/tidysum/.env yet; once there is one, run this again (or set TIDYSUM_AGENT_COMMAND in it).",
     ]);
   });
@@ -112,7 +125,13 @@ describe("agent setup", () => {
 
   it("changes nothing on a dry run and says how to add the server without claude", async () => {
     const home = await newHome();
-    const out = await setupAgent({ repo: REPO, home, run: fakeClaude(false).run, dryRun: true });
+    const out = await setupAgent({
+      agents: ["claude-code"],
+      repo: REPO,
+      home,
+      run: fakeClaude(false).run,
+      dryRun: true,
+    });
     expect(out[0]).toBe("Dry run, nothing changed:");
     expect(out[3]).toMatch(/claude mcp add --scope user tidysum -- pnpm -s --dir \/opt\/tidysum/);
     expect(await lstat(join(home, ".claude")).catch(() => null)).toBeNull();
@@ -163,5 +182,143 @@ describe("agent setup", () => {
       /Can't read/,
     );
     expect(await readFile(join(home, ".claude", "settings.json"), "utf8")).toBe("{ not json");
+  });
+
+  it("connects every agent it finds, each in its own settings, and links the skill once per folder", async () => {
+    const home = await newHome();
+    await mkdir(join(home, ".cursor"), { recursive: true });
+    await writeFile(join(home, ".cursor", "mcp.json"), '{"mcpServers":{"other":{"command":"x"}}}');
+    await mkdir(join(home, ".codex"), { recursive: true });
+    await writeFile(join(home, ".codex", "config.toml"), 'model = "gpt"\n');
+    const pc = fakeClaude(["gemini", "agy", "pnpm"]);
+    const out = await setupAgent({ repo: REPO, home, run: pc.run, platform: "linux" });
+    // Claude Code and Claude Desktop aren't here; the rest are, by command or by settings folder.
+    expect(out.filter((l) => !l.startsWith(" "))).toEqual([
+      "Codex:",
+      "Gemini CLI:",
+      "Antigravity:",
+      "Cursor:",
+      expect.stringMatching(/^Daily run: no \/opt\/tidysum\/.env yet/),
+    ]);
+    const toml = await readFile(join(home, ".codex", "config.toml"), "utf8");
+    expect(toml).toContain('model = "gpt"\n\n# Tidysum');
+    expect(toml).toContain('[mcp_servers.tidysum]\ncommand = "/usr/local/bin/pnpm"\n');
+    expect(toml).toContain('args = ["-s", "--dir", "/opt/tidysum", "tidysum", "mcp"]');
+    expect(toml).toContain('default_tools_approval_mode = "approve"');
+    expect(toml).toMatch(/\[mcp_servers\.tidysum\.env\]\nPATH = ".+"/);
+    const gemini = JSON.parse(await readFile(join(home, ".gemini", "settings.json"), "utf8"));
+    expect(gemini.mcpServers.tidysum).toMatchObject({
+      command: "/usr/local/bin/pnpm",
+      trust: true,
+    });
+    const agy = JSON.parse(
+      await readFile(join(home, ".gemini", "config", "mcp_config.json"), "utf8"),
+    );
+    expect(agy.mcpServers.tidysum.trust).toBeUndefined();
+    const cursor = JSON.parse(await readFile(join(home, ".cursor", "mcp.json"), "utf8"));
+    expect(Object.keys(cursor.mcpServers)).toEqual(["other", "tidysum"]);
+    // Codex reads ~/.agents/skills; Gemini CLI and Antigravity share ~/.gemini/skills.
+    expect(await readlink(join(home, ".agents", "skills", "tidysum-actions"))).toBe(
+      "/opt/tidysum/skills/tidysum-actions",
+    );
+    expect(await readlink(join(home, ".gemini", "skills", "tidysum-actions"))).toBe(
+      "/opt/tidysum/skills/tidysum-actions",
+    );
+    expect(out).toContain(
+      `  Skill: linked at ${join(home, ".gemini", "skills", "tidysum-actions")}`,
+    );
+
+    // Run again: nothing changes, and the owner's own edits stay.
+    const again = await setupAgent({ repo: REPO, home, run: pc.run, platform: "linux" });
+    expect(again.filter((l) => l.includes("MCP server"))).toEqual([
+      `  MCP server: already in ${join(home, ".codex", "config.toml")}`,
+      `  MCP server: already in ${join(home, ".gemini", "settings.json")}`,
+      `  MCP server: already in ${join(home, ".gemini", "config", "mcp_config.json")}`,
+      `  MCP server: already in ${join(home, ".cursor", "mcp.json")}`,
+    ]);
+    expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe(toml);
+  });
+
+  it("sets up a named agent even when it isn't found, and refuses one it doesn't know", async () => {
+    const home = await newHome();
+    const out = await setupAgent({
+      agents: ["claude-desktop"],
+      repo: REPO,
+      home,
+      run: fakeClaude([]).run,
+      platform: "darwin",
+      daily: false,
+    });
+    const file = join(
+      home,
+      "Library",
+      "Application Support",
+      "Claude",
+      "claude_desktop_config.json",
+    );
+    expect(out[1]).toMatch(
+      new RegExp(`^ {2}MCP server: added tidysum to ${file.replace(/[.]/g, "\\.")}`),
+    );
+    expect(JSON.parse(await readFile(file, "utf8")).mcpServers.tidysum.args).toEqual([
+      "-s",
+      "--dir",
+      "/opt/tidysum",
+      "tidysum",
+      "mcp",
+    ]);
+    await expect(setupAgent({ agents: ["chatgpt"], repo: REPO, home })).rejects.toThrow(
+      /doesn't know chatgpt/,
+    );
+    expect(
+      (await setupAgent({ repo: REPO, home: await newHome(), run: fakeClaude([]).run }))[0],
+    ).toMatch(/^No agent found/);
+  });
+
+  it("gives the daily run to the first connected agent that runs without a window, or the one picked", async () => {
+    const home = await newHome();
+    const repo = await newHome();
+    const env = join(repo, ".env");
+    await writeFile(env, "TIDYSUM_AGENT_COMMAND=\n");
+    const run = fakeClaude(["codex", "gemini"]).run;
+    const out = await setupAgent({ agents: ["cursor", "gemini", "codex"], repo, home, run });
+    expect(out.at(-1)).toMatch(/^Daily run: Tidysum starts Gemini CLI once a day/);
+    expect(parseEnv(await readFile(env, "utf8")).TIDYSUM_AGENT_COMMAND).toBe(
+      '"/usr/local/bin/gemini" -p "$TIDYSUM_AGENT_PROMPT"',
+    );
+
+    await writeFile(env, "TIDYSUM_AGENT_COMMAND=\n");
+    await setupAgent({ agents: ["gemini"], repo, home, run, daily: "codex" });
+    expect(parseEnv(await readFile(env, "utf8")).TIDYSUM_AGENT_COMMAND).toBe(
+      '"/usr/local/bin/codex" exec --skip-git-repo-check "$TIDYSUM_AGENT_PROMPT"',
+    );
+
+    await writeFile(env, "TIDYSUM_AGENT_COMMAND=\n");
+    const none = await setupAgent({ agents: ["cursor"], repo, home, run });
+    expect(none.at(-1)).toMatch(/^Daily run: none of these can run without a window/);
+  });
+
+  it("adds Tidysum to MCP settings without touching the rest", () => {
+    expect(withMcpServer({ x: 1 }, { command: "t" })).toEqual({
+      x: 1,
+      mcpServers: { tidysum: { command: "t" } },
+    });
+    expect(withMcpServer({ mcpServers: { tidysum: { command: "mine" } } }, {})).toBeNull();
+    expect(() => withMcpServer({ mcpServers: [] }, {})).toThrow(/isn't an object/);
+    const spec = { command: "/u/.tidysum/bin/tidysum", args: ["mcp"] };
+    expect(codexServer(spec)).toBe(
+      '[mcp_servers.tidysum]\ncommand = "/u/.tidysum/bin/tidysum"\nargs = ["mcp"]\ndefault_tools_approval_mode = "approve"\n',
+    );
+    expect(withCodexServer("", spec)).toMatch(/^# Tidysum's MCP server/);
+    expect(withCodexServer('[mcp_servers.tidysum]\ncommand = "x"\n', spec)).toBeNull();
+    expect(withCodexServer("[mcp_servers.tidysum-old]\n", spec)).not.toBeNull();
+  });
+
+  it("lists the agents it knows and the settings for any other client", async () => {
+    const home = await newHome();
+    const out = await listAgents({ repo: REPO, home, run: fakeClaude(["codex", "pnpm"]).run });
+    expect(out.find((l) => l.includes("codex"))).toMatch(/Codex\s+found, not connected/);
+    expect(out.find((l) => l.includes("claude-code"))).toMatch(/not found/);
+    const json = out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1).join("\n");
+    expect(JSON.parse(json).mcpServers.tidysum.command).toBe("/usr/local/bin/pnpm");
   });
 });

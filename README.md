@@ -212,9 +212,8 @@ Nothing goes in `.env`, so it works straight after the install
 
 ### The easy way: ask your agent
 
-Your AI agent can do nearly all of it. In [Claude Code](https://claude.com/claude-code) (with
-[Claude in Chrome](https://claude.com/chrome) for the browser steps), or any agent that can run
-commands and use a browser, paste:
+Your AI agent can do nearly all of it: any agent that can run commands and use a browser, such as
+Claude Code, Codex, Gemini CLI or Cursor, with a browser tool for the web steps. Paste:
 
 ```text
 Set up Tidysum for me: follow
@@ -260,33 +259,49 @@ On a Mac, `deploy/macos-setup.sh` keeps a checkout running in the background
 
 ### Connect your agent
 
-With Claude Code, run this once, in your own terminal (the installer offers to when it finds
-Claude Code):
+Tidysum doesn't care which agent or model you use. Its interface is an
+[MCP](https://modelcontextprotocol.io) server, and anything that speaks MCP can use it. Run this
+once, in your own terminal (the installer offers to when it finds an agent):
 
 ```sh
 tidysum agent setup                   # --dry-run shows what it would change
 ```
 
-It registers Tidysum's MCP server, links the [tidysum-actions skill](skills/tidysum-actions/SKILL.md)
-(the workflow and rules your agent follows), and allows Tidysum's tools so your agent isn't stopped
-at every step. None of that lets it move money: approvals stay with you.
+It finds the agents on your computer and connects each one, in its own settings:
+
+| Agent          | MCP server                         | Skill              | Runs without asking           | Daily run |
+| -------------- | ---------------------------------- | ------------------ | ----------------------------- | --------- |
+| Claude Code    | `claude mcp add`                   | `~/.claude/skills` | allow rules                   | yes       |
+| Codex          | `~/.codex/config.toml`             | `~/.agents/skills` | `default_tools_approval_mode` | yes       |
+| Gemini CLI     | `~/.gemini/settings.json`          | `~/.gemini/skills` | `trust`                       | yes       |
+| Antigravity    | `~/.gemini/config/mcp_config.json` | `~/.gemini/skills` | you allow it once             |           |
+| Claude Desktop | its `claude_desktop_config.json`   |                    | you allow it once             |           |
+| Cursor         | `~/.cursor/mcp.json`               |                    | you allow it once             |           |
+
+Name one to connect only that one (`tidysum agent setup codex`). The
+[tidysum-actions skill](skills/tidysum-actions/SKILL.md) is the workflow and rules your agent
+follows; agents that don't read skills get the same text from the server's `carry_out_action`
+prompt. Letting it use Tidysum's tools without asking means it isn't stopped at every step. None
+of that lets it move money: approvals stay with you.
+
+Anything else (Windsurf, VS Code, Zed, Goose, LM Studio, your own): `tidysum agent list` prints the
+server settings to paste in, and which agents are connected. Or set `TIDYSUM_MCP_TOKEN` and use the
+Streamable HTTP endpoint at `/mcp`.
 
 Then ask it things like _"What is my money costing me?"_ or _"Carry out my approved Tidysum
-actions."_ For browser steps, give it a browser tool such as Claude in Chrome.
+actions."_ For browser steps, give it a browser tool, such as Claude in Chrome or a Playwright MCP
+server.
 
-You don't have to ask, either. Setup also makes it the agent Tidysum wakes **once a day** to look
-everything over: it puts what waits for your approval in the order to decide it, and carries out
-everything you approved that is ready, scheduled steps included (`tidysum work` shows the list).
-You approve; it drives. Anything that needs you, like a sign-in or a Submit button, waits for you
-on the Actions page. Something on your mind? Tell your agent, in its own app. It saves what
-matters later to Tidysum, so each check-in keeps working on it, and you see what it did on the
-Agent page.
+You don't have to ask, either. Setup also makes the first of them that can run without a window
+the agent Tidysum wakes **once a day** to look everything over (`--daily codex` picks another): it
+puts what waits for your approval in the order to decide it, and carries out everything you
+approved that is ready, scheduled steps included (`tidysum work` shows the list). You approve; it
+drives. Anything that needs you, like a sign-in or a Submit button, waits for you on the Actions
+page. Something on your mind? Tell your agent, in its own app. It saves what matters later to
+Tidysum, so each check-in keeps working on it, and you see what it did on the Agent page.
 
-Tidysum doesn't care which agent or model you use. Any other MCP client works the same way: run
-`tidysum mcp` as a stdio server, or set `TIDYSUM_MCP_TOKEN` and use the Streamable HTTP endpoint
-at `/mcp`. Give it [skills/tidysum-actions/SKILL.md](skills/tidysum-actions/SKILL.md) as
-instructions, the way you would any agent rules file. For the daily run, set `TIDYSUM_AGENT_COMMAND` in
-`.env` to the command that starts it with a prompt (`.env.example` has examples).
+The daily run is any command: `TIDYSUM_AGENT_COMMAND` in `.env` is what Tidysum runs, with the
+request in `$TIDYSUM_AGENT_PROMPT` (`.env.example` has examples for several agents).
 
 ### Make it yours
 

@@ -12,6 +12,7 @@ import {
   actionLog,
   decideAction,
   draftActions,
+  lastAgentContact,
   listActions,
   listActivity,
   setActionOrder,
@@ -540,7 +541,11 @@ export function createApp(deps: AppDeps) {
   });
   // What Tidysum, the owner and their agent did lately, and whether an agent can connect over HTTP.
   app.get("/api/activity", async (c) =>
-    c.json({ mcp: deps.mcp !== undefined, events: await listActivity(deps.agentDb) }),
+    c.json({
+      mcp: deps.mcp !== undefined,
+      events: await listActivity(deps.agentDb),
+      agent_seen: await lastAgentContact(deps.agentDb),
+    }),
   );
 
   // What the owner told their agent, as it saved it, with what it did about each (decision 0006,

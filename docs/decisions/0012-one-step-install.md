@@ -66,9 +66,9 @@ migrates, switches `app/current` and restarts, and goes back to the old commit i
 fails. `uninstall` removes the program and keeps the data.
 
 The installer ends with Tidysum running and its page open. The page starts without Plaid keys and
-says what to add when you first link a bank. If Claude Code is installed, it offers to run
-`tidysum agent setup`, which for an installed Tidysum registers `~/.tidysum/bin/tidysum mcp` and
-allows `tidysum` commands.
+says what to add when you first link a bank. If it finds an agent (Claude Code, Codex,
+Gemini CLI, Antigravity, Claude Desktop or Cursor), it offers to run `tidysum agent setup`, which
+for an installed Tidysum registers `~/.tidysum/bin/tidysum mcp` with each (decision 0019).
 
 The demo no longer needs Docker either: `tidysum demo` (and `pnpm demo` in a checkout) runs a
 Postgres of its own in `~/.tidysum/demo` and stops it on exit.

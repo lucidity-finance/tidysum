@@ -81,22 +81,29 @@ Tidysum's MCP server gives agents read-only tools: `list_accounts`, `query_trans
 runs as the `tidysum_agent` role in a read-only session, so agents never see Plaid tokens or
 cursors and cannot write. Money comes back as decimal strings.
 
-Locally, over stdio. For Claude Code, the owner runs one command in the repo, once:
+Locally, over stdio, with any MCP client ([decision 0019](decisions/0019-any-agent.md)). The owner
+runs one command, once:
 
 ```sh
-pnpm tidysum agent setup        # --dry-run shows what it would change
+pnpm tidysum agent setup        # --dry-run shows what it would change; or name agents: ... setup codex
 ```
 
-It adds the MCP server for your user (`claude mcp add --scope user tidysum -- pnpm -s --dir
-<repo> tidysum mcp`), links the [tidysum-actions skill](../skills/tidysum-actions/SKILL.md), and adds
-two permission rules to `~/.claude/settings.json`: `mcp__tidysum` (Tidysum's MCP tools) and
-`Bash(pnpm -C <repo> -s tidysum:*)` (its command line). Without them, Claude Code's permission
-checks stop the agent at each step, and an agent can't grant itself permissions, so the owner
-runs this themselves. Neither can move money: only the owner approves actions, on the Actions
-page, and the owner presses Submit on every trade. Agents run Tidysum commands in exactly that form,
-`pnpm -C <repo> -s tidysum <command>`. It also sets `TIDYSUM_AGENT_COMMAND` in `.env` to Claude
-Code, when it isn't set, for [the daily run](#the-daily-run) (`--no-daily` leaves that out). Other
-MCP clients: run `pnpm -s --dir <repo> tidysum mcp` as a stdio server.
+It finds the agents on the computer (Claude Code, Codex, Gemini CLI, Antigravity, Claude Desktop,
+Cursor) and, for each, adds the MCP server to its own settings (`claude mcp add --scope user`,
+`~/.codex/config.toml`, an `mcpServers` JSON file), links the
+[tidysum-actions skill](../skills/tidysum-actions/SKILL.md) into the folder it reads skills from,
+and lets Tidysum's tools run without asking where the agent's settings allow it: for Claude Code,
+two rules in `~/.claude/settings.json`, `mcp__tidysum` (Tidysum's MCP tools) and
+`Bash(pnpm -C <repo> -s tidysum:*)` (its command line); for Codex,
+`default_tools_approval_mode = "approve"` on Tidysum's server; for Gemini CLI, `trust: true`.
+Without them, an agent's permission checks stop it at each step, and an agent can't grant itself
+permissions, so the owner runs this themselves. None of it can move money: only the owner approves
+actions, on the Actions page, and the owner presses Submit on every trade. Claude Code runs
+Tidysum commands in exactly that form, `pnpm -C <repo> -s tidysum <command>`. Setup also sets
+`TIDYSUM_AGENT_COMMAND` in `.env`, when it isn't set, to the first connected agent that can run
+without a window, for [the daily run](#the-daily-run) (`--daily <agent>` picks it, `--no-daily`
+leaves it out). `tidysum agent list` shows which agents are connected and prints the server's
+settings for any other MCP client.
 
 When `TIDYSUM_MCP_TOKEN` is set, `tidysum serve` also exposes the same tools at `/mcp`
 (Streamable HTTP, stateless) behind `Authorization: Bearer <TIDYSUM_MCP_TOKEN>`. That token is
@@ -120,8 +127,8 @@ written as `tidysum_proposer`, and the Actions page shows where the agent is and
 A finished action is marked done on the next tick, and a later sync confirms it.
 
 The workflow and rules ship as a skill, [skills/tidysum-actions](../skills/tidysum-actions/SKILL.md),
-and as the MCP prompt `carry_out_action` for agents without skills. For Claude Code,
-`pnpm tidysum agent setup` links it (a link, not a copy, so a pull updates it).
+and as the MCP prompt `carry_out_action` for agents without skills. `pnpm tidysum agent setup`
+links it into each agent's skills folder (a link, not a copy, so a pull updates it).
 
 Then ask it to "carry out my approved Tidysum actions", or let Tidysum start it once a day
 ([the daily run](#the-daily-run)).
@@ -210,8 +217,8 @@ The command is any agent's: Tidysum runs it with `/bin/sh` and passes the reques
 `TIDYSUM_AGENT_PROMPT` and the actions' ids in `TIDYSUM_ACTION_IDS`. The request asks for today's
 work through `todays_work` and the tidysum-actions skill (or the `carry_out_action` prompt), and
 says nobody is watching, so the agent hands every sign-in, code and Submit button over with
-`your_turn` and goes on to the next action. `tidysum agent setup` sets the command for Claude Code
-when none is set; `.env.example` has examples for others. Give any other agent Tidysum's MCP server
+`your_turn` and goes on to the next action. `tidysum agent setup` sets the command for the first
+connected agent that has one, when none is set; `.env.example` has examples. Give any other agent Tidysum's MCP server
 and a browser, allowed to run without asking. `serve` reads both settings from `.env` afresh every
 hour, so changing them needs no restart.
 

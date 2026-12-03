@@ -3854,11 +3854,20 @@ function commandRow(label, cmd) {
 
 /**
  * The owner's agent is a connection too: the one that reads all of this and does the legwork
- * (decision 0005). When it last reported, what it may and may not do, and how to connect one.
+ * (decision 0005). Any MCP client: when Tidysum last heard from it, what it may and may not do,
+ * and how to connect one.
  */
 function agentPanel() {
   const r = ok("activity");
-  const last = (r?.events || []).find((e) => actorOf(e.actor).kind === "agent");
+  const st = ok("agent");
+  // Anything the agent wrote counts (ordering, notes, fact checks), not only the feed's events.
+  const fromFeed = (r?.events || []).find((e) => actorOf(e.actor).kind === "agent");
+  const seen = r?.agent_seen || (fromFeed ? { at: fromFeed.at, actor: fromFeed.actor } : null);
+  const daily = st?.set_up
+    ? st.last
+      ? ` Tidysum last woke it ${ago(st.last.at)}.`
+      : " Tidysum wakes it once a day."
+    : "";
   return h(
     "section",
     { class: "section" },
@@ -3873,13 +3882,13 @@ function agentPanel() {
         h(
           "div",
           null,
-          h("h3", null, last ? `${agentName(last.actor)} is connected` : "Bring your own agent"),
+          h("h3", null, seen ? `${agentName(seen.actor)} is connected` : "Bring your own agent"),
           h(
             "p",
             { class: "muted small" },
-            last
-              ? `Last reported ${ago(last.at)}. Reading doesn't show here; suggesting and carrying out actions does.`
-              : "Claude, Claude Code or any MCP client. Reading doesn't show here; it shows up once it suggests or carries out an action.",
+            seen
+              ? `Last heard from ${ago(seen.at)}.${daily} Reading doesn't count here; anything it writes to Tidysum does.`
+              : "Any agent that speaks MCP, with any model: Claude, ChatGPT, Codex, Gemini, Cursor and others. It shows up here once it writes to Tidysum.",
           ),
         ),
       ),
@@ -3908,18 +3917,28 @@ function agentPanel() {
       fold(
         "agent-connect",
         "Connect an agent",
-        r?.mcp
-          ? commandRow(
-              "Over the network",
-              `claude mcp add --transport http tidysum ${location.origin}/mcp --header "Authorization: Bearer $TIDYSUM_MCP_TOKEN"`,
-            )
-          : null,
         commandRow("On this computer", "tidysum agent setup"),
         h(
           "p",
           { class: "muted small" },
-          "Run it once in your terminal (in a git checkout: pnpm tidysum agent setup). It connects Claude Code: Tidysum's MCP server, the tidysum-actions skill and its permissions. Any other MCP client can run tidysum mcp. Then ask it to “carry out my approved Tidysum actions”.",
+          "Run it once in your terminal (in a git checkout: pnpm tidysum agent setup). It finds the agents on this computer and connects each one: Claude Code, Codex, Gemini CLI, Antigravity, Claude Desktop and Cursor. Name one to connect only that one, like tidysum agent setup codex. Each gets Tidysum's MCP server, its skill where the agent reads skills, and permission to use Tidysum's tools without asking. None of it can move money.",
         ),
+        commandRow("Any other MCP client", "tidysum agent list"),
+        h(
+          "p",
+          { class: "muted small" },
+          "Prints the server settings to paste into any other client, and which agents are connected. Then ask your agent to “carry out my approved Tidysum actions”.",
+        ),
+        r?.mcp
+          ? [
+              commandRow("Over the network", `${location.origin}/mcp`),
+              h(
+                "p",
+                { class: "muted small" },
+                "Streamable HTTP, with the header Authorization: Bearer and your TIDYSUM_MCP_TOKEN, for an agent on another computer.",
+              ),
+            ]
+          : null,
       ),
     ),
   );

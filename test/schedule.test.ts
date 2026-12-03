@@ -12,6 +12,7 @@ import {
   decideAction,
   draftActions,
   isoToday,
+  lastAgentContact,
   listActions,
   settleFinished,
   timingOf,
@@ -898,6 +899,8 @@ describe("the daily check-in", () => {
         hours: [8, 21],
       })).status(isoToday());
       expect(status.ordered?.note).toBe("The urgent one has a deadline");
+      // Ordering is the agent being in touch, though the activity feed doesn't list it.
+      expect(await lastAgentContact(db)).toMatchObject({ actor: "mcp:claude-code" });
     } finally {
       await db.end();
       await prop.end();
