@@ -470,6 +470,25 @@ function friendly(e) {
 
 // Data --------------------------------------------------------------------------------------
 
+/**
+ * The page this tab runs, as the server first named it. When a deploy changes it, the tab is
+ * running old code: it reloads the next time the owner comes back to it or switches pages,
+ * unless they're writing something.
+ */
+let pageBuild = null;
+let pageIsOld = false;
+function notePageBuild(build) {
+  if (!build) return;
+  if (pageBuild === null) pageBuild = build;
+  else if (build !== pageBuild) pageIsOld = true;
+}
+function reloadIfOld() {
+  if (!pageIsOld || instructionsDraft !== null) return false;
+  if (document.activeElement?.closest?.("input, textarea, select, dialog")) return false;
+  location.reload();
+  return true;
+}
+
 async function api(path, body) {
   let res;
   try {
@@ -486,6 +505,7 @@ async function api(path, body) {
   } catch {
     throw new Error("Couldn't reach Tidysum. Is it still running?");
   }
+  notePageBuild(res.headers.get("X-Tidysum-Page"));
   if (!res.ok) {
     const detail = await res.json().catch(() => null);
     const err = new Error(detail?.error || `${path}: ${res.status}`);
@@ -513,6 +533,7 @@ const SOURCES = {
   agent: "/api/agent",
   phone: "/api/phone-access",
   tools: "/api/tools",
+  notes: "/api/notes",
   agentLog: () => `/api/agent/log${logEveryone ? "?all=1" : ""}`,
 };
 
@@ -6845,30 +6866,63 @@ function runHead(item) {
   };
 }
 
-/** "Looked at 12 things, changed 3" for a session's header. */
-function tally(events) {
-  const looked = events.filter((e) => e.event === "agent.looked").length;
-  const changed = events.length - looked;
-  return [
-    looked ? `looked at ${plural(looked, "thing")}` : null,
-    changed ? `${changed} change${changed === 1 ? "" : "s"}` : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
+/** A session's changes of one kind, many at once, in a few words. */
+const CHANGES_OF_A_KIND = {
+  "recurring.reviewed": (n) => `reviewed ${n} charges`,
+  "fact.checked": (n) => `checked ${n} rates`,
+  "action.step_done": (n) => `did ${n} steps`,
+  "account.job_set": (n) => `wrote what ${n} accounts are for`,
+  "agent.worked": (n, list) => {
+    const where = [...new Set(list.map((e) => e.data?.where).filter(Boolean))];
+    return where.length && where.length <= 3
+      ? `worked on ${andList(where)}`
+      : `did ${n} things outside Tidysum`;
+  },
+  "agent.refused": (n) => `was turned down ${n} times`,
+  "card.identified": (n) => `worked out ${n} cards`,
+  "action.reworded": (n) => `reworded ${n} actions`,
+  "proposal.created": (n) => `suggested ${n} actions`,
+};
+
+/**
+ * What a session did, in one line: its changes by kind ("Put 6 actions in order, reviewed 3
+ * charges and 1 more"), or, when it only read, what it looked over.
+ */
+function sessionGist(events) {
+  const kinds = new Map();
+  const looks = new Set();
+  for (const e of events) {
+    if (e.event === "agent.looked") {
+      looks.add(lookLabel(e.data?.tool));
+      continue;
+    }
+    kinds.set(e.event, [...(kinds.get(e.event) || []), e]);
+  }
+  const said = [...kinds].map(([event, list]) =>
+    list.length > 1 && CHANGES_OF_A_KIND[event]
+      ? CHANGES_OF_A_KIND[event](list.length, list)
+      : `${logText(list[0]).text}${list.length > 1 ? ` (and ${list.length - 1} more)` : ""}`,
+  );
+  const line = said.length
+    ? andList(said.length > 3 ? [...said.slice(0, 3), `${said.length - 3} more`] : said)
+    : looks.size
+      ? `looked over ${andList([...looks].slice(0, 4))}${looks.size > 4 ? " and more" : ""}`
+      : "";
+  return { text: line.charAt(0).toUpperCase() + line.slice(1), changed: said.length > 0 };
 }
 
 /**
- * A check-in or session as one line: what it was, when, and how much it did, with the agent's
- * own closing words under it when it left some. Opened, every line of it.
+ * A check-in or session as one line: what it was and when, then what it did in a few words (or,
+ * for a check-in, the first line of what it said at the end). Opened, every line of it. A session
+ * that only read things is shown quietly.
  */
 function logSession(item) {
   const head =
     item.kind === "run"
       ? runHead(item)
       : {
-          title: "Session",
+          title: agentName(item.actor),
           sub: [
-            agentName(item.actor),
             clock(item.events[0].at) === clock(item.events.at(-1).at)
               ? clock(item.events[0].at)
               : `${clock(item.events[0].at)}–${clock(item.events.at(-1).at)}`,
@@ -6876,16 +6930,23 @@ function logSession(item) {
           failed: false,
         };
   const said = item.end?.data?.output;
-  const gist = said
+  const saidLine = said
     ?.split("\n")
-    .map((l) => l.replace(/^[#>*\-\s]+/, "").trim())
-    .find(Boolean);
+    .map((l) => plainLine(l.replace(/^#+\s*/, "")).replace(/\*\*|__/g, ""))
+    .find(Boolean)
+    // "Daily check-in. Followed up on..." repeats the row's title: drop that opener.
+    ?.replace(/^(today's |daily )?check-in[.:!]\s*/i, "");
+  const gist = sessionGist(item.events);
   const quiet = item.kind === "run" && item.end && !item.events.length;
-  const counts = tally(item.events);
   const key = `log-${item.start?.id ?? item.end?.id ?? item.events[0]?.id}`;
   const d = h(
     "details",
-    { class: `log-session${head.failed ? " is-failed" : ""}`, open: openFolds.has(key) },
+    {
+      class: `log-session${head.failed ? " is-failed" : ""}${
+        !gist.changed && !saidLine ? " is-quiet" : ""
+      }`,
+      open: openFolds.has(key),
+    },
     h(
       "summary",
       { class: "log-head" },
@@ -6897,9 +6958,10 @@ function logSession(item) {
           "p",
           { class: "log-title" },
           h("strong", null, head.title),
-          h("span", { class: "muted small" }, counts ? `${head.sub} · ${counts}` : head.sub),
+          h("span", { class: "muted small" }, head.sub),
         ),
-        gist ? h("p", { class: "log-gist muted small" }, gist) : null,
+        saidLine || gist.text ? h("p", { class: "log-gist" }, saidLine || gist.text) : null,
+        saidLine && gist.changed ? h("p", { class: "log-gist muted small" }, gist.text) : null,
       ),
     ),
     h(
@@ -6930,6 +6992,95 @@ function logSession(item) {
     else openFolds.delete(key);
   });
   return d;
+}
+
+/** Long agent text shows three lines; a click shows the rest. */
+function clamped(text, cls = "") {
+  return h(
+    "p",
+    {
+      class: `log-said ${cls}`.trim(),
+      title: "Show all",
+      onclick: (ev) => ev.currentTarget.classList.toggle("is-open"),
+    },
+    text,
+  );
+}
+
+/** One of the agent's follow-ups on what the owner told it. */
+/** A time in a thread: the clock on the day it shows under, with the day otherwise. */
+function threadTime(at, shownOn) {
+  const day = (x) => new Date(x).toDateString();
+  return day(at) === day(shownOn) ? clock(at) : dayAndTime(at);
+}
+
+function noteReply(u, shownOn) {
+  return h(
+    "div",
+    { class: "log-reply" },
+    h("span", { class: "log-avatar is-agent" }, icon("sparkle")),
+    h(
+      "div",
+      { class: "log-reply-body" },
+      h(
+        "p",
+        { class: "log-title" },
+        h("strong", null, agentName(u.actor)),
+        h("span", { class: "muted small" }, threadTime(u.at, shownOn)),
+        u.done ? h("span", { class: "pill" }, "Done") : null,
+      ),
+      clamped(u.text),
+    ),
+  );
+}
+
+/**
+ * Something the owner told their agent (in the agent's own app; it saved it here), with what the
+ * agent did about it underneath: the latest follow-up, and earlier ones folded.
+ */
+function noteThread(n) {
+  const last = n.updates.at(-1);
+  const shownOn = last?.at || n.at;
+  const reply = (u) => noteReply(u, shownOn);
+  const earlier = n.updates.slice(0, -1);
+  return h(
+    "article",
+    { class: `log-note${n.done ? " is-done" : ""}` },
+    h(
+      "div",
+      { class: "log-you" },
+      h("span", { class: "log-avatar is-you" }, icon("user")),
+      h(
+        "div",
+        { class: "log-reply-body" },
+        h(
+          "p",
+          { class: "log-title" },
+          h("strong", null, "You told it"),
+          h("span", { class: "muted small" }, threadTime(n.at, shownOn)),
+          n.done && !last?.done ? h("span", { class: "pill" }, "Done") : null,
+        ),
+        clamped(n.text, "is-yours"),
+      ),
+    ),
+    earlier.length
+      ? h(
+          "details",
+          { class: "log-more log-earlier-replies" },
+          h("summary", null, `${plural(earlier.length, "earlier reply", "earlier replies")}`),
+          earlier.map(reply),
+        )
+      : null,
+    last
+      ? reply(last)
+      : n.done
+        ? null
+        : h(
+            "p",
+            { class: "muted small log-waiting" },
+            "Your agent works on it at its next check-in.",
+          ),
+  );
 }
 
 function dayHead(ms) {
@@ -6990,8 +7141,11 @@ function logToggle() {
   );
 }
 
+/** Notes and their follow-ups show as threads (noteThread), so not again as session lines. */
+const NOTE_EVENTS = new Set(["owner.note", "owner.note_update", "owner.note_closed"]);
+
 /** How many check-ins and changes the log shows before "Show more". */
-const LOG_GLANCE = 4;
+const LOG_GLANCE = 5;
 let logShowAll = false;
 
 function agentLogPanel() {
@@ -7003,15 +7157,32 @@ function agentLogPanel() {
       "h2",
       {
         title:
-          "Every check-in, everything it looked at in Tidysum, and every change with the reason it gave. Its work on other websites shows as the steps it reported.",
+          "What you told your agent and what it did about it, every check-in, and every change with the reason it gave. Its work on other websites shows as it reported it.",
       },
-      logEveryone ? "Everything that happened" : "What your agent did",
+      logEveryone ? "Everything that happened" : "You and your agent",
     ),
     logToggle(),
   );
   if (!r) return h("section", { class: "section", id: "agent-log" }, head, skeleton(3));
   if (r.error) return h("section", { class: "section", id: "agent-log" }, failed("The log", r));
-  const all = gatherBursts(logItems(r.events).sort((a, b) => b.at - a.at));
+  // What the owner told it shows as threads, each at its latest reply, not as lines of a session.
+  const threads = (ok("notes")?.notes || []).map((n) => ({
+    kind: "note",
+    at: new Date(n.updates.at(-1)?.at || n.at).getTime(),
+    n,
+  }));
+  const oldest = r.more && r.events.length ? new Date(r.events.at(-1).at).getTime() : 0;
+  const all = gatherBursts(
+    [
+      // A session that only read things says little; it shows under Everything.
+      ...logItems(r.events.filter((e) => !NOTE_EVENTS.has(e.event))).filter(
+        (item) =>
+          item.kind !== "session" ||
+          item.events.some((e) => logEveryone || e.event !== "agent.looked"),
+      ),
+      ...threads.filter((t) => t.at >= oldest),
+    ].sort((a, b) => b.at - a.at),
+  );
   const items = logShowAll ? all : all.slice(0, LOG_GLANCE);
   const hidden = all.length - items.length;
   const days = [];
@@ -7034,13 +7205,15 @@ function agentLogPanel() {
               "div",
               { class: "panel log-list" },
               d.items.map((item) =>
-                item.kind === "event"
-                  ? h(
-                      "ol",
-                      { class: "log-lines log-loose" },
-                      item.burst ? burstLine(item) : changeLine(item.e, true),
-                    )
-                  : logSession(item),
+                item.kind === "note"
+                  ? noteThread(item.n)
+                  : item.kind === "event"
+                    ? h(
+                        "ol",
+                        { class: "log-lines log-loose" },
+                        item.burst ? burstLine(item) : changeLine(item.e, true),
+                      )
+                    : logSession(item),
               ),
             ),
           ),
@@ -7048,7 +7221,13 @@ function agentLogPanel() {
       : h(
           "div",
           { class: "panel notes-empty" },
-          h("p", { class: "muted" }, "Nothing yet. Its next check-in shows up here."),
+          h(
+            "p",
+            { class: "muted" },
+            "Nothing yet. Tell your agent about a worry or a plan in its own app, ",
+            h("q", null, "My rent goes up in March"),
+            ", and it shows here with what your agent does about it, along with every check-in.",
+          ),
         ),
     hidden > 0
       ? h(
@@ -8055,9 +8234,10 @@ function route() {
   // In-page anchors (like #in-progress) stay on Actions, the home page; so do old #overview links.
   const view = VIEWS.includes(hash) ? hash : "actions";
   if (view === currentView) return;
+  if (currentView && reloadIfOld()) return;
   currentView = view;
   // The agent may have been at work since: its card and history come fresh.
-  if (view === "agent" && ok("agentLog")) load("agentLog", "agent");
+  if (view === "agent" && ok("agentLog")) load("agentLog", "agent", "notes");
   enter();
   for (const s of document.querySelectorAll("[data-view]")) s.hidden = s.dataset.view !== view;
   // The no-referral disclosure is about ranking products, so it sits under the pages that rank
@@ -8107,6 +8287,7 @@ window.addEventListener("hashchange", route);
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") hiddenAt = Date.now();
+  else if (reloadIfOld()) return;
   else if (hiddenAt && Date.now() - hiddenAt > 60_000) load(...ALL);
 });
 // While the Agent page is open, its history keeps up with the agent's work (unless the owner is
@@ -8122,7 +8303,7 @@ setInterval(async () => {
     if (url !== SOURCES.agentLog() || logPagedBack) return;
     if (now && fresh.events[0]?.id === now.events[0]?.id) return;
     data.agentLog = fresh;
-    load("agent");
+    load("agent", "notes");
   } catch {}
 }, 30_000);
 route();

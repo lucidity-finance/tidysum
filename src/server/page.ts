@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 // The admin page: what is costing the user money, the proposals that would fix it, connections
@@ -11,6 +12,16 @@ export const INDEX_HTML = read("index.html");
 export const APP_CSS = read("app.css");
 export const APP_JS = read("app.js");
 export const FAVICON_SVG = read("favicon.svg");
+/**
+ * Which page this server serves: changes with every deploy that touches it. Every API answer
+ * carries it, so a tab left open across a deploy reloads itself instead of running old code.
+ */
+export const PAGE_BUILD = createHash("sha256")
+  .update(INDEX_HTML)
+  .update(APP_JS)
+  .update(APP_CSS)
+  .digest("hex")
+  .slice(0, 12);
 /** Add to Home Screen on a phone (decision 0018): the app's name, colours and icons. */
 export const MANIFEST = read("manifest.webmanifest");
 export const ICONS = Object.fromEntries(

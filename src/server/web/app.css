@@ -5997,9 +5997,108 @@ body.is-sorting * {
 
 .log-gist {
   margin: 2px 0 0;
+  font-size: 14px;
+  color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.log-session.is-quiet .log-title strong,
+.log-session.is-quiet .log-gist {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* What the owner told their agent, and its follow-ups, as one thread. */
+.log-note {
+  padding: 12px 18px 12px;
+}
+
+.log-you,
+.log-reply {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.log-reply {
+  margin: 10px 0 0 13px;
+  padding-left: 13px;
+  border-left: 2px solid color-mix(in srgb, var(--brand) 35%, transparent);
+}
+
+.log-avatar {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: var(--on-brand);
+  background: var(--brand);
+}
+
+.log-avatar svg {
+  width: 14px;
+  height: 14px;
+}
+
+.log-avatar.is-you {
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--text) 8%, var(--surface));
+}
+
+.log-reply-body {
+  min-width: 0;
+}
+
+.log-reply-body .log-title {
+  font-size: 14px;
+}
+
+.log-said {
+  margin: 3px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.log-said.is-yours {
+  color: var(--text);
+  font-size: 14.5px;
+}
+
+.log-said.is-open {
+  display: block;
+}
+
+.log-note.is-done .log-said.is-yours {
+  color: var(--text-2);
+}
+
+.log-waiting {
+  margin: 8px 0 0 36px;
+}
+
+.log-earlier-replies {
+  margin: 8px 0 0 36px;
+}
+
+.log-earlier-replies > summary {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.log-earlier-replies .log-reply {
+  margin-left: -23px;
 }
 
 .log-session-body {
@@ -6158,6 +6257,15 @@ body.is-sorting * {
 
   .log-session-body {
     padding: 0 14px 12px;
+  }
+
+  .log-note {
+    padding: 12px 14px;
+  }
+
+  .log-reply {
+    margin-left: 6px;
+    padding-left: 10px;
   }
 
   .agent-folds {

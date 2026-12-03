@@ -84,7 +84,16 @@ import {
   setPhone,
   setShowInvestmentAmounts,
 } from "../users.js";
-import { APP_CSS, APP_JS, FAVICON_SVG, ICONS, INDEX_HTML, MANIFEST, SERIF_WOFF2 } from "./page.js";
+import {
+  APP_CSS,
+  APP_JS,
+  FAVICON_SVG,
+  ICONS,
+  INDEX_HTML,
+  MANIFEST,
+  PAGE_BUILD,
+  SERIF_WOFF2,
+} from "./page.js";
 
 export const PLAID_SETUP_HINT =
   "Plaid isn't set up yet. Make a free Plaid account, put its two keys (PLAID_CLIENT_ID and " +
@@ -337,6 +346,7 @@ export function createApp(deps: AppDeps) {
   app.use("/api/*", async (c, next) => {
     await next();
     c.header("Cache-Control", "no-store");
+    c.header("X-Tidysum-Page", PAGE_BUILD);
   });
 
   // Phone access (decision 0018): its state for the switch on the Accounts page, and a QR code

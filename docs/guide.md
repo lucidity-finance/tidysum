@@ -227,7 +227,8 @@ fact that matters later ("my rent goes up in March"), the agent saves it to Tidy
 tool `save_owner_note`, because the daily check-in is a fresh session that remembers nothing of
 that chat. Each check-in works on the open notes (`owner_notes`) and records what it did with
 `update_owner_note`. The owner talks to the agent in its own app, so Tidysum shows no separate list
-of notes: the history on the Agent page has each one the agent saved and what it did about it.
+of notes: the Agent page's timeline, "You and your agent", shows each note the agent saved with its
+replies beneath it, among the check-ins and the agent's other work.
 Work an agent does outside Tidysum's tools (a check in the owner's browser, a setting changed at a
 bank) shows there too once it reports it: the MCP tool `log_work`, or `tidysum agent did "<what
 it did>" --where <site> --as <agent>` for an agent that can't call Tidysum's tools. The Agent page

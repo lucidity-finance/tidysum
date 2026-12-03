@@ -46,6 +46,14 @@ Tidysum's own drafts pushed the agent out of it and it read days old.
 - **No notes section** (2026-12-03). "What you told your agent" listed the notes separately, but
   the owner talks to the agent in its own app; the notes and the agent's follow-ups show in this
   history only (`save_owner_note` and `update_owner_note` are unchanged).
+- **One timeline: "You and your agent"** (2026-12-03). The owner asked why what they told the agent
+  and what it did were apart. Each note is now one entry in the history, at its latest activity:
+  what the owner said, then the agent's latest reply (earlier replies fold), or that the agent
+  works on it at its next check-in. Rows say what changed in words ("Approved 2 actions, worked on
+  chase.com") or what the agent said at the end, with markdown stripped. Sessions that only read
+  show under Everything. API responses carry the page's build (`X-Tidysum-Page`); a tab open
+  across a deploy reloads itself at its next view change or when it comes back into focus, unless
+  something is being typed.
 - "Last used Tidysum" on the agent card is the newest event any agent wrote, reads included.
 
 ## Not covered
