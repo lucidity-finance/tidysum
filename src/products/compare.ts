@@ -44,6 +44,11 @@ export interface CashAccountFacts {
   currency: string | null;
   latest_balance: string | null;
   /**
+   * What the account holds today, the lower of current and available (src/policy/cash.ts): the
+   * balance the page shows, the same one the cash position adds up.
+   */
+  today_balance?: string | null;
+  /**
    * Mean of the daily balances over the past 90 days: rebuilt from transactions when they cover
    * all 90 days, otherwise each day's last snapshot. null without either.
    */
@@ -63,6 +68,7 @@ export async function readCashAccounts(db: AgentDb, today: string): Promise<Cash
     `select a.id, a.name, i.institution_name, a.subtype, a.currency,
        dc.product_id as chosen_product_id,
        latest.current::text as latest_balance,
+       least(latest.current, coalesce(latest.available, latest.current))::text as today_balance,
        to_char(latest.as_of at time zone 'UTC', 'YYYY-MM-DD') as latest_balance_on,
        first_t.first_date::text as first_transaction,
        coalesce(flows.interest, 0)::text as interest,
@@ -72,7 +78,7 @@ export async function readCashAccounts(db: AgentDb, today: string): Promise<Cash
      join item i on i.id = a.item_id
      left join deposit_choice dc on dc.account_id = a.id
      left join lateral (
-       select s.current, s.as_of from balance_snapshot s
+       select s.current, s.available, s.as_of from balance_snapshot s
        where s.account_id = a.id and s.current is not null
        order by s.as_of desc limit 1
      ) latest on true
@@ -144,8 +150,14 @@ export interface AccountComparison {
   account_name: string;
   institution_name: string | null;
   subtype: string;
+  /**
+   * The 90-day average balance the yearly interest is worked out on: a year's interest follows
+   * the usual balance, not the day a paycheck landed.
+   */
   balance: string;
   balance_basis: string;
+  /** What the account holds today (the lower of current and available): what the page shows. */
+  today: string;
   current: {
     annual_interest: string;
     annual_fees: string;
@@ -184,7 +196,9 @@ export interface Comparison {
 
 const ASSUMPTIONS = [
   "Gains are before tax; interest is taxed as ordinary income.",
-  "The balance stays at the level shown and the APY stays where it is today.",
+  "Balances shown are today's. Yearly interest and gains are worked out on each account's " +
+    `${AVERAGE_BALANCE_DAYS}-day average balance instead, so a paycheck that just landed doesn't ` +
+    "inflate them, and assume that average and today's APY hold for a year.",
   "Current interest and fees come from this account's own transactions over the last year " +
     "(Plaid categories INCOME_INTEREST_EARNED, BANK_FEES_OTHER_BANK_FEES, BANK_FEES_OVERDRAFT_FEES " +
     "and BANK_FEES_INSUFFICIENT_FUNDS), annualized when there is less than a year of history.",
@@ -302,6 +316,7 @@ export function compareProducts(
       subtype: f.subtype,
       balance: money(balance),
       balance_basis: balanceBasis,
+      today: money(new Big(f.today_balance ?? f.latest_balance ?? 0)),
       current,
       ...(holdsChoice ? { holds_choice: true } : {}),
     };

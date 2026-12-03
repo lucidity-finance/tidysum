@@ -48,6 +48,7 @@ function acct(
   return {
     account_id: id,
     account_name: name,
+    today: balance,
     institution_name: institution,
     subtype: "checking",
     balance,

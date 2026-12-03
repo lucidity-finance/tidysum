@@ -1030,7 +1030,7 @@ function describe(m) {
     return {
       ...base,
       title: earnsNothing ? `${name} earns nothing` : `${name} earns only ${pct(nowApy)}`,
-      sub: `${altName} pays ${pct(alt.apy)} on the same ${usd0(i.balance)}.`,
+      sub: `${altName} pays ${pct(alt.apy)} on the ${usd0(i.balance)} it holds on average.`,
       notes: [
         alt.requires
           ? `${pct(alt.apy)} needs: ${alt.requires}. Without that, it's +${usd(alt.annual_gain_without_conditions)} a year.`
@@ -4470,7 +4470,7 @@ function cashHistorySection() {
  * already at about the best rate, or one move away from earning more.
  */
 function cashState(a) {
-  if (cents(a.balance) <= 0n) return { kind: "empty" };
+  if (cents(a.today) <= 0n && cents(a.balance) <= 0n) return { kind: "empty" };
   if (a.skipped) return { kind: "skipped" };
   if (a.holds_choice) return { kind: "pick" };
   const best = a.alternatives[0];
@@ -4522,7 +4522,7 @@ function cashMove(rows) {
     h(
       "p",
       { class: "cash-move" },
-      `${usd0(a.balance)} sits in ${cashName(a)} at ${pct(a.current.effective_apy)}. `,
+      `${usd0(a.today)} sits in ${cashName(a)} at ${pct(a.current.effective_apy)}. `,
       `${altName(st.best)}${st.picked ? ", your pick," : ""} pays ${pct(st.best.apy)}.`,
       more > 0
         ? ` ${more === 1 ? "One more account" : `${more} more accounts`} could earn more too.`
@@ -4582,8 +4582,8 @@ function cashSplit(rows) {
   let total = 0n;
   let idle = 0n;
   for (const { a, st } of held) {
-    total += cents(a.balance);
-    if (st.kind === "move") idle += cents(a.balance);
+    total += cents(a.today);
+    if (st.kind === "move") idle += cents(a.today);
   }
   if (total <= 0n) return null;
   return h(
@@ -4612,8 +4612,7 @@ function cashSplit(rows) {
               class: cls,
               title: part
                 .map(
-                  ({ a }) =>
-                    `${cashName(a)}: ${usd0(a.balance)} at ${pct(a.current.effective_apy)}`,
+                  ({ a }) => `${cashName(a)}: ${usd0(a.today)} at ${pct(a.current.effective_apy)}`,
                 )
                 .join("\n"),
               style: { flexGrow: String(Number(amount)) },
@@ -4675,7 +4674,19 @@ function cashRow({ a, st }) {
           : null,
       ),
     ),
-    h("div", { class: "cash-balance num", title: a.balance_basis }, usd(a.balance)),
+    h(
+      "div",
+      { class: "cash-balance" },
+      h("span", { class: "num" }, usd(a.today)),
+      // The yearly amounts follow the usual balance; say so when it differs from today's.
+      cents(a.today) - cents(a.balance) >= 100n || cents(a.balance) - cents(a.today) >= 100n
+        ? h(
+            "small",
+            { class: "muted", title: `Yearly amounts use this: ${a.balance_basis}` },
+            `${usd0(a.balance)} on average`,
+          )
+        : null,
+    ),
     h(
       "div",
       { class: "cash-rate", title: a.current.basis },
@@ -4731,6 +4742,25 @@ function cashRow({ a, st }) {
   );
 }
 
+/**
+ * Where bank cash stands against the buffer, in one sentence, the same on Cash and Investments.
+ * Cash counts above the buffer only when it is above it both today and on its 90-day average
+ * (decision 0021), and the sentence says which number held it back.
+ */
+function bufferStanding(c) {
+  const today = cents(c.today);
+  const avg = cents(c.average);
+  const buffer = cents(c.buffer);
+  if (c.state === "above") return null;
+  if (c.state === "short")
+    return `You have ${usd0(c.today)} today and ${usd0(c.average)} on average over 90 days, about ${usd0(c.short)} short of it.`;
+  if (today > buffer)
+    return `You have ${usd0(c.today)} today, but over the last 90 days it averaged ${usd0(c.average)}, below the buffer. It counts as invested cash once it stays above the buffer, not just after a paycheck.`;
+  if (avg > buffer)
+    return `It averaged ${usd0(c.average)} over 90 days, but today you have ${usd0(c.today)}, so none counts as invested cash.`;
+  return "Your bank cash is all buffer right now, so none of it counts as invested cash.";
+}
+
 /** Where the buffer and the cash above it fit the investment mix, when there is one. */
 function cashInMix() {
   const r = ok("allocation");
@@ -4743,7 +4773,7 @@ function cashInMix() {
     `Your ${usd0(c.buffer)} buffer${bufferWhy(c.buffer_basis)} stays here for emergencies. `,
     c.state === "above"
       ? `The ${usd0(c.counted)} above it counts in your investment mix as ${label}. `
-      : `Cash above it would count in your investment mix as ${label}. `,
+      : `${bufferStanding(c) ?? ""} `,
     h("a", { class: "inline-link", href: "#investments" }, "See Investments"),
   );
 }
@@ -4772,7 +4802,7 @@ function renderCash() {
   // Biggest balance first, so the rows read in the bar's order.
   const rows = r.accounts
     .map((a) => ({ a, st: cashState(a) }))
-    .sort((x, y) => (cents(y.a.balance) > cents(x.a.balance) ? 1 : -1));
+    .sort((x, y) => (cents(y.a.today) > cents(x.a.today) ? 1 : -1));
   const shown = rows.filter((x) => x.st.kind !== "empty");
   const empties = rows.filter((x) => x.st.kind === "empty");
   const spare = spareFinding();
@@ -4809,7 +4839,7 @@ function renderCash() {
           "div",
           { class: "cash-head", "aria-hidden": "true" },
           h("span", null, "Account"),
-          h("span", null, "Average balance"),
+          h("span", null, "Balance today"),
           h("span", null, "Earns"),
         ),
         h("div", { class: "cash-rows" }, shown.map(cashRow)),
@@ -5380,13 +5410,7 @@ function bankCashNote(r, amounts) {
   const rest =
     c.state === "above"
       ? `The cash above it, ${smallShare(c.percent)} of your mix${amounts ? ` (${usd0(c.counted)})` : ""}, counts in ${label}, along with ${others}.`
-      : `${
-          c.state === "short"
-            ? `Your bank cash is about ${usd0(c.short)} short of it, so none of it counts here.`
-            : c.state === "within"
-              ? "Your bank cash is all buffer right now, so none of it counts here."
-              : ""
-        } ${label} holds ${others}.`;
+      : `${c.state === "unknown" ? "" : (bufferStanding(c) ?? "")} ${label} holds ${others}.`;
   return h(
     "p",
     { class: "bank-cash muted small" },
