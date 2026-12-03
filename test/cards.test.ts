@@ -761,6 +761,39 @@ describe("the owner's cards", () => {
     }
   });
 
+  it("a card added by hand steps aside once its bank is linked", () => {
+    const rows: HeldCardRow[] = [
+      {
+        account_id: null,
+        added_id: "a1",
+        name: "flat-2",
+        official_name: null,
+        institution_name: null,
+        assigned_card_id: "flat-2",
+      },
+      {
+        account_id: "acct",
+        type: "credit",
+        name: "CARD",
+        official_name: "Flat Two",
+        institution_name: "Bank",
+      },
+      {
+        account_id: null,
+        added_id: "a2",
+        name: "grocer-6",
+        official_name: null,
+        institution_name: null,
+        assigned_card_id: "grocer-6",
+      },
+    ];
+    const r = compareCards(catalog, [], rows, TODAY);
+    expect(r.held_cards.map((h) => [h.account_id ?? h.added_id, h.card_id])).toEqual([
+      ["acct", "flat-2"],
+      ["a2", "grocer-6"],
+    ]);
+  });
+
   it("removing a linked card keeps the bank and its spending; adding the card back restores it", async () => {
     const me = ownerCards(owner.db, userId);
     try {

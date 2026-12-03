@@ -477,7 +477,8 @@ export interface HeldCard {
 
 /**
  * Matches the owner's cards to the catalog. A card added by hand is the card it names (left out
- * once that card leaves the catalog). A linked one: an explicit override first, then the card
+ * once that card leaves the catalog, or once a linked account turns out to be that card, so a card
+ * added before its bank was linked doesn't show twice). A linked one: an explicit override first, then the card
  * someone assigned, then the account's reported name. A credit card that can't be identified is treated
  * as paying 1% on everything. A bank or wallet account only counts when it is a catalog debit
  * card (PayPal Debit on a PayPal account); any other is left out, since it earns nothing. An
@@ -550,7 +551,12 @@ export function identifyCards(
       identified_by: "assumed",
     });
   }
-  return { held, cards };
+  const linked = new Set(held.flatMap((h) => (h.account_id && h.card_id ? [h.card_id] : [])));
+  const keep = held.map((h) => !(h.added_id && h.card_id && linked.has(h.card_id)));
+  return {
+    held: held.filter((_, i) => keep[i]),
+    cards: cards.filter((_, i) => keep[i]),
+  };
 }
 
 function unknownCard(r: HeldCardRow): Card {
