@@ -43,6 +43,7 @@ import { readResearchReport } from "../research/report.js";
 import { registerSpendingTools } from "../spending/mcpTools.js";
 import { readAgentRegion } from "../users.js";
 import type { AgentDb } from "./agentDb.js";
+import { clientActor, logToolCalls, recordAgentEvent } from "./callLog.js";
 import {
   accountsWithoutJob,
   cashFlowSummary,
@@ -257,6 +258,9 @@ export function createTidysumMcpServer(
     { name: "tidysum", version: "0.2.0" },
     { instructions: INSTRUCTIONS },
   );
+  // A server that may write keeps the agent's activity log: every read and refusal, not just writes.
+  const writer = policy && (options.proposals ?? true) ? policy.proposer : undefined;
+  if (writer) logToolCalls(server, writer, () => clientActor(server));
 
   server.registerTool(
     "list_accounts",
@@ -419,10 +423,9 @@ export function createTidysumMcpServer(
 
   if (policy) registerPolicyTools(server, db, policy, products, options.proposals ?? true);
   if (products) {
-    const proposer = policy && (options.proposals ?? true) ? policy.proposer : undefined;
-    registerProductTools(server, db, products, proposer);
-    registerFactTools(server, db, { ...products, today: products.today ?? today }, proposer);
-    registerSpendingTools(server, db, products.today ?? today, proposer);
+    registerProductTools(server, db, products, writer);
+    registerFactTools(server, db, { ...products, today: products.today ?? today }, writer);
+    registerSpendingTools(server, db, products.today ?? today, writer);
   }
   return server;
 }
@@ -543,7 +546,7 @@ function registerPolicyTools(
       },
       async (a) => {
         const loaded = await p.loadPolicy();
-        const source = `mcp:${server.server.getClientVersion()?.name ?? "unknown"}`;
+        const source = clientActor(server);
         return json(
           await createProposal(
             p.proposer,
@@ -564,7 +567,7 @@ function registerPolicyTools(
 
     // Carrying out approved actions (decision 0005): the owner's own agent does the work with
     // its own browser tools and reports here. Reports are append-only audit events.
-    const agent = () => `mcp:${server.server.getClientVersion()?.name ?? "unknown"}`;
+    const agent = () => clientActor(server);
     const write = {
       readOnlyHint: false,
       destructiveHint: false,
@@ -834,7 +837,16 @@ function registerPolicyTools(
         },
         annotations: write,
       },
-      async (a) => json(await setAccountJobAsAgent(p.proposer, a.account_id, a.job)),
+      async (a) => {
+        const result = await setAccountJobAsAgent(p.proposer, a.account_id, a.job);
+        if (result.saved) {
+          await recordAgentEvent(p.proposer, agent(), "account.job_set", {
+            account_id: a.account_id,
+            job: result.job,
+          });
+        }
+        return json(result);
+      },
     );
 
     server.registerPrompt(
@@ -1213,7 +1225,7 @@ function registerProductTools(
   );
 
   if (!proposer) return;
-  const agent = () => `mcp:${server.server.getClientVersion()?.name ?? "unknown"}`;
+  const agent = () => clientActor(server);
   const write = {
     readOnlyHint: false,
     destructiveHint: false,

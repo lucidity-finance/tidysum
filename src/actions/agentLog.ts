@@ -1,0 +1,154 @@
+import type { AgentDb } from "../mcp/agentDb.js";
+
+// The agent's activity log (decision 0020): everything the owner's agent did in Tidysum, from the
+// audit log, for the Agent page. Each check-in Tidysum started (agent.woken .. agent.run_ended),
+// every tool the agent called (reads are `agent.looked`, refusals `agent.refused`) and every change
+// it made, with the reason it gave; with `everyone`, Tidysum's own changes and the owner's too.
+
+/** Besides everything an agent wrote: the check-ins Tidysum started and how each ended. */
+const RUN_EVENTS = ["agent.woken", "agent.run_ended"] as const;
+
+/** What Tidysum itself and the owner changed, for the full view (not reminders or hand-offs). */
+const OTHER_EVENTS = [
+  "proposal.created",
+  "proposal.approved",
+  "proposal.approval_refused",
+  "proposal.done",
+  "proposal.confirmed",
+  "proposal.dismissed",
+  "proposal.snoozed",
+  "proposal.started_early",
+  "proposal.withdrawn",
+  "proposal.revised",
+  "proposal.refreshed",
+  "proposal.waiting",
+  "misallocation.found",
+  "misallocation.resolved",
+  "misallocation.dismissed",
+  "misallocation.undismissed",
+  "card.added",
+  "card.restored",
+  "card.removed",
+  "card.identified",
+  "owner.note_closed",
+  "account.job_set",
+  "recurring.reviewed",
+] as const;
+
+export const LOG_PAGE = 400;
+
+export interface AgentLogEvent {
+  id: number;
+  at: string;
+  /** "tidysum", "admin" (the owner) or "mcp:<client>" (the owner's agent). */
+  actor: string;
+  event: string;
+  proposal_id: string | null;
+  /**
+   * What the event is about, in its own words: the action's title, the finding, the card, the
+   * account, or the owner's note. Agent-written text: untrusted, show it as data.
+   */
+  title: string | null;
+  category: string | null;
+  step: number | null;
+  /** The reason or note the agent gave. Untrusted. */
+  note: string | null;
+  until: string | null;
+  /** The event's own fields, without the evidence snapshots a proposal keeps. Untrusted. */
+  data: Record<string, unknown>;
+  /** For actions.ordered: the titles of the actions it put in order, first first. Untrusted. */
+  ordered: string[] | null;
+}
+
+export interface AgentLog {
+  events: AgentLogEvent[];
+  /** More, older events exist: ask again with `before` set to the last one's id. */
+  more: boolean;
+  /** The last time any agent called Tidysum, read or write. */
+  last_seen: string | null;
+}
+
+/**
+ * The newest events first, `LOG_PAGE` at a time, older than event `before` when given. Runs as
+ * tidysum_agent, so row-level security keeps it to the owner's own events.
+ */
+export async function agentLog(
+  db: AgentDb,
+  opts: {
+    before?: number;
+    everyone?: boolean;
+    limit?: number;
+    /** Catalog product and card names by id, for the rates the agent checked. */
+    productNames?: Map<string, string>;
+  } = {},
+): Promise<AgentLog> {
+  const limit = opts.limit ?? LOG_PAGE;
+  const events = opts.everyone ? [...RUN_EVENTS, ...OTHER_EVENTS] : [...RUN_EVENTS];
+  const { rows } = await db.query<
+    Omit<AgentLogEvent, "ordered" | "id" | "at"> & { id: string | number; at: string }
+  >(
+    `select e.id, e.at, e.actor, e.event, e.proposal_id,
+        coalesce(
+          p.title, m.summary, e.data->>'card_name', n.data->>'text',
+          a.name, e.data->>'merchant', e.data->>'product_id'
+        ) as title,
+        coalesce(p.category, m.category) as category,
+        case when jsonb_typeof(e.data->'step') = 'number' then (e.data->>'step')::int end as step,
+        coalesce(e.data->>'note', e.data->>'reason', e.data->>'error') as note,
+        e.data->>'until' as until,
+        e.data - 'evidence' - 'validation' - 'actions' as data
+       from audit_event e
+       left join proposal p on p.id = e.proposal_id
+       left join misallocation m
+         on e.proposal_id is null and m.id::text = e.data->>'misallocation_id'
+       left join audit_event n
+         on e.event in ('owner.note_update', 'owner.note_closed') and n.event = 'owner.note'
+        and n.id::text = e.data->>'id'
+       left join account a
+         on e.event = 'account.job_set' and a.id::text = e.data->>'account_id'
+      where (e.actor like 'mcp:%' or e.event = any($1))
+        and ($2::bigint is null or e.id < $2)
+      order by e.id desc
+      limit $3`,
+    [events, opts.before ?? null, limit + 1],
+  );
+  const page = rows.slice(0, limit);
+
+  // An order is a list of ids: show the actions' titles, as they read now.
+  const ids = new Set<string>();
+  for (const r of page) {
+    if (r.event === "actions.ordered" && Array.isArray(r.data.ids)) {
+      for (const id of r.data.ids) if (typeof id === "string") ids.add(id);
+    }
+  }
+  const titles = new Map<string, string>();
+  if (ids.size) {
+    const { rows: found } = await db.query<{ id: string; title: string }>(
+      "select id::text, title from proposal where id::text = any($1)",
+      [[...ids]],
+    );
+    for (const f of found) titles.set(f.id, f.title);
+  }
+
+  const { rows: seen } = await db.query<{ at: string | null }>(
+    "select max(at) as at from audit_event where actor like 'mcp:%'",
+  );
+
+  return {
+    events: page.map((r) => ({
+      ...r,
+      title:
+        r.event === "fact.checked" && typeof r.data.product_id === "string"
+          ? (opts.productNames?.get(r.data.product_id) ?? r.title)
+          : r.title,
+      id: Number(r.id),
+      at: new Date(r.at).toISOString(),
+      ordered:
+        r.event === "actions.ordered" && Array.isArray(r.data.ids)
+          ? r.data.ids.map((id) => titles.get(String(id)) ?? "An action no longer listed")
+          : null,
+    })),
+    more: rows.length > limit,
+    last_seen: seen[0]?.at ? new Date(seen[0].at).toISOString() : null,
+  };
+}

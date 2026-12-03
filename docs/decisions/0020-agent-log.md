@@ -1,0 +1,43 @@
+# 0020: The agent's activity log
+
+Date: 2026-12-03
+Status: accepted (the owner: "we need some way of seeing what the agent has reviewed and done.. like
+an audit trail. including what things it has reordered, and added/removed and actions it has
+taken.. like everything basically")
+
+## Context
+
+Since decision 0006 the owner's agent drives: it checks in every day, orders the actions waiting
+for approval, writes account jobs, saves and works on the owner's notes, reviews repeating charges,
+checks rates and carries out approved actions. Its changes were audit events, but only some of them
+showed anywhere (an action's own log, the short "Lately" feed), and nothing it read was recorded, so
+the owner couldn't tell what a check-in had looked at, or whether it had used Tidysum at all. The
+Agent page's "Last reported" came from the newest of the last 30 feed events, so a quiet week of
+Tidysum's own drafts pushed the agent out of it and it read days old.
+
+## Decision
+
+- **Every tool call is logged at the MCP layer.** `logToolCalls` (`src/mcp/callLog.ts`) wraps the
+  server's `registerTool` before any tool is registered, so no tool can leave it out, whichever
+  client calls it. A read writes `agent.looked` {tool, args} once it answered; any call that fails
+  (Tidysum refused it) writes `agent.refused` {tool, args, error}. Writes keep their own events
+  (action.\*, proposal.created, actions.ordered, owner.note\*, card.\*, recurring.reviewed), and the
+  two that had none now write one: `account.job_set` and `fact.checked`. A review keeps its reason.
+- **Arguments are kept short**: scalars as given (text cut at 80 characters, runs of six or more
+  digits masked, ids and dates kept), short lists of scalars, the length of anything bigger.
+- **A read-only server logs nothing**: it may not write, by design.
+- **The Agent page shows it** (`GET /api/agent/log`, `agentLog` in `src/actions/agentLog.ts`), by
+  day, one card per check-in Tidysum started (from `agent.woken` to `agent.run_ended`, with how long
+  it took and what it said at the end) and per session the agent started itself (calls less than
+  half an hour apart). Reads between two changes fold into one "Looked at ..." line that opens to
+  each call; each change says what happened and the reason the agent gave. A check-in that called
+  no tool says so. "Everything" adds Tidysum's own changes and the owner's, bursts of drafts and
+  findings as one line. 400 events a page, then Show earlier.
+- "Last used Tidysum" on the agent card is the newest event any agent wrote, reads included.
+
+## Not covered
+
+What the agent does on other websites shows only as the steps it reports. A command-line write
+can't be told apart from the owner's own, so it isn't the agent's in the log. Over the HTTP
+transport each request gets a fresh server, so the client's name is unknown there and the log says
+"Your agent".

@@ -5679,3 +5679,205 @@ body.is-sorting * {
 .agent-notes .fold {
   margin-top: 12px;
 }
+
+/* What the owner's agent did (decision 0020): one card per check-in or session, by day. */
+.log-section-head {
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.log-lede {
+  margin: 0 0 16px;
+}
+
+.log-day + .log-day {
+  margin-top: 22px;
+}
+
+.log-day-head {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+
+.log-session {
+  padding: 14px 16px 10px;
+}
+
+.log-session + .log-session,
+.log-loose + .log-session,
+.log-session + .log-loose,
+.log-loose + .log-loose {
+  margin-top: 10px;
+}
+
+.log-session.is-failed {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+}
+
+.log-head {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.log-head .handoff-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.log-head .handoff-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.log-head h3 {
+  margin: 0 0 1px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.log-head p {
+  margin: 0;
+}
+
+.log-lines {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.log-loose {
+  margin: 0;
+  padding: 2px 16px;
+}
+
+.log-line {
+  display: grid;
+  grid-template-columns: 4.6rem minmax(0, 1fr);
+  gap: 10px;
+  padding: 7px 0;
+}
+
+.log-lines:not(.log-loose) .log-line + .log-line {
+  border-top: 1px solid var(--line);
+}
+
+.log-time {
+  padding-top: 1px;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.log-text,
+.log-more > summary {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.log-loose .log-text {
+  color: var(--text-2);
+}
+
+.log-why {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.log-why.is-open {
+  display: block;
+}
+
+.log-more > summary {
+  color: var(--text-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.log-body > .log-more {
+  margin-top: 4px;
+}
+
+.log-body > .log-more > summary {
+  font-size: 13.5px;
+}
+
+.log-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.log-more > summary::after {
+  content: " ›";
+  color: var(--muted);
+}
+
+.log-more[open] > summary::after {
+  content: " ⌄";
+}
+
+.log-looks {
+  list-style: none;
+  margin: 6px 0 2px;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+  font-size: 12.5px;
+}
+
+.log-looks li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--text-2);
+}
+
+.log-looks time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.log-order {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.log-quiet {
+  margin: 10px 0 4px;
+}
+
+.log-session .fold {
+  margin-top: 6px;
+}
+
+.log-earlier {
+  margin-top: 14px;
+}
+
+@media (max-width: 640px) {
+  .log-line {
+    grid-template-columns: 3.9rem minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .log-loose {
+    padding: 2px 4px;
+  }
+}

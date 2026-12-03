@@ -513,6 +513,7 @@ const SOURCES = {
   agent: "/api/agent",
   notes: "/api/notes",
   phone: "/api/phone-access",
+  agentLog: () => `/api/agent/log${logEveryone ? "?all=1" : ""}`,
 };
 
 /** The age typed for a style whose mix depends on it, so what it would change can be shown. */
@@ -4086,9 +4087,13 @@ function commandRow(label, cmd) {
 function agentPanel() {
   const r = ok("activity");
   const st = ok("agent");
-  // Anything the agent wrote counts (ordering, notes, fact checks), not only the feed's events.
+  // Every call counts, reads included (the agent's log); the feed is the fallback.
+  const log = ok("agentLog");
+  const fromLog = log?.events.find((e) => isAgentActor(e.actor));
   const fromFeed = (r?.events || []).find((e) => actorOf(e.actor).kind === "agent");
-  const seen = r?.agent_seen || (fromFeed ? { at: fromFeed.at, actor: fromFeed.actor } : null);
+  const seen = log?.last_seen
+    ? { at: log.last_seen, actor: fromLog?.actor || r?.agent_seen?.actor || "mcp:agent" }
+    : r?.agent_seen || (fromFeed ? { at: fromFeed.at, actor: fromFeed.actor } : null);
   const daily = st?.set_up
     ? st.last
       ? ` Tidysum last woke it ${ago(st.last.at)}.`
@@ -4113,8 +4118,8 @@ function agentPanel() {
             "p",
             { class: "muted small" },
             seen
-              ? `Last heard from ${ago(seen.at)}.${daily} Reading doesn't count here; anything it writes to Tidysum does.`
-              : "Any agent that speaks MCP, with any model: Claude, ChatGPT, Codex, Gemini, Cursor and others. It shows up here once it writes to Tidysum.",
+              ? `Last used Tidysum ${ago(seen.at)}.${daily} Everything it does here shows in its log below.`
+              : "Any agent that speaks MCP, with any model: Claude, ChatGPT, Codex, Gemini, Cursor and others. Everything it does here shows in its log below.",
           ),
         ),
       ),
@@ -6183,6 +6188,553 @@ function notesPanel() {
   ];
 }
 
+// Agent log ---------------------------------------------------------------------------------
+// Everything the owner's agent did in Tidysum (decision 0020): each check-in and session, what it
+// looked at, every change with the reason it gave, and what Tidysum refused. "Everything" adds
+// Tidysum's own changes and the owner's. Agent text is data: always set as text, never as HTML.
+
+/** What each read tool shows the agent, in the owner's words. */
+const LOOK_LABELS = {
+  list_accounts: "your accounts",
+  query_transactions: "transactions",
+  get_holdings: "holdings",
+  get_liabilities: "what you owe",
+  cash_flow_summary: "cash flow",
+  net_worth_history: "net worth",
+  get_instructions: "your instructions",
+  get_policy: "your money style and rules",
+  list_styles: "money styles",
+  check_policy: "rule checks",
+  owner_notes: "what you told it",
+  list_proposals: "suggestions",
+  list_actions: "actions",
+  todays_work: "today's work",
+  get_action: "an action",
+  compare_products: "account rates",
+  get_allocation: "your investment mix",
+  get_research_candidates: "research picks",
+  idle_cash_history: "idle cash",
+  find_misallocations: "findings",
+  list_misallocations: "findings",
+  compare_cards: "card offers",
+  best_card_for_purchase: "which card to use",
+  list_cards: "your cards",
+  fund_fees: "fund fees",
+  card_terms: "card terms",
+  benchmark_rates: "the Treasury rate",
+  list_stale_facts: "rates to check",
+  get_spending: "spending",
+};
+const lookLabel = (tool) => LOOK_LABELS[tool] || String(tool || "").replace(/_/g, " ");
+
+/** What a refused call was trying to do. */
+const TRY_LABELS = {
+  create_proposal: "to suggest an action",
+  schedule_action: "to schedule an action",
+  start_action: "to start an action",
+  report_step: "to report a step",
+  finish_action: "to finish an action",
+  stop_action: "to stop an action",
+  pause_action: "to pause an action",
+  order_actions: "to order the actions waiting for you",
+  save_owner_note: "to save something you told it",
+  update_owner_note: "to add to one of your notes",
+  set_account_job: "to write what an account is for",
+  add_card: "to add a card",
+  remove_card: "to remove a card",
+  identify_card: "to say which card an account is",
+  submit_fact_check: "to record a rate check",
+  review_recurring: "to review a repeating charge",
+};
+const tryLabel = (tool) => TRY_LABELS[tool] || `to read ${lookLabel(tool)}`;
+
+const FACT_OUTCOMES = {
+  confirmed: "terms still right",
+  changed: "terms changed",
+  not_found: "terms not on the page",
+};
+
+let logEveryone = false;
+try {
+  logEveryone = localStorage.getItem("tidysum.log-all") === "1";
+} catch {}
+
+/** Older pages of the log, loaded with Show earlier. */
+async function loadEarlierLog(btn) {
+  const r = ok("agentLog");
+  const last = r?.events.at(-1);
+  if (!last) return;
+  btn.disabled = true;
+  try {
+    const more = await api(`/api/agent/log?before=${last.id}${logEveryone ? "&all=1" : ""}`);
+    data.agentLog = { ...r, events: [...r.events, ...more.events], more: more.more };
+    render();
+  } catch (e) {
+    btn.disabled = false;
+    toast(e.message);
+  }
+}
+
+/** One change in plain words, and the reason or note that goes with it. */
+function logText(e) {
+  const d = e.data || {};
+  const t = quoteTitle(e.title);
+  const who = actorOf(e.actor);
+  switch (e.event) {
+    case "agent.refused":
+      return { text: `tried ${tryLabel(d.tool)}, and Tidysum said no`, why: e.note };
+    case "actions.ordered":
+      return {
+        text: `put ${plural(e.ordered?.length || 0, "action")} waiting for you in order`,
+        why: e.note,
+      };
+    case "owner.note":
+      return { text: "saved something you told it", why: d.text };
+    case "owner.note_update":
+      return {
+        text: d.done ? `settled your note ${t}` : `added to your note ${t}`,
+        why: d.text,
+      };
+    case "owner.note_closed":
+      return { text: `marked your note ${t} done` };
+    case "account.job_set":
+      return d.job
+        ? { text: `wrote what ${e.title || "an account"} is for`, why: d.job }
+        : { text: `cleared what ${e.title || "an account"} is for` };
+    case "fact.checked":
+      return {
+        text: `checked ${e.title || "a product"} on its own site: ${FACT_OUTCOMES[d.outcome] || d.outcome}`,
+        why:
+          d.changes && Object.keys(d.changes).length
+            ? Object.entries(d.changes)
+                .map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`)
+                .join(", ")
+            : null,
+      };
+    case "recurring.reviewed":
+      return {
+        text:
+          d.verdict === "keep"
+            ? `reviewed ${e.title || "a charge"}: keep it`
+            : d.verdict === "cancel"
+              ? `reviewed ${e.title || "a charge"}: cancel it`
+              : `reviewed ${e.title || "a charge"}: a cheaper plan${d.annual_saving ? ` saves ${usd0(d.annual_saving)} a year` : ""}`,
+        why: e.note,
+      };
+    case "misallocation.dismissed":
+      return { text: `set aside: ${prose(e.title || "a finding")}` };
+    case "misallocation.undismissed":
+      return { text: `brought back: ${prose(e.title || "a finding")}` };
+    case "proposal.created":
+      return {
+        text: activityText(e, 1),
+        why: who.kind === "agent" ? d.rationale : null,
+      };
+    case "action.your_turn":
+    case "action.stopped":
+    case "action.paused":
+      return { text: activityText(e, 1) };
+    default:
+      return { text: activityText(e, 1), why: e.note };
+  }
+}
+
+const clock = (s) =>
+  new Date(s).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** The calls it made to read, one row each: what it looked at and with what. */
+function lookRows(looks) {
+  return h(
+    "ul",
+    { class: "log-looks" },
+    looks.map((e) => {
+      const args = Object.entries(e.data?.args || {})
+        .map(([k, v]) => `${k.replace(/_/g, " ")} ${Array.isArray(v) ? v.join(", ") : v}`)
+        .join(" · ");
+      return h(
+        "li",
+        null,
+        h("time", { datetime: e.at }, clock(e.at)),
+        h("span", null, lookLabel(e.data?.tool)),
+        args ? h("span", { class: "muted" }, args) : null,
+      );
+    }),
+  );
+}
+
+/** "Looked at your actions, findings and transactions (3 times)". */
+function lookLine(looks) {
+  const counts = new Map();
+  for (const e of looks) {
+    const l = lookLabel(e.data?.tool);
+    counts.set(l, (counts.get(l) || 0) + 1);
+  }
+  const parts = [...counts].map(([l, n]) => (n > 1 ? `${l} (${n} times)` : l));
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+  return h(
+    "li",
+    { class: "log-line is-look" },
+    h("time", { class: "log-time", datetime: looks[0].at }, clock(looks[0].at)),
+    h(
+      "div",
+      { class: "log-body" },
+      h("details", { class: "log-more" }, h("summary", null, `Looked at ${list}`), lookRows(looks)),
+    ),
+  );
+}
+
+function changeLine(e, withWho) {
+  const { text, why } = logText(e);
+  const who = actorOf(e.actor);
+  return h(
+    "li",
+    { class: `log-line is-${who.kind}` },
+    h("time", { class: "log-time", datetime: e.at }, clock(e.at)),
+    h(
+      "div",
+      { class: "log-body" },
+      h(
+        "p",
+        { class: "log-text" },
+        withWho ? h("strong", null, who.name, " ") : null,
+        withWho ? text : text.charAt(0).toUpperCase() + text.slice(1),
+      ),
+      why
+        ? h(
+            "p",
+            {
+              class: "log-why",
+              title: "Show all",
+              onclick: (ev) => ev.currentTarget.classList.toggle("is-open"),
+            },
+            prose(why),
+          )
+        : null,
+      e.ordered?.length
+        ? h(
+            "details",
+            { class: "log-more" },
+            h("summary", null, "See the order"),
+            h(
+              "ol",
+              { class: "log-order" },
+              e.ordered.map((title) => h("li", null, prose(title))),
+            ),
+          )
+        : null,
+    ),
+  );
+}
+
+/** A session's lines in time order, its reads gathered between changes. */
+function sessionLines(events, withWho) {
+  const out = [];
+  let looks = [];
+  const flush = () => {
+    if (looks.length) out.push(lookLine(looks));
+    looks = [];
+  };
+  for (const e of events) {
+    if (e.event === "agent.looked") looks.push(e);
+    else {
+      flush();
+      out.push(changeLine(e, withWho));
+    }
+  }
+  flush();
+  return out;
+}
+
+const RUN_OPEN_MS = 3 * 3_600_000;
+const SESSION_GAP_MS = 30 * 60_000;
+
+/**
+ * The log as the owner reads it: each check-in Tidysum started, from its wake to how it ended, with
+ * what the agent did in between; the agent's other sessions (calls less than half an hour apart);
+ * and Tidysum's and the owner's own changes on their own. Oldest first.
+ */
+function logItems(events) {
+  const items = [];
+  let run = null;
+  let session = null;
+  for (const e of [...events].reverse()) {
+    const at = new Date(e.at).getTime();
+    if (run && !run.end && at - run.at > RUN_OPEN_MS) run = null;
+    if (e.event === "agent.woken") {
+      run = { kind: "run", at, start: e, end: null, events: [] };
+      items.push(run);
+      session = null;
+    } else if (e.event === "agent.run_ended") {
+      if (run) run.end = e;
+      else items.push({ kind: "run", at, start: null, end: e, events: [] });
+      run = null;
+      session = null;
+    } else if (isAgentActor(e.actor)) {
+      if (run) run.events.push(e);
+      else if (
+        session &&
+        session.actor === e.actor &&
+        at - new Date(session.events.at(-1).at).getTime() < SESSION_GAP_MS
+      )
+        session.events.push(e);
+      else {
+        session = { kind: "session", at, actor: e.actor, events: [e] };
+        items.push(session);
+      }
+    } else items.push({ kind: "event", at, e });
+  }
+  return items;
+}
+
+/** Drafts and findings land in bursts after a sync: one line says "drafted 16 actions". Newest first. */
+function gatherBursts(items) {
+  const out = [];
+  for (const item of items) {
+    const last = out.at(-1);
+    if (
+      item.kind === "event" &&
+      last?.kind === "event" &&
+      ["proposal.created", "misallocation.found"].includes(item.e.event) &&
+      last.e.event === item.e.event &&
+      last.e.actor === item.e.actor &&
+      last.at - item.at < 10 * 60_000
+    ) {
+      last.burst = [...(last.burst || [last.e]), item.e];
+      continue;
+    }
+    out.push({ ...item });
+  }
+  return out;
+}
+
+function burstLine(item) {
+  const who = actorOf(item.e.actor);
+  return h(
+    "li",
+    { class: `log-line is-${who.kind}` },
+    h("time", { class: "log-time", datetime: item.e.at }, clock(item.e.at)),
+    h(
+      "div",
+      { class: "log-body" },
+      h(
+        "p",
+        { class: "log-text" },
+        h("strong", null, who.name, " "),
+        activityText(item.e, item.burst.length),
+      ),
+      h(
+        "details",
+        { class: "log-more" },
+        h("summary", null, "See them"),
+        h(
+          "ul",
+          { class: "log-order" },
+          item.burst.map((e) => h("li", null, prose(e.title || ""))),
+        ),
+      ),
+    ),
+  );
+}
+
+function runHead(item) {
+  const by = item.start?.data?.by === "owner" || item.start?.actor === "admin";
+  const end = item.end?.data;
+  const how = !item.end
+    ? item.start && Date.now() - item.at < RUN_OPEN_MS
+      ? "Still working"
+      : "Didn't report how it ended"
+    : end.timed_out
+      ? `Stopped at the time limit after ${runLength(end.seconds)}`
+      : end.ok
+        ? `Took ${runLength(end.seconds)}`
+        : `Failed after ${runLength(end.seconds)}`;
+  const actor = item.events.find((e) => isAgentActor(e.actor))?.actor;
+  return {
+    title: by ? "Check-in you started" : "Daily check-in",
+    sub: [clock(item.start?.at || item.end.at), actor ? agentName(actor) : null, how]
+      .filter(Boolean)
+      .join(" · "),
+    failed: !!item.end && (!end.ok || end.timed_out),
+  };
+}
+
+/** "Looked at 12 things, changed 3" for a session's header. */
+function tally(events) {
+  const looked = events.filter((e) => e.event === "agent.looked").length;
+  const changed = events.length - looked;
+  return [
+    looked ? `looked at ${plural(looked, "thing")}` : null,
+    changed ? `${changed} change${changed === 1 ? "" : "s"}` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function logSession(item) {
+  const head =
+    item.kind === "run"
+      ? runHead(item)
+      : {
+          title: "Session",
+          sub: [
+            agentName(item.actor),
+            clock(item.events[0].at) === clock(item.events.at(-1).at)
+              ? clock(item.events[0].at)
+              : `${clock(item.events[0].at)}–${clock(item.events.at(-1).at)}`,
+          ].join(" · "),
+          failed: false,
+        };
+  const said = item.end?.data?.output;
+  const quiet = item.kind === "run" && item.end && !item.events.length;
+  const counts = tally(item.events);
+  return h(
+    "article",
+    { class: `panel log-session${head.failed ? " is-failed" : ""}` },
+    h(
+      "header",
+      { class: "log-head" },
+      h("span", { class: "handoff-icon" }, icon("sparkle")),
+      h(
+        "div",
+        null,
+        h("h3", null, head.title),
+        h("p", { class: "muted small" }, counts ? `${head.sub} · ${counts}` : head.sub),
+      ),
+    ),
+    item.events.length
+      ? h("ol", { class: "log-lines" }, sessionLines(item.events, false))
+      : quiet
+        ? h(
+            "p",
+            { class: "muted small log-quiet" },
+            "It didn't use any of Tidysum's tools on this run.",
+          )
+        : null,
+    item.kind === "run" && item.end
+      ? fold(
+          `log-said-${item.end.id}`,
+          "What it said at the end",
+          said
+            ? h("pre", { class: "run-text" }, said)
+            : h("p", { class: "muted small" }, "It printed nothing."),
+        )
+      : null,
+  );
+}
+
+function dayHead(ms) {
+  const d = new Date(ms);
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((start(new Date()) - start(d)) / 86_400_000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return d.toLocaleDateString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
+  });
+}
+
+function logToggle() {
+  const pick = (all) => () => {
+    if (logEveryone === all) return;
+    logEveryone = all;
+    try {
+      localStorage.setItem("tidysum.log-all", all ? "1" : "0");
+    } catch {}
+    data.agentLog = undefined;
+    render();
+    load("agentLog");
+  };
+  return h(
+    "span",
+    { class: "cand-toggle", role: "group", "aria-label": "Whose changes" },
+    h(
+      "button",
+      {
+        class: "btn btn-sm btn-quiet",
+        type: "button",
+        "aria-pressed": String(!logEveryone),
+        onclick: pick(false),
+      },
+      "Your agent",
+    ),
+    h(
+      "button",
+      {
+        class: "btn btn-sm btn-quiet",
+        type: "button",
+        "aria-pressed": String(logEveryone),
+        onclick: pick(true),
+      },
+      "Everything",
+    ),
+  );
+}
+
+function agentLogPanel() {
+  const r = data.agentLog;
+  const head = h(
+    "div",
+    { class: "section-head log-section-head" },
+    h("h2", null, "What your agent did"),
+    logToggle(),
+  );
+  if (!r) return h("section", { class: "section", id: "agent-log" }, head, skeleton(3));
+  if (r.error) return h("section", { class: "section", id: "agent-log" }, failed("The log", r));
+  const items = gatherBursts(logItems(r.events).sort((a, b) => b.at - a.at));
+  const days = [];
+  for (const item of items) {
+    const label = dayHead(item.at);
+    if (days.at(-1)?.label !== label) days.push({ label, items: [] });
+    days.at(-1).items.push(item);
+  }
+  return h(
+    "section",
+    { class: "section", id: "agent-log" },
+    head,
+    h(
+      "p",
+      { class: "muted small log-lede" },
+      "Every check-in, everything it looked at in Tidysum, and every change with the reason it gave. Its work on other websites shows as the steps it reported.",
+    ),
+    days.length
+      ? days.map((d) =>
+          h(
+            "div",
+            { class: "log-day" },
+            h("h3", { class: "log-day-head" }, d.label),
+            d.items.map((item) =>
+              item.kind === "event"
+                ? h(
+                    "ol",
+                    { class: "log-lines log-loose" },
+                    item.burst ? burstLine(item) : changeLine(item.e, true),
+                  )
+                : logSession(item),
+            ),
+          ),
+        )
+      : h(
+          "div",
+          { class: "panel notes-empty" },
+          h("p", { class: "muted" }, "Nothing yet. Its next check-in shows up here."),
+        ),
+    r.more
+      ? h(
+          "button",
+          {
+            class: "btn btn-sm btn-quiet log-earlier",
+            type: "button",
+            onclick: (ev) => loadEarlierLog(ev.currentTarget),
+          },
+          "Show earlier",
+        )
+      : null,
+  );
+}
+
 function renderAgent() {
   const root = $("#agent-body");
   // Writing: don't rebuild the editor under the cursor.
@@ -6193,6 +6745,7 @@ function renderAgent() {
     h("section", { class: "instructions" }, instructionsPanel()),
     h("section", { class: "section agent-notes" }, notesPanel()),
     agentPanel(),
+    agentLogPanel(),
   );
 }
 

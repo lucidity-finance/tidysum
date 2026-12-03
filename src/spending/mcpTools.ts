@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AgentDb } from "../mcp/agentDb.js";
+import { clientActor } from "../mcp/callLog.js";
 import { readAgentRegion } from "../users.js";
 import { REASON_MAX, reviewRecurringAsAgent, toReview } from "./reviews.js";
 import { REVIEW_VERDICTS, readSpendingReport } from "./spending.js";
@@ -77,13 +78,6 @@ export function registerSpendingTools(
       },
     },
     async (a) =>
-      json(
-        await reviewRecurringAsAgent(
-          proposer,
-          await report(),
-          a,
-          `mcp:${server.server.getClientVersion()?.name ?? "unknown"}`,
-        ),
-      ),
+      json(await reviewRecurringAsAgent(proposer, await report(), a, clientActor(server))),
   );
 }

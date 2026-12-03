@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AgentDb } from "../mcp/agentDb.js";
+import { clientActor, recordAgentEvent } from "../mcp/callLog.js";
 import type { CardCatalog } from "../products/cardCatalog.js";
 import type { Catalog } from "../products/catalog.js";
 import {
@@ -145,6 +146,13 @@ export function registerFactTools(
       );
       if (problem) throw new Error(problem);
       await recordFactCheck(proposer, input, today);
+      await recordAgentEvent(proposer, clientActor(server), "fact.checked", {
+        kind: input.kind,
+        product_id: input.product_id,
+        outcome: input.outcome,
+        changes: input.changes ?? {},
+        source_url: input.source_url,
+      });
       return json({ recorded: true, checked_on: today });
     },
   );

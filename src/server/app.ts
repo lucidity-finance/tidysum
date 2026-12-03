@@ -18,6 +18,7 @@ import {
   setActionOrder,
   settleFinished,
 } from "../actions/actions.js";
+import { agentLog } from "../actions/agentLog.js";
 import { closeNote, listNotes } from "../actions/notes.js";
 import { type AgentRuns, ScheduleRefused } from "../actions/schedule.js";
 import { isLoopbackHost } from "../config.js";
@@ -925,6 +926,26 @@ export function createApp(deps: AppDeps) {
           },
     ),
   );
+  // Everything the owner's agent did, newest first (decision 0020); all=1 adds Tidysum's and the
+  // owner's own changes, before=<event id> pages back.
+  app.get("/api/agent/log", async (c) => {
+    const before = z.coerce.number().int().positive().optional().safeParse(c.req.query("before"));
+    if (!before.success) return c.json({ error: "before is an event id" }, 400);
+    const productNames = new Map<string, string>();
+    if (deps.products) {
+      const { deposits, cards } = await loadCatalogs(deps.products);
+      for (const p of [...(deposits?.products ?? []), ...(cards?.cards ?? [])]) {
+        productNames.set(p.id, p.name);
+      }
+    }
+    return c.json(
+      await agentLog(deps.agentDb, {
+        before: before.data,
+        everyone: c.req.query("all") === "1",
+        productNames,
+      }),
+    );
+  });
   app.post("/api/agent/wake", async (c) => {
     if (!deps.agentRuns) return c.json({ error: "Tidysum can't start an agent here." }, 404);
     try {

@@ -1,6 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "./db/client.js";
-import { account } from "./db/schema.js";
+import { account, auditEvent } from "./db/schema.js";
 import type { AgentDb } from "./mcp/agentDb.js";
 
 // Each account's job, in one line: "Paycheck lands here; bills", "Emergency reserve". The owner's
@@ -34,7 +34,15 @@ export async function setAccountJob(
     .set({ job: text, jobBy: text ? "owner" : null })
     .where(and(eq(account.id, accountId), eq(account.userId, userId)))
     .returning({ id: account.id });
-  return rows.length > 0;
+  if (!rows.length) return false;
+  await db.insert(auditEvent).values({
+    userId,
+    actor: "admin",
+    event: "account.job_set",
+    proposalId: null,
+    data: { account_id: accountId, job: text },
+  });
+  return true;
 }
 
 /** The owner's accounts with their jobs, grouped under the connection they came from. */

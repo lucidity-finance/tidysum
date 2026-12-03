@@ -74,7 +74,10 @@ export async function reviewRecurringAsAgent(
   await proposer.query(
     `insert into audit_event (user_id, actor, event, proposal_id, data)
      values (tidysum_session_user(), $1, 'recurring.reviewed', null, $2)`,
-    [source, { merchant: r.key, verdict: input.verdict, annual_saving: saving, amount: r.amount }],
+    [
+      source,
+      { merchant: r.key, verdict: input.verdict, reason, annual_saving: saving, amount: r.amount },
+    ],
   );
   return {
     saved: true,
