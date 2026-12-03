@@ -7281,7 +7281,26 @@ function renderAgent() {
 
 const cardId = (card) => card.account_id || card.added_id;
 
-function heldCardRow(card) {
+/**
+ * The payment that pays off a card, when Tidysum sees one from a bank account: by the issuer it
+ * names, and only when exactly one of the owner's cards is from that issuer.
+ */
+function cardPayoff(card, held) {
+  const s = ok("spending");
+  if (!s || card.kind === "debit") return null;
+  const from = (c) =>
+    `${c.institution_name || ""} ${c.card_name || ""} ${c.account_name || ""}`.toLowerCase();
+  return (
+    (s.payments || []).find((x) => {
+      if (x.kind !== "card_payment" || !x.issuer) return false;
+      const issuer = x.issuer.toLowerCase();
+      const mine = held.filter((c) => c.kind !== "debit" && from(c).includes(issuer));
+      return mine.length === 1 && mine[0] === card;
+    }) || null
+  );
+}
+
+function heldCardRow(card, _i, held) {
   const known = !!card.card_id;
   const linked = !!card.account_id;
   const name = known ? card.card_name : accountLabel(card.account_name, card.institution_name);
@@ -7311,6 +7330,10 @@ function heldCardRow(card) {
             : where
           : `Your agent will work out which card this is. Counted as 1% back until then.`,
       ),
+      (() => {
+        const pay = cardPayoff(card, held || []);
+        return pay ? autopayFrom(pay, ok("spending"), "Paid off") : null;
+      })(),
     ),
     h(
       "button",
@@ -7680,7 +7703,7 @@ function nextIds(x) {
  * Where an autopay is paid from: one line while it stays put ("From Chase Total Checking"), and
  * once it moved, where the next payment comes from with where the last one did beside it.
  */
-function autopayFrom(x, r) {
+function autopayFrom(x, r, what = null) {
   const n = x.next_from || { account_id: x.accounts[0]?.id, by_hand: false };
   const to = n.account_id ? autopayAccount(x, r, n.account_id) : null;
   const where =
@@ -7715,7 +7738,16 @@ function autopayFrom(x, r) {
       onclick: () => autopayDialog(x),
     },
     icon(card ? "card" : "bank"),
-    h("span", null, moved(x) ? "Next from " : "From ", h("b", null, where)),
+    h(
+      "span",
+      null,
+      what
+        ? `${moved(x) ? `Next ${what.toLowerCase()}` : what} from `
+        : moved(x)
+          ? "Next from "
+          : "From ",
+      h("b", null, where),
+    ),
     h("span", { class: "rc-change" }, "Change"),
   );
   if (!moved(x) || !last || (last.id === n.account_id && x.accounts.length === 1)) return button;
@@ -8047,7 +8079,8 @@ function renderSpending() {
   // leaves a bank account the same way without buying anything.
   const repeating = [...r.recurring, ...(r.payments || [])];
   // Bills the owner pays by hand each time repeat, but aren't autopays: they get their own list.
-  const autopays = repeating.filter((x) => !x.next_from?.by_hand);
+  // Paying off a card isn't a bill either: it shows by its card, on the Cards page.
+  const autopays = repeating.filter((x) => !x.next_from?.by_hand && x.kind !== "card_payment");
   const byHand = repeating.filter((x) => x.next_from?.by_hand);
   const filter = autopayFilter(autopays, r);
   const shown = autopays.filter((x) => !autopaysFrom || nextIds(x).includes(autopaysFrom));
@@ -8068,7 +8101,7 @@ function renderSpending() {
           { class: "panel rc-panel" },
           recurringGroup("Subscriptions", of("subscription"), finds, r),
           recurringGroup("Bills", of("bill"), finds, r),
-          recurringGroup("Card and loan payments", of("card_payment", "loan"), finds, r),
+          recurringGroup("Loan payments", of("loan"), finds, r),
           recurringGroup("Investing", of("investing"), finds, r),
           r.stopped.length || unreviewed
             ? h(

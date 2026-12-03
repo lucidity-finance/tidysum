@@ -21,6 +21,15 @@ stopped.
   and when it was last paid, with no Change button, since there is no autopay to move. (It
   first showed in Autopays as "By hand from SoFi Savings"; the owner: "why is modera rent in
   autopays if it's not an autopay?")
+- **Paying off a card isn't a bill.** A card's payment from a bank account shows by its card on
+  the Cards page ("Paid off from SoFi Savings", with Change), not among the Spending page's
+  autopays; the owner: "i'm just paying off my card balance like my other credit cards..
+  shouldn't that be under 'cards'?" It is named by its issuer ("Gemini card payment", never the
+  bank's "GEMINI CARDPYMT") and matched to the one held card from that issuer; with two cards
+  from one issuer it isn't shown, since the bank's words can't tell which. Agents still get it in
+  `get_spending`'s payments.
+- **A varying charge's month is its average.** A bill or card payment that moves from charge to
+  charge shows its average a month, the figure its yearly cost is priced at, not its latest.
 - **Two facts, shown apart.** Each autopay has `next_from`: the account its next payment comes
   from, with its basis. `last_charge` while nothing says it moved, and the row reads as before
   ("From Chase Total Checking"). Once it moved, the row reads "Next from SoFi Savings" with "Last

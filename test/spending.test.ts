@@ -314,6 +314,7 @@ describe("spending analysis", () => {
     expect(Object.keys(by).sort()).toEqual(["chase-credit-crd-autopay", "robinhood"]);
     expect(by["chase-credit-crd-autopay"]).toMatchObject({
       payee: "Chase card payment",
+      issuer: "Chase",
       kind: "card_payment",
       category_label: "Card payment",
       cadence: "monthly",

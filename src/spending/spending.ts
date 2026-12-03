@@ -136,6 +136,8 @@ export interface Recurring {
     by_hand: boolean;
     basis: "last_charge" | "switch" | "recorded";
   };
+  /** A card's payment: the issuer it names ("Gemini"), so the Cards page can put it by its card. */
+  issuer?: string | null;
 }
 
 /** An account an autopay can be paid from: a bank account, or a card for what isn't a payment. */
@@ -531,13 +533,18 @@ const ISSUERS: [RegExp, string][] = [
   [/\bfidelity\b|\belan\b/i, "Fidelity"],
 ];
 
+/** The card issuer a payment names ("Gemini" for "GEMINI CARDPYMT"), or null. */
+export function cardIssuer(payee: string): string | null {
+  return ISSUERS.find(([re]) => re.test(payee))?.[1] ?? null;
+}
+
 /**
  * A card's payment as a person would name it ("Gemini card payment"), from what the bank calls it
  * ("GEMINI CARDPYMT", "Payment to Chase card ending in 1882"), with its last digits when given.
  * Unknown issuers keep the bank's words.
  */
 export function cardPaymentName(payee: string): string {
-  const issuer = ISSUERS.find(([re]) => re.test(payee))?.[1];
+  const issuer = cardIssuer(payee);
   if (!issuer) return payee;
   const digits = /(?:ending\s+(?:in\s+)?|[x*•]{2,}\s*)(\d{4})\b/i.exec(payee)?.[1];
   const name = issuer === "Apple" ? "Apple Card payment" : `${issuer} card payment`;
@@ -958,7 +965,11 @@ export function analyzeSpending(
     r.review = { ...review, stale };
   }
   const payments = repeating(extra.payments ?? [], today, paymentKind);
-  for (const r of payments) if (r.kind === "card_payment") r.payee = cardPaymentName(r.payee);
+  for (const r of payments) {
+    if (r.kind !== "card_payment") continue;
+    r.issuer = cardIssuer(r.payee);
+    r.payee = cardPaymentName(r.payee);
+  }
   applyMoves(payments, today, switches, sources, seen);
   const recurring = all
     .filter((r) => r.active)

@@ -580,8 +580,9 @@ loan payments, pay and bank fees aren't spending.
   keeps it. A review you wrote yourself is never overwritten.
 - A finding counts as acted on when the charge stops, gets cheaper or drops to one account.
 - **Autopays** (decision 0021): that list is every autopay, with what leaves a bank account the
-  same way without buying anything added in its own groups: a card's payment, a loan, a transfer
-  into investing. Each row says the account it's paid from and when the next one is due; the
+  same way without buying anything added in its own groups: a loan, a transfer into investing.
+  Paying off a card shows by its card on the Cards page instead ("Paid off from ...", decision
+  0024). Each row says the account it's paid from and when the next one is due; the
   buttons above the list show one account's autopays at a time. **Change** picks another linked
   bank account or card (a card can't pay a card, a loan or an investing transfer). That pick is
   your yes: it becomes an approved action at once, your agent changes the payment method on the
