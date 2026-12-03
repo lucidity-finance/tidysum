@@ -4854,8 +4854,8 @@ function scanBar(r) {
     text = `The last scan failed: ${scan.last.error || "no reason given"}.`;
   } else {
     text = newest
-      ? `Latest fund scan: ${dayShort(newest.as_of)}${newest.age_days === 0 ? ", today" : ""}. The miner also scans every weekday evening.`
-      : "No fund scan yet. The miner scans every weekday evening, or start one now.";
+      ? `Latest fund scan: ${dayShort(newest.as_of)}${newest.age_days === 0 ? ", today" : ""}. The miner scans every weekday evening, or as soon as your computer wakes if it slept through.`
+      : "No fund scan yet. The miner scans every weekday evening (or when your computer wakes, if it slept through), or start one now.";
   }
   return h(
     "div",

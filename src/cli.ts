@@ -125,7 +125,7 @@ import { readAndCompare } from "./products/compare.js";
 import { COUNTRIES } from "./region.js";
 import { cliMinerSource } from "./research/miner.js";
 import { readResearchReport } from "./research/report.js";
-import { httpMinerApi, ResearchScanner, readMinerPassword } from "./research/scan.js";
+import { httpMinerApi, ResearchScanner, readMinerPassword, scanCatchUp } from "./research/scan.js";
 import { importResearch } from "./research/store.js";
 import { setIraYear } from "./retirement/ira.js";
 import { readWorkplacePlans, setWorkplacePlan } from "./retirement/workplace.js";
@@ -346,6 +346,23 @@ async function runServer(h: DbHandle) {
           })
           .catch((err) => console.error("research import failed:", err))
     : undefined;
+  const research =
+    miner && readMiner
+      ? new ResearchScanner(
+          httpMinerApi(minerUrl(), () => readMinerPassword(miner)),
+          readMiner,
+        )
+      : undefined;
+  // The miner drops an evening scan it missed (the computer asleep or restarting at that time);
+  // checked every hour and on waking, Tidysum asks for the missed scans.
+  const catchUpScan =
+    miner && research
+      ? scanCatchUp({
+          dir: miner,
+          listRuns: () => cliMinerSource(miner).listRuns(),
+          start: (product) => research.start(product),
+        })
+      : undefined;
   // The owner's daily agent run: started by the hourly check below, or now from the Actions page.
   const runs = agentRuns(h.db, agentDb, userId);
   const app = createApp({
@@ -372,14 +389,7 @@ async function runServer(h: DbHandle) {
       ? { mcp: { token: server.TIDYSUM_MCP_TOKEN, policy, products: productTools(agentDb) } }
       : {}),
     products: productTools(agentDb),
-    ...(miner && readMiner
-      ? {
-          research: new ResearchScanner(
-            httpMinerApi(minerUrl(), () => readMinerPassword(miner)),
-            readMiner,
-          ),
-        }
-      : {}),
+    ...(research ? { research } : {}),
   });
   serve({ fetch: app.fetch, hostname: server.HOST, port: server.PORT }, (info) =>
     console.log(`tidysum listening on ${server.HOST}:${info.port}`),
@@ -441,6 +451,7 @@ async function runServer(h: DbHandle) {
   void schedule();
   setInterval(async () => {
     hourly();
+    void catchUpScan?.();
     await reassess();
     await schedule();
   }, 60 * 60_000);
@@ -449,6 +460,7 @@ async function runServer(h: DbHandle) {
   setInterval(() => {
     if (!slept()) return;
     console.log("schedule: the computer was asleep; checking now");
+    void catchUpScan?.();
     void reassess().then(schedule);
   }, 60_000);
   // Public product facts (SEC fund fees, CFPB card terms, the Treasury yield): each source
@@ -468,6 +480,8 @@ async function runServer(h: DbHandle) {
     void readMiner();
     setInterval(readMiner, minerIntervalHours() * 3_600_000);
   }
+  // A minute in, so the miner's own service (restarted by the same deploy) is listening.
+  if (catchUpScan) setTimeout(() => void catchUpScan(), 60_000).unref?.();
   // Keep the pool open for the life of the process.
   await new Promise(() => {});
 }

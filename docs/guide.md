@@ -354,7 +354,13 @@ and no bucket lists counts as a sleeve buy.
 On a Mac, `deploy/macos-setup.sh` also runs the miner's API server on 127.0.0.1:8000 as a launchd
 agent when `TIDYSUM_MINER_DIR` is set. Its built-in scheduler runs the scans in the miner's
 `config.yaml` (weekdays after the US close, UTC); only run one scheduler per miner database, so
-stop the agent before running the miner's own `just serve`. The first time, it backs the miner's
+stop the agent before running the miner's own `just serve`. The miner drops a scheduled scan it
+missed by more than an hour, which happens whenever the computer is asleep at that time. So
+`serve` checks every hour and as the computer wakes: when the latest weekday's scan time passed
+over 70 minutes ago and no scan has started since (a failed or interrupted one doesn't count), it
+asks the miner's API for that evening's scans, assets then institutional, once per missed
+evening. It reads the times from the miner's `config.yaml` and leaves the timing alone when the
+miner's scheduler is off or uses another time zone or other days. The first time, it backs the miner's
 database up to `~/Library/Application Support/tidysum/investment-miner-backups/`, since the
 miner upgrades an older database on start.
 

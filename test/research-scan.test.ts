@@ -3,11 +3,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_MINER_TIMES,
   httpMinerApi,
+  lastSlot,
   type MinerApi,
   type MinerJob,
+  missedSlot,
   ResearchScanner,
   readMinerPassword,
+  readMinerSchedule,
+  runStarted,
+  scanCatchUp,
 } from "../src/research/scan.js";
 
 describe("investment-miner scans", () => {
@@ -137,5 +143,95 @@ describe("investment-miner scans", () => {
       async () => {},
     );
     expect(await down.status()).toEqual({ state: "unavailable", reason: "fetch failed" });
+  });
+});
+
+describe("catching up a missed miner scan", () => {
+  const run = (run_id: string, status = "partial") => ({
+    run_id,
+    watchlist: "watchlist-institutional.yaml",
+    status,
+  });
+
+  it("reads the miner's schedule, and leaves the timing alone when it can't", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "miner-"));
+    expect(readMinerSchedule(dir)).toEqual({ times: DEFAULT_MINER_TIMES });
+    await writeFile(
+      join(dir, "config.yaml"),
+      [
+        "db_path: ./signals.db",
+        "scheduler:",
+        "  enabled: true",
+        "  timezone: UTC",
+        '  assets_cron: "30 21 * * mon-fri"   # after the close',
+        '  institutional_cron: "45 21 * * mon-fri"',
+        '  evaluation_cron: "0 23 * * mon-fri"',
+        "other: 1",
+      ].join("\n"),
+    );
+    expect(readMinerSchedule(dir)).toEqual({ times: [21 * 60 + 30, 21 * 60 + 45] });
+    await writeFile(join(dir, "config.yaml"), "scheduler:\n  enabled: false\n");
+    expect(readMinerSchedule(dir)).toBeNull();
+    await writeFile(join(dir, "config.yaml"), "scheduler:\n  timezone: America/New_York\n");
+    expect(readMinerSchedule(dir)).toBeNull();
+    await writeFile(join(dir, "config.yaml"), 'scheduler:\n  assets_cron: "0 22 * * *"\n');
+    expect(readMinerSchedule(dir)).toBeNull();
+  });
+
+  it("finds the latest weekday slot past the miner's own grace hour", () => {
+    const s = { times: DEFAULT_MINER_TIMES };
+    // Wednesday 2026-12-02, 23:00 UTC: today's 22:00 slot is still within its 70 minutes.
+    expect(lastSlot(s, new Date("2026-12-02T23:00:00Z"))?.toISOString()).toBe(
+      "2026-12-01T22:00:00.000Z",
+    );
+    expect(lastSlot(s, new Date("2026-12-02T23:10:00Z"))?.toISOString()).toBe(
+      "2026-12-02T22:00:00.000Z",
+    );
+    // Over the weekend the slot is Friday's.
+    expect(lastSlot(s, new Date("2026-11-29T12:00:00Z"))?.toISOString()).toBe(
+      "2026-11-27T22:00:00.000Z",
+    );
+    expect(runStarted("20261126_222229_shard-solar")?.toISOString()).toBe(
+      "2026-11-26T22:22:29.000Z",
+    );
+    expect(runStarted("legacy")).toBeNull();
+  });
+
+  it("counts a scan that ran, not one that failed", () => {
+    const s = { times: DEFAULT_MINER_TIMES };
+    const now = new Date("2026-12-02T15:00:00Z");
+    expect(missedSlot([run("20261201_221500_a")], s, now)).toBeNull();
+    expect(missedSlot([run("20261201_221500_a", "running")], s, now)).toBeNull();
+    expect(missedSlot([run("20261201_221500_a", "failed")], s, now)?.toISOString()).toBe(
+      "2026-12-01T22:00:00.000Z",
+    );
+    expect(missedSlot([run("20261126_221500_a")], s, now)?.toISOString()).toBe(
+      "2026-12-01T22:00:00.000Z",
+    );
+  });
+
+  it("starts that evening's scans once per missed slot, and retries a failed start", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "miner-"));
+    let runs = [run("20261126_221500_a")];
+    const started: string[] = [];
+    let fail = true;
+    const check = scanCatchUp({
+      dir,
+      listRuns: async () => runs,
+      start: async (p) => {
+        if (fail) throw new Error("miner not listening");
+        started.push(p);
+      },
+      now: () => new Date("2026-12-02T15:00:00Z"),
+      log: () => {},
+    });
+    expect(await check()).toEqual([]);
+    fail = false;
+    expect(await check()).toEqual(["assets", "institutional"]);
+    // The miner hasn't recorded the run yet: still not started twice.
+    expect(await check()).toEqual([]);
+    runs = [run("20261202_150000_b", "running"), ...runs];
+    expect(await check()).toEqual([]);
+    expect(started).toEqual(["assets", "institutional"]);
   });
 });
