@@ -2811,6 +2811,73 @@ a.task:hover .task-cta svg {
   min-width: 0;
 }
 
+/* A bank's name area: one button that shows or hides its accounts. */
+.conn-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: -6px;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.conn-toggle {
+  cursor: pointer;
+}
+
+button.conn-toggle:hover .conn-name {
+  color: var(--brand);
+}
+
+.conn-chev {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--muted);
+  transition:
+    transform 0.2s var(--ease),
+    background 0.15s;
+}
+
+.conn-chev svg {
+  width: 17px;
+  height: 17px;
+}
+
+button.conn-toggle:hover .conn-chev {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+button.conn-toggle[aria-expanded="true"] .conn-chev {
+  transform: rotate(180deg);
+}
+
+/* The connection's light: green while it syncs, amber when it needs the owner. */
+.conn-light {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: var(--gain);
+}
+
+.conn-light.is-warn {
+  background: var(--warn);
+}
+
 .conn-name {
   font-weight: 650;
   font-size: 15.5px;
@@ -4228,8 +4295,8 @@ body.is-sorting * {
 /* Phones: a connection that needs fixing keeps its name and reason on one full-width line, and
    its buttons drop below. */
 @media (max-width: 640px) {
-  .conn.is-attention .conn-id {
-    flex: 1 1 calc(100% - 58px);
+  .conn.is-attention .conn-toggle {
+    flex: 1 1 100%;
   }
 
   /* The warning text and the Reconnect button already say it. */

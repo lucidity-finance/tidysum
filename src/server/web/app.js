@@ -3426,8 +3426,9 @@ function simplefinFix(it) {
 /** "Morgan Stanley - StockPlan Connect / Benefit Access" is a login page; people say "Morgan Stanley". */
 const institutionName = (s) => tidyName(String(s ?? "").split(/\s+-\s+/)[0]);
 
-function institutionRow(it) {
+function institutionRow(it, open, onToggle) {
   const name = institutionName(it.institutionName) || "Unnamed connection";
+  const count = it.accounts?.length ?? 0;
   const broken = needsAttention(it);
   const retrying = isRetrying(it);
   const [label, cls] = retrying
@@ -3438,21 +3439,39 @@ function institutionRow(it) {
   return h(
     "div",
     { class: `conn ${broken ? "is-attention" : ""}` },
-    h("div", { class: "avatar avatar-lg", style: { "--hue": hue(name) } }, initials(name)),
+    // The whole name area opens and closes the bank's accounts.
     h(
-      "div",
-      { class: "conn-id" },
-      h("div", { class: "conn-name" }, name),
+      count ? "button" : "div",
+      {
+        class: "conn-toggle",
+        ...(count
+          ? {
+              type: "button",
+              "aria-expanded": open ? "true" : "false",
+              title: open ? "Hide accounts" : "Show accounts",
+              onclick: onToggle,
+            }
+          : {}),
+      },
+      h("div", { class: "avatar avatar-lg", style: { "--hue": hue(name) } }, initials(name)),
       h(
         "div",
-        {
-          class: `conn-sub ${broken ? "warn" : ""}`,
-          title: it.lastSyncedAt ? new Date(it.lastSyncedAt).toLocaleString() : "",
-        },
-        detail ? `${detail} ${synced}.` : synced,
-        it.source === "csv" ? " · from a file" : null,
-        it.source === "simplefin" ? " · through SimpleFIN" : null,
+        { class: "conn-id" },
+        h("div", { class: "conn-name" }, name),
+        h(
+          "div",
+          {
+            class: `conn-sub ${broken ? "warn" : ""}`,
+            title: it.lastSyncedAt ? new Date(it.lastSyncedAt).toLocaleString() : "",
+          },
+          h("span", { class: `conn-light ${broken ? "is-warn" : "is-ok"}`, "aria-hidden": "true" }),
+          count ? `${count} ${count === 1 ? "account" : "accounts"} · ` : null,
+          detail ? `${detail} ${synced}.` : synced,
+          it.source === "csv" ? " · from a file" : null,
+          it.source === "simplefin" ? " · through SimpleFIN" : null,
+        ),
       ),
+      count ? h("span", { class: "conn-chev" }, icon("chevron")) : null,
     ),
     broken || retrying
       ? h("span", { class: `pill ${cls}` }, h("span", { class: "dot" }), label)
@@ -3698,12 +3717,40 @@ function accountRow(a, demo) {
   );
 }
 
+/**
+ * Which banks the owner opened or closed on the Accounts page, kept in this browser. A bank
+ * starts closed, one row, unless its connection needs the owner.
+ */
+const BANKS_OPEN_KEY = "tidysum-banks-open";
+let banksOpen = null;
+function bankOpen(it) {
+  if (banksOpen === null) {
+    try {
+      banksOpen = JSON.parse(localStorage.getItem(BANKS_OPEN_KEY) || "{}") || {};
+    } catch {
+      banksOpen = {};
+    }
+  }
+  return banksOpen[it.id] ?? needsAttention(it);
+}
+function setBankOpen(it, open) {
+  bankOpen(it);
+  banksOpen[it.id] = open;
+  try {
+    localStorage.setItem(BANKS_OPEN_KEY, JSON.stringify(banksOpen));
+  } catch {}
+}
+
 function institutionBlock(it, demo) {
-  return h(
+  const open = bankOpen(it) && !!it.accounts?.length;
+  const block = h(
     "section",
-    { class: `panel inst ${needsAttention(it) ? "is-attention" : ""}` },
-    institutionRow(it),
-    it.accounts?.length
+    { class: `panel inst ${needsAttention(it) ? "is-attention" : ""} ${open ? "is-open" : ""}` },
+    institutionRow(it, open, () => {
+      setBankOpen(it, !open);
+      block.replaceWith(institutionBlock(it, demo));
+    }),
+    open
       ? h(
           "div",
           { class: "acct-list" },
@@ -3711,6 +3758,7 @@ function institutionBlock(it, demo) {
         )
       : null,
   );
+  return block;
 }
 
 function renderAccounts() {

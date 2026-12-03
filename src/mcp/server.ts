@@ -815,7 +815,8 @@ function registerPolicyTools(
           "Writes one account's job: what it is for, in one short line in the owner's terms " +
           '("Paycheck lands here; bills are paid from it", "Emergency reserve", "Unused; ' +
           "candidate to close\"). Work it out from its transactions, balances and the owner's " +
-          "instructions; say what it does, not what it holds. Fill in every account whose job " +
+          "instructions; say what it does, not what it holds. Never cite rule or step numbers from the " +
+          "instructions: they change when the owner edits them. Fill in every account whose job " +
           "is null, and keep the ones you wrote (job_by agent) current when the facts change. " +
           "One the owner wrote (job_by owner) is theirs: it is refused. null clears yours.",
         inputSchema: {
