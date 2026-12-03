@@ -306,9 +306,14 @@ h3 {
 }
 
 /* Light or dark: a quiet icon at the right end of the top bar. */
-.theme-btn {
+.theme-menu {
+  position: relative;
   flex: none;
   margin-left: auto;
+}
+
+.theme-btn {
+  flex: none;
   display: grid;
   place-items: center;
   width: 34px;
@@ -327,6 +332,68 @@ h3 {
 .theme-btn:hover {
   color: var(--text);
   background: var(--surface-2);
+}
+
+.theme-btn[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+/* System, Light, Dark: a small menu under the icon. */
+.theme-pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  min-width: 148px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.theme-opt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 520;
+  text-align: left;
+  cursor: pointer;
+}
+
+.theme-opt:hover,
+.theme-opt:focus-visible {
+  background: var(--surface-2);
+  color: var(--text);
+  outline: none;
+}
+
+.theme-opt > svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+
+.theme-opt[aria-checked="true"] {
+  color: var(--text);
+}
+
+.theme-check {
+  margin-left: auto;
+  color: var(--brand);
+}
+
+.theme-check svg {
+  width: 14px;
+  height: 14px;
 }
 
 .theme-btn svg {

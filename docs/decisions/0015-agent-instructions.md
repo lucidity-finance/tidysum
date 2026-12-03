@@ -38,8 +38,8 @@ Each piece goes where it belongs, and the Plan page goes away.
   keeps the agent role off it. Clearing one hands it back to the agent. Agents read jobs with
   `list_accounts`. The Accounts tab carries a small light, green while every connection works and
   amber when one needs the owner; the top bar no longer says when things synced, and the
-  light/dark switch is a quiet icon at its right end. Light or dark follows the computer until the
-  owner picks the other one there.
+  theme is a quiet icon at its right end that opens System, Light and Dark. System, the default,
+  follows the computer.
 - **Investments page: money style.** The style sets the target mix, cash buffer and card rules.
   The page tells one story: the target (from the style), what you have now, and how each
   paycheck you invest is split, with a plain reason for each part (below target, capped, or held

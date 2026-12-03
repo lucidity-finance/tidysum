@@ -60,6 +60,8 @@ const ICONS = {
   receipt:
     '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  monitor:
+    '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
   grip: '<circle cx="9" cy="6" r=".6"/><circle cx="15" cy="6" r=".6"/><circle cx="9" cy="12" r=".6"/><circle cx="15" cy="12" r=".6"/><circle cx="9" cy="18" r=".6"/><circle cx="15" cy="18" r=".6"/>',
 };
@@ -72,32 +74,69 @@ const CATEGORIES = {
   spending: { label: "Spending", icon: "receipt", view: "#spending" },
 };
 
-// The computer's light or dark setting, unless the owner picked the other one in the top bar.
-// A new key: choices saved under the old light-by-default "tidysum-theme" start fresh.
+// Light, dark, or the computer's own setting (the default), picked from a small menu at the
+// right end of the top bar. A new key: choices saved under the old light-by-default
+// "tidysum-theme" start fresh.
 const THEME_KEY = "tidysum-theme-choice";
 const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)");
+const THEMES = [
+  ["system", "monitor", "System"],
+  ["light", "sun", "Light"],
+  ["dark", "moon", "Dark"],
+];
 
-function systemTheme() {
-  return systemDark?.matches ? "dark" : "light";
-}
-
-function savedTheme() {
+function themeChoice() {
   try {
     const t = localStorage.getItem(THEME_KEY);
-    return t === "dark" || t === "light" ? t : systemTheme();
+    return t === "dark" || t === "light" ? t : "system";
   } catch {
-    return systemTheme();
+    return "system";
   }
 }
 
-function setTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  // A quiet icon at the right end of the top bar: set once, rarely touched again.
-  const label = theme === "dark" ? "Switch to light mode" : "Switch to dark mode";
+function applyTheme() {
+  const choice = themeChoice();
+  document.documentElement.dataset.theme =
+    choice === "system" ? (systemDark?.matches ? "dark" : "light") : choice;
+  const [, ic, label] = THEMES.find(([k]) => k === choice);
   const btn = $("#theme");
-  btn.replaceChildren(icon(theme === "dark" ? "sun" : "moon"));
-  btn.setAttribute("aria-label", label);
-  btn.title = label;
+  btn.replaceChildren(icon(ic));
+  btn.setAttribute("aria-label", `Theme: ${label}`);
+  btn.title = `Theme: ${label}`;
+  fill(
+    $("#theme-pop"),
+    THEMES.map(([key, ic2, text]) =>
+      h(
+        "button",
+        {
+          type: "button",
+          role: "menuitemradio",
+          "aria-checked": key === choice ? "true" : "false",
+          class: "theme-opt",
+          onclick: () => chooseTheme(key),
+        },
+        icon(ic2),
+        text,
+        key === choice ? h("span", { class: "theme-check" }, icon("tick")) : null,
+      ),
+    ),
+  );
+}
+
+function chooseTheme(key) {
+  try {
+    if (key === "system") localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, key);
+  } catch {}
+  applyTheme();
+  themeMenu(false);
+  $("#theme").focus();
+}
+
+function themeMenu(open) {
+  $("#theme-pop").hidden = !open;
+  $("#theme").setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) $("#theme-pop [aria-checked='true']")?.focus();
 }
 
 const VIEWS = ["actions", "cash", "investments", "spending", "cards", "accounts", "agent"];
@@ -6653,17 +6692,24 @@ function route() {
 }
 
 for (const el of document.querySelectorAll("[data-icon]")) el.replaceWith(icon(el.dataset.icon));
-setTheme(savedTheme());
-// Switching back to what the computer uses means following it again.
-$("#theme").addEventListener("click", () => {
-  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  setTheme(next);
-  try {
-    if (next === systemTheme()) localStorage.removeItem(THEME_KEY);
-    else localStorage.setItem(THEME_KEY, next);
-  } catch {}
+applyTheme();
+$("#theme").addEventListener("click", () => themeMenu($("#theme-pop").hidden));
+document.addEventListener("click", (ev) => {
+  if (!$("#theme-pop").hidden && !ev.target.closest("#theme-menu")) themeMenu(false);
 });
-systemDark?.addEventListener?.("change", () => setTheme(savedTheme()));
+$("#theme-menu").addEventListener("keydown", (ev) => {
+  const opts = [...document.querySelectorAll(".theme-opt")];
+  const at = opts.indexOf(document.activeElement);
+  if (ev.key === "Escape" && !$("#theme-pop").hidden) {
+    themeMenu(false);
+    $("#theme").focus();
+  } else if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && at !== -1) {
+    ev.preventDefault();
+    opts[(at + (ev.key === "ArrowDown" ? 1 : opts.length - 1)) % opts.length].focus();
+  }
+});
+// On System, the page follows the computer when it switches.
+systemDark?.addEventListener?.("change", applyTheme);
 // The one place new institutions are linked. Every other page points here.
 $("#link-new").addEventListener("click", (ev) => startLink(ev.currentTarget));
 window.addEventListener("hashchange", route);
