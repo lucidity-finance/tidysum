@@ -3941,61 +3941,6 @@ function apyLadder(a) {
   );
 }
 
-function accountCard(a) {
-  const name = accountLabel(a.account_name, a.institution_name);
-  const fees = cents(a.current.annual_fees);
-  return h(
-    "article",
-    { class: "panel acct" },
-    h(
-      "div",
-      { class: "acct-head" },
-      h(
-        "div",
-        { class: "avatar avatar-lg", style: { "--hue": hue(a.institution_name || name) } },
-        initials(a.institution_name || name),
-      ),
-      h(
-        "div",
-        { class: "acct-id" },
-        h("h3", null, name),
-        h("div", { class: "muted small" }, titleCase(String(a.subtype || "").replace(/_/g, " "))),
-      ),
-      h(
-        "div",
-        { class: "acct-balance" },
-        h("div", { class: "num" }, usd(a.balance)),
-        h(
-          "small",
-          { title: a.balance_basis },
-          /^average/.test(a.balance_basis) ? "average balance" : "balance",
-        ),
-      ),
-    ),
-    fees > 0n ? notice("warn", `It also cost you ${usd(fees)} in fees over the last year.`) : null,
-    a.skipped
-      ? notice("info", `Not compared: ${prose(a.skipped)}.`)
-      : a.holds_choice
-        ? h(
-            "p",
-            { class: "acct-ok" },
-            icon("check"),
-            `Where you chose to keep your cash. Earns ${pct(a.current.effective_apy)}.`,
-          )
-        : a.alternatives.length === 0
-          ? h("p", { class: "acct-ok" }, icon("check"), "Already the best rate Tidysum knows.")
-          : // Under a dollar a year isn't worth a new account; say so instead of drawing a ladder.
-            cents(a.alternatives[0].annual_gain) < 100n
-            ? h(
-                "p",
-                { class: "acct-ok" },
-                icon("check"),
-                `Earns ${pct(a.current.effective_apy)}, within a dollar a year of the best rate Tidysum knows.`,
-              )
-            : apyLadder(a),
-  );
-}
-
 const monthLabel = (m, withYear) =>
   toDate(`${m}-01`).toLocaleDateString(undefined, {
     month: "short",
@@ -4119,27 +4064,249 @@ function cashHistorySection() {
             ]
           : "Your idle cash has earned about what a high-yield account would have paid.",
       ),
-      historyChart(r),
-      h(
-        "ul",
-        { class: "hist-legend" },
-        h("li", { class: "is-kept" }, h("span", { class: "swatch" }), "Kept as your buffer"),
+      fold(
+        "cash-history-chart",
+        "Month by month",
+        historyChart(r),
         h(
-          "li",
-          { class: "is-idle" },
-          h("span", { class: "swatch" }),
-          "Above it, earning next to nothing",
+          "ul",
+          { class: "hist-legend" },
+          h("li", { class: "is-kept" }, h("span", { class: "swatch" }), "Kept as your buffer"),
+          h(
+            "li",
+            { class: "is-idle" },
+            h("span", { class: "swatch" }),
+            "Above it, earning next to nothing",
+          ),
         ),
+        h(
+          "dl",
+          { class: "facts" },
+          fact("Average cash", usd0(r.average_balance)),
+          fact("Above buffer", usd0(r.average_idle)),
+          fact("Earned", usd(r.interest_earned)),
+        ),
+        fold("cash-history-months", "Every month", historyTable(r)),
       ),
-      h(
-        "dl",
-        { class: "facts" },
-        fact("Average cash", usd0(r.average_balance)),
-        fact("Above buffer", usd0(r.average_idle)),
-        fact("Earned", usd(r.interest_earned)),
-      ),
-      fold("cash-history-months", "Month by month", historyTable(r)),
     ),
+  );
+}
+
+/**
+ * Where one cash account stands: empty, not compared, where the owner chose to keep cash,
+ * already at about the best rate, or one move away from earning more.
+ */
+function cashState(a) {
+  if (cents(a.balance) <= 0n) return { kind: "empty" };
+  if (a.skipped) return { kind: "skipped" };
+  if (a.holds_choice) return { kind: "pick" };
+  const best = a.alternatives[0];
+  // Under a dollar a year isn't worth a new account.
+  if (!best || cents(best.annual_gain) < 100n) return { kind: "good" };
+  return { kind: "move", best, picked: best.product_id === a.chosen_product_id };
+}
+
+/** The action that moves this account's cash, if Tidysum or an agent drafted one. */
+function cashAction(a) {
+  const r = ok("actions");
+  const key = `deposit_rate:${a.account_id}`;
+  for (const list of ["in_progress", "scheduled", "queue"]) {
+    const hit = (r?.[list] || []).find((x) => x.finding_key === key);
+    if (hit) return { ...hit, list };
+  }
+  return null;
+}
+
+const cashName = (a) => accountLabel(a.account_name, a.institution_name);
+const altName = (alt) => productName(alt.provider, alt.name);
+
+/** The one move that helps most, in a sentence, and where its action stands. */
+function cashMove(rows) {
+  const moves = rows
+    .filter((x) => x.st.kind === "move")
+    .sort((x, y) => (cents(y.st.best.annual_gain) > cents(x.st.best.annual_gain) ? 1 : -1));
+  const top = moves[0];
+  if (!top) {
+    return h(
+      "p",
+      { class: "muted" },
+      "Every account already earns about the best rate Tidysum knows.",
+    );
+  }
+  const { a, st } = top;
+  const act = cashAction(a);
+  const more = moves.length - 1;
+  return [
+    h(
+      "p",
+      { class: "cash-move" },
+      `${usd0(a.balance)} sits in ${cashName(a)} at ${pct(a.current.effective_apy)}. `,
+      `${altName(st.best)}${st.picked ? ", your pick," : ""} pays ${pct(st.best.apy)}.`,
+      more > 0
+        ? ` ${more === 1 ? "One more account" : `${more} more accounts`} could earn more too.`
+        : null,
+    ),
+    act
+      ? h(
+          "a",
+          { class: `cash-act is-${act.list}`, href: "#actions" },
+          icon(act.list === "queue" ? "arrow" : act.list === "scheduled" ? "clock" : "check"),
+          h(
+            "span",
+            null,
+            h(
+              "b",
+              null,
+              act.list === "queue"
+                ? "Waiting for your approval"
+                : act.list === "scheduled"
+                  ? `Scheduled${act.starts_on ? ` for ${day(act.starts_on)}` : ""}`
+                  : "Already under way",
+            ),
+            h("span", null, act.title),
+          ),
+        )
+      : null,
+  ];
+}
+
+/** One bar for all the cash: the part earning a good rate, and the part that could earn more. */
+function cashSplit(rows) {
+  const held = rows.filter((x) => x.st.kind !== "empty");
+  let total = 0n;
+  let idle = 0n;
+  for (const { a, st } of held) {
+    total += cents(a.balance);
+    if (st.kind === "move") idle += cents(a.balance);
+  }
+  if (total <= 0n) return null;
+  return h(
+    "div",
+    { class: "cash-split" },
+    h(
+      "div",
+      { class: "cash-split-head" },
+      h("span", { class: "muted small" }, "All your cash"),
+      h("span", { class: "num" }, usd0(total)),
+    ),
+    h(
+      "div",
+      { class: "cash-bar", role: "img", "aria-label": "Your cash by account" },
+      held.map(({ a, st }) =>
+        h("i", {
+          class: st.kind === "move" ? "is-move" : "is-good",
+          title: `${cashName(a)}: ${usd0(a.balance)} at ${pct(a.current.effective_apy)}`,
+          style: { flexGrow: String(Number(cents(a.balance))) },
+        }),
+      ),
+    ),
+    h(
+      "ul",
+      { class: "cash-key" },
+      total - idle > 0n
+        ? h(
+            "li",
+            { class: "is-good" },
+            h("span", { class: "swatch" }),
+            "Earning a good rate ",
+            h("span", { class: "num" }, usd0(total - idle)),
+          )
+        : null,
+      idle > 0n
+        ? h(
+            "li",
+            { class: "is-move" },
+            h("span", { class: "swatch" }),
+            "Could earn more ",
+            h("span", { class: "num" }, usd0(idle)),
+          )
+        : null,
+    ),
+  );
+}
+
+function cashRow({ a, st }) {
+  const name = cashName(a);
+  const fees = cents(a.current.annual_fees);
+  const others = st.kind === "move" && !st.picked ? a.alternatives.length : 0;
+  return h(
+    "div",
+    { class: `cash-row is-${st.kind}` },
+    h(
+      "div",
+      { class: "avatar", style: { "--hue": hue(a.institution_name || name) } },
+      initials(a.institution_name || name),
+    ),
+    h(
+      "div",
+      { class: "cash-id" },
+      h("div", { class: "cash-name" }, name),
+      h(
+        "div",
+        { class: "cash-kind" },
+        titleCase(String(a.subtype || "").replace(/_/g, " ")),
+        st.kind === "pick"
+          ? h(
+              "span",
+              { class: "tag-pick", title: "Where you chose to keep your spare cash" },
+              "Your pick",
+            )
+          : null,
+      ),
+    ),
+    h("div", { class: "cash-balance num", title: a.balance_basis }, usd(a.balance)),
+    h(
+      "div",
+      { class: "cash-rate", title: a.current.basis },
+      h("div", { class: "num" }, pct(a.current.effective_apy)),
+      h("small", null, `${usd0(a.current.annual_interest)} a year`),
+    ),
+    st.kind === "move"
+      ? h(
+          "div",
+          { class: "cash-note" },
+          `Could earn ${pct(st.best.apy)} in ${altName(st.best)}${st.picked ? ", your pick" : ""}: `,
+          h("b", { class: "gain" }, `+${usd0(st.best.annual_gain)} a year`),
+          st.best.requires
+            ? h(
+                "span",
+                {
+                  class: "tag-cond",
+                  title: `Needs: ${st.best.requires}. Without that, +${usd0(st.best.annual_gain_without_conditions)} a year.`,
+                },
+                "conditions",
+              )
+            : null,
+          st.best.stale
+            ? h(
+                "span",
+                {
+                  class: "tag-cond",
+                  title: `Last checked ${day(st.best.verified_on)}. Confirm before you move money.`,
+                },
+                "rate may be old",
+              )
+            : null,
+        )
+      : null,
+    st.kind === "skipped"
+      ? h("div", { class: "cash-note muted" }, `Not compared: ${prose(a.skipped)}.`)
+      : null,
+    fees > 0n
+      ? h(
+          "div",
+          { class: "cash-note cost" },
+          `It also cost ${usd(fees)} in fees over the last year.`,
+        )
+      : null,
+    // Without a pick, the owner can see what else pays more. With one, it is their answer.
+    others > 1
+      ? h(
+          "div",
+          { class: "cash-note" },
+          fold(`cash-compare-${a.account_id}`, `Compare ${others} banks`, apyLadder(a)),
+        )
+      : null,
   );
 }
 
@@ -4148,52 +4315,83 @@ function renderCash() {
   const r = data.products;
   if (!r) return fill(root, skeleton(2));
   if (r.error) return fill(root, failed("Cash accounts", r));
-  const loss = cents(r.annual_loss);
-  const summary = h(
-    "section",
-    { class: "summary" },
-    h(
-      "div",
-      null,
-      h(
-        "p",
-        { class: "summary-title" },
-        loss > 0n ? "Your cash could earn " : "Your cash is already in good places",
-        loss > 0n ? h("span", { class: "gain num" }, usd0(loss)) : null,
-        loss > 0n ? " more a year" : null,
-      ),
-      loss > 0n ? h("p", { class: "muted" }, `About ${usd0(r.monthly_loss)} a month.`) : null,
-      r.benchmark
-        ? h(
-            "p",
-            { class: "muted" },
-            `For comparison, a 3-month US Treasury bill pays ${r.benchmark.yield}% ` +
-              `(as of ${day(r.benchmark.as_of)}).`,
-          )
-        : null,
-    ),
-  );
   const history = ok("cashHistory");
+  const notes = {
+    notes: [...r.warnings, ...(history?.window ? history.warnings : [])],
+    assumptions: [...r.assumptions, ...(history?.window ? history.assumptions : [])],
+  };
+  if (!r.accounts.length) {
+    return fill(
+      root,
+      empty(
+        "bank",
+        "No checking or savings linked",
+        toConnections("Link a bank to see what your cash could earn."),
+      ),
+      fineprint(notes),
+    );
+  }
+  // Biggest balance first, so the rows read in the bar's order.
+  const rows = r.accounts
+    .map((a) => ({ a, st: cashState(a) }))
+    .sort((x, y) => (cents(y.a.balance) > cents(x.a.balance) ? 1 : -1));
+  const shown = rows.filter((x) => x.st.kind !== "empty");
+  const empties = rows.filter((x) => x.st.kind === "empty");
+  const loss = cents(r.annual_loss);
   fill(
     root,
-    r.accounts.length ? summary : null,
+    h(
+      "section",
+      { class: "summary cash-summary" },
+      h(
+        "div",
+        null,
+        h(
+          "p",
+          { class: "summary-title" },
+          loss > 0n ? "Your cash could earn " : "Your cash is in good places",
+          loss > 0n ? h("span", { class: "gain num" }, usd0(loss)) : null,
+          loss > 0n ? " more a year" : null,
+        ),
+        cashMove(rows),
+      ),
+    ),
     h(
       "section",
       { class: "section" },
-      r.accounts.length ? sectionHead("Your accounts") : null,
-      r.accounts.length
-        ? h("div", { class: "stack" }, r.accounts.map(accountCard))
-        : empty(
-            "bank",
-            "No checking or savings linked",
-            toConnections("Link a bank to see what your cash could earn."),
-          ),
+      sectionHead("Where your cash sits"),
+      h(
+        "article",
+        { class: "panel cash-panel" },
+        cashSplit(rows),
+        h(
+          "div",
+          { class: "cash-head", "aria-hidden": "true" },
+          h("span", null, "Account"),
+          h("span", null, "Average balance"),
+          h("span", null, "Earns"),
+        ),
+        h("div", { class: "cash-rows" }, shown.map(cashRow)),
+        empties.length || r.benchmark
+          ? h(
+              "div",
+              { class: "cash-foot muted small" },
+              empties.length
+                ? h("p", null, `No balance: ${empties.map((x) => cashName(x.a)).join(", ")}.`)
+                : null,
+              r.benchmark
+                ? h(
+                    "p",
+                    { title: r.benchmark.note },
+                    `For comparison, a 3-month US Treasury bill pays ${r.benchmark.yield}% (${day(r.benchmark.as_of)}).`,
+                  )
+                : null,
+            )
+          : null,
+      ),
     ),
     cashHistorySection(),
-    fineprint({
-      notes: [...r.warnings, ...(history?.window ? history.warnings : [])],
-      assumptions: [...r.assumptions, ...(history?.window ? history.assumptions : [])],
-    }),
+    fineprint(notes),
   );
 }
 

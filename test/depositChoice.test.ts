@@ -2,7 +2,14 @@ import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { draftActions, listActions } from "../src/actions/actions.js";
 import { connect } from "../src/db/client.js";
-import { account, appUser, balanceSnapshot, item, misallocation } from "../src/db/schema.js";
+import {
+  account,
+  appUser,
+  balanceSnapshot,
+  item,
+  misallocation,
+  transaction,
+} from "../src/db/schema.js";
 import { connectAgent } from "../src/mcp/agentDb.js";
 import type { Catalogs } from "../src/misallocation/detect.js";
 import { refreshMisallocations } from "../src/misallocation/ledger.js";
@@ -254,6 +261,25 @@ describe("an account that already is the owner's pick", () => {
     expect(acct?.current.basis).toMatch(/PayBank Savings's published 3\.50% APY/);
     expect(acct?.holds_choice).toBe(true);
     expect(acct?.alternatives).toEqual([]);
+  });
+
+  it("keeps the published rate while a first interest payment is too recent to annualize", async () => {
+    // One month's interest landing two days after opening would annualize to over 16%.
+    await owner.db.insert(transaction).values({
+      userId,
+      accountId: savings,
+      plaidTransactionId: "choice-first-interest",
+      date: "2026-11-11",
+      amount: "-2.67",
+      name: "Interest",
+      categoryPrimary: "INCOME",
+      categoryDetailed: "INCOME_INTEREST_EARNED",
+      pending: false,
+    });
+    const compared = await readAndCompare(agentDb, deposits, TODAY);
+    const acct = compared.accounts.find((a) => a.account_id === savings);
+    expect(acct?.current).toMatchObject({ annual_interest: "70.00", effective_apy: "3.50" });
+    expect(acct?.current.basis).toMatch(/too little time to annualize \(2 days/);
   });
 
   it("is not told to move to another bank, while the old account's action stays", async () => {

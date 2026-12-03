@@ -16,6 +16,12 @@ import { DISCLOSURE } from "./disclosure.js";
 export const STALE_AFTER_DAYS = 30;
 const WINDOW_DAYS = 365;
 const AVERAGE_BALANCE_DAYS = 90;
+/**
+ * Banks post interest once a month, so a few weeks of history annualizes one payment over a
+ * handful of days (SoFi's first $2.67 over 8 days read as 6.38%). Below this, an account Tidysum
+ * recognizes takes its published rate.
+ */
+const SHORT_HISTORY_DAYS = 60;
 const DAY_MS = 86_400_000;
 
 const MAINTENANCE_FEES = ["BANK_FEES_OTHER_BANK_FEES"];
@@ -212,7 +218,9 @@ const ASSUMPTIONS = [
   "Limited-time promotional rates and sign-up bonuses are left out.",
   "An account Tidysum recognizes as one of the products it compares earns at least that " +
     "product's published rate, even before its first interest shows up: the rate that needs a " +
-    "direct deposit when the owner picked that product for their spare cash, the plain rate otherwise.",
+    "direct deposit when the owner picked that product for their spare cash, the plain rate " +
+    `otherwise. With under ${SHORT_HISTORY_DAYS} days of history it earns exactly that rate, since ` +
+    "one monthly interest payment says little about a year.",
   "Checking balances are also compared with savings and cash management products, since money " +
     "held as a cash buffer doesn't need to sit in checking.",
 ];
@@ -288,7 +296,8 @@ export function compareProducts(
     const ownTiers = own && holdsChoice && own.conditional_apy ? own.conditional_apy.apy : own?.apy;
     const publishedApy = ownTiers ? apyFor(ownTiers, balance) : null;
     const published = publishedApy ? balance.times(publishedApy).div(100) : new Big(0);
-    const fromPublished = published.gt(observed);
+    const shortHistory = observedDays < SHORT_HISTORY_DAYS;
+    const fromPublished = !!publishedApy && (shortHistory || published.gt(observed));
     const interest = fromPublished ? published : observed;
     const net = interest.minus(fees);
     const observedBasis =
@@ -306,8 +315,10 @@ export function compareProducts(
       observed_days: observedDays,
       basis:
         fromPublished && own && publishedApy
-          ? `${own.name}'s published ${publishedApy.toFixed(2)}% APY${condition}, since the ` +
-            `interest seen so far is lower (${observedBasis})`
+          ? `${own.name}'s published ${publishedApy.toFixed(2)}% APY${condition}, since ` +
+            (shortHistory
+              ? `the interest seen so far covers too little time to annualize (${observedBasis})`
+              : `the interest seen so far is lower (${observedBasis})`)
           : observedBasis,
     };
     const base = {
