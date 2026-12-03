@@ -67,7 +67,7 @@ import { EnableBankingClient } from "./enableBanking/client.js";
 import { EnableBankingGateway, withEnableBanking } from "./enableBanking/gateway.js";
 import { BankLinks } from "./enableBanking/link.js";
 import { deleteUser, removeItem } from "./exits.js";
-import { forUserRegion, withPublicFacts } from "./facts/catalogs.js";
+import { forOwnerPreferences, forUserRegion, withPublicFacts } from "./facts/catalogs.js";
 import { readFactChecks, staleFacts } from "./facts/checks.js";
 import {
   readCardSurvey,
@@ -109,7 +109,13 @@ import { evaluatePolicy } from "./policy/engine.js";
 import { loadPolicyFile, parsePolicy } from "./policy/policy.js";
 import { listProposals } from "./policy/proposals.js";
 import { readSnapshot } from "./policy/snapshot.js";
-import { activatePolicy, loadActivePolicy, readOwnerPolicy, setStyle } from "./policy/store.js";
+import {
+  activatePolicy,
+  loadActivePolicy,
+  readOwnerPolicy,
+  setPreferences,
+  setStyle,
+} from "./policy/store.js";
 import { findStyle, listStyles, type StyleStatus, styleStatus } from "./policy/styles.js";
 import { readAllocation } from "./portfolio/allocation.js";
 import {
@@ -210,6 +216,8 @@ const USAGE = `tidysum <command>
                                    fill your policy from a money style: its cash buffer, card,
                                    debt and target-mix rules replace yours; accounts, limits and
                                    the research sleeve stay. Tweak it afterwards with policy set
+  policy prefer no-crypto on|off   leave crypto out of every suggestion (crypto-reward cards earn
+                                   nothing, no coins or crypto funds), whatever the style
   instructions set [file] [--if-configured] [--if-missing]
                                    store your instructions for your agent (Markdown, like an
                                    AGENTS.md: goals, where each dollar goes, rules), the same text
@@ -789,7 +797,7 @@ function productTools(db?: AgentDb): ProductTools {
     loadCardCatalog: () => loadCardCatalogFile(cards),
     loadSecurityCatalog: () => loadSecurityCatalogFile(securitiesPath()),
   };
-  return db ? forUserRegion(withPublicFacts(files, db), db) : files;
+  return db ? forOwnerPreferences(forUserRegion(withPublicFacts(files, db), db), db) : files;
 }
 
 /** The card catalog with agents' fact checks laid over it. */
@@ -1411,7 +1419,7 @@ async function runPolicy(h: DbHandle, args: string[]) {
       "dry-run": { type: "boolean", default: false },
     },
   });
-  const [sub, file] = positionals;
+  const [sub, file, rest] = positionals;
   const userId = await resolveUserId(h.db);
   const age = values.age === undefined ? undefined : Number(values.age);
   if (age !== undefined && !(Number.isInteger(age) && age >= 18 && age <= 90)) {
@@ -1443,6 +1451,23 @@ async function runPolicy(h: DbHandle, args: string[]) {
     if (style.left_to_you.length) {
       console.log("Left to you:");
       for (const t of style.left_to_you) console.log(`  - ${t}`);
+    }
+    return;
+  }
+  if (sub === "prefer" && file === "no-crypto" && (rest === "on" || rest === "off")) {
+    const r = await setPreferences(h.db, userId, { no_crypto: rest === "on" });
+    console.log(
+      `${rest === "on" ? "Crypto is left out" : "Crypto can be suggested"}${r.changed ? `; active policy ${r.versionId.slice(0, 12)}` : " (already so)"}.`,
+    );
+    if (r.changed) {
+      const agentDb = connectAgent(loadDbConfig().DATABASE_URL, userId);
+      try {
+        const catalogs = await loadCatalogs(productTools(agentDb));
+        await refreshMisallocations(h.db, agentDb, userId, catalogs, today());
+        await draftActions(h.db, userId);
+      } finally {
+        await agentDb.end();
+      }
     }
     return;
   }
@@ -1478,7 +1503,7 @@ async function runPolicy(h: DbHandle, args: string[]) {
     return;
   }
   throw new Error(
-    `usage: tidysum policy set <file> [--if-missing] | policy show | policy styles [--age <n>] | policy style <id> [--age <n>] [--dry-run]\n\n${USAGE}`,
+    `usage: tidysum policy set <file> [--if-missing] | policy show | policy styles [--age <n>] | policy style <id> [--age <n>] [--dry-run] | policy prefer no-crypto on|off\n\n${USAGE}`,
   );
 }
 

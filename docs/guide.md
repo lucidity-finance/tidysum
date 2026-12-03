@@ -410,6 +410,11 @@ Styles use three policy rules that hand-written policies can use too: `debt.extr
 smaller buffer while there is consumer debt, so spare cash goes to it), and
 `cards.avoid_credit_cards` (no suggestions to open cards or move bills onto them).
 
+Apart from any style, `preferences.no_crypto` leaves crypto out (decision 0022): cards paying
+rewards in crypto count as earning nothing and are never suggested, and proposals to buy coins or
+crypto funds are blocked. Styles keep it. Turn it on with "Leave out crypto" under Money style on
+the Investments page, or `pnpm tidysum policy prefer no-crypto on`.
+
 Agents get `get_policy`, `check_policy`, `list_styles`, `list_proposals` and `create_proposal` over
 MCP. Only the owner switches styles.
 `create_proposal` and the reports on approved actions above are the only writes any agent can

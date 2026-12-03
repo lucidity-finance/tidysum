@@ -132,6 +132,17 @@ const Card = z
         })
         .strict(),
     ]),
+    /**
+     * Rewards are paid in crypto (Gemini), even when counted at their dollar value. An owner whose
+     * rules leave crypto out never gets the card suggested, and one they hold counts as earning
+     * nothing (withoutCryptoRewards).
+     */
+    crypto_rewards: z.boolean().optional(),
+    /**
+     * Set by Tidysum, never in the catalog file: why the owner's rules leave this card out. It
+     * then earns nothing in every comparison, and its terms aren't fact-checked for this owner.
+     */
+    left_out: z.string().max(200).optional(),
     /** The card network, when the issuer issues the card on only one. */
     network: Network.optional(),
     base_rate: rate,
@@ -183,6 +194,27 @@ export function cashPercent(card: Card, r: string): Big {
   return card.reward.currency === "cash"
     ? new Big(r)
     : new Big(r).times(card.reward.cents_per_point);
+}
+
+export const NO_CRYPTO_NOTE =
+  "Pays its rewards in crypto, which your rules leave out, so Tidysum counts it as earning nothing and suggests your other cards.";
+
+/**
+ * The catalog for an owner whose rules leave crypto out (policy `preferences.no_crypto`): a card
+ * that pays rewards in crypto stays, so one they hold is still recognized, but earns nothing.
+ * Every comparison then works as usual: it is never worth adding, and spending goes to their
+ * other cards first. Running it twice changes nothing.
+ */
+export function withoutCryptoRewards(catalog: CardCatalog): CardCatalog {
+  if (!catalog.cards.some((c) => c.crypto_rewards)) return catalog;
+  return {
+    ...catalog,
+    cards: catalog.cards.map((c) => {
+      if (!c.crypto_rewards) return c;
+      const { choose_one: _pick, ...rest } = c;
+      return { ...rest, base_rate: "0", rates: [], notes: NO_CRYPTO_NOTE, left_out: "no_crypto" };
+    }),
+  };
 }
 
 export function parseCardCatalog(json: unknown): CardCatalog {

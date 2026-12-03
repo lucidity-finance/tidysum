@@ -365,6 +365,7 @@
       "annual_fee": "0",
       "foreign_transaction_fee": "0",
       "reward": { "currency": "cash" },
+      "crypto_rewards": true,
       "network": "mastercard",
       "base_rate": "1",
       "rates": [

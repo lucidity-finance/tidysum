@@ -181,6 +181,21 @@ export const PolicySchema = z
       })
       .strict()
       .optional(),
+    /**
+     * The owner's standing preferences about what Tidysum and their agent may suggest, whatever
+     * the money style. Styles never change them.
+     */
+    preferences: z
+      .object({
+        /**
+         * Leave crypto out (decision 0022): no cards that pay rewards in crypto (a crypto card the
+         * owner holds counts as earning nothing, so spending is steered to their other cards), and
+         * no buying coins or crypto funds. Absent: false.
+         */
+        no_crypto: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
     robinhood: z
       .object({
         /** How much the owner keeps in the Robinhood agentic account, where Tidysum's own trades will run (Phase 4). */
@@ -217,6 +232,7 @@ export const PolicySchema = z
   );
 
 export type Policy = z.infer<typeof PolicySchema>;
+export type Preferences = NonNullable<Policy["preferences"]>;
 
 export interface LoadedPolicy {
   /** sha256 of the canonical JSON, so the same rules always map to the same version. */

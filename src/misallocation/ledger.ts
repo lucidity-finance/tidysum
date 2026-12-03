@@ -236,9 +236,10 @@ export async function recordMisallocations(
     const stale = new Set(detection.stale_account_ids);
     const undecided = new Set(detection.holdings.undecided_keys ?? []);
     const suppressed = new Set<string>(detection.suppressed ?? []);
+    const suppressedKeys = new Set(detection.suppressed_keys ?? []);
     for (const row of existing) {
       if (seen.has(row.key) || undecided.has(row.key)) continue;
-      if (suppressed.has(row.detector)) {
+      if (suppressed.has(row.detector) || suppressedKeys.has(row.key)) {
         // The owner's rules no longer ask for this kind of advice: withdrawn, not fixed.
         if (row.state !== "open" && row.state !== "dismissed") continue;
         await tx

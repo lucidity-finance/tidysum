@@ -8,7 +8,11 @@ import { connect } from "../src/db/client.js";
 import { account, item, transaction } from "../src/db/schema.js";
 import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
 import { createTidysumMcpServer } from "../src/mcp/server.js";
-import { loadCardCatalogFile, parseCardCatalog } from "../src/products/cardCatalog.js";
+import {
+  loadCardCatalogFile,
+  parseCardCatalog,
+  withoutCryptoRewards,
+} from "../src/products/cardCatalog.js";
 import {
   adviseOnPurchase,
   bestRewards,
@@ -231,6 +235,51 @@ describe("compareCards", () => {
       card_id: "flat-2",
       identified_by: "official_name",
     });
+  });
+});
+
+describe("compareCards: crypto left out", () => {
+  const coin = parseCardCatalog({
+    ...catalog,
+    cards: [
+      ...catalog.cards,
+      card({
+        id: "coin-9",
+        name: "Coin Nine",
+        crypto_rewards: true,
+        base_rate: "9",
+        match: ["coin nine"],
+      }),
+    ],
+  });
+  const coinHeld: HeldCardRow[] = [
+    { account_id: MYSTERY, name: "Card", official_name: "Coin Nine", institution_name: "Bank" },
+  ];
+
+  it("suggests a crypto-reward card normally", () => {
+    expect(compareCards(coin, spending, held, TODAY).recommended_wallet.card_ids[0]).toBe("coin-9");
+  });
+
+  it("never suggests one, and counts one you hold as earning nothing", () => {
+    const left = withoutCryptoRewards(coin);
+    expect(withoutCryptoRewards(left)).toEqual(left);
+    const out = compareCards(left, spending, held, TODAY);
+    expect(out.recommendations.map((c) => c.card_id)).not.toContain("coin-9");
+    expect(out.recommended_wallet.card_ids).not.toContain("coin-9");
+
+    // Still recognized when held, but it earns nothing, so the other cards are suggested.
+    const holding = compareCards(left, spending, coinHeld, TODAY);
+    expect(holding.held_cards[0]?.card_id).toBe("coin-9");
+    expect(holding.rewards.current).toBe("0.00");
+    expect(holding.recommended_wallet.card_ids).toContain("flat-2");
+  });
+
+  it("marks the Gemini card in the checked-in catalog", async () => {
+    const real = await loadCardCatalogFile(cardsPath({}));
+    const crypto = real.cards.filter((c) => c.crypto_rewards).map((c) => c.id);
+    expect(crypto).toContain("gemini-credit-card");
+    const left = withoutCryptoRewards(real).cards.find((c) => c.id === "gemini-credit-card");
+    expect(left).toMatchObject({ base_rate: "0", rates: [], left_out: "no_crypto" });
   });
 });
 

@@ -678,6 +678,8 @@ export interface Glance {
   while_in_debt: string | null;
   debt: string | null;
   cards: string | null;
+  /** "No crypto", when the owner's preferences leave crypto out (they carry across styles). */
+  crypto: string | null;
 }
 
 const bucketLabel = (key: string) =>
@@ -715,6 +717,7 @@ export function glance(p: Policy): Glance {
           ? "Highest rate first"
           : null,
     cards: p.cards.avoid_credit_cards ? "No credit cards" : null,
+    crypto: p.preferences?.no_crypto ? "No crypto" : null,
   };
 }
 

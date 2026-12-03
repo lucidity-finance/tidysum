@@ -34,7 +34,7 @@ import {
 } from "../src/misallocation/ledger.js";
 import { PlaidWebhookVerifier } from "../src/plaid/webhookVerifier.js";
 import { loadPolicyFile } from "../src/policy/policy.js";
-import { activatePolicy, setStyle } from "../src/policy/store.js";
+import { activatePolicy, readOwnerPolicy, setPreferences, setStyle } from "../src/policy/store.js";
 import { parseCardCatalog } from "../src/products/cardCatalog.js";
 import type { CardReport } from "../src/products/cards.js";
 import { setCardAssignment } from "../src/products/cardWallet.js";
@@ -523,6 +523,75 @@ describe("policy findings", () => {
       if (had.length === 0) {
         await db.delete(policyVersion).where(eq(policyVersion.userId, userId));
       }
+    }
+  });
+});
+
+describe("crypto left out", () => {
+  it("withdraws a crypto-reward card suggestion, never counts it as fixed, and survives a style change", async () => {
+    const { db } = owner;
+    const [user] = await db
+      .insert(appUser)
+      .values({ displayName: "No crypto test" })
+      .returning({ id: appUser.id });
+    if (!user) throw new Error("no user");
+    const agent = connectAgent(inject("databaseUrl"), user.id);
+    try {
+      const coinCards = parseCardCatalog({
+        ...cards,
+        cards: [...cards.cards, card({ id: "coin-4", name: "Coin Four", crypto_rewards: true })],
+      });
+      const suggestion: Misallocation = {
+        key: "card_wallet:coin-4",
+        category: "card",
+        detector: "card_wallet",
+        summary: "Adding Coin Four would earn more.",
+        annual_cost: "30.00",
+        currency: "USD",
+        account_ids: [],
+        product_id: "coin-4",
+        action: "Get the Coin Four.",
+        inputs: {},
+      };
+      await recordMisallocations(db, user.id, {
+        as_of: TODAY,
+        ran: ["card_wallet"],
+        items: [suggestion],
+        holdings: { card_ids: [], cash_institutions: [] },
+        stale_account_ids: [],
+        warnings: [],
+      });
+
+      await expect(setPreferences(db, user.id, { no_crypto: true })).rejects.toThrow(
+        /money style or set a policy/,
+      );
+      await activatePolicy(db, user.id, await loadPolicyFile("policy.example.json"));
+      const plain = await detectMisallocations(agent, { cards: coinCards }, TODAY);
+      expect(plain.suppressed_keys).toBeUndefined();
+
+      expect((await setPreferences(db, user.id, { no_crypto: true })).changed).toBe(true);
+      expect((await setPreferences(db, user.id, { no_crypto: true })).changed).toBe(false);
+      const left = await detectMisallocations(agent, { cards: coinCards }, TODAY);
+      expect(left.suppressed_keys).toEqual(["card_wallet:coin-4"]);
+      expect(left.ran).toContain("card_wallet");
+
+      // Even if the owner got the card meanwhile, it isn't something Tidysum fixed.
+      const holding = { ...left, holdings: { ...left.holdings, card_ids: ["coin-4"] } };
+      expect(await recordMisallocations(db, user.id, holding)).toMatchObject({
+        withdrawn: 1,
+        resolved: 0,
+      });
+      const [row] = await db.select().from(misallocation).where(eq(misallocation.userId, user.id));
+      expect(row).toMatchObject({ key: "card_wallet:coin-4", state: "withdrawn" });
+
+      // A money style keeps the preference; turning it off drops it.
+      await setStyle(db, user.id, "debt_free_first");
+      expect((await readOwnerPolicy(db, user.id))?.policy.preferences).toEqual({ no_crypto: true });
+      await setStyle(db, user.id, "adviser_standard", { age: 35 });
+      const off = await setPreferences(db, user.id, { no_crypto: false });
+      expect(off.policy.preferences).toBeUndefined();
+    } finally {
+      await agent.end();
     }
   });
 });

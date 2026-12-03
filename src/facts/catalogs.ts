@@ -1,6 +1,7 @@
 import type { AgentDb } from "../mcp/agentDb.js";
+import { readPreferences } from "../policy/store.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
-import type { CardCatalog } from "../products/cardCatalog.js";
+import { type CardCatalog, withoutCryptoRewards } from "../products/cardCatalog.js";
 import type { Catalog } from "../products/catalog.js";
 import { readAgentRegion } from "../users.js";
 import { checkedCards, checkedDeposits, readFactChecks } from "./checks.js";
@@ -74,5 +75,22 @@ export function forUserRegion<T extends Loaders>(loaders: T, db: AgentDb): T {
           },
         }
       : {}),
+  };
+}
+
+/**
+ * The card catalog as the session user's own rules allow (policy `preferences`): with crypto left
+ * out, cards paying rewards in crypto earn nothing (withoutCryptoRewards), so the Cards page, the
+ * agent's card tools and the findings all agree.
+ */
+export function forOwnerPreferences<T extends Loaders>(loaders: T, db: AgentDb): T {
+  const { loadCardCatalog } = loaders;
+  if (!loadCardCatalog) return loaders;
+  return {
+    ...loaders,
+    loadCardCatalog: async () => {
+      const [catalog, prefs] = await Promise.all([loadCardCatalog(), readPreferences(db)]);
+      return prefs.no_crypto ? withoutCryptoRewards(catalog) : catalog;
+    },
   };
 }

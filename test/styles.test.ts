@@ -165,8 +165,12 @@ describe("money styles", () => {
       while_in_debt: "$1,000 until debt-free",
       debt: "Smallest debt first",
       cards: "No credit cards",
+      crypto: null,
     });
     expect(glance(mine)).toMatchObject({ cash: "$5,000 cushion", debt: null, cards: null });
+    // The owner's preferences aren't a style's, so they carry across a style change.
+    const noCrypto = { ...mine, preferences: { no_crypto: true } };
+    expect(glance(applyStyle(noCrypto, "debt_free_first")).crypto).toBe("No crypto");
   });
 
   it("lists every style with its changes, and asks for an age where it is needed", () => {

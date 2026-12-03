@@ -5338,6 +5338,12 @@ body.is-sorting * {
   color: var(--brand);
 }
 
+.style-prefs {
+  grid-column: 1 / -1;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
 .style-now .style-chips {
   padding: 0;
   border: 0;

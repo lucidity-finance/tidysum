@@ -441,3 +441,41 @@ describe("investing is per user", () => {
     expect(keys.some((k) => k.startsWith("allocation:"))).toBe(true);
   });
 });
+
+describe("crypto left out", () => {
+  const buy = (symbol: string) => ({
+    kind: "trade" as const,
+    from_account_id: BROKERAGE,
+    side: "buy" as const,
+    symbol,
+    amount: "100",
+  });
+  const noCrypto = parsePolicy({ ...base, preferences: { no_crypto: true } }).policy;
+
+  it("blocks buying coins and crypto funds, and nothing else", () => {
+    const plain = parsePolicy(base).policy;
+    expect(validateProposal(plain, snapshot(), [buy("IBIT")]).violations).toEqual([]);
+    expect(validateProposal(noCrypto, snapshot(), [buy("ibit")]).violations).toEqual([
+      "action 1: IBIT is crypto, which your rules leave out",
+    ]);
+    expect(validateProposal(noCrypto, snapshot(), [buy("BTC-USD")]).violations).toHaveLength(1);
+    expect(validateProposal(noCrypto, snapshot(), [buy("VTI")]).violations).toEqual([]);
+  });
+
+  it("knows a holding the institution reports as crypto", () => {
+    const s = snapshot();
+    s.holdings.push({
+      account_id: BROKERAGE,
+      ticker_symbol: "PEPE",
+      security_name: "Pepe",
+      is_cash_equivalent: false,
+      security_type: "cryptocurrency",
+      institution_value: "10",
+    });
+    expect(validateProposal(noCrypto, s, [buy("PEPE")]).violations).toHaveLength(1);
+    // Selling it is fine: that's leaving crypto.
+    expect(validateProposal(noCrypto, s, [{ ...buy("PEPE"), side: "sell" }]).violations).toEqual(
+      [],
+    );
+  });
+});

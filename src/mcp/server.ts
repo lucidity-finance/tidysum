@@ -82,7 +82,9 @@ list_accounts gives each account's job; you fill in the missing ones (set_accoun
 owner may rewrite any. Their policy may also start from a money
 style (get_policy's style, list_styles): keep advice in that style's spirit too, including the
 rules it leaves to them (left_to_you), and never present a style as endorsed by the people it is
-named after.
+named after. get_policy's preferences are the owner's standing wishes, whatever the style: with
+no_crypto, never suggest crypto in any form (coins, crypto funds, cards or accounts paying
+rewards or interest in crypto, crypto exchanges), and Tidysum blocks proposals to buy it.
 
 Tidysum's job is to find money in the wrong place, say what that costs per year, and propose the
 fix. To suggest where money should go: call check_policy, base each action on its findings and
@@ -446,7 +448,7 @@ function registerPolicyTools(
     {
       title: "Get policy",
       description:
-        "The owner's current rules: cash buffer, card and debt priorities, target allocation and hard limits.",
+        "The owner's current rules: cash buffer, card and debt priorities, target allocation, hard limits, and standing preferences (preferences.no_crypto: leave crypto out of every suggestion).",
       annotations: readOnly,
     },
     async () => {

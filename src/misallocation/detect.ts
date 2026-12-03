@@ -5,11 +5,11 @@ import type { AgentDb } from "../mcp/agentDb.js";
 import { cashPosition, evaluatePolicy, type KeyedFinding } from "../policy/engine.js";
 import { canonical } from "../policy/policy.js";
 import { readSnapshot } from "../policy/snapshot.js";
-import { loadActivePolicy } from "../policy/store.js";
+import { loadActivePolicy, readPreferences } from "../policy/store.js";
 import { brokerageFindings, cashFund, type Fee, pricedAccounts } from "../portfolio/brokerage.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
 import { spareCash } from "../portfolio/spareCash.js";
-import type { CardCatalog } from "../products/cardCatalog.js";
+import { type CardCatalog, withoutCryptoRewards } from "../products/cardCatalog.js";
 import {
   compareCards,
   identifyCards,
@@ -105,6 +105,11 @@ export interface Detection {
    * withdrawn, not counted as fixed.
    */
   suppressed?: Detector[];
+  /**
+   * Findings the owner's preferences rule out (a crypto-reward card with crypto left out): open
+   * ones are withdrawn, not counted as fixed, even if the owner holds that card.
+   */
+  suppressed_keys?: string[];
   items: Misallocation[];
   /** What later runs need to tell "acted on" from "went away": what the user now holds. */
   holdings: {
@@ -181,6 +186,7 @@ export async function detectMisallocations(
   const items: Misallocation[] = [];
   const ran: Detector[] = [];
   const suppressed: Detector[] = [];
+  const suppressedKeys: string[] = [];
   const warnings: string[] = [];
   const holdings: Detection["holdings"] = { card_ids: [], cash_institutions: [] };
   const stale = await staleAccounts(db, today, warnings);
@@ -233,11 +239,19 @@ export async function detectMisallocations(
   if (catalogs.cards) {
     const heldRows = await readHeldCards(db);
     const avoidCards = await avoidsCreditCards(db);
-    holdings.card_ids = identifyCards(catalogs.cards, heldRows).held.flatMap((h) =>
+    // With crypto left out, a card paying rewards in crypto earns nothing here, as everywhere.
+    const noCrypto = (await readPreferences(db)).no_crypto === true;
+    const cardCatalog = noCrypto ? withoutCryptoRewards(catalogs.cards) : catalogs.cards;
+    if (noCrypto) {
+      suppressedKeys.push(
+        ...cardCatalog.cards.filter((c) => c.crypto_rewards).map((c) => `card_wallet:${c.id}`),
+      );
+    }
+    holdings.card_ids = identifyCards(cardCatalog, heldRows).held.flatMap((h) =>
       h.card_id ? [h.card_id] : [],
     );
     const report = compareCards(
-      catalogs.cards,
+      cardCatalog,
       await readSpending(db, today),
       heldRows,
       today,
@@ -248,7 +262,7 @@ export async function detectMisallocations(
     // A style that steers away from credit cards ("Debt-free first") gets no suggestion to open
     // a card or to move bills onto one.
     if (!avoidCards) {
-      items.push(...cardFindings(report, catalogs.cards, region.currency));
+      items.push(...cardFindings(report, cardCatalog, region.currency));
       ran.push("card_wallet", "card_usage");
     } else suppressed.push("card_wallet", "card_usage");
     warnings.push(...report.warnings);
@@ -267,6 +281,7 @@ export async function detectMisallocations(
     as_of: today,
     ran,
     ...(suppressed.length ? { suppressed } : {}),
+    ...(suppressedKeys.length ? { suppressed_keys: suppressedKeys } : {}),
     items: items
       .filter((m) => new Big(m.annual_cost).gte(MIN_ANNUAL_COST))
       .sort((a, b) => new Big(b.annual_cost).cmp(a.annual_cost) || a.key.localeCompare(b.key)),

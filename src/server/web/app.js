@@ -5537,6 +5537,7 @@ function styleChips(g) {
     g.while_in_debt ? [icon("down"), g.while_in_debt] : null,
     g.debt ? [icon("arrow"), g.debt] : null,
     g.cards ? [icon("card"), g.cards] : null,
+    g.crypto ? [icon("ban"), g.crypto] : null,
   ].filter(Boolean);
   return h(
     "ul",
@@ -5730,6 +5731,44 @@ function styleNow(now, mine, toggle) {
     ),
     styleChips(mine),
     toggle,
+    h("div", { class: "style-prefs" }, cryptoSwitch(!!mine.crypto)),
+  );
+}
+
+let savingPrefs = false;
+
+/**
+ * The owner's standing preference to leave crypto out (decision 0022). It isn't part of any
+ * style, so it stays when the style changes.
+ */
+function cryptoSwitch(on) {
+  return h(
+    "button",
+    {
+      type: "button",
+      class: "switch",
+      role: "switch",
+      "aria-checked": String(on),
+      disabled: savingPrefs,
+      title: "No crypto-reward cards, coins or crypto funds, whatever the style",
+      onclick: async () => {
+        savingPrefs = true;
+        renderInvestments();
+        try {
+          await api("/api/policy/preferences", { no_crypto: !on });
+          toast(on ? "Crypto can be suggested again." : "Crypto is left out from now on.", "ok");
+          await load("styles", "actions", "mis", "cards");
+        } catch (e) {
+          toast(e.message, "error");
+        } finally {
+          savingPrefs = false;
+          renderInvestments();
+          $("#investments-body .style-prefs .switch")?.focus();
+        }
+      },
+    },
+    h("span", { class: "switch-track" }, h("span", { class: "switch-knob" })),
+    "Leave out crypto",
   );
 }
 

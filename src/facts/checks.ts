@@ -349,6 +349,8 @@ export function staleFacts(
     });
   }
   for (const c of cards?.cards ?? []) {
+    // A card the owner's rules leave out isn't worth their agent's time to check.
+    if (c.left_out) continue;
     const age = ageOf(c.verified_on, today);
     const reasons = age > STALE_AFTER_DAYS ? [`verified ${age} days ago`] : [];
     const row = surveyRowFor(c, survey);

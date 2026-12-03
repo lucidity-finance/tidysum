@@ -15,6 +15,7 @@ import {
   payableDebts,
   spendable,
 } from "./cash.js";
+import { isCrypto } from "./crypto.js";
 import type { Policy } from "./policy.js";
 import type { Snapshot } from "./snapshot.js";
 
@@ -452,6 +453,14 @@ export function validateProposal(
         );
       }
       if (from.type !== "investment") violations.push(`${n}: trades need an investment account`);
+      if (
+        policy.preferences?.no_crypto &&
+        a.side === "buy" &&
+        a.symbol &&
+        isCrypto(a.symbol, snapshot)
+      ) {
+        violations.push(`${n}: ${a.symbol.toUpperCase()} is crypto, which your rules leave out`);
+      }
       // No warning about where trades can run: the owner's agent fills in the order on any
       // broker's site and the owner presses Submit (decision 0005, item 7).
       return;
