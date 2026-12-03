@@ -115,7 +115,7 @@ describe("admin auth", () => {
     expect(body.note).toMatch(/research evidence, not target weights/);
   });
 
-  it("serves and saves the owner's instructions, laid out as plain text runs", async () => {
+  it("serves and saves the owner's instructions as the text they wrote", async () => {
     const { app } = setup();
     expect((await app.request("/api/instructions")).status).toBe(401);
     expect(await (await app.request("/api/instructions", { headers: auth })).json()).toEqual({
@@ -124,17 +124,11 @@ describe("admin auth", () => {
     await setInstructions(db, userId, "# Plan\n\n- **Save** 20%");
     try {
       const body = await (await app.request("/api/instructions", { headers: auth })).json();
-      expect(body).toMatchObject({
+      expect(body).toEqual({
         state: "ready",
-        // For the editor, which only ever puts it in a textarea's value.
+        updated_at: expect.any(String),
+        // The page only ever puts it in a text node or a textarea's value, never HTML.
         markdown: "# Plan\n\n- **Save** 20%",
-        intro: [
-          {
-            type: "items",
-            items: [{ head: [{ text: "Save", bold: true }, { text: " 20%" }], more: [] }],
-          },
-        ],
-        sections: [],
       });
 
       const save = (markdown: string) =>
@@ -169,7 +163,9 @@ describe("admin auth", () => {
     await scheduler.idle();
     const read = async () =>
       (await (await app.request("/api/items", { headers: auth })).json()) as {
-        items: { accounts: { id: string; name: string; job: string | null }[] }[];
+        items: {
+          accounts: { id: string; name: string; job: string | null; jobBy: string | null }[];
+        }[];
       };
     const accounts = (await read()).items[0]?.accounts ?? [];
     const [first] = accounts;
@@ -183,15 +179,19 @@ describe("admin auth", () => {
         body: JSON.stringify({ job }),
       });
     expect((await setJob(first.id, "  Bills   and the paycheck ")).status).toBe(200);
-    expect((await read()).items[0]?.accounts[0]?.job).toBe("Bills and the paycheck");
+    expect((await read()).items[0]?.accounts[0]).toMatchObject({
+      job: "Bills and the paycheck",
+      jobBy: "owner",
+    });
     expect((await setJob(first.id, "x".repeat(201))).status).toBe(400);
     expect((await setJob("00000000-0000-4000-8000-000000000000", "Nope")).status).toBe(404);
     expect((await setJob(first.id, "")).status).toBe(200);
     const [row] = await db
-      .select({ job: account.job })
+      .select({ job: account.job, jobBy: account.jobBy })
       .from(account)
       .where(eq(account.id, first.id));
-    expect(row?.job).toBeNull();
+    // Cleared: back to the agent to fill in.
+    expect(row).toEqual({ job: null, jobBy: null });
   });
 
   it("needs no password without an admin token, but only for a loopback Host", async () => {

@@ -249,6 +249,7 @@ describe("MCP tools", () => {
       "stop_action",
       "pause_action",
       "order_actions",
+      "set_account_job",
     ];
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
@@ -271,6 +272,7 @@ describe("MCP tools", () => {
       "query_transactions",
       "report_step",
       "schedule_action",
+      "set_account_job",
       "start_action",
       "stop_action",
       "todays_work",
@@ -289,9 +291,50 @@ describe("MCP tools", () => {
       current_balance: "1500.0000",
       mask: "0000",
       job: null,
+      job_by: null,
     });
     expect(checking.balance_as_of).toMatch(/^2026-02-15 12:00:00/);
     expect(JSON.stringify(accounts)).not.toContain("secret-cursor");
+  });
+
+  it("the agent fills in account jobs, but never over the owner's words", async () => {
+    const before = await call("todays_work");
+    const ids = (before.account_jobs ?? []).map((a: { id: string }) => a.id);
+    const { accounts } = await call("list_accounts");
+    const checking = accounts.find((a: { name: string }) => a.name === "Checking");
+    expect(ids).toContain(checking.id);
+
+    expect(
+      await call("set_account_job", { account_id: checking.id, job: " Bills  and paycheck " }),
+    ).toEqual({ saved: true, account_id: checking.id, job: "Bills and paycheck" });
+    const mine = (await call("list_accounts")).accounts.find(
+      (a: { id: string }) => a.id === checking.id,
+    );
+    expect(mine).toMatchObject({ job: "Bills and paycheck", job_by: "agent" });
+    expect((await call("todays_work")).account_jobs ?? []).not.toContainEqual(
+      expect.objectContaining({ id: checking.id }),
+    );
+
+    // The owner rewrites it: from then on it is theirs, and the database keeps the agent off it.
+    await owner.db
+      .update(account)
+      .set({ job: "My bills", jobBy: "owner" })
+      .where(eq(account.id, checking.id));
+    const refused = await call("set_account_job", { account_id: checking.id, job: "Other" });
+    expect(refused).toMatchObject({ saved: false });
+    await expect(
+      proposer.query("update account set job = 'x', job_by = 'agent' where id = $1", [checking.id]),
+    ).resolves.toMatchObject({ rowCount: 0 });
+    await expect(
+      proposer.query("update account set name = 'x' where id = $1", [checking.id]),
+    ).rejects.toThrow(/permission denied/);
+    const [row] = await owner.db.select().from(account).where(eq(account.id, checking.id));
+    expect(row).toMatchObject({ job: "My bills", jobBy: "owner" });
+
+    await owner.db
+      .update(account)
+      .set({ job: null, jobBy: null })
+      .where(eq(account.id, checking.id));
   });
 
   it("query_transactions filters, hides removed rows and pages", async () => {

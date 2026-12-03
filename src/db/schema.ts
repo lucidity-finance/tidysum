@@ -112,8 +112,13 @@ export const account = pgTable(
     subtype: text("subtype"),
     mask: text("mask"),
     currency: text("currency"),
-    /** The owner's words for what the account is for ("Paycheck lands here; bills"). Agents read it. */
+    /**
+     * What the account is for, in one line ("Paycheck lands here; bills"). The owner's agent fills
+     * it in from the account's data and the owner's instructions; the owner can rewrite it.
+     */
     job: text("job"),
+    /** Who wrote job: 'agent' or 'owner'. An agent never overwrites the owner's (a database rule). */
+    jobBy: text("job_by"),
     createdAt: tstz("created_at").notNull().defaultNow(),
     updatedAt: tstz("updated_at").notNull().defaultNow(),
   },

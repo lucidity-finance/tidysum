@@ -321,6 +321,8 @@ describe("allocation", () => {
       ["us_stocks", "40"],
       ["intl_stocks", "60"],
     ]);
+    // The page says why bonds get none of it: other accounts hold them.
+    expect(catchUp.new_money.kept_out).toEqual(["bonds_and_cash"]);
     // On target: 2 to 1 by the stock targets, not held to the catch-up cap.
     const onTarget = buildAllocationReport(
       located,

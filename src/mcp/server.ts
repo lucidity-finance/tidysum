@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { setAccountJobAsAgent } from "../accounts.js";
 import { getAction, listActions } from "../actions/actions.js";
 import {
   AGENT_RULES,
@@ -39,6 +40,7 @@ import { readResearchReport } from "../research/report.js";
 import { readAgentRegion } from "../users.js";
 import type { AgentDb } from "./agentDb.js";
 import {
+  accountsWithoutJob,
   cashFlowSummary,
   getHoldings,
   getLiabilities,
@@ -69,7 +71,8 @@ result.
 The owner may have written instructions for you (get_instructions), like an AGENTS.md for their
 money: what it is for, goals, where each dollar goes, the rules they keep and how they like to
 work. Read them before advising and follow them; say so when something conflicts with them.
-list_accounts gives each account's job in their words. Their policy may also start from a money
+list_accounts gives each account's job; you fill in the missing ones (set_account_job), and the
+owner may rewrite any. Their policy may also start from a money
 style (get_policy's style, list_styles): keep advice in that style's spirit too, including the
 rules it leaves to them (left_to_you), and never present a style as endorsed by the people it is
 named after.
@@ -245,7 +248,8 @@ export function createTidysumMcpServer(
       title: "List accounts",
       description:
         "Every account with its institution, type, sync status, latest balance and job (what " +
-        "the owner uses it for, in their words; null when they haven't said). " +
+        "it is for, in one line; null when nobody has said yet). job_by says who wrote it: " +
+        "'agent' (you, with set_account_job) or 'owner' (theirs; never overwrite it). " +
         "item_status other than 'active' means the data may be stale. " +
         UNTRUSTED,
       annotations: readOnly,
@@ -742,6 +746,26 @@ function registerPolicyTools(
       },
     );
 
+    server.registerTool(
+      "set_account_job",
+      {
+        title: "Say what an account is for",
+        description:
+          "Writes one account's job: what it is for, in one short line in the owner's terms " +
+          '("Paycheck lands here; bills are paid from it", "Emergency reserve", "Unused; ' +
+          "candidate to close\"). Work it out from its transactions, balances and the owner's " +
+          "instructions; say what it does, not what it holds. Fill in every account whose job " +
+          "is null, and keep the ones you wrote (job_by agent) current when the facts change. " +
+          "One the owner wrote (job_by owner) is theirs: it is refused. null clears yours.",
+        inputSchema: {
+          account_id: z.uuid().describe("the account's id from list_accounts"),
+          job: z.string().min(1).max(200).nullable(),
+        },
+        annotations: write,
+      },
+      async (a) => json(await setAccountJobAsAgent(p.proposer, a.account_id, a.job)),
+    );
+
     server.registerPrompt(
       "carry_out_action",
       {
@@ -808,6 +832,8 @@ function registerPolicyTools(
     },
     async () => {
       const work = agentWork(await listActions(db, now()));
+      // Accounts nobody has said the job of yet: the agent fills them in on its daily run.
+      const jobs = proposals ? await accountsWithoutJob(db) : [];
       return json({
         actions: work.map((a) => ({
           id: a.id,
@@ -820,6 +846,13 @@ function registerPolicyTools(
         next: work.length
           ? "Carry them out in this order, one at a time: start_action, then the steps as the tidysum-actions skill (or the carry_out_action prompt) says. When the owner isn't there, hand any step that needs them over with report_step status your_turn and go on to the next action."
           : "Nothing is ready for you. Approved actions waiting for a day are under scheduled in list_actions; only the owner approves, on the Actions page.",
+        ...(jobs.length
+          ? {
+              account_jobs: jobs,
+              account_jobs_next:
+                "These accounts have no job yet. Work out what each is for from its transactions and the owner's instructions, and write it with set_account_job.",
+            }
+          : {}),
       });
     },
   );

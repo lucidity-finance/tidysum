@@ -82,11 +82,11 @@ function savedTheme() {
 
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  const btn = $("#theme");
-  const label = theme === "dark" ? "Switch to light" : "Switch to dark";
-  btn.replaceChildren(icon(theme === "dark" ? "sun" : "moon"));
-  btn.setAttribute("aria-label", label);
-  btn.title = label;
+  // A quiet switch at the foot of every page: set once, rarely touched again.
+  $("#theme").replaceChildren(
+    icon(theme === "dark" ? "sun" : "moon"),
+    theme === "dark" ? "Light mode" : "Dark mode",
+  );
 }
 
 const VIEWS = ["actions", "cash", "cards", "investments", "accounts", "agent"];
@@ -2101,7 +2101,7 @@ function actionCard(a, position, count) {
       "div",
       { class: "action-ask" },
       icon("sparkle"),
-      h("span", null, "Not sure? Have your agent check it against your plan first."),
+      h("span", null, "Not sure? Have your agent check it against your instructions first."),
       copyButton(askExplain(a), "Copy question"),
     ),
   );
@@ -3563,8 +3563,9 @@ function phoneRow(ending) {
   );
 }
 
-// Each account's job, in the owner's words. One is edited at a time; while it is, re-renders
-// leave the page alone so typing is never interrupted.
+// Each account's job: written by the owner's agent, rewritable by the owner, whose words then
+// stay. One is edited at a time; while it is, re-renders leave the page alone so typing is
+// never interrupted.
 let editingJob = null;
 
 const KINDS = {
@@ -3606,7 +3607,7 @@ function jobEditor(a) {
     type: "text",
     maxlength: "200",
     value: a.job ?? "",
-    placeholder: "What it's for, like “Emergency reserve” or “Bills and paycheck”",
+    placeholder: "What it's for, like “Emergency reserve”. Empty hands it back to your agent.",
     "aria-label": `What ${accountLabel(a.name)} is for`,
   });
   const cancel = () => {
@@ -3650,30 +3651,25 @@ function accountRow(a, demo) {
     ),
     editing
       ? jobEditor(a)
-      : a.job
-        ? h(
-            "button",
-            {
-              type: "button",
-              class: "acct-job",
-              title: demo ? null : "Change what it's for",
-              disabled: demo === "online",
-              onclick: edit,
-            },
-            h("span", null, a.job),
-            icon("pencil"),
-          )
-        : h(
-            "button",
-            {
-              type: "button",
-              class: "acct-job is-empty",
-              disabled: demo === "online",
-              onclick: edit,
-            },
-            icon("plus"),
-            "Add what it's for",
-          ),
+      : h(
+          "button",
+          {
+            type: "button",
+            class: `acct-job ${a.job ? "" : "is-empty"} ${a.jobBy === "agent" ? "by-agent" : ""}`,
+            title: demo
+              ? null
+              : a.jobBy === "agent"
+                ? "Written by your agent. Click to put it in your own words."
+                : a.job
+                  ? "In your words. Click to change it."
+                  : "Click to write it yourself.",
+            disabled: demo === "online",
+            onclick: edit,
+          },
+          a.jobBy === "agent" ? icon("sparkle") : null,
+          h("span", null, a.job || "Your agent fills this in on its next run"),
+          icon("pencil"),
+        ),
   );
 }
 
@@ -3741,16 +3737,14 @@ function renderAccounts() {
     `${accounts} ${accounts === 1 ? "account" : "accounts"}`,
   ].join(" · ");
   const sorted = [...r.items].sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
-  const anyJob = r.items.some((it) => it.accounts?.some((a) => a.job));
   fill(
     root,
-    anyJob
-      ? null
-      : h(
-          "p",
-          { class: "muted small accounts-tip" },
-          "Say what each account is for, and your agent keeps money in the right place.",
-        ),
+    h(
+      "p",
+      { class: "muted small accounts-tip" },
+      icon("sparkle"),
+      "Your agent writes what each account is for and keeps it current. Click one to put it in your own words; your agent leaves yours alone.",
+    ),
     h(
       "div",
       { class: "inst-list" },
@@ -4412,51 +4406,192 @@ function allocName(label, amount) {
   );
 }
 
-function mixRow(b, amount) {
-  // No warning colours: a bucket off target is just where new money goes, or where it doesn't.
-  const tone = b.status === "ok" ? "pill-gain" : b.status === "under" ? "pill-accent" : "";
-  const label = { ok: "On target", under: "Below target", over: "Above target" }[b.status];
-  const scale = (s) => `${Math.min(100, Math.max(0, Number(s)))}%`;
+/** Plain-word reason for one part's share of each paycheck. */
+function paycheckReason(b, percent, r, mostKey) {
+  const nm = r.new_money;
+  if ((nm.kept_out || []).includes(b.key))
+    return "Your other accounts cover this part, like a retirement plan";
+  const now = Number(b.current);
+  const target = Number(b.target);
+  const below = now < target - 0.5;
+  if (nm.basis === "target")
+    return percent > 0 ? "On target, so it gets its usual share" : "Gets none by your target";
+  if (percent === 0)
+    return now > target + 0.5 ? "Above target, so it waits" : "On target, so it waits";
+  if (below)
+    return b.key === mostKey
+      ? "Furthest below target, so it gets the most"
+      : "Below target, so it gets some";
+  const cap = nm.max_share ? Math.round(Number(nm.max_share) * 100) : null;
+  return cap
+    ? `Gets the rest, since no part takes more than ${cap}% of a paycheck`
+    : "Gets the rest";
+}
+
+/** One stacked bar of the story: a label, what it stands for, and its colored parts. */
+function storyBar(title, sub, parts) {
   return h(
     "div",
-    { class: "alloc-row" },
-    allocName(b.label, amount),
+    { class: "story-bar" },
+    h("div", { class: "story-label" }, h("strong", null, title), sub ? h("span", null, sub) : null),
     h(
-      "span",
+      "div",
       {
-        class: "alloc-track",
+        class: "story-track",
         role: "img",
-        "aria-label": `${b.label}: ${share(b.current)}, target ${share(b.target)}`,
+        "aria-label": `${title}: ${parts.map((p) => `${p.percent}% ${p.label}`).join(", ")}`,
       },
-      h("i", { class: `alloc-fill is-${b.status}`, style: { width: scale(b.current) } }),
-      h("b", {
-        class: "alloc-target",
-        style: { left: scale(b.target) },
-        title: `Target ${share(b.target)}`,
-      }),
+      parts
+        .filter((p) => p.percent > 0)
+        .map((p) =>
+          h(
+            "span",
+            {
+              class: `story-seg ${p.cls}`,
+              style: { flexGrow: String(p.percent) },
+            },
+            // Room for words only on the wider parts; the rows below say it all anyway.
+            p.percent >= 9
+              ? h("span", { class: "story-seg-text" }, p.text ?? `${p.percent}%`)
+              : null,
+          ),
+        ),
     ),
-    h("span", { class: "alloc-now num" }, share(b.current)),
-    h("span", { class: "alloc-goal num muted" }, `of ${share(b.target)}`),
-    h("span", { class: `pill ${tone}` }, label),
   );
 }
 
-/** One line of the new-money split: its share, the bucket, and the fund to buy. */
-function splitRow(s, labels) {
+/**
+ * Investments as one story: the target your money style sets, where you are now, and how each
+ * paycheck you invest closes the gap, with a plain reason for every part.
+ */
+function mixStory(r, amounts) {
+  const nm = r.new_money;
+  const catchUp = nm.basis === "catch_up";
+  const classes = mixClasses(r.buckets);
+  const cls = Object.fromEntries(r.buckets.map((b, i) => [b.key, classes[i]]));
+  const pay = Object.fromEntries(nm.split.map((s) => [s.bucket, s]));
+  const pct = (k) => Number(pay[k]?.percent ?? 0);
+  const below = r.buckets.filter(
+    (b) => Number(b.current) < Number(b.target) - 0.5 && pct(b.key) > 0,
+  );
+  const mostKey = [...below].sort((a, b) => pct(b.key) - pct(a.key))[0]?.key;
+  const styleName = data.styles?.current?.name ?? (data.styles?.mine ? "Your own rules" : null);
+  const toStyle = () => $("#investments-body .styles")?.scrollIntoView({ behavior: "smooth" });
+  const bar = (key) => (b) => ({
+    percent: Math.round(Number(b[key])),
+    label: b.label,
+    cls: cls[b.key],
+  });
+  const tools = h("span", { class: "mix-tools" }, amountsSwitch(!!amounts));
   return h(
-    "div",
-    { class: "split-row" },
-    h("span", { class: "split-pct num" }, `${s.percent}%`),
+    "section",
+    { class: "summary story" },
     h(
-      "span",
-      { class: "split-text" },
-      h("span", { class: "split-name" }, labels[s.bucket] || s.bucket),
-      s.buy
+      "div",
+      { class: "story-head" },
+      h(
+        "div",
+        null,
+        h(
+          "p",
+          { class: "summary-title" },
+          catchUp ? "Your paychecks are closing the gap" : "Your mix is on target",
+        ),
+        h(
+          "p",
+          { class: "muted" },
+          catchUp
+            ? "Each paycheck you invest goes mostly to what's below your target, so your mix gets there without selling anything."
+            : "Each paycheck you invest follows your target, so your mix stays there. Nothing needs selling.",
+        ),
+      ),
+      tools,
+    ),
+    h(
+      "div",
+      { class: "story-bars" },
+      storyBar(
+        "Your target",
+        styleName
+          ? h(
+              "button",
+              {
+                type: "button",
+                class: "inline-link plain-btn",
+                onclick: toStyle,
+              },
+              styleName,
+            )
+          : null,
+        r.buckets.map(bar("target")),
+      ),
+      storyBar("You have now", "All your accounts", r.buckets.map(bar("current"))),
+      storyBar(
+        "Each paycheck",
+        "What you invest",
+        r.buckets.map((b) => ({
+          percent: pct(b.key),
+          label: b.label,
+          cls: cls[b.key],
+          text: pay[b.key]?.buy ? `${pay[b.key].buy.ticker} ${pct(b.key)}%` : null,
+        })),
+      ),
+    ),
+    h(
+      "div",
+      { class: "story-rows" },
+      h(
+        "div",
+        { class: "story-row story-row-head", "aria-hidden": "true" },
+        h("span", null, "Part of your mix"),
+        h("span", null, "Each paycheck"),
+      ),
+      r.buckets.map((b) => {
+        const p = pct(b.key);
+        const amount = amounts?.buckets[b.key];
+        return h(
+          "div",
+          { class: "story-row" },
+          h(
+            "div",
+            { class: "story-what" },
+            h(
+              "span",
+              { class: "story-name" },
+              h("span", { class: `swatch ${cls[b.key]}` }),
+              b.label,
+              amount != null ? h("span", { class: "alloc-amount num" }, usd0(amount)) : null,
+            ),
+            h(
+              "span",
+              { class: "story-now muted" },
+              `${share(b.current)} now, target ${share(b.target)}`,
+            ),
+            h("span", { class: "story-why" }, paycheckReason(b, p, r, mostKey)),
+          ),
+          h(
+            "div",
+            { class: "story-pay" },
+            h("span", { class: `story-pct num ${p ? "" : "is-none"}` }, p ? `${p}%` : "None"),
+            p && pay[b.key]?.buy
+              ? h(
+                  "span",
+                  {
+                    class: "story-buy muted",
+                    title: tidyName(pay[b.key].buy.name || ""),
+                  },
+                  pay[b.key].buy.ticker,
+                )
+              : null,
+          ),
+        );
+      }),
+      amounts
         ? h(
-            "span",
-            { class: "split-buy muted" },
-            h("b", null, s.buy.ticker),
-            s.buy.name ? ` ${tidyName(s.buy.name)}` : null,
+            "div",
+            { class: "alloc-total" },
+            h("span", null, "Total"),
+            h("span", { class: "num" }, usd0(amounts.in_mix)),
           )
         : null,
     ),
@@ -4788,58 +4923,16 @@ function renderInvestments() {
     const [title, text] = ALLOCATION_EMPTY[r.state] || ["Nothing to show", null];
     return fill(root, empty("up", title, text), style);
   }
-  const labels = Object.fromEntries(r.buckets.map((b) => [b.key, b.label]));
   const nm = r.new_money;
   const catchUp = nm.basis === "catch_up";
   // Amounts only when the user turned them on; then by bucket, never by position.
   const amounts = r.show_amounts ? r.amounts : null;
-  // Calm by design: what to do with the next paycheck leads, nothing asks you to sell, and
+  // Calm by design: one story, from the money style's target to where things stand to what the
+  // next paycheck buys, in the same colors all the way down. Nothing asks you to sell, and
   // nothing shows ups and downs. Amounts stay hidden unless the user asks for them.
-  const summary = h(
-    "section",
-    { class: "summary split" },
-    h(
-      "div",
-      null,
-      h("p", { class: "summary-title" }, "Where new money goes"),
-      h(
-        "p",
-        { class: "muted" },
-        catchUp
-          ? "Each paycheck you invest, split like this, until your mix reaches its target. Nothing needs selling."
-          : "Your mix is on target, so new money follows it.",
-      ),
-    ),
-    h(
-      "div",
-      { class: "split-list" },
-      // Biggest share first: "mostly this, some of that".
-      [...nm.split]
-        .sort((a, b) => Number(b.percent) - Number(a.percent))
-        .map((s) => splitRow(s, labels)),
-    ),
-  );
   fill(
     root,
-    summary,
-    h(
-      "section",
-      { class: "section" },
-      sectionHead("Your mix", h("span", { class: "mix-tools" }, amountsSwitch(!!amounts))),
-      h(
-        "div",
-        { class: "panel alloc-list" },
-        r.buckets.map((b) => mixRow(b, amounts?.buckets[b.key])),
-        amounts
-          ? h(
-              "div",
-              { class: "alloc-total" },
-              h("span", null, "Total"),
-              h("span", { class: "num" }, usd0(amounts.in_mix)),
-            )
-          : null,
-      ),
-    ),
+    mixStory(r, amounts),
     Number(r.unclassified.percent) > 0
       ? h(
           "p",
@@ -4868,49 +4961,7 @@ function renderInvestments() {
   );
 }
 
-// Plan --------------------------------------------------------------------------------------
-// The owner's own written plan. The server lays it out (src/plan/layout.ts) as sections of plain
-// text runs, never HTML, so nothing in it can run on the page. Each section is a fold with a
-// one-line preview; a long item shows its first sentence and keeps the rest behind "More".
-
-function planSpans(spans) {
-  return spans.map((sp) => {
-    if (sp.href && /^https?:\/\//i.test(sp.href)) {
-      return h(
-        "a",
-        { class: "inline-link", href: sp.href, target: "_blank", rel: "noopener noreferrer" },
-        sp.text,
-      );
-    }
-    if (sp.code) return h("code", null, sp.text);
-    if (sp.bold) return h("strong", null, sp.text);
-    return sp.text;
-  });
-}
-
-/** The first sentence, then the rest one click away. */
-function planText(head, more) {
-  const wrap = h("span", { class: "plan-text" }, h("span", null, planSpans(head)));
-  if (!more.length) return wrap;
-  const label = h("span", null, "More");
-  const btn = h(
-    "button",
-    {
-      type: "button",
-      class: "plan-more-btn",
-      "aria-expanded": "false",
-      onclick: () => {
-        const open = wrap.classList.toggle("is-open");
-        btn.setAttribute("aria-expanded", String(open));
-        label.textContent = open ? "Less" : "More";
-      },
-    },
-    label,
-    icon("chevron"),
-  );
-  wrap.append(h("span", { class: "plan-more" }, " ", planSpans(more)), " ", btn);
-  return wrap;
-}
+// Mix colors ---------------------------------------------------------------------------------
 
 /** Bar colors: the money-style color for a bucket it names, otherwise one of four spares. */
 function mixClasses(rows) {
@@ -4923,237 +4974,6 @@ function mixClasses(rows) {
     }
     return `seg-n${spare++ % 4}`;
   });
-}
-
-function planBar(rows, classes) {
-  return h(
-    "div",
-    {
-      class: "style-bar",
-      role: "img",
-      "aria-label": rows.map((r) => `${r.percent}% ${r.label}`).join(", "),
-    },
-    rows.map((r, i) => h("span", { class: `seg ${classes[i]}`, style: { flexGrow: r.percent } })),
-  );
-}
-
-function planMix(p) {
-  const classes = mixClasses(p.rows);
-  return h(
-    "div",
-    { class: "plan-mix" },
-    planBar(p.rows, classes),
-    h(
-      "ul",
-      { class: "plan-mix-rows" },
-      p.rows.map((r, i) =>
-        h(
-          "li",
-          null,
-          h("span", { class: `swatch ${classes[i]}` }),
-          h("span", { class: "num" }, `${r.percent}%`),
-          h("span", { class: "plan-mix-label" }, r.label),
-          r.note.length ? h("span", { class: "plan-mix-note" }, planSpans(r.note)) : null,
-        ),
-      ),
-    ),
-  );
-}
-
-function planItems(p) {
-  return h(
-    p.ordered ? "ol" : "ul",
-    {
-      class: `plan-items ${p.ordered ? "is-ordered" : ""}`,
-      style: p.ordered ? { counterReset: `plan-step ${p.start - 1}` } : null,
-    },
-    p.items.map((it) =>
-      h(
-        "li",
-        null,
-        h(
-          "div",
-          { class: "plan-item" },
-          it.tag
-            ? h("span", { class: `plan-tag ${/^now\b/i.test(it.tag) ? "is-now" : ""}` }, it.tag)
-            : null,
-          planText(it.head, it.more),
-        ),
-      ),
-    ),
-  );
-}
-
-function planTable(p) {
-  return h(
-    "div",
-    { class: "plan-table-wrap" },
-    h(
-      "table",
-      { class: "plan-table" },
-      h(
-        "thead",
-        null,
-        h(
-          "tr",
-          null,
-          p.header.map((c) => h("th", null, planSpans(c))),
-        ),
-      ),
-      h(
-        "tbody",
-        null,
-        p.rows.map((r) =>
-          h(
-            "tr",
-            null,
-            r.map((c) => h("td", null, planSpans(c))),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-function planPart(p) {
-  switch (p.type) {
-    case "heading":
-      return h("h3", null, planSpans(p.spans));
-    case "note":
-      return p.title
-        ? h(
-            "div",
-            { class: "plan-callout" },
-            h("strong", null, p.title),
-            h("p", null, planText(p.head, p.more)),
-          )
-        : h("p", { class: "plan-note" }, planText(p.head, p.more));
-    case "items":
-      return planItems(p);
-    case "mix":
-      return planMix(p);
-    case "pairs":
-      return h(
-        "dl",
-        { class: "plan-pairs", "aria-label": p.header.join(" and ") },
-        p.rows.flatMap((r) => [h("dt", null, planSpans(r.key)), h("dd", null, planSpans(r.value))]),
-      );
-    case "table":
-      return planTable(p);
-    default:
-      return null;
-  }
-}
-
-/** An icon for a section from the words in its title; a book when none fits. */
-const PLAN_ICONS = [
-  [/mission|purpose|vision|why/i, "flag"],
-  [/stand|status|snapshot|today|where i am/i, "pin"],
-  [/next|to-?do|steps|actions/i, "list"],
-  [/goal/i, "target"],
-  [/mix|allocation|portfolio/i, "pie"],
-  [/dollar|order|priorit|flow|budget/i, "split"],
-  [/rule|principle/i, "shield"],
-  [/account/i, "bank"],
-  [/calendar|schedule|when/i, "calendar"],
-  [/against|avoid|rejected|won.t/i, "ban"],
-];
-const planIcon = (title) => PLAN_ICONS.find(([re]) => re.test(title))?.[1] ?? "book";
-
-/**
- * Whether a written-plan mix says the same as the rules Tidysum follows: same buckets, same
- * percents. null when there is nothing to compare with.
- */
-function mixMatchesRules(rows) {
-  const rules = ok("styles")?.mine?.mix;
-  if (!rules?.length || !rows.every((r) => r.key)) return null;
-  const want = new Map(rules.map((m) => [m.key, Number(m.percent)]));
-  const got = new Map();
-  for (const r of rows) got.set(r.key, (got.get(r.key) ?? 0) + Number(r.percent));
-  for (const [k, v] of want) if (v && got.get(k) !== v) return false;
-  for (const [k, v] of got) if (v && want.get(k) !== v) return false;
-  return true;
-}
-
-function planPreview(preview) {
-  // The mix already shows once, in the rules card above: a written plan that agrees says so
-  // instead of drawing it again; one that disagrees keeps its bar and says that too.
-  const same = preview.mix ? mixMatchesRules(preview.mix) : null;
-  if (same) {
-    return h("span", { class: "plan-acc-same" }, icon("check"), "Same as your money style");
-  }
-  if (preview.mix) {
-    const classes = mixClasses(preview.mix);
-    return h(
-      "span",
-      { class: "plan-acc-mix" },
-      planBar(preview.mix, classes),
-      h(
-        "span",
-        { class: "plan-acc-legend" },
-        preview.mix.map((r, i) =>
-          h(
-            "span",
-            null,
-            h("span", { class: `swatch ${classes[i]}` }),
-            h("span", { class: "num" }, `${r.percent}%`),
-            ` ${r.label}`,
-          ),
-        ),
-        same === false ? h("span", { class: "pill pill-accent" }, "Differs from your rules") : null,
-      ),
-    );
-  }
-  return preview.text ? h("span", { class: "plan-acc-preview" }, preview.text) : null;
-}
-
-// Which sections are open, by title, kept in this browser.
-const PLAN_OPEN_KEY = "tidysum.plan.open";
-let planOpenSet = null;
-function planOpen() {
-  if (!planOpenSet) {
-    try {
-      planOpenSet = new Set(JSON.parse(localStorage.getItem(PLAN_OPEN_KEY) || "[]"));
-    } catch {
-      planOpenSet = new Set();
-    }
-  }
-  return planOpenSet;
-}
-function savePlanOpen() {
-  try {
-    localStorage.setItem(PLAN_OPEN_KEY, JSON.stringify([...planOpen()]));
-  } catch {
-    // Private windows: the folds just start closed next time.
-  }
-}
-
-function planSection(sec, onToggle) {
-  const d = h(
-    "details",
-    { class: "plan-acc", open: planOpen().has(sec.title) },
-    h(
-      "summary",
-      null,
-      h("span", { class: "plan-acc-icon" }, icon(planIcon(sec.title))),
-      h(
-        "span",
-        { class: "plan-acc-main" },
-        h("span", { class: "plan-acc-title" }, sec.title),
-        planPreview(sec.preview),
-      ),
-      sec.count ? h("span", { class: "plan-acc-count" }, String(sec.count)) : h("span"),
-      h("span", { class: "plan-acc-chev" }, icon("chevron")),
-    ),
-    h("div", { class: "plan-acc-body" }, sec.parts.map(planPart)),
-  );
-  d.addEventListener("toggle", () => {
-    if (d.open) planOpen().add(sec.title);
-    else planOpen().delete(sec.title);
-    savePlanOpen();
-    onToggle();
-  });
-  return d;
 }
 
 // Money styles ------------------------------------------------------------------------------
@@ -5451,7 +5271,7 @@ function stylePanel() {
   return h(
     "section",
     { class: "styles section" },
-    sectionHead("Money style", "Sets your target mix, cash buffer and card rules"),
+    sectionHead("Money style", "Sets the target above, your cash buffer and card rules"),
     r.mine ? styleNow(now, r.mine, toggle) : null,
     open
       ? h(
@@ -5551,38 +5371,48 @@ function instructionsEditor(r) {
   );
 }
 
+/**
+ * The instructions as the owner wrote them: plain text in a box, like an AGENTS.md or a project's
+ * instructions for a coding agent. No layout of its own; clicking it (or Edit) opens the editor.
+ */
 function instructionsView(r, canEdit) {
   const edit = () => {
     instructionsDraft = r.markdown;
     renderAgent();
   };
-  const editBtn = canEdit
-    ? h("button", { type: "button", class: "btn btn-sm", onclick: edit }, icon("pencil"), "Edit")
-    : null;
-  const toggleAll = h("button", { type: "button", class: "btn btn-sm btn-quiet plan-toggle-all" });
-  const syncToggle = () => {
-    const all = folds.length && folds.every((d) => d.open);
-    toggleAll.textContent = all ? "Close all" : "Open all";
-  };
-  const folds = r.sections.map((sec) => planSection(sec, syncToggle));
-  toggleAll.onclick = () => {
-    const open = !folds.every((d) => d.open);
-    for (const d of folds) d.open = open;
-  };
-  syncToggle();
-  const when = r.reviewed
-    ? `Reviewed ${day(r.reviewed)}`
-    : `Updated ${day(r.updated_at.slice(0, 10))}`;
+  const when = `Updated ${day(r.updated_at.slice(0, 10))}`;
   return [
     h(
       "div",
       { class: "section-head plan-top" },
       h("h2", null, "Instructions"),
       h("span", { class: "hint" }, when),
-      h("span", { class: "plan-top-tools" }, folds.length > 1 ? toggleAll : null, editBtn),
+      canEdit
+        ? h(
+            "span",
+            { class: "plan-top-tools" },
+            h(
+              "button",
+              { type: "button", class: "btn btn-sm", onclick: edit },
+              icon("pencil"),
+              "Edit",
+            ),
+          )
+        : null,
     ),
-    r.intro.length ? h("div", { class: "plan-intro" }, r.intro.map(planPart)) : null,
-    folds.length ? h("div", { class: "panel plan-accs" }, folds) : null,
+    h(
+      "p",
+      { class: "muted small instructions-what" },
+      "Every agent you connect reads these first, like an AGENTS.md.",
+    ),
+    h(
+      canEdit ? "button" : "div",
+      {
+        ...(canEdit ? { type: "button", onclick: edit, title: "Edit" } : {}),
+        class: "panel instructions-text",
+      },
+      r.markdown,
+    ),
   ];
 }
 
@@ -5899,29 +5729,12 @@ function renderCards() {
 
 // Shell -------------------------------------------------------------------------------------
 
-/** "7h ago": short enough for the top bar's corner. */
-function agoShort(s) {
-  const secs = (Date.now() - new Date(s).getTime()) / 1000;
-  if (secs < 60) return "just now";
-  for (const [unit, size] of [
-    ["d", 86400],
-    ["h", 3600],
-    ["m", 60],
-  ]) {
-    if (secs >= size) return `${Math.round(secs / size)}${unit} ago`;
-  }
-  return "just now";
-}
-
-/**
- * "Synced 7 hours ago", or what needs fixing: for the Accounts page, and shorter ("Synced 7h
- * ago") for the top bar's corner.
- */
-function syncLine(items, broken, lastSync, short = false) {
+/** "Synced 7 hours ago", or what needs fixing, for the Accounts page and its tab's light. */
+function syncLine(items, broken, lastSync) {
   if (broken.length === 1) return `${institutionName(broken[0].institutionName)} needs you`;
   if (broken.length) return `${broken.length} connections need you`;
   if (!lastSync) return items.length ? "Not synced yet" : "";
-  return `Synced ${short ? agoShort(lastSync) : ago(lastSync)}`;
+  return `Synced ${ago(lastSync)}`;
 }
 
 function renderBadges() {
@@ -5933,17 +5746,15 @@ function renderBadges() {
     .filter(Boolean)
     .sort()
     .pop();
-  // How fresh the data is, said quietly in the corner; the Accounts tab is the way in, and its
-  // dot says when a connection needs the owner.
-  const sync = $("#sync");
-  sync.classList.toggle("is-warn", broken.length > 0);
-  sync.classList.toggle("is-ok", !broken.length && !!lastSync);
-  sync.hidden = !items.length;
-  $("#sync-text").textContent = syncLine(items, broken, lastSync, true);
-  sync.title = lastSync ? `Last synced ${new Date(lastSync).toLocaleString()}` : "";
+  // A small light on the Accounts tab: green while every connection works, amber when one needs
+  // the owner (that also lands in Your turn). Its tooltip says when things last synced.
   const dot = $("#dot-accounts");
-  dot.hidden = !broken.length;
-  dot.title = broken.length ? syncLine(items, broken, lastSync) : "";
+  const line = syncLine(items, broken, lastSync);
+  dot.hidden = !items.length;
+  dot.classList.toggle("is-warn", broken.length > 0);
+  dot.classList.toggle("is-ok", !broken.length && !!lastSync);
+  dot.title = broken.length ? line : lastSync ? `All connections working. ${line}.` : line;
+  dot.setAttribute("aria-label", dot.title);
   const actions = ok("actions");
   // Everything in Your turn: what's stuck until the owner acts, and the actions to approve.
   const waiting =
@@ -6043,6 +5854,13 @@ $("#theme").addEventListener("click", () => {
 // The one place new institutions are linked. Every other page points here.
 $("#link-new").addEventListener("click", (ev) => startLink(ev.currentTarget));
 window.addEventListener("hashchange", route);
+// A tab left open for a while shows fresh data when the owner comes back to it, including
+// changes their agent or another browser made meanwhile.
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") hiddenAt = Date.now();
+  else if (hiddenAt && Date.now() - hiddenAt > 60_000) load(...ALL);
+});
 route();
 render();
 load(...ALL).then(enter);

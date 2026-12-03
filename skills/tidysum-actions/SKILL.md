@@ -15,8 +15,10 @@ next sync. You need the Tidysum MCP server connected, and browser or computer-us
 1. Call `get_instructions` once: the owner's own instructions for you (goals, rules, how they
    like to work). Follow them in everything below. Then call `todays_work`: the approved actions ready for you now, in the owner's own order (they
    drag actions into it on the Actions page). `list_actions` shows everything; approved ones
-   under `scheduled` wait for their day and can't be started yet. If there are none, say so and
-   stop: only the owner can approve, on the Actions page. Take the first one listed unless the
+   under `scheduled` wait for their day and can't be started yet. If `todays_work` lists `account_jobs`,
+   write what each of those accounts is for with `set_account_job` first (one short line, from
+   its transactions and the instructions). If there are no actions, say so and stop: only the
+   owner can approve, on the Actions page. Take the first one listed unless the
    owner named one, and when it's finished, paused or handed over, go on to the next.
 2. Call `start_action` with its id. Read the steps, the `sites` and the `rules` it returns
    before you open a browser.

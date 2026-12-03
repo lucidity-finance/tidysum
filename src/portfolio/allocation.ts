@@ -225,6 +225,11 @@ export interface NewMoney {
   split: { bucket: string; percent: string; buy: Move["buy"] }[];
   /** The policy's cap on one bucket's share of a contribution, like "0.6", when it has one. */
   max_share?: string;
+  /**
+   * Buckets new money never buys (taxable_new_money: false), like bonds kept in a 401(k): other
+   * accounts fill them. Present only when there are some.
+   */
+  kept_out?: string[];
 }
 
 /** Whole percents that add up to 100, by largest remainder. */
@@ -580,11 +585,15 @@ export function buildAllocationReport(
   const newMoneyWeights = weights
     .filter((w) => w.b.taxable_new_money)
     .map((w) => ({ key: w.key, target: new Big(w.b.target), weight: w.weight }));
-  const newMoney = newMoneySplit(
-    newMoneyWeights,
-    buyFor,
-    allocation.new_money_max_share ? new Big(allocation.new_money_max_share) : undefined,
-  );
+  const keptOut = weights.filter((w) => !w.b.taxable_new_money).map((w) => w.key);
+  const newMoney: NewMoney = {
+    ...newMoneySplit(
+      newMoneyWeights,
+      buyFor,
+      allocation.new_money_max_share ? new Big(allocation.new_money_max_share) : undefined,
+    ),
+    ...(keptOut.length ? { kept_out: keptOut } : {}),
+  };
 
   const moves: Move[] = [];
   if (rebalance) {

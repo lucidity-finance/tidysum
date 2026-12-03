@@ -22,19 +22,28 @@ Each piece goes where it belongs, and the Plan page goes away.
 - **Agent page (`#agent`): instructions.** The written plan becomes the owner's _instructions for
   their agent_, free Markdown edited on the page, like an AGENTS.md: what the money is for, goals,
   where each dollar goes, rules, how they like to work. Agents read it with `get_instructions`
-  (renamed from `get_plan`; the tidysum-actions skill reads it first). The page lays it out in
-  folds and Edit turns it into a plain textarea (100,000 characters). `tidysum instructions
+  (renamed from `get_plan`; the tidysum-actions skill reads it first). The page shows it as the
+  plain text it is, in one box, and Edit (or a click on the box) turns that into a textarea
+  (100,000 characters). `tidysum instructions
   set|show|clear` does the same from a terminal; `plan` still works as the old name. A deploy loads
   `TIDYSUM_PLAN_FILE` only while nothing is stored (`--if-missing`), so the page is the source of
   truth and an edit is never overwritten. The agent connection panel moves here too. Storage stays
   in `financial_plan`.
 - **Accounts page (`#accounts`, renamed from Connections): accounts and their jobs.** A tab of its
-  own. Each institution lists its accounts, and each account has an optional one-line job in the
-  owner's words (`account.job`, at most 200 characters), edited in place. Agents get it in
-  `list_accounts`; `tidysum account job <account_id> <text>` sets it. The corner still says how
-  fresh the data is, quietly, and the Accounts tab shows a dot when a connection needs the owner.
-- **Investments page: money style.** The style sets the target mix, cash buffer and card rules,
-  and its main picture is the mix, so it sits under "Your mix". It shows there even for an owner
+  own. Each institution lists its accounts, and each account has a one-line job (`account.job`, at
+  most 200 characters). The owner's agent writes them by default: `todays_work` lists accounts
+  with none, and `set_account_job` fills them in from the account's data and the instructions,
+  and keeps its own current. The owner can rewrite any in place (or `tidysum account job
+  <account_id> <text>`); `account.job_by` then says `owner`, and a restrictive row-level policy
+  keeps the agent role off it. Clearing one hands it back to the agent. Agents read jobs with
+  `list_accounts`. The Accounts tab carries a small light, green while every connection works and
+  amber when one needs the owner; the top bar no longer says when things synced, and the
+  light/dark switch moved to the foot of the page.
+- **Investments page: money style.** The style sets the target mix, cash buffer and card rules.
+  The page tells one story: the target (from the style), what you have now, and how each
+  paycheck you invest is split, with a plain reason for each part (below target, capped, or held
+  in other accounts per `taxable_new_money`, which the report now names as `new_money.kept_out`).
+  The money style sits right under it. It shows there even for an owner
   with investing turned off.
 
 Old `#plan` and `#connections` links land on Agent and Accounts.

@@ -295,8 +295,9 @@ money: what it is for, goals, where each dollar goes, the rules you keep and how
 Write and edit them on the Agent page (Markdown). Agents read them with `get_instructions` before
 they suggest or do anything, and follow them. [instructions.example.md](instructions.example.md)
 shows the shape. The target mix and cash buffer come from your money style (Investments page), and
-what each account is for is its job on the Accounts page (`list_accounts` returns it, and
-`tidysum account job <account_id> <text>` sets it), so neither needs repeating there.
+what each account is for is its job on the Accounts page, so neither needs repeating there. Your
+agent writes those jobs (`set_account_job`, on its daily run) and keeps them current; rewrite any
+on the page, or with `tidysum account job <account_id> <text>`, and the agent leaves yours alone.
 
 From the command line: `pnpm tidysum instructions set <file>`, `show` and `clear` (`plan` is the
 old name and still works). With `TIDYSUM_PLAN_FILE` in `.env`, `deploy/macos-setup.sh` loads that

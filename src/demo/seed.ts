@@ -1,8 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import pg from "pg";
-import { setAccountJob } from "../accounts.js";
 import { draftActions } from "../actions/actions.js";
 import { TokenCipher } from "../crypto/tokenCipher.js";
 import { type Db, runMigrations } from "../db/client.js";
@@ -144,12 +143,12 @@ export async function seedDemo(
       "utf8",
     ),
   );
+  // Written by the made-up person's agent, as a real one would on its first run.
   for (const [plaidAccountId, job] of Object.entries(DEMO_JOBS)) {
-    const [a] = await db
-      .select({ id: account.id })
-      .from(account)
-      .where(eq(account.plaidAccountId, plaidAccountId));
-    if (a) await setAccountJob(db, userId, a.id, job);
+    await db
+      .update(account)
+      .set({ job, jobBy: "agent" })
+      .where(and(eq(account.plaidAccountId, plaidAccountId), eq(account.userId, userId)));
   }
 
   // The cash yardstick, as Treasury published it, so idle cash is priced without a network fetch.
