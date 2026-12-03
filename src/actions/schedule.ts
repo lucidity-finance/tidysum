@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.js";
@@ -383,6 +385,7 @@ export function agentRunner(timeoutMinutes = 60, ended?: RunEnded) {
             maxBuffer: 4 * 1024 * 1024,
             env: {
               ...process.env,
+              PATH: agentPath(process.env.PATH),
               TIDYSUM_AGENT_PROMPT: prompt,
               TIDYSUM_ACTION_IDS: ids.join(" "),
               TIDYSUM_ACTION_PROMPT: prompt,
@@ -412,6 +415,29 @@ export function agentRunner(timeoutMinutes = 60, ended?: RunEnded) {
         child.stdin?.end();
       },
   };
+}
+
+/**
+ * The PATH the owner's agent runs with. A service manager starts Tidysum with a bare PATH (launchd:
+ * /usr/bin:/bin:/usr/sbin:/sbin), where the agent can't find what its MCP servers need (pnpm,
+ * node, its own CLI) and runs without Tidysum's tools. So the Node running Tidysum comes first,
+ * and the usual install places (Homebrew, /usr/local, ~/.local) are added after what's there.
+ */
+export function agentPath(
+  path: string | undefined,
+  node = process.execPath,
+  home = homedir(),
+): string {
+  const dirs = [
+    dirname(node),
+    ...(path ?? "").split(":"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    join(home, ".local", "bin"),
+    "/usr/bin",
+    "/bin",
+  ];
+  return [...new Set(dirs.filter(Boolean))].join(":");
 }
 
 /**

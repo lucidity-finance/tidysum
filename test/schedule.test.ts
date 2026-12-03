@@ -28,6 +28,7 @@ import {
   type AgentRunRecord,
   AgentRuns,
   APPROVAL_DELAY_MS,
+  agentPath,
   agentPrompt,
   agentRunner,
   agentWork,
@@ -913,6 +914,15 @@ describe("what the agent did, on the action's page", () => {
     expect(long.startsWith("…")).toBe(true);
     expect(long.endsWith("THE END")).toBe(true);
     expect(long.length).toBe(RUN_OUTPUT_CHARS + 1);
+  });
+
+  it("gives the agent a PATH where its MCP servers' tools are found", () => {
+    expect(agentPath("/usr/bin:/bin:/usr/sbin:/sbin", "/home/o/.nvm/v22/bin/node", "/home/o")).toBe(
+      "/home/o/.nvm/v22/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:/home/o/.local/bin",
+    );
+    expect(agentPath(undefined, "/usr/local/bin/node", "/h")).toBe(
+      "/usr/local/bin:/opt/homebrew/bin:/h/.local/bin:/usr/bin:/bin",
+    );
   });
 
   it("records how each run it started ended, with any agent", async () => {
