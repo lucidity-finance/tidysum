@@ -154,9 +154,30 @@ async function tail(path: string, lines = 15): Promise<string> {
   return text.trimEnd().split("\n").slice(-lines).join("\n");
 }
 
+/**
+ * Connects, waiting out a cluster another process is still starting: `pg_ctl status` says running
+ * as soon as the postmaster writes its pid file, before the socket exists or takes connections.
+ */
+async function connectWhenReady(url: string, timeoutMs = 60_000): Promise<pg.Client> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const client = new pg.Client({ connectionString: url });
+    try {
+      await client.connect();
+      return client;
+    } catch (err) {
+      await client.end().catch(() => {});
+      const code = (err as { code?: string }).code;
+      // No socket yet, refused, or "the database system is starting up".
+      const starting = code === "ENOENT" || code === "ECONNREFUSED" || code === "57P03";
+      if (!starting || Date.now() > until) throw err;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+}
+
 async function ensureDatabase(dir: string, database: string): Promise<void> {
-  const client = new pg.Client({ connectionString: localPostgresUrl(dir, "postgres") });
-  await client.connect();
+  const client = await connectWhenReady(localPostgresUrl(dir, "postgres"));
   try {
     const found = await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [database]);
     if (found.rowCount === 0) {
