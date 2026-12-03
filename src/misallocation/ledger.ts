@@ -219,7 +219,11 @@ export async function recordMisallocations(
         })
         .where(eq(misallocation.id, row.id));
       if (reopen) {
-        await audit("reopened", row, { was: row.state, annual_cost: m.annual_cost });
+        await audit("reopened", row, {
+          was: row.state,
+          annual_cost: m.annual_cost,
+          inputs: m.inputs,
+        });
         result.reopened++;
       } else if (row.state === "open" && changedEnough(row.annualCost, m.annual_cost)) {
         await audit("changed", row, {

@@ -466,6 +466,59 @@ describe("migration 0057: confirmed but never approved", () => {
   });
 });
 
+describe("migration 0058: confirmed while still waiting", () => {
+  it("withdraws one confirmed while waiting for calm markets that nobody carried out", async () => {
+    const [user] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Waiting repair test" })
+      .returning({ id: appUser.id });
+    if (!user) throw new Error("no user");
+    const policy = await loadPolicyFile("policy.example.json");
+    await activatePolicy(owner.db, user.id, policy);
+    const make = async (stepDone: boolean) => {
+      const id = crypto.randomUUID();
+      await owner.db.insert(proposal).values({
+        id,
+        userId: user.id,
+        policyVersionId: policy.versionId,
+        source: "tidysum",
+        title: "Move the window back",
+        rationale: "Cheaper funds.",
+        state: "confirmed",
+        category: "securities",
+        waitFor: "calm_markets",
+        validation: { violations: [], warnings: [], numbers: {} },
+        decidedAt: new Date(),
+      });
+      const log = (event: string) =>
+        owner.db
+          .insert(auditEvent)
+          .values({ userId: user.id, actor: "tidysum", event, proposalId: id, data: {} });
+      await log("proposal.approved");
+      if (stepDone) await log("action.step_done");
+      await log("proposal.confirmed");
+      return id;
+    };
+    const idle = await make(false);
+    const carried = await make(true);
+    const file = await readFile("drizzle/0058_confirmed_while_waiting.sql", "utf8");
+    const scoped = file.replace(
+      "WHERE p.state = 'confirmed'",
+      `WHERE p.user_id = '${user.id}' AND p.state = 'confirmed'`,
+    );
+    expect(scoped).not.toBe(file);
+    await owner.db.execute(sql.raw(scoped));
+    const states = await owner.db
+      .select({ id: proposal.id, state: proposal.state })
+      .from(proposal)
+      .where(eq(proposal.userId, user.id));
+    expect(Object.fromEntries(states.map((r) => [r.id, r.state]))).toEqual({
+      [idle]: "dismissed",
+      [carried]: "confirmed",
+    });
+  });
+});
+
 describe("new money action", () => {
   const mix = (basis: "catch_up" | "target", split: [string, string][]) =>
     ({
@@ -910,5 +963,51 @@ describe("approved actions follow fresh numbers", () => {
     expect(await events(action)).toEqual(["proposal.created", "proposal.withdrawn"]);
     // One an agent is carrying out stays: the agent checks the site and stops if it's moot.
     expect((await getAction(agentDb, busy.action, TODAY))?.state).toBe("approved");
+  });
+
+  it("never confirms an approved action still waiting for calm markets when its finding goes away", async () => {
+    const { finding, action } = await approvedPayment("$1,000");
+    await owner.db.update(proposal).set({ waitFor: "calm_markets" }).where(eq(proposal.id, action));
+    const resolved = (at: Date) =>
+      owner.db
+        .update(misallocation)
+        .set({ state: "resolved", decidedAt: at })
+        .where(eq(misallocation.id, finding));
+    // A sync that briefly misses a holding: an hour later it is still waiting, not "took effect".
+    await resolved(new Date(Date.now() - 3_600_000));
+    expect(await draftActions(owner.db, userId)).toMatchObject({ confirmed: 0 });
+    expect((await getAction(agentDb, action, TODAY))?.state).toBe("approved");
+    // Gone for a day, it no longer applies: withdrawn, never shown as done.
+    await resolved(new Date(Date.now() - 2 * 86_400_000));
+    expect(await draftActions(owner.db, userId)).toMatchObject({ confirmed: 0, withdrawn: 1 });
+    expect((await getAction(agentDb, action, TODAY))?.state).toBe("dismissed");
+    expect(await events(action)).toEqual(["proposal.created", "proposal.withdrawn"]);
+  });
+
+  it("shows a finished action with the numbers from when it was done, not today's", async () => {
+    const { finding, action } = await approvedPayment("$1,000");
+    const key = (await getAction(agentDb, action, TODAY))?.finding_key ?? "";
+    const seen = (at: string, inputs: object) =>
+      owner.db.insert(auditEvent).values({
+        userId,
+        at: new Date(at),
+        actor: "tidysum",
+        event: "misallocation.changed",
+        data: { misallocation_id: finding, key, inputs },
+      });
+    await seen("2026-11-10T00:00:00Z", { new_percent: "21" });
+    await seen("2026-11-14T00:00:00Z", { new_percent: "28" });
+    await owner.db
+      .update(proposal)
+      .set({ state: "confirmed", decidedAt: new Date("2026-11-16T00:00:00Z") })
+      .where(eq(proposal.id, action));
+    // Today the finding asks for something else.
+    await seen("2026-12-02T00:00:00Z", { new_percent: "29" });
+    await owner.db
+      .update(misallocation)
+      .set({ inputs: { new_percent: "29" } })
+      .where(eq(misallocation.id, finding));
+    const done = await getAction(agentDb, action, TODAY);
+    expect(done?.finding?.inputs).toEqual({ new_percent: "28" });
   });
 });

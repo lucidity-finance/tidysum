@@ -407,6 +407,13 @@
       "when": 1796315599982,
       "tag": "0057_unapproved_confirmed",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796315907114,
+      "tag": "0058_confirmed_while_waiting",
+      "breakpoints": true
     }
   ]
 }

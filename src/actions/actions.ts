@@ -859,11 +859,28 @@ export async function draftActions(
       const ref = { misallocation_id: f.id, finding_key: f.key };
 
       if (f.state === "resolved") {
+        // An approved action still waiting for its day or for calm markets, that no agent has
+        // started on, wasn't carried out: the finding going away (a sync that missed a holding,
+        // say) is no sign it took effect. It stays approved while that could be a blip, then
+        // goes like any action whose problem went away, never showing as done.
+        const today = now.toISOString().slice(0, 10);
+        const stillWaiting = (p: (typeof live)[number]) =>
+          p.state === "approved" &&
+          !inHand.has(p.id) &&
+          ((!!p.notBefore && p.notBefore > today) || !!p.waitFor);
+        const settled = !!f.decidedAt && now.getTime() - f.decidedAt.getTime() >= RETIRE_AFTER_MS;
+        const unstarted = settled ? live.filter(stillWaiting).map((p) => p.id) : [];
+        await close(unstarted, "dismissed", "withdrawn", {
+          ...ref,
+          finding_state: f.state,
+          why: "What it fixes went away before it was carried out, so it no longer applies.",
+        });
+        result.withdrawn += unstarted.length;
         // Only what the owner approved was acted on. One still waiting for a decision didn't fix
         // anything (they already had the card, say, or did it some other way): it goes, like any
         // action whose problem went away, rather than showing as done.
         const done = live
-          .filter((p) => p.state === "approved" || p.state === "done")
+          .filter((p) => (p.state === "approved" && !stillWaiting(p)) || p.state === "done")
           .map((p) => p.id);
         await close(done, "confirmed", "confirmed", {
           ...ref,
@@ -1509,7 +1526,18 @@ const ACTION_SELECT = `
     (select json_build_object(
         'id', m.id, 'key', m.key, 'detector', m.detector, 'summary', m.summary,
         'action', m.action, 'annual_cost', m.annual_cost::numeric(19,2)::text,
-        'account_ids', m.account_ids, 'product_id', m.product_id, 'inputs', m.inputs,
+        'account_ids', m.account_ids, 'product_id', m.product_id,
+        -- A finished action reads as it was done: the finding's numbers as last seen before it
+        -- was marked done or confirmed, not today's (two 401(k) raises a month apart would both
+        -- show the current rate).
+        'inputs', case when p.state in ('done', 'confirmed') then coalesce(
+          (select e.data -> 'inputs' from audit_event e
+            where e.user_id = p.user_id and e.data ->> 'key' = p.finding_key
+              and e.event in ('misallocation.found', 'misallocation.changed',
+                'misallocation.reopened')
+              and e.data ? 'inputs' and e.at <= p.decided_at
+            order by e.at desc limit 1),
+          p.drafted_from -> 'inputs', m.inputs) else m.inputs end,
         'state', m.state,
         'realized_annual_value', m.realized_annual_value::numeric(19,2)::text,
         'realized_basis', m.realized_basis, 'first_seen_at', m.first_seen_at)

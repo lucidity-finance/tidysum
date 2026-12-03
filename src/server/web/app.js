@@ -2484,13 +2484,16 @@ function actionRow(a, finished, movable = false) {
       !finished && a.headline ? title : null,
       finished
         ? confirmed
-          ? realized
-            ? "Measured from your accounts since."
-            : a.finding_key === "new_money"
-              ? "Your mix is back on target."
-              : a.category === "securities"
-                ? "Checked: it took effect."
-                : "A sync showed it's fixed."
+          ? // What the agent says it did comes first: two raises a month apart read alike.
+            `${p?.status === "finished" ? `${didIt(p)} ` : ""}${
+              realized
+                ? "Measured from your accounts since."
+                : a.finding_key === "new_money"
+                  ? "Your mix is back on target."
+                  : a.category === "securities"
+                    ? "Checked: it took effect."
+                    : "A sync showed it's fixed."
+            }`
           : p?.status === "finished"
             ? `${didIt(p)} ${confirmWhen(a)}`
             : confirmWhen(a)
@@ -3342,7 +3345,7 @@ function activityText(e, count) {
       return `moved ${t} up to today`;
     case "proposal.withdrawn":
       return e.data?.was === "confirmed"
-        ? `took ${t} off Done: it was never approved`
+        ? `took ${t} off Done: ${e.data.note || "it was never approved"}`
         : `withdrew ${t}: the problem went away`;
     case "proposal.revised":
       return `sent ${t} back to you: its numbers changed after you approved it`;
