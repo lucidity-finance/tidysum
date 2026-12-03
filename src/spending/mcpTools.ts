@@ -28,7 +28,9 @@ export function registerSpendingTools(
       title: "Get spending and repeating charges",
       description:
         "The last year of spending by category (monthly averages; change 'up' or 'down' when " +
-        "the last 3 months moved from the rest of the year), and every charge that repeats " +
+        "the median of the last 3 full months moved from the same months last year, or from " +
+        "the 9 months before when history is shorter: change_window says which), and every " +
+        "charge that repeats " +
         "monthly, quarterly or yearly: payee, kind (subscription or bill), latest amount, " +
         "yearly cost, accounts it's charged to (more than one = paid twice), price increase in " +
         "the last year, and your review if you gave one. to_review lists the keys you haven't " +

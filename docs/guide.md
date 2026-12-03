@@ -516,10 +516,12 @@ loan payments, pay and bank fees aren't spending.
 
 - **Where you spend**: the year by category (rent apart from bills, groceries apart from eating
   out), each as a monthly average split between cards and bank, with its top payees. A category
-  says it moved when its last three full months (never the month under way) average at least
-  $25 a month and a fifth more or less than the nine full months before them, and each of the
-  three months is on that side. Only accounts whose history covers all twelve months count, so a
-  card linked in the summer doesn't look like new spending. Travel, rent, taxes and giving come
+  says it moved when its last three full months (never the month under way, which is still being
+  spent) differ by at least $25 a month and a fifth from the same three months a year earlier, or,
+  without two years of history, from the nine full months before them, and each of the three
+  months is on that side. Each side is its median month, so one big purchase doesn't move it.
+  Only accounts whose history covers the whole span count, so a card linked in the summer doesn't
+  look like new spending. Travel, rent, taxes and giving come
   in lumps and never say so. The card comparison on the Cards page works from the same purchases.
 - **What keeps charging**: payees paid about every month, three months or year (three charges,
   two for yearly), as subscriptions or bills. A fixed price is priced a year at its latest

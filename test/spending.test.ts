@@ -217,6 +217,7 @@ describe("spending analysis", () => {
     expect(r.change_window).toEqual({
       recent: ["2026-09-01", "2026-11-30"],
       before: ["2025-12-01", "2026-08-31"],
+      basis: "before",
     });
     const cat = (k: string) => r.by_category.find((c) => c.key === k);
     expect(cat("eating_out")).toMatchObject({
@@ -226,6 +227,60 @@ describe("spending analysis", () => {
     });
     expect(cat("groceries")?.change).toBeNull();
     expect(cat("health")?.change).toBeNull();
+  });
+
+  it("compares medians, so one big month before doesn't hide a rise", () => {
+    const out: SpendTxn[] = [];
+    for (let m = 0; m < 12; m++) {
+      const d = new Date(Date.UTC(2025, 11 + m, 10)).toISOString().slice(0, 10);
+      // $100 a month with one $2,000 month in March, then $130 a month from September.
+      const amount = m >= 9 ? "130.00" : m === 3 ? "2000.00" : "100.00";
+      out.push(tx(card, d, amount, "Chipotle", "FOOD_AND_DRINK_FAST_FOOD", "FOOD_AND_DRINK"));
+    }
+    const r = analyzeSpending(out, [], TODAY, "USD");
+    expect(r.by_category.find((c) => c.key === "eating_out")).toMatchObject({
+      recent_monthly: "130.00",
+      before_monthly: "100.00",
+      change: "up",
+    });
+  });
+
+  it("holds the last three months against the same months last year once history reaches it", () => {
+    const out: SpendTxn[] = [];
+    // Two years and more of eating out: $100 a month, $300 every September to November.
+    for (let m = 0; m < 27; m++) {
+      const date = new Date(Date.UTC(2024, 8 + m, 10));
+      const autumn = date.getUTCMonth() >= 8 && date.getUTCMonth() <= 10;
+      out.push(
+        tx(
+          card,
+          date.toISOString().slice(0, 10),
+          autumn ? "300.00" : "100.00",
+          "Chipotle",
+          "FOOD_AND_DRINK_FAST_FOOD",
+          "FOOD_AND_DRINK",
+        ),
+      );
+    }
+    const r = analyzeSpending(out, [], TODAY, "USD");
+    expect(r.change_window).toEqual({
+      recent: ["2026-09-01", "2026-11-30"],
+      before: ["2025-09-01", "2025-11-30"],
+      basis: "last_year",
+    });
+    // Against the nine months before, this autumn would read as a rise; against last autumn it isn't.
+    expect(r.by_category.find((c) => c.key === "eating_out")).toMatchObject({
+      recent_monthly: "300.00",
+      before_monthly: "300.00",
+      change: null,
+    });
+    // A card linked this year keeps the comparison on the nine months before.
+    const late = { account_id: "card-2", account_type: "credit", account_name: "Savor" };
+    out.push(
+      tx(late, "2025-11-20", "50.00", "Kroger", "FOOD_AND_DRINK_GROCERIES", "FOOD_AND_DRINK"),
+    );
+    const mixed = analyzeSpending(out, [], TODAY, "USD");
+    expect(mixed.change_window?.basis).toBe("before");
   });
 
   it("keys a payee by its words, whatever the bank adds", () => {

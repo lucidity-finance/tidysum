@@ -22,6 +22,11 @@ owner, should go through them.
   monthly averages split between cards and bank. The Cards page keeps the card advice and links
   here for the spending behind it. Its own category set (rent, bills, groceries, eating out ...)
   is how people think about spending; the card catalog keeps its reward categories.
+- **A category's change** holds the median of its last three full months against the median of
+  the same months a year earlier (seasons cancel out), or, until the linked history reaches two
+  years, of the nine full months before. The month under way is left out: rent and bills land on
+  fixed days, so a few days of a month read as a drop or a spike, and scaling it up assumes even
+  spending. Medians keep one big purchase from reading as a trend.
 - **Repeating charges are found in code** (`src/spending/spending.ts`): the same payee, by its
   lowercased words, paid about monthly, quarterly or yearly, with a fixed price or billed like a
   bill. Ordinary shopping that happens monthly moves in amount and day, so it isn't one.
