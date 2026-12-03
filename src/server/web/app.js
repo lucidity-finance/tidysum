@@ -89,7 +89,7 @@ function setTheme(theme) {
   );
 }
 
-const VIEWS = ["actions", "cash", "cards", "investments", "accounts", "agent"];
+const VIEWS = ["actions", "cash", "investments", "cards", "accounts", "agent"];
 /** Old addresses still land somewhere sensible. */
 const VIEW_ALIASES = { plan: "agent", connections: "accounts" };
 
