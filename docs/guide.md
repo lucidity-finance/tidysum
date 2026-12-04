@@ -567,7 +567,10 @@ money, and rankings use only what a product would gain you.
 The Spending page shows where the money went over the last year, and what keeps charging
 (decision 0018), then how you pay for it: **Paying with the right card** lists your cards, the
 spending each one earns the most on, where each balance gets paid off from, and cards that would
-pay you more (decision 0025; there is no separate Cards page, and `#cards` links land there). It reads synced purchases on cards and bank accounts alike; transfers, card and
+pay you more (decision 0025; there is no separate Cards page, and `#cards` links land there).
+The top of the page lists what you could save and the moves that get you there; each section
+below folds to one line with its headline and opens by itself only when something in it needs you
+(decision 0027). It reads synced purchases on cards and bank accounts alike; transfers, card and
 loan payments, pay and bank fees aren't spending.
 
 - **Where you spend**: the year by category (rent apart from bills, groceries apart from eating

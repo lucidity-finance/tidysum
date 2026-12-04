@@ -2416,67 +2416,161 @@ a.task:hover .task-cta svg {
   color: var(--muted);
 }
 
-/* Paying with the right card: a card finding as one line, then the cards that would pay more. */
-#pay-cards .notice,
-.pay-find {
+/* Spending (decision 0027): the moves at the top, then each section folded to one line. */
+.spend-summary > div {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.sp-moves {
+  display: grid;
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.sp-move,
+.sp-move-more {
+  color: inherit;
+  text-decoration: none;
+}
+
+.sp-move {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14.5px;
+}
+
+.sp-move:hover .sp-move-text {
+  color: var(--brand);
+}
+
+.sp-move-text {
+  min-width: 0;
+  font-weight: 560;
+}
+
+.sp-move small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 450;
+  color: var(--muted);
+}
+
+.sp-move-cost {
+  flex: none;
+  text-align: right;
+  font-weight: 650;
+  color: var(--gain);
+}
+
+.sp-move-cost small {
+  display: inline;
+  margin-left: 4px;
+  font-weight: 400;
+}
+
+.sp-move-more {
+  display: inline-block;
+  padding-top: 10px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.sp-move-more:hover {
+  color: var(--text);
+}
+
+.sp-folds {
+  margin-top: 36px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sp-fold {
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 80px;
+}
+
+.sp-fold-head {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  padding: 18px 2px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.sp-fold-head::-webkit-details-marker {
+  display: none;
+}
+
+.sp-fold-head > svg {
+  flex: none;
+  align-self: center;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+  transform: rotate(-90deg);
+  transition: transform 0.2s var(--ease);
+}
+
+.sp-fold[open] > .sp-fold-head > svg {
+  transform: none;
+}
+
+.sp-fold-head h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.sp-fold-line {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-fold-head:hover h2 {
+  color: var(--brand);
+}
+
+.sp-fold-body {
+  padding: 0 0 26px;
+}
+
+.sp-fold-body > .notice {
   margin-bottom: 12px;
 }
 
-.pay-find {
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.pay-find {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 4px 18px;
-  align-items: start;
-}
-
-.pay-find p {
-  margin: 0;
-}
-
-.pay-find .rc-act {
-  grid-column: 1;
-  justify-self: start;
-  margin-top: 4px;
-}
-
-.pay-find .rc-year {
-  grid-column: 2;
-  grid-row: 1;
-}
-
-.pay-find b {
-  font-weight: 620;
-}
-
-.pay-recs {
-  margin-top: 26px;
-}
-
-/* "Your cards" and "New cards that would pay you more": small heads that tell the two apart. */
-.pay-sub {
+.sp-fold-tools {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 32px;
-  margin: 4px 0 10px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
 }
 
-.pay-sub h3 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 620;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--muted);
+.sp-fold-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+@media (max-width: 700px) {
+  .sp-fold-line {
+    flex-basis: 100%;
+    margin-left: 30px;
+  }
+
+  .sp-fold-tools {
+    justify-content: flex-start;
+  }
 }
 
 .rec .rc-act {
@@ -2701,11 +2795,6 @@ a.task:hover .task-cta svg {
 }
 
 /* Autopays: where each is paid from, and a way to change it. */
-.rc-head {
-  flex-wrap: wrap;
-  gap: 8px 16px;
-}
-
 .cand-toggle.rc-filter {
   flex: 0 1 auto;
   flex-wrap: wrap;

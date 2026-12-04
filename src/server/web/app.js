@@ -7525,77 +7525,132 @@ function recCard(c) {
   );
 }
 
+// The Spending page's sections fold to one headline line each (decision 0027): one opens by
+// itself only when something in it needs the owner, and stays as they leave it after that.
+
+/** Sections the owner opened or closed against their default, by key: true open, false closed. */
+const spendOpen = new Map();
+
+function spendFold(key, title, headline, needsYou, ...content) {
+  const open = spendOpen.get(key) ?? needsYou;
+  const d = h(
+    "details",
+    { class: "sp-fold", open, id: key === "cards" ? "pay-cards" : `sp-${key}` },
+    h(
+      "summary",
+      { class: "sp-fold-head" },
+      icon("chevron"),
+      h("h2", null, title),
+      h("span", { class: "sp-fold-line" }, headline),
+    ),
+    h("div", { class: "sp-fold-body" }, ...content),
+  );
+  d.addEventListener("toggle", () => {
+    if (d.open === needsYou) spendOpen.delete(key);
+    else spendOpen.set(key, d.open);
+  });
+  return d;
+}
+
 /**
  * How you pay, on the Spending page (decision 0025): your cards, where each one earns the most
- * and where its balance gets paid off from, then cards that would pay you more. A card finding
- * the page's summary doesn't already lead with shows here as one line.
+ * and where its balance gets paid off from, then new cards that would pay you more. Card findings
+ * are among the moves at the top of the page.
  */
-function cardSection(c, top) {
+function cardSection(c) {
   if (!c) return h("section", { class: "section", id: "pay-cards" }, skeleton(1));
   if (c.error)
     return h("section", { class: "section", id: "pay-cards" }, failed("Credit cards", c));
   const interest = c.warnings.filter(isInterestWarning);
-  const others = (ok("mis")?.items || []).filter(
-    (m) =>
-      m.category === "card" &&
-      m.detector !== "card_wallet" &&
-      m.state !== "dismissed" &&
-      m.key !== top?.key,
-  );
-  const recs = c.recommendations.slice(0, 6).map(recCard);
-  return h(
-    "section",
-    { class: "section", id: "pay-cards" },
-    h("div", { class: "section-head" }, h("h2", null, "Paying with the right card")),
+  const held = c.held_cards;
+  const add = c.catalog_cards?.length
+    ? h(
+        "button",
+        { class: "btn btn-sm", type: "button", onclick: () => addCardDialog(c) },
+        icon("plus"),
+        "Add card",
+      )
+    : null;
+  const yours = spendFold(
+    "cards",
+    "Your cards",
+    held.length
+      ? `${plural(held.length, "card")} · ${usd0(c.rewards.current)} a year back`
+      : "None yet",
+    interest.length > 0 || !held.length,
     interest.map((w) => notice("danger", prose(w))),
-    others.map((m) => {
-      const v = describe(m);
-      return h(
-        "div",
-        { class: "pay-find" },
-        h("p", null, h("b", null, `${v.title}. `), v.sub),
-        h("div", { class: "rc-year num" }, usd0(m.annual_cost), h("small", null, "a year")),
-        actChip(actionFor(m.key)),
-      );
-    }),
-    // The owner's own cards, headed as theirs, so they never read as the suggestions below.
-    h(
-      "div",
-      { class: "pay-sub" },
-      h(
-        "h3",
-        null,
-        "Your cards",
-        c.held_cards.length ? h("span", { class: "num" }, ` · ${c.held_cards.length}`) : null,
-      ),
-      c.catalog_cards?.length
-        ? h(
-            "button",
-            { class: "btn btn-sm", type: "button", onclick: () => addCardDialog(c) },
-            icon("plus"),
-            "Add card",
-          )
-        : null,
-    ),
-    c.held_cards.length
+    held.length
       ? h(
           "div",
           { class: "panel list" },
-          c.held_cards.map((card, i, held) => heldCardRow(card, i, held)),
+          held.map((card, i, all) => heldCardRow(card, i, all)),
         )
       : empty("card", "No cards yet", "Add the cards you have, or link them on Accounts."),
-    h(
-      "div",
-      { class: "pay-recs" },
-      h("div", { class: "pay-sub" }, h("h3", null, "New cards that would pay you more")),
-      recs.length
-        ? h("div", { class: "rec-grid" }, recs)
-        : h(
-            "p",
-            { class: "muted small" },
-            "None. No card Tidysum knows would pay for itself on your spending.",
-          ),
-    ),
+    add ? h("div", { class: "sp-fold-foot" }, add) : null,
+  );
+  const recs = c.recommendations.slice(0, 6);
+  const best = recs[0];
+  const news = spendFold(
+    "new-cards",
+    "New cards that would pay you more",
+    best ? `Best adds ${usd0(best.annual_gain)} a year` : "None would pay for itself",
+    recs.some((x) => actionFor(`card_wallet:${x.card_id}`)?.list === "queue"),
+    recs.length
+      ? h("div", { class: "rec-grid" }, recs.map(recCard))
+      : h(
+          "p",
+          { class: "muted small" },
+          "No card Tidysum knows would pay for itself on your spending.",
+        ),
+  );
+  return [yours, news];
+}
+
+/** Where a finding's action stands, in a few words, for the moves at the top of Spending. */
+function moveState(act) {
+  if (!act) return null;
+  if (act.list === "queue") return "Waiting for your approval";
+  if (act.list === "scheduled")
+    return `Scheduled${act.starts_on ? ` for ${dayShort(act.starts_on)}` : ""}`;
+  return "Your agent is on it";
+}
+
+/** The moves that make up what the page could save: each one line, biggest first. */
+function spendMoves(all) {
+  const MAX = 5;
+  const rows = all.slice(0, MAX).map((m) => {
+    const act = actionFor(m.key);
+    return h(
+      "a",
+      { class: `sp-move ${act ? `is-${act.list}` : ""}`, href: "#actions" },
+      h(
+        "span",
+        { class: "sp-move-text" },
+        describe(m).title,
+        act ? h("small", null, moveState(act)) : null,
+      ),
+      h(
+        "span",
+        { class: "sp-move-cost num" },
+        `${usd0(m.annual_cost)}`,
+        h("small", null, "a year"),
+      ),
+    );
+  });
+  const rest = all.slice(MAX);
+  let restSum = 0n;
+  for (const m of rest) restSum += cents(m.annual_cost);
+  return h(
+    "div",
+    { class: "sp-moves" },
+    rows,
+    rest.length
+      ? h(
+          "a",
+          { class: "sp-move-more", href: "#actions" },
+          `${rest.length} more on Actions, ${usd0(restSum)} a year`,
+        )
+      : null,
   );
 }
 
@@ -8019,7 +8074,7 @@ function renderSpending() {
   if (r.error) return fill(root, failed("Spending", r));
   const c = data.cards;
   if (!r.by_category.length) {
-    if (c?.held_cards?.length) return fill(root, cardSection(c, null));
+    if (c?.held_cards?.length) return fill(root, cardSection(c));
     return fill(
       root,
       empty(
@@ -8047,11 +8102,21 @@ function renderSpending() {
     .sort((a, b) => (cents(b.annual_cost) > cents(a.annual_cost) ? 1 : -1));
   let save = 0n;
   for (const m of all) save += cents(m.annual_cost);
-  const top = all[0];
-  const topView = top ? describe(top) : null;
   const n = r.recurring.length;
   const unreviewed = r.recurring.filter((x) => !x.review || x.review.stale).length;
+  /** Something in a section needs the owner: a finding with no action yet, or one to approve. */
+  const needsYou = (fs) =>
+    (fs || []).some((f) => {
+      const act = actionFor(f.key);
+      return !act || act.list === "queue";
+    });
+  const yearly = (list) => {
+    let t = 0n;
+    for (const x of list) t += cents(x.yearly);
+    return t;
+  };
 
+  // What you could save and the moves that get you there; everything else folds below.
   const summary = h(
     "section",
     { class: "summary spend-summary" },
@@ -8068,28 +8133,12 @@ function renderSpending() {
       h(
         "p",
         { class: "muted" },
-        `You spend about ${usd0(r.monthly)} a month. `,
-        n
-          ? `${n === 1 ? "One charge repeats" : `${n} charges repeat`}, ${usd0(r.recurring_yearly)} a year.`
-          : "Nothing repeats yet.",
+        `You spend about ${usd0(r.monthly)} a month.`,
         c && !c.error && c.held_cards.length
           ? ` Your cards earn about ${usd0(c.rewards.current)} a year back.`
           : null,
       ),
-      topView
-        ? [
-            h(
-              "p",
-              { class: "cash-move" },
-              `${topView.title}. `,
-              topView.sub,
-              all.length > 1
-                ? ` ${all.length === 2 ? "One more change" : `${all.length - 1} more changes`} could save you money too.`
-                : null,
-            ),
-            actLink(actionFor(top.key)),
-          ]
-        : null,
+      all.length ? spendMoves(all) : null,
     ),
   );
 
@@ -8104,14 +8153,17 @@ function renderSpending() {
   const filter = autopayFilter(autopays, r);
   const shown = autopays.filter((x) => !autopaysFrom || nextIds(x).includes(autopaysFrom));
   const of = (...kinds) => shown.filter((x) => kinds.includes(x.kind));
+  const autopayFinds = autopays.flatMap((x) => finds.get(x.key) || []);
+  const proposed = (r.switches || []).some((s) => s.state === "proposed");
   const recurring = autopays.length
-    ? h(
-        "section",
-        { class: "section" },
+    ? spendFold(
+        "autopays",
+        "Autopays",
+        `${plural(autopays.length, "autopay")} · ${usd0(yearly(autopays))} a year`,
+        needsYou(autopayFinds) || proposed,
         h(
           "div",
-          { class: "section-head rc-head" },
-          h("h2", null, "Autopays"),
+          { class: "sp-fold-tools" },
           filter ??
             h("span", { class: "hint" }, "Change where one is paid from, and your agent moves it"),
         ),
@@ -8148,15 +8200,11 @@ function renderSpending() {
       )
     : null;
   const handPaid = byHand.length
-    ? h(
-        "section",
-        { class: "section" },
-        h(
-          "div",
-          { class: "section-head rc-head" },
-          h("h2", null, "Paid by hand"),
-          h("span", { class: "hint" }, "Repeating bills you pay yourself each time"),
-        ),
+    ? spendFold(
+        "by-hand",
+        "Paid by hand",
+        `${plural(byHand.length, "bill")} · ${usd0(yearly(byHand))} a year`,
+        needsYou(byHand.flatMap((x) => finds.get(x.key) || [])),
         h(
           "article",
           { class: "panel rc-panel" },
@@ -8171,20 +8219,18 @@ function renderSpending() {
 
   let max = 1n;
   for (const c of r.by_category) if (cents(c.amount) > max) max = cents(c.amount);
-  const where = h(
-    "section",
-    { class: "section" },
+  const moved = r.by_category.filter((x) => x.change).length;
+  const where = spendFold(
+    "where",
+    "Where you spend",
+    `About ${usd0(r.monthly)} a month${moved ? ` · ${plural(moved, "category", "categories")} moved lately` : ""}`,
+    false,
     h(
       "div",
-      { class: "section-head" },
-      h("h2", null, "Where you spend"),
-      h(
-        "div",
-        { class: "key" },
-        h("span", null, h("i"), "On cards"),
-        h("span", null, h("i", { class: "light" }), "From your bank"),
-        h("span", { class: "muted" }, `${dayShort(r.window.from)} – ${dayShort(r.window.to)}`),
-      ),
+      { class: "sp-fold-tools key" },
+      h("span", null, h("i"), "On cards"),
+      h("span", null, h("i", { class: "light" }), "From your bank"),
+      h("span", { class: "muted" }, `${dayShort(r.window.from)} – ${dayShort(r.window.to)}`),
     ),
     h(
       "div",
@@ -8197,10 +8243,7 @@ function renderSpending() {
   fill(
     root,
     summary,
-    recurring,
-    handPaid,
-    where,
-    cardSection(c, top),
+    h("div", { class: "sp-folds" }, recurring, handPaid, where, cardSection(c)),
     fineprint({ notes: cardNotes, assumptions: [...r.assumptions, ...(c?.assumptions || [])] }),
   );
   if (jumpToCards && c) {
@@ -8302,7 +8345,10 @@ function route() {
   if (asked === "cards") {
     // The address says where the page is; the cards are a section of it.
     history.replaceState(null, "", "#spending");
+    // The cards' section opens, folded or not.
+    spendOpen.set("cards", true);
     if (currentView === "spending") {
+      renderSpending();
       $("#pay-cards")?.scrollIntoView({ block: "start", behavior: "smooth" });
       return;
     }

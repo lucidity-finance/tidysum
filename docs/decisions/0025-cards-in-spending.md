@@ -34,3 +34,5 @@ card. Tidysum is meant to be one picture of the owner's money, not pages that ea
   one is waiting. Other card findings (bills paid from the bank, foreign fees) show as one line
   each above the cards, unless the summary already leads with it. Interest charged shows first.
 - The no-referral disclosure shows under Spending now that it ranks cards.
+
+Decision 0027 folds each section to one line and moves card findings to the page's top.
