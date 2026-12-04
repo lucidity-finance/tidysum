@@ -3241,6 +3241,10 @@ function hero(mis, r) {
   );
 }
 
+/** Done shows its latest few; the rest open on a click. */
+const DONE_SHOWN = 4;
+let doneAll = false;
+
 function renderActions() {
   // A drag in progress keeps its rows; the page catches up when it ends.
   if (sorting) {
@@ -3377,8 +3381,22 @@ function renderActions() {
           h(
             "div",
             { class: "findings" },
-            finished.map((a) => actionRow(a, true)),
+            (doneAll ? finished : finished.slice(0, DONE_SHOWN)).map((a) => actionRow(a, true)),
           ),
+          finished.length > DONE_SHOWN
+            ? h(
+                "button",
+                {
+                  type: "button",
+                  class: "btn btn-quiet btn-sm show-more",
+                  onclick: () => {
+                    doneAll = !doneAll;
+                    renderActions();
+                  },
+                },
+                doneAll ? "Show fewer" : `Show ${finished.length - DONE_SHOWN} more`,
+              )
+            : null,
         )
       : null,
     historyLink(),
@@ -3590,6 +3608,7 @@ function institutionRow(it, open, onToggle) {
     : ITEM_STATES[it.status] || [tidyName(it.status), ""];
   const detail = itemDetail(it, name);
   const synced = it.lastSyncedAt ? `Synced ${ago(it.lastSyncedAt)}` : "Not synced yet";
+  const fresh = !!it.lastSyncedAt && Date.now() - toDate(it.lastSyncedAt).getTime() < 6 * 3600e3;
   return h(
     "div",
     { class: `conn ${broken ? "is-attention" : ""}` },
@@ -3619,11 +3638,16 @@ function institutionRow(it, open, onToggle) {
             title: it.lastSyncedAt ? new Date(it.lastSyncedAt).toLocaleString() : "",
           },
           h("span", { class: `conn-light ${broken ? "is-warn" : "is-ok"}`, "aria-hidden": "true" }),
-          count ? `${count} ${count === 1 ? "account" : "accounts"} · ` : null,
-          detail ? `${detail} ${synced}.` : synced,
-          agentTradesAt(it.institutionName) ? " · Your agent can trade here" : null,
-          it.source === "csv" ? " · from a file" : null,
-          it.source === "simplefin" ? " · through SimpleFIN" : null,
+          // The page head says when everything synced; a row says it only when it lags.
+          [
+            count ? `${count} ${count === 1 ? "account" : "accounts"}` : null,
+            detail ? `${detail} ${synced}.` : fresh && !broken ? null : synced,
+            agentTradesAt(it.institutionName) ? "Your agent can trade here" : null,
+            it.source === "csv" ? "from a file" : null,
+            it.source === "simplefin" ? "through SimpleFIN" : null,
+          ]
+            .filter(Boolean)
+            .join(" · "),
         ),
       ),
       count ? h("span", { class: "conn-chev" }, icon("chevron")) : null,
@@ -8754,10 +8778,12 @@ function renderSpending() {
 
 /** "Synced 7 hours ago", or what needs fixing, for the Accounts page and its tab's light. */
 function syncLine(items, broken, lastSync) {
-  if (broken.length === 1) return `${institutionName(broken[0].institutionName)} needs you`;
-  if (broken.length) return `${broken.length} connections need you`;
-  if (!lastSync) return items.length ? "Not synced yet" : "";
-  return `Synced ${ago(lastSync)}`;
+  const synced = lastSync ? `Synced ${ago(lastSync)}` : items.length ? "Not synced yet" : "";
+  const others = broken.length && lastSync ? ` · the rest synced ${ago(lastSync)}` : "";
+  if (broken.length === 1)
+    return `${institutionName(broken[0].institutionName)} needs you${others}`;
+  if (broken.length) return `${broken.length} connections need you${others}`;
+  return synced;
 }
 
 function renderBadges() {
