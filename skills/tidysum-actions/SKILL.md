@@ -78,8 +78,12 @@ would, next to what you know: something stale, two pages that disagree, an autop
 showing what was true before, an action that no longer makes sense or leaves the owner a step you
 could do. Fix what your tools can (`record_autopay_source`, `reword_action`, `stop_action`,
 `set_account_job`); report the rest with `report_problem`, written to the owner in a sentence or
-two, and close one with `close_problem` once the page shows it right. Problems show in the
-history on the Agent page, where whoever changes Tidysum picks them up.
+two, and close one with `close_problem` once the page shows it right. Say which `kind` it is:
+`code` when Tidysum works something out, lists or words it wrong, so changing Tidysum fixes it for
+everyone (most are); `data` when it's only this owner's own data you can't put right (a bank that
+stopped sharing transactions, a fact only they know). A data problem you keep seeing is a code
+problem: Tidysum should handle it. Problems show in the history on the Agent page; code problems go
+to whoever changes Tidysum.
 
 ## When Tidysum starts you
 

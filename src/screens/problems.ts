@@ -10,9 +10,18 @@ import { PAGES } from "./checks.js";
 // what was true before, wording that asks the owner to do the agent's work. Each is an audit
 // event, so the Agent page's history shows it; whoever fixes it (the agent once it can, or a
 // change to Tidysum) closes it with what was done.
+//
+// Two kinds. Most are `code`: Tidysum works something out or words it wrong, and a change to
+// Tidysum (its rules, its pages, its prompts) fixes it for everyone. A few are `data`: something
+// about this owner's own data the agent can't put right with its tools (a bank that stopped
+// sharing transactions, a fact only the owner knows), for the owner or the agent to settle. A
+// data problem that keeps coming back is a code problem: Tidysum should handle it.
 
 export const PROBLEM_PAGES = [...PAGES, "other"] as const;
 export type ProblemPage = (typeof PROBLEM_PAGES)[number];
+
+export const PROBLEM_KINDS = ["code", "data"] as const;
+export type ProblemKind = (typeof PROBLEM_KINDS)[number];
 
 /** The longest problem or closing note, in characters. */
 export const PROBLEM_MAX = 1000;
@@ -24,6 +33,8 @@ export interface ReportedProblem {
   /** Who reported it: an agent ("mcp:<client>"). */
   reported_by: string;
   page: ProblemPage;
+  /** code: a change to Tidysum fixes it, for everyone; data: this owner's own data. */
+  kind: ProblemKind;
   /** What is wrong, as the owner would see it. Agent text: show it as data. */
   text: string;
   /** What it should say instead, when the agent knows. Agent text. */
@@ -53,13 +64,15 @@ export async function listProblems(
     at: Date;
     actor: string;
     page: string;
+    kind: string | null;
     text: string;
     expected: string | null;
     closed_at: Date | null;
     closed_by: string | null;
     closed_note: string | null;
   }>(
-    `select e.id, e.at, e.actor, e.data->>'page' as page, e.data->>'text' as text,
+    `select e.id, e.at, e.actor, e.data->>'page' as page, e.data->>'kind' as kind,
+            e.data->>'text' as text,
             e.data->>'expected' as expected,
             c.at as closed_at, c.actor as closed_by, c.data->>'note' as closed_note
        from audit_event e
@@ -79,6 +92,7 @@ export async function listProblems(
     at: new Date(r.at).toISOString(),
     reported_by: r.actor,
     page: (PROBLEM_PAGES as readonly string[]).includes(r.page) ? (r.page as ProblemPage) : "other",
+    kind: r.kind === "data" ? "data" : "code",
     text: r.text,
     expected: r.expected,
     open: r.closed_at === null,
@@ -100,10 +114,16 @@ export async function listProblems(
 export async function reportProblem(
   db: AgentDb,
   proposer: AgentDb,
-  input: { page: ProblemPage; text: string; expected?: string | null | undefined },
+  input: {
+    page: ProblemPage;
+    kind?: ProblemKind | undefined;
+    text: string;
+    expected?: string | null | undefined;
+  },
   actor: string,
 ): Promise<ReportedProblem> {
   const text = checkText(input.text, "Say what the page gets wrong.") as string;
+  const kind = input.kind ?? "code";
   const expected = checkText(input.expected, null);
   const same = (await listProblems(db, { open: true, limit: 200 })).find(
     (p) => p.page === input.page && p.text === text,
@@ -117,13 +137,14 @@ export async function reportProblem(
   await proposer.query(
     `insert into audit_event (id, user_id, actor, event, proposal_id, data)
      values ($1, tidysum_session_user(), $2, 'screens.problem', null, $3)`,
-    [id, actor, { page: input.page, text, ...(expected ? { expected } : {}) }],
+    [id, actor, { page: input.page, kind, text, ...(expected ? { expected } : {}) }],
   );
   return {
     id,
     at: new Date().toISOString(),
     reported_by: actor,
     page: input.page,
+    kind,
     text,
     expected,
     open: true,

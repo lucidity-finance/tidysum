@@ -524,7 +524,8 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     "or account still showing what was true before, an action that no longer makes sense or " +
     "asks me to do what you could do. Fix what your tools can (record_autopay_source, " +
     "reword_action, stop_action, set_account_job), report the rest with report_problem (not " +
-    "what checks.failing already lists), and close reported problems that are fixed with " +
+    "what checks.failing already lists; kind code when Tidysum gets it wrong for everyone, " +
+    "data when it's only my own data), and close reported problems that are fixed with " +
     "close_problem. " +
     "3. Go through what I told you (owner_notes): worries, ideas and plans you saved from our " +
     "chats. Work on each open one if there's something to do now (look into it, propose an " +

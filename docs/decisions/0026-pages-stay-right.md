@@ -54,7 +54,13 @@ have caught the next one. The causes were the same three every time:
   checks and the problems already reported. The daily check-in has a step for it: read it as the
   owner would, next to what the agent knows (what the owner told it, what it did in their
   browser), fix what its tools can (`record_autopay_source`, `reword_action`, `stop_action`,
-  `set_account_job`), and report the rest with `report_problem`. Reports are audit events
+  `set_account_job`), and report the rest with `report_problem`. A report says its kind (the
+  owner, the next day: "maybe everything is actually category 1, and can be fixed in tidysum
+  itself?"). Most are `code`: Tidysum works something out, lists or words it wrong, and a change
+  to its rules, pages or prompts fixes it for every user. A few are `data`: only this owner's own
+  data, which the agent can't put right with its tools (a bank that stopped sharing transactions,
+  a fact only the owner knows), for the owner or the agent to settle. A data problem that keeps
+  coming back is a code problem: Tidysum should handle it. Reports are audit events
   (`screens.problem`), shown in the Agent page's history; `close_problem` (the agent) or
   `tidysum problems close <id> [note]` (whoever changed Tidysum) closes one with what changed.
   It works with any agent: plain MCP tools, and the same words in the skill and the server's
@@ -69,6 +75,6 @@ have caught the next one. The causes were the same three every time:
 
 - **Moving every page's logic to the server.** The browser still lays out most of what it shows.
   The rule from now on: anything a check or the agent needs to see goes to the server first.
-- **Fixing code by itself.** Tidysum can't change its own code. Problems marked `code`, and the
-  ones the agent reports, wait in the history (and `tidysum screens --json`) for whoever maintains
-  the install.
+- **Fixing code by itself.** Tidysum can't change its own code. Failing checks and reported
+  problems of kind `code` wait in the history (and `tidysum screens --json`) for whoever maintains
+  the install; a maintainer can run their own agent over that list on a schedule.

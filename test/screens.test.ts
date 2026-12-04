@@ -477,14 +477,29 @@ describe("screen problems", () => {
       expected: "Under Paid by hand",
     };
     const problem = await call("report_problem", report);
-    expect(problem).toMatchObject({ ...report, open: true, reported_by: "mcp:claude-code" });
+    expect(problem).toMatchObject({
+      ...report,
+      kind: "code",
+      open: true,
+      reported_by: "mcp:claude-code",
+    });
+    const data = await call("report_problem", {
+      page: "accounts",
+      kind: "data",
+      text: "SoFi shares balances but no transactions, so its autopays can't be seen.",
+    });
+    expect(data.kind).toBe("data");
     // The same report twice is one problem.
     expect((await call("report_problem", report)).id).toBe(problem.id);
     await expect(
       call("report_problem", { page: "cash", text: "Account 12345678 is wrong" }),
     ).rejects.toThrow(/account numbers/);
 
-    expect((await call("review_screens")).reported_problems).toMatchObject([{ id: problem.id }]);
+    expect((await call("review_screens")).reported_problems).toMatchObject([
+      { id: data.id, kind: "data" },
+      { id: problem.id, kind: "code" },
+    ]);
+    await call("close_problem", { id: data.id, note: "Recorded where each autopay comes from." });
     const closed = await call("close_problem", { id: problem.id, note: "Recorded it as by hand." });
     expect(closed).toMatchObject({ open: false, closed: { note: "Recorded it as by hand." } });
     await expect(call("close_problem", { id: problem.id, note: "again" })).rejects.toThrow(
@@ -493,10 +508,14 @@ describe("screen problems", () => {
     expect((await call("review_screens")).reported_problems).toEqual([]);
 
     const log = await agentLog(agentDb);
-    expect(log.events.find((e) => e.event === "screens.problem")).toMatchObject({
+    expect(
+      log.events.find((e) => e.event === "screens.problem" && e.title === report.text),
+    ).toMatchObject({
       title: report.text,
     });
-    expect(log.events.find((e) => e.event === "screens.problem_closed")).toMatchObject({
+    expect(
+      log.events.find((e) => e.event === "screens.problem_closed" && e.title === report.text),
+    ).toMatchObject({
       title: report.text,
       note: "Recorded it as by hand.",
     });

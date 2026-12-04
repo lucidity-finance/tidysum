@@ -2,7 +2,13 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { clientActor } from "../mcp/callLog.js";
-import { closeProblemAsAgent, PROBLEM_MAX, PROBLEM_PAGES, reportProblem } from "./problems.js";
+import {
+  closeProblemAsAgent,
+  PROBLEM_KINDS,
+  PROBLEM_MAX,
+  PROBLEM_PAGES,
+  reportProblem,
+} from "./problems.js";
 import { reviewScreens, type ScreenSources } from "./screens.js";
 
 const json = (value: unknown) => ({
@@ -60,12 +66,20 @@ export function registerScreenTools(
         "disagrees with another page or with what you know, a row that still shows what was " +
         "true before, something missing, an action whose steps ask the owner to do your work. " +
         "Write it to the owner, as they would see it, in one or two sentences, with the page; " +
-        "say what it should show in expected when you know. It shows in the history on the " +
-        "Agent page, and whoever changes Tidysum fixes it from there. Check review_screens' " +
+        "say what it should show in expected when you know. kind says who can fix it: code " +
+        "(the default) when Tidysum works something out, lists or words it wrong, so a change " +
+        "to Tidysum fixes it for everyone; data when it's only this owner's own data you can't " +
+        "put right (a bank that stopped sharing transactions, a fact only they know). A data " +
+        "problem you keep seeing is code: Tidysum should handle it. It shows in the history on " +
+        "the Agent page, and code problems go to whoever changes Tidysum. Check review_screens' " +
         "reported_problems first: the same report twice isn't recorded again. Don't report what " +
         "checks.failing already lists. No account numbers or codes.",
       inputSchema: {
         page: z.enum(PROBLEM_PAGES).describe("the page it's on"),
+        kind: z
+          .enum(PROBLEM_KINDS)
+          .optional()
+          .describe("code (default): Tidysum gets it wrong for everyone; data: this owner's data"),
         text: z.string().min(1).max(PROBLEM_MAX).describe("what's wrong, as the owner sees it"),
         expected: z
           .string()

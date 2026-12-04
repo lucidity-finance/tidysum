@@ -762,7 +762,7 @@ async function runScreens(h: DbHandle, asJson: boolean) {
     console.log(`Reported by your agent, still open: ${reported.length ? "" : "none"}`);
     for (const p of reported) {
       console.log(
-        `  ${p.id}  [${p.page}] ${p.text}${p.expected ? `  expected: ${p.expected}` : ""}`,
+        `  ${p.id}  [${p.page}, ${p.kind}] ${p.text}${p.expected ? `  expected: ${p.expected}` : ""}`,
       );
     }
   } finally {
