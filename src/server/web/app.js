@@ -6256,34 +6256,96 @@ function previewStyle(id) {
 
 const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** A thin bar of a mix, to tell the styles apart at a glance. */
-function miniMix(mix) {
-  if (!mix?.length) return h("span", { class: "style-bar is-empty" });
+// The kinds of holding a mix is made of, so a row can say "90% stocks · 10% bonds" in words.
+const MIX_KIND = {
+  us_stocks: "stocks",
+  intl_stocks: "stocks",
+  bonds_and_cash: "bonds",
+  long_treasuries: "bonds",
+  intermediate_treasuries: "bonds",
+  cash: "cash",
+  gold: "gold, commodities",
+  commodities: "gold, commodities",
+};
+
+function mixInWords(mix) {
+  const kinds = new Map();
+  for (const m of mix ?? []) {
+    const kind = MIX_KIND[m.key] ?? m.label.toLowerCase();
+    kinds.set(kind, (kinds.get(kind) ?? 0) + Number(m.percent));
+  }
+  return [...kinds].map(([kind, pct]) => `${Math.round(pct)}% ${kind}`).join(" · ");
+}
+
+/** A style's mix in its row: a bar with its percents on it, and what it adds up to in words. */
+function rowMix(mix, note) {
+  if (note || !mix?.length) {
+    return h("span", { class: "style-row-mix" }, h("span", { class: "muted" }, note));
+  }
   return h(
     "span",
-    {
-      class: "style-bar",
-      role: "img",
-      "aria-label": mix.map((m) => `${m.percent}% ${m.label}`).join(", "),
-    },
-    mix.map((m) => h("span", { class: `seg seg-${m.key}`, style: { flexGrow: m.percent } })),
+    { class: "style-row-mix" },
+    h(
+      "span",
+      {
+        class: "story-track style-row-bar",
+        role: "img",
+        "aria-label": mix.map((m) => `${m.percent}% ${m.label}`).join(", "),
+      },
+      mix.map((m) =>
+        h(
+          "span",
+          { class: `story-seg seg-${m.key}`, style: { flexGrow: String(m.percent) } },
+          Number(m.percent) >= 10
+            ? h("span", { class: "story-seg-text" }, `${Math.round(Number(m.percent))}%`)
+            : null,
+        ),
+      ),
+    ),
+    h("span", { class: "style-row-sum" }, mixInWords(mix)),
   );
 }
 
-/** One style in the picker: its name, its mix and what sets it apart. */
-function styleTile({ name, mix, sub, current, picked, onclick, title }) {
+/** One fact of a row; on a phone, where the column heads are gone, it says what it is. */
+const rowFact = (label, value) =>
+  h(
+    "span",
+    { class: "style-row-fact" },
+    h("span", { class: "style-row-label" }, `${label}: `),
+    value || h("span", { class: "muted" }, "Not set"),
+  );
+
+/** One style in the comparison table. The row opens its preview; Compare does the same. */
+function styleRow({ name, tagline, mix, mixNote, cash, debt, current, picked, onPick }) {
   return h(
-    "button",
+    "div",
     {
-      type: "button",
-      class: `style-tile ${current ? "is-current" : ""} ${picked ? "is-picked" : ""}`,
-      "aria-pressed": String(picked),
-      title,
-      onclick,
+      class: `style-row ${current ? "is-current" : ""} ${picked ? "is-picked" : ""}`,
+      onclick: onPick ?? undefined,
     },
-    h("span", { class: "style-tile-name" }, name, current ? icon("check") : null),
-    miniMix(mix),
-    h("span", { class: "style-tile-sub" }, sub),
+    h("span", { class: "style-row-name" }, h("strong", null, name), h("span", null, tagline)),
+    rowMix(mix, mixNote),
+    rowFact("Cushion", cash?.replace(/ cushion$/, "")),
+    rowFact("Debt payoff", debt),
+    h(
+      "span",
+      { class: "style-row-act" },
+      current
+        ? h("span", { class: "pill pill-accent style-badge" }, icon("check"), "Now using")
+        : h(
+            "button",
+            {
+              type: "button",
+              class: "btn btn-sm",
+              "aria-expanded": String(picked),
+              onclick: (e) => {
+                e.stopPropagation();
+                onPick();
+              },
+            },
+            picked ? "Close" : "Compare",
+          ),
+    ),
   );
 }
 
@@ -6445,7 +6507,7 @@ function stylePreviewPanel(style, r) {
   );
 }
 
-/** Under the picker when nothing is previewed: a first hint, or the owner's own changes. */
+/** Under the table: a first hint, or the owner's own changes to their style. */
 function styleNow(now, mine) {
   const tweaks = now?.tweaks ?? [];
   if (!mine) {
@@ -6470,41 +6532,63 @@ function stylePanel() {
   if (r.error) return failed("Money styles", r);
   const now = r.current;
   if (stylePreview && !r.styles.some((s) => s.id === stylePreview)) stylePreview = null;
-  const tiles = r.styles.map((s) =>
-    styleTile({
+  const rows = r.styles.flatMap((s) => {
+    const current = now?.id === s.id;
+    const picked = stylePreview === s.id;
+    // A style with no mix of its own (Safety first) leaves the owner's target alone.
+    const keepsMix =
+      !current && !!r.mine && !(s.changes ?? []).some((c) => c.rule === "Target mix");
+    const row = styleRow({
       name: s.name,
+      tagline: s.tagline,
       mix: s.result?.mix,
-      sub: s.tagline,
-      current: now?.id === s.id,
-      picked: stylePreview === s.id,
-      title: now?.id === s.id ? `Now using ${s.name}` : `See what ${s.name} would change`,
-      onclick: () => previewStyle(s.id),
-    }),
-  );
-  // Rules set by hand are where the owner is now, so they lead the row.
+      mixNote: keepsMix
+        ? "Keeps your current mix"
+        : s.needs_age && !s.result?.mix
+          ? "Follows your age"
+          : null,
+      cash: s.result?.cash,
+      debt: s.result?.debt,
+      current,
+      picked,
+      onPick: current ? null : () => previewStyle(s.id),
+    });
+    return picked
+      ? [row, h("div", { class: "style-row-preview" }, stylePreviewPanel(s, r))]
+      : [row];
+  });
+  // Rules set by hand are where the owner is now, so they lead the table.
   if (r.mine && !now) {
-    tiles.unshift(
-      styleTile({
+    rows.unshift(
+      styleRow({
         name: "Your own rules",
+        tagline: "Rules you set yourself",
         mix: r.mine.mix,
+        cash: r.mine.cash,
+        debt: r.mine.debt,
         current: true,
-        picked: false,
-        sub: "Rules you set yourself",
-        title: "Rules you set yourself",
-        onclick: () => {
-          stylePreview = null;
-          renderInvestments();
-        },
       }),
     );
   }
-  const previewed = r.styles.find((s) => s.id === stylePreview);
   return h(
     "section",
     { class: "styles section" },
     sectionHead("Money style", "Sets your target, cash buffer and card rules"),
-    h("div", { class: "style-picker", role: "group", "aria-label": "Money styles" }, tiles),
-    previewed ? stylePreviewPanel(previewed, r) : styleNow(now, r.mine),
+    h(
+      "div",
+      { class: "panel style-table", role: "group", "aria-label": "Money styles" },
+      h(
+        "div",
+        { class: "style-row style-row-head", "aria-hidden": "true" },
+        h("span", null, "Style"),
+        h("span", null, "Target mix"),
+        h("span", null, "Cushion"),
+        h("span", null, "Debt payoff"),
+        h("span", null),
+      ),
+      rows,
+    ),
+    styleNow(now, r.mine),
   );
 }
 
