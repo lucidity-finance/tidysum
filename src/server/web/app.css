@@ -6966,12 +6966,3 @@ body.is-sorting * {
   font: 500 20px / 1.3 var(--font-display);
   letter-spacing: -0.01em;
 }
-.extras-line {
-  margin: 4px 0 18px;
-}
-.extras-line > svg {
-  width: 16px;
-  height: 16px;
-  margin-right: 6px;
-  vertical-align: -3px;
-}

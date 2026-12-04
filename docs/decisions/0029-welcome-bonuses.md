@@ -81,8 +81,9 @@ once, and never mixed into a card's yearly rewards.
   bank, card and brokerage bonuses together, each with what it takes and when, what's left after
   tax and costs, an Approve button while its action waits, its downsides and forum reports one
   fold away, and a fold with the ones that don't fit and why. Bonus actions waiting for approval
-  stay out of the main queue, its headline total, the tab badge and Spending's total; Actions
-  shows one quiet line pointing to Extras while any wait. Once approved, a bonus's steps show
+  stay out of the main queue, its headline total, the tab badge and Spending's total, and
+  Actions doesn't mention them at all (a pointer line there still read as noise, the same early
+  user said): the Extras tab is how they're found. Once approved, a bonus's steps show
   under In progress or Scheduled like any other action. Links to a bonus go to `#extras` (old
   `#bonuses` links too). `list_bonuses` gives agents the same plan; `tidysum bonuses` prints it.
 - **Kept current** by the weekly catalog research job: it checks each offer's page, adds new

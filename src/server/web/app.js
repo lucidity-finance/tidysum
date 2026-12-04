@@ -3334,7 +3334,6 @@ function renderActions() {
   fill(
     root,
     hero(mis, r),
-    extrasOnActions(),
     stuck.length || current
       ? h(
           "section",
@@ -5513,31 +5512,6 @@ function bonusControl(i) {
     act.list === "scheduled" && act.not_before
       ? `Approved, starts ${dayShort(act.not_before)}`
       : "Approved, in progress",
-  );
-}
-
-/**
- * One quiet line on Actions while sign-up bonuses wait for approval on Extras: they're optional,
- * one-off money, so they never sit in the main queue or its total.
- */
-function extrasOnActions() {
-  const waiting = ok("actions")?.bonus_queue || [];
-  if (!waiting.length) return null;
-  const plan = bonusPlan();
-  const worth = plan
-    ? bonusSum(
-        plan.items.filter((i) =>
-          waiting.some((a) => a.finding_key === `welcome_bonus:${i.offer_id}`),
-        ),
-      )
-    : 0n;
-  return h(
-    "p",
-    { class: "extras-line muted small" },
-    icon("gift"),
-    `${waiting.length === 1 ? "A sign-up bonus" : `${waiting.length} sign-up bonuses`}${worth > 0n ? `, about ${usd0(worth)} after tax,` : ""} ${waiting.length === 1 ? "is" : "are"} on `,
-    h("a", { href: "#extras" }, "Extras"),
-    ", if you want them.",
   );
 }
 
