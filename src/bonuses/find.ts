@@ -372,9 +372,18 @@ function lowerFirst(s: string) {
 }
 
 /** Downsides every offer of its kind has, from its terms. */
-function standardDownsides(o: BonusOffer, f: BonusFacts, tax: Big, gross: Big): string[] {
+function standardDownsides(
+  o: BonusOffer,
+  f: BonusFacts,
+  tax: Big,
+  gross: Big,
+  going = false,
+): string[] {
   const out: string[] = [];
-  if (o.inquiry === "hard_credit") {
+  // A bonus under way is past opening: the inquiry and the "had it before" rule are behind it.
+  if (going) {
+    // nothing about opening
+  } else if (o.inquiry === "hard_credit") {
     out.push(
       "Applying is a hard credit inquiry: your score may dip a few points for about a year, and the new card lowers the average age of your accounts.",
     );
@@ -398,7 +407,7 @@ function standardDownsides(o: BonusOffer, f: BonusFacts, tax: Big, gross: Big): 
       `Closing it within ${o.early_close.within_days} days costs ${whole(o.early_close.fee)}.`,
     );
   }
-  if (o.lookback_months) {
+  if (o.lookback_months && !going) {
     out.push(
       `Not for you if you had ${o.kind === "card" ? "this card or its bonus" : "this kind of account there, or its bonus,"} in the last ${o.lookback_months} months (Tidysum can't see closed accounts).`,
     );
@@ -490,11 +499,17 @@ export function planBonuses(catalog: BonusCatalog, f: BonusFacts): BonusPlan {
       tax: money(tax),
       costs: costs.map((c) => ({ label: c.label, amount: money(c.amount) })),
       net: money(net),
-      plan: p?.plan ?? null,
+      // A bonus under way follows the owner's own plan (often a paycheck already going there),
+      // so Tidysum's split plan and its costs aren't repeated as things to do.
+      plan: going ? null : (p?.plan ?? null),
       per_paycheck: p?.per_paycheck ? money(p.per_paycheck) : null,
       paychecks: p?.paychecks ?? null,
       needs: o.requirement.type === "direct_deposit" ? null : tier.needs,
-      downsides: [...(p?.downsides ?? []), ...standardDownsides(o, f, tax, gross), ...o.downsides],
+      downsides: [
+        ...(going ? [] : (p?.downsides ?? [])),
+        ...standardDownsides(o, f, tax, gross, going),
+        ...o.downsides,
+      ],
       claim: claim
         ? {
             ...claim,

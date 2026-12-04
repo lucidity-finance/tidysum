@@ -347,7 +347,26 @@ export async function detectMisallocations(
         c.state === "paid" || c.state === "closed" ? [[c.offer_id, c.paid_amount ?? "0"]] : [],
       ),
     );
-    items.push(...bonusFindings(plan, catalogs.bonuses, region.currency, holdings));
+    // A bonus under way is a finding only when it came from an action the owner approved (it
+    // stays open until the payout, for its realized value). One the owner earns on their own,
+    // like a paycheck already going to that bank, is followed through its claim, never queued.
+    const { rows: approved } = await db.query<{ offer_id: string }>(
+      `select distinct substr(finding_key, length('welcome_bonus:') + 1) as offer_id
+       from proposal
+       where finding_key like 'welcome_bonus:%' and state in ('approved', 'done', 'confirmed')`,
+    );
+    const viaAction = new Set(approved.map((r) => r.offer_id));
+    items.push(
+      ...bonusFindings(
+        {
+          ...plan,
+          items: plan.items.filter((i) => i.status !== "in_progress" || viaAction.has(i.offer_id)),
+        },
+        catalogs.bonuses,
+        region.currency,
+        holdings,
+      ),
+    );
     ran.push("welcome_bonus");
     bonusPlan = plan;
   }

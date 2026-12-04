@@ -10,11 +10,20 @@ import { bonusFollowUps, ownerBonuses, recordBonus, setHomeState } from "../src/
 import { homeStateFrom, payFrom } from "../src/bonuses/facts.js";
 import { type BonusFacts, planBonuses } from "../src/bonuses/find.js";
 import { connect } from "../src/db/client.js";
-import { account, bonusClaim, item, misallocation, transaction } from "../src/db/schema.js";
+import {
+  account,
+  bonusClaim,
+  item,
+  misallocation,
+  proposal,
+  transaction,
+} from "../src/db/schema.js";
 import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
 import { createTidysumMcpServer } from "../src/mcp/server.js";
 import { type Catalogs, detectMisallocations } from "../src/misallocation/detect.js";
 import { refreshMisallocations } from "../src/misallocation/ledger.js";
+import { loadPolicyFile } from "../src/policy/policy.js";
+import { activatePolicy } from "../src/policy/store.js";
 import { parseCatalog } from "../src/products/catalog.js";
 import { ownerUserId } from "./users.js";
 
@@ -582,7 +591,6 @@ describe("welcome bonuses end to end", () => {
       TODAY,
       new Date("2026-12-04T10:00:00Z"),
     );
-    // The agent records the account opened: the bonus stays a finding while it's under way.
     await call("record_bonus", {
       offer_id: "test-bank-300",
       state: "started",
@@ -596,6 +604,27 @@ describe("welcome bonuses end to end", () => {
       setBy: "agent",
       deadlineOn: "2027-03-05",
       keepUntil: "2027-04-04",
+    });
+    // Under way with no action the owner approved (a paycheck already going there): followed
+    // through its claim, never queued.
+    const own = await detectMisallocations(agentDb, catalogs, TODAY);
+    expect(own.bonus_plan?.items[0]?.status).toBe("in_progress");
+    expect(own.items.some((m) => m.key === "welcome_bonus:test-bank-300")).toBe(false);
+    // Once it came from an approved action, it stays a finding while it's under way, for the
+    // value it brings in.
+    const policy = await loadPolicyFile("policy.example.json");
+    await activatePolicy(owner.db, userId, policy);
+    await owner.db.insert(proposal).values({
+      id: crypto.randomUUID(),
+      userId,
+      policyVersionId: policy.versionId,
+      source: "tidysum",
+      title: "Open Test Checking for its $300 bonus",
+      rationale: "test",
+      state: "approved",
+      category: "cash",
+      findingKey: "welcome_bonus:test-bank-300",
+      validation: { violations: [], warnings: [], numbers: {} },
     });
     const under = await detectMisallocations(agentDb, catalogs, TODAY);
     expect(under.items.find((m) => m.key === "welcome_bonus:test-bank-300")?.summary).toMatch(
