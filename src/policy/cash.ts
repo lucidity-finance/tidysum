@@ -114,6 +114,7 @@ function theBuffer(
       pay: snapshot.pay,
       cashAccountIds: new Set(cashAccounts(policy, snapshot).map((a) => a.id)),
       payStatementInFull: policy.cards.pay_statement_in_full,
+      ...(rule.late_days !== undefined ? { lateDays: rule.late_days } : {}),
     });
     return {
       buffer: due.total.plus(rule.plus),
@@ -123,6 +124,7 @@ function theBuffer(
           until: due.until,
           payday_basis: due.basis,
           plus: money(big(rule.plus)),
+          late_days: rule.late_days ?? 0,
           bills_total: money(due.total),
           bills: due.bills,
         },

@@ -201,7 +201,7 @@ describe("planner (decision 0030)", () => {
 });
 
 describe("cash rooms", () => {
-  it("keeps what each account keeps, and the buffer in the accounts that keep nothing set", () => {
+  it("keeps what each account keeps apart from the buffer, which sits in the accounts that keep nothing set", () => {
     const snapshot = {
       today: "2026-12-04",
       accounts: [
@@ -244,8 +244,67 @@ describe("cash rooms", () => {
       ]),
     );
     expect(rooms.map((r) => [r.name, r.free, r.room])).toEqual([
-      ["Total Checking", "11500.00", "11500.00"],
-      ["Harbor Savings", "4000.00", "300.00"],
+      ["Total Checking", "11500.00", "11300.00"],
+      ["Harbor Savings", "4000.00", "0.00"],
+    ]);
+  });
+
+  it("keeps the buffer where the bills are paid from, even when another account is bigger", () => {
+    const snapshot = {
+      today: "2026-12-04",
+      accounts: [
+        {
+          id: CHECKING,
+          name: "Total Checking",
+          type: "depository",
+          subtype: "checking",
+          currency: "USD",
+          current: "9000.00",
+          available: "9000.00",
+          balance_as_of: "2026-12-04",
+        },
+        {
+          id: SAVINGS,
+          name: "Harbor Savings",
+          type: "depository",
+          subtype: "savings",
+          currency: "USD",
+          current: "3000.00",
+          available: "3000.00",
+          balance_as_of: "2026-12-04",
+        },
+      ],
+      liabilities: [],
+      holdings: [],
+      manual_holdings: [],
+      spending: [],
+      bills: [
+        {
+          key: "power",
+          payee: "Power Co",
+          kind: "autopay",
+          date: "2026-12-20",
+          amount: "120.00",
+          account_id: SAVINGS,
+          by_hand: false,
+        },
+      ],
+    } as unknown as Snapshot;
+    const { policy } = parsePolicy({
+      version: 1,
+      cash: { buffer: { amount: "1000.00" }, tolerance: "500" },
+    });
+    const rooms = cashRooms(
+      policy,
+      snapshot,
+      new Map([
+        [CHECKING, null],
+        [SAVINGS, null],
+      ]),
+    );
+    expect(rooms.map((r) => [r.name, r.room])).toEqual([
+      ["Total Checking", "9000.00"],
+      ["Harbor Savings", "2000.00"],
     ]);
   });
 });

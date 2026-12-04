@@ -427,6 +427,56 @@ describe("screen checks", () => {
     expect(failing(i)).toEqual([]);
   });
 
+  it("catch a cash plan that sends more than the buffer to another bank while it also invests", () => {
+    const i = inputs();
+    const move = (over: Record<string, unknown>) => ({
+      finding_key: "spare_cash",
+      from_id: "a",
+      from: "Everyday Checking",
+      from_institution: "Riverbank",
+      to: "Broker individual",
+      amount: "1000.00",
+      why: "Cash above your buffer, to be invested",
+      annual_gain: "40.00",
+      ...over,
+    });
+    i.cash = {
+      accounts: [
+        { account_id: "a", account_name: "Everyday Checking", today: "9000.00", keep: null },
+        { account_id: "b", account_name: "Harbor Savings", today: "3000.25", keep: null },
+      ],
+      plan: {
+        moves: [
+          move({ from_id: "b", from: "Harbor Savings", amount: "2000.00" }),
+          move({
+            finding_key: "deposit_rate:a",
+            amount: "9000.00",
+            to: "Harbor Savings",
+            within_bank: true,
+          }),
+        ],
+        stays: [{ account_id: "b", name: "Harbor Savings", amount: "1000.25", keep: null }],
+      },
+    } as unknown as ScreenInputs["cash"];
+    i.allocation = {
+      ...i.allocation,
+      bank_cash: { today: "12000.25", buffer: "1000.00", counted: "11000.25" },
+    } as typeof i.allocation;
+    expect(runChecks(i).problems.map((p) => p.key)).toEqual(["cash.plan_adds_up:bank_move"]);
+    // Everything above the buffer goes to invest, and the buffer stays where it is.
+    i.cash = {
+      ...i.cash,
+      plan: {
+        moves: [
+          move({ amount: "9000.00" }),
+          move({ from_id: "b", from: "Harbor Savings", amount: "2000.00" }),
+        ],
+        stays: [{ account_id: "b", name: "Harbor Savings", amount: "1000.25", keep: null }],
+      },
+    } as unknown as ScreenInputs["cash"];
+    expect(failing(i)).toEqual([]);
+  });
+
   it("catch a part-done action that leads with work behind it, or one left open when all is done", () => {
     const steps = [
       { text: "Move the card autopays to Savings", by: "agent" as const },

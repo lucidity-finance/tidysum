@@ -403,16 +403,25 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
       const keep = i.keep_in ? ` in ${i.keep_in}` : " in the bank";
       // Where the buffer really sits once the money moves, when that covers it.
       // Each account's part, leaving out a few dollars here and there.
-      const staysTotal = (i.stays ?? []).reduce((s, x) => s.plus(x.amount), new Big(0));
-      const stays = (i.stays ?? []).filter((x) => new Big(x.amount).gte(50));
+      // What an account keeps on purpose (checks, Zelle, a fee waiver) is apart from the buffer.
+      const kept = (x: { amount: string; keep: string | null }) => {
+        const k = new Big(x.keep ?? 0);
+        return k.lt(x.amount) ? k : new Big(x.amount);
+      };
+      const forBuffer = (i.stays ?? []).map((x) => ({
+        ...x,
+        part: new Big(x.amount).minus(kept(x)),
+      }));
+      const bufferTotal = forBuffer.reduce((s, x) => s.plus(x.part), new Big(0));
+      const stays = forBuffer.filter((x) => x.part.gte(50));
+      const keeping = (i.stays ?? []).filter((x) => kept(x).gte(1));
       const where =
-        stays.length && i.buffer && staysTotal.plus(1).gte(i.buffer)
+        stays.length && i.buffer && bufferTotal.plus(1).gte(i.buffer)
           ? `. What stays covers your ${dollars(i.buffer)} buffer: ${stays
-              .map(
-                (x) =>
-                  `${dollars(x.amount)} in ${x.name}${x.keep ? ` (it keeps ${dollars(x.keep)} on purpose)` : ""}`,
-              )
-              .join(" and ")}`
+              .map((x) => `${dollars(x.part.toFixed(2))} in ${x.name}`)
+              .join(" and ")}${keeping
+              .map((x) => `. ${x.name} also keeps ${dollars(kept(x).toFixed(2))} on purpose`)
+              .join("")}`
           : `, keeping your ${dollars(i.buffer)} buffer${keep}`;
       return [
         ...(to

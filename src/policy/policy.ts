@@ -110,7 +110,14 @@ export const PolicySchema = z
         buffer: z.union([
           z.object({ amount }).strict(),
           z.object({ months_of_spending: z.number().int().min(1).max(24) }).strict(),
-          z.object({ bills_until_payday: z.literal(true), plus: amount }).strict(),
+          z
+            .object({
+              bills_until_payday: z.literal(true),
+              plus: amount,
+              /** Also hold the bills due this many days after payday (default none). */
+              late_days: z.number().int().min(0).max(7).optional(),
+            })
+            .strict(),
         ]),
         /** Ignore excess or shortfall smaller than this. */
         tolerance: amount.default("500"),

@@ -31,8 +31,9 @@ export interface CashRoom {
 
 /**
  * What each cash account can give without going under the buffer or what it keeps. What an
- * account keeps on purpose counts toward the buffer (it is cash there for the bills); the rest of
- * the buffer sits first in the accounts that keep nothing set, largest first. With no buffer, an
+ * account keeps on purpose is kept apart from the buffer (an owner who keeps money for checks
+ * there doesn't pay bills from it); the whole buffer sits first in the accounts the bills are paid
+ * from, then in those that keep nothing set, largest first. With no buffer, an
  * account can give what is above what it keeps.
  */
 export function cashRooms(
@@ -50,9 +51,19 @@ export function cashRooms(
     const f = free.gt(0) ? free : ZERO;
     return { a, s, keep, free: f, room: f };
   });
-  let left = buffer.minus(rows.reduce((sum, r) => sum.plus(r.keep.lt(r.s) ? r.keep : r.s), ZERO));
+  let left = buffer;
+  // The bills are paid from these accounts next: the buffer is there for them, so it sits there.
+  const billsFrom = new Map<string, Big>();
+  for (const b of snapshot.bills ?? []) {
+    if (b.account_id)
+      billsFrom.set(b.account_id, (billsFrom.get(b.account_id) ?? ZERO).plus(b.amount));
+  }
+  const paysBills = (id: string) => billsFrom.get(id) ?? ZERO;
   const order = [...rows].sort(
-    (x, y) => Number(x.keep.gt(0)) - Number(y.keep.gt(0)) || y.room.cmp(x.room),
+    (x, y) =>
+      paysBills(y.a.id).cmp(paysBills(x.a.id)) ||
+      Number(x.keep.gt(0)) - Number(y.keep.gt(0)) ||
+      y.room.cmp(x.room),
   );
   for (const r of order) {
     if (left.lte(0)) break;

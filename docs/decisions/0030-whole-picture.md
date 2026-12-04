@@ -30,7 +30,8 @@ computer tested only against the made-up demo household, whose data never had th
 against: every institution the owner banks with (balance-only connections included), the cards
 they hold, what each bank account can give (`cashRooms`: spendable, less what the account keeps
 on purpose, less its share of the buffer, the same cash position the Cash page shows, decision
-0021), the usual paycheck, and the sign-up bonuses under way (`bonus_claim` started: they keep the
+0021; what an account keeps on purpose is apart from the buffer, and the buffer sits first in the
+accounts the bills are paid from), the usual paycheck, and the sign-up bonuses under way (`bonus_claim` started: they keep the
 paychecks they need until their deadline). The Roth IRA contribution now comes from the account
 with the most to give, and the spare-cash move takes from the same rooms less what the Roth takes,
 so the two never name the same dollars.

@@ -208,7 +208,9 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
       input.rooms?.get(a.account_id) ??
       (input.todayOnly ? held(a).minus(keep) : new Big(a.movable ?? a.balance));
     if (room.lte(0)) continue;
-    const take = left.lt(room) ? left : room;
+    // Whole dollars, rounded down: the page and the steps show whole dollars, and moving what they
+    // say must never take an account below zero (a few cents stay behind instead).
+    const take = (left.lt(room) ? left : room).round(0, Big.roundDown);
     // It goes straight from this account to the fund, so it's priced from what it earns here
     // now, and deposit_rate no longer counts it (withSpareCash): never the same dollars twice.
     const now = new Big(a.current.effective_apy);

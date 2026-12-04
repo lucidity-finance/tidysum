@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { financialPlan } from "../db/schema.js";
+import { auditEvent, financialPlan } from "../db/schema.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 
 // The owner's instructions for their agent, like an AGENTS.md for their money: what it is for,
@@ -29,6 +29,72 @@ export async function setInstructions(db: Db, userId: string, markdown: string):
 
 export async function setInstructionsFile(db: Db, userId: string, file: string): Promise<void> {
   await setInstructions(db, userId, await readFile(file, "utf8"));
+}
+
+/** The heading the owner's decisions are kept under, at the end of the instructions. */
+export const DECISIONS_HEADING = "## What I decided";
+
+/**
+ * Adds one decision the owner made, in their words, to their instructions: under "What I decided",
+ * dated, once. However the owner made it (talking to their agent, to a person helping them, in a
+ * chat elsewhere), whoever records it puts it here, so every agent reads it before it acts: the
+ * instructions are the one place an agent is sure to read. Returns whether it was new. Recorded in
+ * the audit trail as `instructions.decision`.
+ */
+export async function addDecision(
+  db: Db,
+  userId: string,
+  decision: { text: string; on: string; by: string },
+): Promise<boolean> {
+  const text = decision.text.replace(/\s+/g, " ").trim();
+  if (!text) throw new Error("the decision is empty");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(decision.on)) throw new Error("the date must be YYYY-MM-DD");
+  const [row] = await db
+    .select({ markdown: financialPlan.markdown })
+    .from(financialPlan)
+    .where(eq(financialPlan.userId, userId));
+  const markdown = row?.markdown ?? "";
+  const lines = markdown.split("\n");
+  const line = `- ${decision.on}: ${text}`;
+  const said = (l: string) => {
+    const m = /^- \d{4}-\d{2}-\d{2}: (.*)$/.exec(l.trim());
+    return m ? (m[1] ?? "").replace(/\s+/g, " ").trim() : null;
+  };
+  const at = lines.findIndex((l) => l.trim().toLowerCase() === DECISIONS_HEADING.toLowerCase());
+  let next: string;
+  if (at < 0) {
+    next = `${markdown.trimEnd()}${markdown.trim() ? "\n\n" : ""}${DECISIONS_HEADING}\n\n${line}`;
+  } else {
+    // The end of the section: the next heading of the same or a higher level, or the end.
+    let end = lines.findIndex((l, i) => i > at && /^#{1,2} /.test(l));
+    if (end < 0) end = lines.length;
+    const section = lines.slice(at + 1, end);
+    // The newest decision already says it: nothing to add. Said earlier and changed since, it
+    // moves to the end with today's date, so the newest line is always what the owner wants now.
+    const latest = [...section]
+      .reverse()
+      .map(said)
+      .find((x) => x !== null);
+    if (latest === text) return false;
+    const kept = section.filter((l) => said(l) !== text);
+    while (kept.length && !kept[kept.length - 1]?.trim()) kept.pop();
+    if (!kept.some((l) => l.trim())) kept.splice(0, kept.length, "");
+    next = [
+      ...lines.slice(0, at + 1),
+      ...kept,
+      line,
+      ...(end < lines.length ? ["", ...lines.slice(end)] : []),
+    ].join("\n");
+  }
+  await setInstructions(db, userId, next);
+  await db.insert(auditEvent).values({
+    userId,
+    actor: decision.by,
+    event: "instructions.decision",
+    proposalId: null,
+    data: { text, on: decision.on },
+  });
+  return true;
 }
 
 /** Clearing them leaves the agent with Tidysum's rules alone. */

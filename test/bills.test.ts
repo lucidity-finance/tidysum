@@ -180,22 +180,26 @@ describe("bills until payday", () => {
         bill({ key: "g", payee: "Gemini", kind: "card_payment", issuer: "Gemini", amount: "250" }),
       ],
     });
-    expect(due).toMatchObject({ payday: "2026-12-15", until: "2026-12-17", basis: "workplace" });
-    // The phone is on a card (its statement pays it), Later is well after payday, and Capital
-    // One's payment is its statement, counted once. Two days past payday count, in case it's late.
-    expect(due.bills.map((b) => b.payee)).toEqual([
-      "NES",
-      "Gemini",
-      "Rent",
-      "Savor statement",
-      "Just after payday",
-    ]);
-    expect(due.total.toFixed(2)).toBe("2800.00");
+    expect(due).toMatchObject({ payday: "2026-12-15", until: "2026-12-15", basis: "workplace" });
+    // The phone is on a card (its statement pays it), Later and Just after payday come after the
+    // paycheck lands, and Capital One's payment is its statement, counted once.
+    expect(due.bills.map((b) => b.payee)).toEqual(["NES", "Gemini", "Rent", "Savor statement"]);
+    expect(due.total.toFixed(2)).toBe("2750.00");
+  });
+
+  it("holds the bills just after payday too when the owner asks (late_days)", () => {
+    const due = billsUntilPayday({
+      ...base,
+      lateDays: 2,
+      bills: [bill({ key: "after", payee: "Just after payday", date: "2026-12-17", amount: "50" })],
+    });
+    expect(due).toMatchObject({ until: "2026-12-17" });
+    expect(due.bills.map((b) => b.payee)).toContain("Just after payday");
   });
 
   it("covers the period after a payday when the paycheck may already be in", () => {
     const due = billsUntilPayday({ ...base, today: "2026-12-13", bills: [] });
-    expect(due).toMatchObject({ payday: "2026-12-31", until: "2027-01-02" });
+    expect(due).toMatchObject({ payday: "2026-12-31", until: "2026-12-31" });
   });
 
   it("covers a month without a known payday, and a statement already due rolls to the next", () => {

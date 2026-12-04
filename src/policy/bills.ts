@@ -3,8 +3,9 @@ import { type Pay, paydays } from "../retirement/workplace.js";
 import { cardIssuer, merchantKey, type SpendingReport } from "../spending/spending.js";
 
 // The bills a "bills until payday" cash buffer covers (decision 0028): what leaves the cash
-// accounts by itself before the next paycheck lands (and in the two days after, in case it's late), so the bank holds that plus a margin and
-// everything above it can be invested.
+// accounts by itself before the next paycheck lands, so the bank holds that plus a margin and
+// everything above it can be invested. The margin covers a paycheck a day or two late; an owner
+// who wants the bills just after payday held too sets `late_days`.
 //
 // Three kinds of money leave before a payday: the autopays and the bills paid by hand (the
 // Spending page's lists, with the account each is paid from next), and card statements falling
@@ -28,10 +29,12 @@ export const BILLS_HORIZON_DAYS = 62;
  */
 export const EARLY_PAY_DAYS = 2;
 /**
- * A paycheck can also come a day or two late (a bank holiday), so the bills due in the days just
- * after payday are covered too: a card statement due two days after it shouldn't hang on it.
+ * Bills due this many days after payday are held too, unless the owner sets `late_days`: none by
+ * default, since the paycheck lands first. (It was two days until decision 0028 was revised: a big
+ * card statement due just after payday kept a whole extra paycheck's worth in the bank, which an
+ * early user didn't want.)
  */
-export const LATE_PAY_DAYS = 2;
+export const LATE_PAY_DAYS = 0;
 /** Without a known payday, the buffer covers this many days of bills. */
 const NO_PAYDAY_DAYS = 31;
 
@@ -177,11 +180,15 @@ type Liability = {
 const lower = (s: string | null | undefined) => (s ?? "").toLowerCase();
 
 /** The next payday the buffer has to last until, and where it came from. */
-export function coverUntil(pay: PayCycle | null | undefined, today: string) {
+export function coverUntil(
+  pay: PayCycle | null | undefined,
+  today: string,
+  lateDays = LATE_PAY_DAYS,
+) {
   const from = addDays(today, EARLY_PAY_DAYS);
   const next = pay?.paydays.find((d) => d > from);
   return next && pay
-    ? { payday: next, until: addDays(next, LATE_PAY_DAYS), basis: pay.basis }
+    ? { payday: next, until: addDays(next, lateDays), basis: pay.basis }
     : { payday: null, until: addDays(today, NO_PAYDAY_DAYS), basis: "month" as const };
 }
 
@@ -217,9 +224,11 @@ export function billsUntilPayday(input: {
   pay: PayCycle | null | undefined;
   cashAccountIds: Set<string>;
   payStatementInFull: boolean;
+  /** Days after payday whose bills are held too (the policy's `late_days`). */
+  lateDays?: number;
 }): BillsUntilPayday {
   const { today } = input;
-  const { payday, until, basis } = coverUntil(input.pay, today);
+  const { payday, until, basis } = coverUntil(input.pay, today, input.lateDays);
   const cards = input.liabilities.filter((l) => l.kind === "credit" && l.next_payment_due_date);
   const statements = cards.flatMap((l) => {
     const s = statementDue(l, today, until, input.payStatementInFull);

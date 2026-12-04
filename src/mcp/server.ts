@@ -454,7 +454,9 @@ export function createTidysumMcpServer(
         "The owner's instructions for you, as Markdown, like an AGENTS.md for their money: what " +
         "it is for, goals, the order each dollar goes in, the rules they keep and how they like " +
         "to work. state 'none' means they haven't written any. Read them before you advise or " +
-        "act, follow them, and say so when something conflicts with them.",
+        "act, follow them, and say so when something conflicts with them. The dated lines under " +
+        "'What I decided' are decisions the owner made since (with you or elsewhere): where one " +
+        "disagrees with older text above it, the newer decision wins.",
       annotations: readOnly,
     },
     async () => json(await readInstructions(db)),

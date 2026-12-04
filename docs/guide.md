@@ -901,6 +901,10 @@ docs/                     decisions and spikes
   a credit check, a new account) in `src/plan/claims.ts`, and the screen check
   `actions.fit_together` keeps the open list one plan. Preview a change on a copy of a real
   owner's data (`deploy/preview.sh`) before it reaches them.
+- **What the owner decides reaches every agent.** A decision the owner makes outside Tidysum
+  (with a person, or another assistant) is written into their instructions with
+  `tidysum instructions decide "<their words>"`: a dated line under "What I decided", which
+  every agent reads before it acts (`get_instructions`), the newer line winning.
 - **Money is never a float.** Plaid's JSON numbers become decimal strings at the gateway
   edge and are stored as Postgres `numeric`.
 - **Money is never added across currencies.** Each user has a country and home currency

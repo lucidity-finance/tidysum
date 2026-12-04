@@ -228,9 +228,13 @@ export const CHECKS: ScreenCheck[] = [
       // What stays must still cover the buffer.
       const a = i.allocation;
       const buffer = a?.state === "ready" ? a.bank_cash.buffer : null;
-      // Bank cash after the plan: what stays, and what moves to another bank.
+      // Bank cash after the plan: what stays (less what an account keeps on purpose, which is
+      // apart from the buffer), and what moves to another bank.
       const stays = plan.stays
-        .reduce((s, x) => s.plus(x.amount), new Big(0))
+        .reduce((s, x) => {
+          const keep = new Big(x.keep ?? 0);
+          return s.plus(keep.lt(x.amount) ? new Big(x.amount).minus(keep) : 0);
+        }, new Big(0))
         .plus(
           plan.moves.filter((m) => m.within_bank).reduce((s, m) => s.plus(m.amount), new Big(0)),
         );
@@ -246,8 +250,29 @@ export const CHECKS: ScreenCheck[] = [
               },
             ]
           : [];
+      // Cash moved to a better-paying bank account stays bank cash: once the buffer is covered,
+      // the rest is meant for the brokerage, so a bank move bigger than the buffer means money
+      // is going the long way round (into one bank, then out to invest).
+      const toBank = plan.moves
+        .filter((m) => m.within_bank)
+        .reduce((s, m) => s.plus(m.amount), new Big(0));
+      const investing = plan.moves.some((m) => m.finding_key === "spare_cash");
+      // (A bank move never carries what an account keeps on purpose: src/plan/cashPlan.ts.)
+      const roundabout =
+        investing && buffer != null && toBank.gt(big(buffer).plus(5))
+          ? [
+              {
+                key: "cash.plan_adds_up:bank_move",
+                check: "cash.plan_adds_up",
+                page: "cash" as const,
+                text: `The cash plan moves ${usd(toBank)} to another bank account for its rate, more than your ${usd(big(buffer))} buffer, while it also moves cash above the buffer to invest.`,
+                fix: "code" as const,
+              },
+            ]
+          : [];
       return [
         ...short,
+        ...roundabout,
         ...i.cash.accounts.flatMap((a) => {
           const out = plan.moves
             .filter((m) => m.from_id === a.account_id)

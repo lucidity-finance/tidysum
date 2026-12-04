@@ -29,8 +29,9 @@ still to come. With a small buffer that rule held a paycheck's leftover back for
   seen landing in a bank account (Plaid's `INCOME_WAGES`, the payer seen most often, at a steady
   gap), else it isn't known and the buffer covers a month of bills. Within two days of a payday
   the paycheck may already be in (some banks pay early), so the buffer covers the bills after it.
-  A paycheck can also be a day or two late, so the bills due in the two days after payday count
-  too (a card statement due two days after payday shouldn't hang on the paycheck).
+  Bills due after payday wait for the paycheck: an owner who wants a margin for a late paycheck
+  sets `late_days` (`tidysum policy buffer bills --late-days <n>`, none by default; it was two days
+  until an early user asked why a statement due after payday was held).
 - **Measured against today's balance alone.** The buffer already holds the dated bills a fresh
   paycheck is about to pay, which is what the 90-day average stood in for. Above the buffer is
   `today - buffer`; short is `buffer - today`. The Cash page, the investment mix, `spare_cash`

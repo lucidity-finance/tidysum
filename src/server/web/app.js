@@ -4957,6 +4957,15 @@ function spareMove(m) {
  * why, what stays where, and one button for the moves waiting for the owner (decision 0030). The
  * server builds it from the same findings the Actions page shows, so the two can't disagree.
  */
+/** Cents staying in the bank for the buffer: each account's stay, less what it keeps on purpose. */
+function stayingForBuffer(stays) {
+  return stays.reduce((t, x) => {
+    const amount = cents(x.amount);
+    const keep = x.keep ? cents(x.keep) : 0n;
+    return t + (amount > keep ? amount - keep : 0n);
+  }, 0n);
+}
+
 function cashPlanView(plan, buffer) {
   if (!plan?.moves?.length) return null;
   const keys = [...new Set(plan.moves.map((m) => m.finding_key))];
@@ -5025,11 +5034,12 @@ function cashPlanView(plan, buffer) {
             .filter((x) => cents(x.amount) >= 5000n)
             .map(
               (x) =>
-                `${usd0(x.amount)} in ${accountLabel(x.name, x.institution)}${x.keep ? ` (it keeps ${usd0(x.keep)} on purpose)` : ""}`,
+                `${usd0(x.amount)} in ${accountLabel(x.name, x.institution)}${x.keep && cents(x.keep) > 0n ? ` (it keeps ${usd0(x.keep)} on purpose, apart from the buffer)` : ""}`,
             )
             .join(", "),
-          buffer && plan.stays.reduce((t, x) => t + cents(x.amount), 0n) + 100n >= cents(buffer)
-            ? `. Together that covers your ${usd0(buffer)} buffer.`
+          // What an account keeps on purpose isn't the buffer: only the rest counts toward it.
+          buffer && stayingForBuffer(plan.stays) + 100n >= cents(buffer)
+            ? `. That covers your ${usd0(buffer)} buffer.`
             : ".",
         )
       : null,
@@ -5334,7 +5344,7 @@ function billsFold(b) {
     h(
       "p",
       { class: "muted small" },
-      `Plus ${usd0(b.plus)} for anything else. Autopays and bills you pay by hand from the bank, and card statements, due by ${dayShort(b.bills_until)}${b.payday ? ", two days past payday in case the paycheck is late" : ""}.`,
+      `Plus ${usd0(b.plus)} for anything else. Autopays and bills you pay by hand from the bank, and card statements, due by ${dayShort(b.bills_until)}${b.payday && b.late_days > 0 ? `, ${plural(b.late_days, "day")} past payday in case the paycheck is late` : ""}.`,
     ),
   );
 }

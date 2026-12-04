@@ -87,6 +87,7 @@ import {
 import { refreshFacts } from "./facts/refresh.js";
 import { importCsv } from "./ingest/csv.js";
 import {
+  addDecision,
   clearInstructions,
   hasInstructions,
   setInstructionsFile,
@@ -236,7 +237,7 @@ const USAGE = `tidysum <command>
                                    the research sleeve stay. Tweak it afterwards with policy set
   policy prefer no-crypto on|off   leave crypto out of every suggestion (crypto-reward cards earn
                                    nothing, no coins or crypto funds), whatever the style
-  policy buffer bills [--plus <amount>] | months <n> | amount <amount>
+  policy buffer bills [--plus <amount>] [--late-days <n>] | months <n> | amount <amount>
                                    how much cash stays in the bank: the bills due before your
                                    next paycheck plus a margin (default 1000), months of
                                    spending, or a fixed amount; the rest of your rules stay
@@ -250,6 +251,10 @@ const USAGE = `tidysum <command>
                                    (--if-configured: do nothing when neither; --if-missing: only
                                    when none are stored yet, so edits on the page are kept)
   instructions show | clear        print or remove the stored instructions ("plan" works too)
+  instructions decide "<decision>" [--on YYYY-MM-DD] [--by <who>]
+                                   add a decision the owner made elsewhere (a chat with a person
+                                   or another assistant) under "What I decided", once, so every
+                                   agent reads it before it acts
   account job <account_id> [text] [--keep <amount>|--keep none]
                                    say what an account is for ("Emergency reserve"); agents read
                                    it in list_accounts; no text clears it. --keep is money to leave
@@ -1483,6 +1488,8 @@ async function runInstructions(h: DbHandle, args: string[]) {
     options: {
       "if-configured": { type: "boolean", default: false },
       "if-missing": { type: "boolean", default: false },
+      on: { type: "string" },
+      by: { type: "string" },
     },
   });
   const [sub, given] = positionals;
@@ -1507,13 +1514,25 @@ async function runInstructions(h: DbHandle, args: string[]) {
     console.log(row ? row.markdown : "no instructions yet; write them on the Agent page");
     return;
   }
+  if (sub === "decide") {
+    // A decision the owner made somewhere else (a chat with a person or another assistant):
+    // recorded where every agent reads it before acting.
+    const text = positionals.slice(1).join(" ");
+    const added = await addDecision(h.db, userId, {
+      text,
+      on: values.on ?? today(),
+      by: values.by ?? "cli",
+    });
+    console.log(added ? "decision added to the instructions" : "already in the instructions");
+    return;
+  }
   if (sub === "clear") {
     await clearInstructions(h.db, userId);
     console.log("instructions cleared");
     return;
   }
   throw new Error(
-    `usage: tidysum instructions set [file] [--if-configured] [--if-missing] | show | clear\n\n${USAGE}`,
+    `usage: tidysum instructions set [file] [--if-configured] [--if-missing] | show | clear | decide "<what the owner decided>" [--on YYYY-MM-DD] [--by <who>]\n\n${USAGE}`,
   );
 }
 
@@ -1651,6 +1670,7 @@ async function runPolicy(h: DbHandle, args: string[]) {
       age: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       plus: { type: "string" },
+      "late-days": { type: "string" },
     },
   });
   const [sub, file, rest] = positionals;
@@ -1694,7 +1714,11 @@ async function runPolicy(h: DbHandle, args: string[]) {
   ) {
     const buffer =
       file === "bills"
-        ? { bills_until_payday: true as const, plus: values.plus ?? "1000.00" }
+        ? {
+            bills_until_payday: true as const,
+            plus: values.plus ?? "1000.00",
+            ...(values["late-days"] ? { late_days: Number(values["late-days"]) } : {}),
+          }
         : file === "months"
           ? { months_of_spending: Number(rest) }
           : { amount: rest as string };
