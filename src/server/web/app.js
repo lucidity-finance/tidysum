@@ -4977,7 +4977,7 @@ function billsFold(b) {
     h(
       "p",
       { class: "muted small" },
-      `Plus ${usd0(b.plus)} for anything else. Autopays and bills you pay by hand from the bank, and card statements due by then.`,
+      `Plus ${usd0(b.plus)} for anything else. Autopays and bills you pay by hand from the bank, and card statements, due by ${dayShort(b.bills_until)}${b.payday ? ", two days past payday in case the paycheck is late" : ""}.`,
     ),
   );
 }
@@ -5591,9 +5591,9 @@ function amountsSwitch(on) {
 /** Why the buffer is what it is, as a short aside: " (3 months of your spending)". */
 function bufferWhy(basis) {
   if (basis?.bills_until)
-    return basis.payday_basis === "month"
+    return !basis.payday
       ? ` (the bills due over the next month, plus ${usd0(basis.plus)})`
-      : ` (the bills due by your ${dayShort(basis.bills_until)} paycheck, plus ${usd0(basis.plus)})`;
+      : ` (the bills due around your ${dayShort(basis.payday)} paycheck, plus ${usd0(basis.plus)})`;
   if (basis?.months_of_spending)
     return ` (${basis.months_of_spending} month${basis.months_of_spending === 1 ? "" : "s"} of your spending)`;
   if (basis?.while_in_debt) return " (kept small while you pay off debt)";

@@ -472,6 +472,8 @@ async function spareCashFindings(
     benchmark,
     brokerages: pricedAccounts({ snapshot, planAccountIds: plans.map((p) => p.account_id) }),
     investTowardMix: !!policy.allocation,
+    todayOnly: cash.todayOnly,
+    spareTo: policy.cash.spare_cash_to ?? null,
   });
   if (found.ran) ran.push("spare_cash");
   if (found.spare !== null) holdings.spare_cash = found.spare;

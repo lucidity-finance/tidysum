@@ -118,6 +118,7 @@ import {
   readOwnerPolicy,
   setBuffer,
   setPreferences,
+  setSpareCashTo,
   setStyle,
 } from "./policy/store.js";
 import { findStyle, listStyles, type StyleStatus, styleStatus } from "./policy/styles.js";
@@ -233,6 +234,9 @@ const USAGE = `tidysum <command>
                                    how much cash stays in the bank: the bills due before your
                                    next paycheck plus a margin (default 1000), months of
                                    spending, or a fixed amount; the rest of your rules stay
+  policy spare-to <account_id>|default
+                                   the brokerage account cash above the buffer goes to
+                                   (default: your biggest taxable one)
   instructions set [file] [--if-configured] [--if-missing]
                                    store your instructions for your agent (Markdown, like an
                                    AGENTS.md: goals, where each dollar goes, rules), the same text
@@ -1540,6 +1544,18 @@ async function runIra(h: DbHandle, args: string[]) {
   throw new Error(`usage: tidysum ira set <file> | tidysum ira show\n\n${USAGE}`);
 }
 
+/** Works the findings and the actions out again under a changed policy. */
+async function refreshAfterPolicy(db: DbHandle["db"], userId: string) {
+  const agentDb = connectAgent(loadDbConfig().DATABASE_URL, userId);
+  try {
+    const catalogs = await loadCatalogs(productTools(agentDb));
+    await refreshMisallocations(db, agentDb, userId, catalogs, today());
+    await draftActions(db, userId);
+  } finally {
+    await agentDb.end();
+  }
+}
+
 async function runPolicy(h: DbHandle, args: string[]) {
   const { values, positionals } = parseArgs({
     args,
@@ -1601,16 +1617,17 @@ async function runPolicy(h: DbHandle, args: string[]) {
       r.changed ? `Cash buffer set; active policy ${r.versionId.slice(0, 12)}.` : "Already so.",
     );
     for (const c of r.changes) console.log(`  ${c.rule}: ${c.from} -> ${c.to}`);
-    if (r.changed) {
-      const agentDb = connectAgent(loadDbConfig().DATABASE_URL, userId);
-      try {
-        const catalogs = await loadCatalogs(productTools(agentDb));
-        await refreshMisallocations(h.db, agentDb, userId, catalogs, today());
-        await draftActions(h.db, userId);
-      } finally {
-        await agentDb.end();
-      }
-    }
+    if (r.changed) await refreshAfterPolicy(h.db, userId);
+    return;
+  }
+  if (sub === "spare-to" && file) {
+    const r = await setSpareCashTo(h.db, userId, file === "default" ? null : file);
+    console.log(
+      r.changed
+        ? `Spare cash goes to ${file === "default" ? "your biggest taxable brokerage" : file}; active policy ${r.versionId.slice(0, 12)}.`
+        : "Already so.",
+    );
+    if (r.changed) await refreshAfterPolicy(h.db, userId);
     return;
   }
   if (sub === "prefer" && file === "no-crypto" && (rest === "on" || rest === "off")) {
@@ -1662,7 +1679,7 @@ async function runPolicy(h: DbHandle, args: string[]) {
     return;
   }
   throw new Error(
-    `usage: tidysum policy set <file> [--if-missing] | policy show | policy styles [--age <n>] | policy style <id> [--age <n>] [--dry-run] | policy prefer no-crypto on|off | policy buffer bills [--plus <amount>] | months <n> | amount <amount>\n\n${USAGE}`,
+    `usage: tidysum policy set <file> [--if-missing] | policy show | policy styles [--age <n>] | policy style <id> [--age <n>] [--dry-run] | policy prefer no-crypto on|off | policy buffer bills [--plus <amount>] | months <n> | amount <amount> | policy spare-to <account_id>|default\n\n${USAGE}`,
   );
 }
 

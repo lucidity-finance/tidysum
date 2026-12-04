@@ -437,6 +437,7 @@ plus a margin (decision 0028), and you can change it alone, keeping the rest of 
 ```sh
 pnpm tidysum policy buffer bills --plus 1000  # bills until payday, plus $1,000
 pnpm tidysum policy buffer months 3           # three months of spending
+pnpm tidysum policy spare-to <account_id>     # where cash above it goes (default: biggest taxable brokerage)
 ```
 
 ### Money styles

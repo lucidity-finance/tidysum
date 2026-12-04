@@ -111,14 +111,28 @@ export async function setPreferences(
  * other rule. A policy filled from a money style keeps its style, so it shows as that style with
  * the owner's own buffer.
  */
-export async function setBuffer(
+export async function setBuffer(db: Db, userId: string, buffer: Policy["cash"]["buffer"]) {
+  return setCashRules(db, userId, (cash) => ({ ...cash, buffer }));
+}
+
+/**
+ * Picks the brokerage account cash above the buffer goes to (only the owner: the command line),
+ * or with null goes back to the biggest taxable one.
+ */
+export async function setSpareCashTo(db: Db, userId: string, accountId: string | null) {
+  return setCashRules(db, userId, ({ spare_cash_to: _old, ...cash }) =>
+    accountId ? { ...cash, spare_cash_to: accountId } : cash,
+  );
+}
+
+async function setCashRules(
   db: Db,
   userId: string,
-  buffer: Policy["cash"]["buffer"],
+  change: (cash: Policy["cash"]) => Policy["cash"],
 ): Promise<{ versionId: string; policy: Policy; changes: Change[]; changed: boolean }> {
   const current = await readOwnerPolicy(db, userId);
   if (!current) throw new Error("pick a money style or set a policy first");
-  const next = parsePolicy({ ...current.policy, cash: { ...current.policy.cash, buffer } });
+  const next = parsePolicy({ ...current.policy, cash: change(current.policy.cash) });
   const changed = next.versionId !== current.versionId;
   if (changed) await activatePolicy(db, userId, next);
   return {

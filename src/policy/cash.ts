@@ -119,6 +119,7 @@ function theBuffer(
       buffer: due.total.plus(rule.plus),
       bufferBasis: {
         bills_until_payday: {
+          payday: due.payday,
           until: due.until,
           payday_basis: due.basis,
           plus: money(big(rule.plus)),

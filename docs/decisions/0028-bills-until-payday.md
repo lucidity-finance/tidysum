@@ -29,10 +29,15 @@ still to come. With a small buffer that rule held a paycheck's leftover back for
   seen landing in a bank account (Plaid's `INCOME_WAGES`, the payer seen most often, at a steady
   gap), else it isn't known and the buffer covers a month of bills. Within two days of a payday
   the paycheck may already be in (some banks pay early), so the buffer covers the bills after it.
+  A paycheck can also be a day or two late, so the bills due in the two days after payday count
+  too (a card statement due two days after payday shouldn't hang on the paycheck).
 - **Measured against today's balance alone.** The buffer already holds the dated bills a fresh
   paycheck is about to pay, which is what the 90-day average stood in for. Above the buffer is
   `today - buffer`; short is `buffer - today`. The Cash page, the investment mix, `spare_cash`
-  and `check_policy` all read it from `cashPosition`, so they agree.
+  and `check_policy` all read it from `cashPosition`, so they agree. `spare_cash` takes from what
+  each account holds today too (less any floor its job keeps), not its 90-day average.
+- **Where spare cash goes**: the brokerage account the owner picked (`cash.spare_cash_to`, set
+  with `tidysum policy spare-to <account_id>`), else the biggest taxable one, as before.
 - **The owner sets it**: `tidysum policy buffer bills [--plus <amount>]` (or `months <n>`,
   `amount <amount>`) changes only the buffer. A policy filled from a money style keeps its style
   label and shows the buffer as the owner's own change. No style uses this rule.

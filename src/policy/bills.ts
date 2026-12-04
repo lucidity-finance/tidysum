@@ -3,7 +3,7 @@ import { type Pay, paydays } from "../retirement/workplace.js";
 import { cardIssuer, merchantKey, type SpendingReport } from "../spending/spending.js";
 
 // The bills a "bills until payday" cash buffer covers (decision 0028): what leaves the cash
-// accounts by itself before the next paycheck lands, so the bank holds that plus a margin and
+// accounts by itself before the next paycheck lands (and in the two days after, in case it's late), so the bank holds that plus a margin and
 // everything above it can be invested.
 //
 // Three kinds of money leave before a payday: the autopays and the bills paid by hand (the
@@ -27,6 +27,11 @@ export const BILLS_HORIZON_DAYS = 62;
  * paycheck may already be in the account, so the buffer covers the bills after it too.
  */
 export const EARLY_PAY_DAYS = 2;
+/**
+ * A paycheck can also come a day or two late (a bank holiday), so the bills due in the days just
+ * after payday are covered too: a card statement due two days after it shouldn't hang on it.
+ */
+export const LATE_PAY_DAYS = 2;
 /** Without a known payday, the buffer covers this many days of bills. */
 const NO_PAYDAY_DAYS = 31;
 
@@ -148,7 +153,9 @@ export function depositPaydays(deposits: Deposit[], today: string, count = 4): s
 }
 
 export interface BillsUntilPayday {
-  /** The last day covered: the next payday, or a month out when no payday is known. */
+  /** The next payday, or null when none is known. */
+  payday: string | null;
+  /** The last day covered: a couple of days past the next payday, or a month out without one. */
   until: string;
   /** workplace or deposits: where the payday came from; month: none was known. */
   basis: PayCycle["basis"] | "month";
@@ -174,8 +181,8 @@ export function coverUntil(pay: PayCycle | null | undefined, today: string) {
   const from = addDays(today, EARLY_PAY_DAYS);
   const next = pay?.paydays.find((d) => d > from);
   return next && pay
-    ? { until: next, basis: pay.basis }
-    : { until: addDays(today, NO_PAYDAY_DAYS), basis: "month" as const };
+    ? { payday: next, until: addDays(next, LATE_PAY_DAYS), basis: pay.basis }
+    : { payday: null, until: addDays(today, NO_PAYDAY_DAYS), basis: "month" as const };
 }
 
 /** A card statement falling due by `until`, and what's still owed on it. */
@@ -212,7 +219,7 @@ export function billsUntilPayday(input: {
   payStatementInFull: boolean;
 }): BillsUntilPayday {
   const { today } = input;
-  const { until, basis } = coverUntil(input.pay, today);
+  const { payday, until, basis } = coverUntil(input.pay, today);
   const cards = input.liabilities.filter((l) => l.kind === "credit" && l.next_payment_due_date);
   const statements = cards.flatMap((l) => {
     const s = statementDue(l, today, until, input.payStatementInFull);
@@ -239,5 +246,5 @@ export function billsUntilPayday(input: {
     ...statements,
   ].sort((a, b) => a.date.localeCompare(b.date) || a.payee.localeCompare(b.payee));
   const total = bills.reduce((s, b) => s.plus(b.amount), ZERO);
-  return { until, basis, bills, total };
+  return { payday, until, basis, bills, total };
 }

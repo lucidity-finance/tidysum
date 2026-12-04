@@ -566,7 +566,9 @@ export interface BankCash {
     | { months_of_spending: number }
     | { while_in_debt: string }
     | {
-        /** The bills due through this day (the next payday) are in the buffer, plus `plus`. */
+        /** The next payday, or null when none is known. */
+        payday: string | null;
+        /** The bills due through this day (just past the next payday) are in the buffer. */
         bills_until: string;
         payday_basis: "workplace" | "deposits" | "month";
         plus: string;
@@ -604,6 +606,7 @@ function bankCash(policy: Policy, snapshot: Snapshot, mix: Mix, catalog?: Securi
   const rule = policy.cash.buffer;
   const bills = basis.bills_until_payday as
     | {
+        payday: string | null;
         until: string;
         payday_basis: "workplace" | "deposits" | "month";
         plus: string;
@@ -619,6 +622,7 @@ function bankCash(policy: Policy, snapshot: Snapshot, mix: Mix, catalog?: Securi
         ? { while_in_debt: basis.while_in_debt }
         : bills
           ? {
+              payday: bills.payday,
               bills_until: bills.until,
               payday_basis: bills.payday_basis,
               plus: bills.plus,

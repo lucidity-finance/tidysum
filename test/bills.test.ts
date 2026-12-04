@@ -175,21 +175,27 @@ describe("bills until payday", () => {
         bill({ key: "rent", payee: "Rent", by_hand: true, account_id: null, amount: "1500.00" }),
         bill({ key: "phone", payee: "Phone", account_id: CARD }),
         bill({ key: "late", payee: "Later", date: "2026-12-20" }),
+        bill({ key: "after", payee: "Just after payday", date: "2026-12-17", amount: "50" }),
         bill({ key: "c1", payee: "CAPITAL ONE", kind: "card_payment", issuer: "Capital One" }),
         bill({ key: "g", payee: "Gemini", kind: "card_payment", issuer: "Gemini", amount: "250" }),
       ],
     });
-    expect(due.until).toBe("2026-12-15");
-    expect(due.basis).toBe("workplace");
-    // The phone is on a card (its statement pays it), Later is after payday, and Capital One's
-    // payment is its statement, counted once.
-    expect(due.bills.map((b) => b.payee)).toEqual(["NES", "Gemini", "Rent", "Savor statement"]);
-    expect(due.total.toFixed(2)).toBe("2750.00");
+    expect(due).toMatchObject({ payday: "2026-12-15", until: "2026-12-17", basis: "workplace" });
+    // The phone is on a card (its statement pays it), Later is well after payday, and Capital
+    // One's payment is its statement, counted once. Two days past payday count, in case it's late.
+    expect(due.bills.map((b) => b.payee)).toEqual([
+      "NES",
+      "Gemini",
+      "Rent",
+      "Savor statement",
+      "Just after payday",
+    ]);
+    expect(due.total.toFixed(2)).toBe("2800.00");
   });
 
   it("covers the period after a payday when the paycheck may already be in", () => {
     const due = billsUntilPayday({ ...base, today: "2026-12-13", bills: [] });
-    expect(due.until).toBe("2026-12-31");
+    expect(due).toMatchObject({ payday: "2026-12-31", until: "2027-01-02" });
   });
 
   it("covers a month without a known payday, and a statement already due rolls to the next", () => {
@@ -199,7 +205,7 @@ describe("bills until payday", () => {
       pay: null,
       bills: [],
     });
-    expect(due).toMatchObject({ until: "2027-01-20", basis: "month" });
+    expect(due).toMatchObject({ payday: null, until: "2027-01-20", basis: "month" });
     expect(due.bills).toEqual([
       { payee: "Savor statement", kind: "card_statement", date: "2027-01-11", amount: "1200.00" },
     ]);

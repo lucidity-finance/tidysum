@@ -121,6 +121,11 @@ export const PolicySchema = z
          * above always applies.
          */
         buffer_while_in_debt: z.object({ amount }).strict().optional(),
+        /**
+         * The brokerage account cash above the buffer goes to, picked by the owner. Default: the
+         * biggest taxable brokerage account they have.
+         */
+        spare_cash_to: z.uuid().optional(),
         /** Cash account ids. Default: every checking, savings, money market and cash management account. */
         account_ids: z.array(z.uuid()).optional(),
       })

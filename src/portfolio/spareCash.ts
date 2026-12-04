@@ -57,6 +57,13 @@ export interface SpareCashInput {
   brokerages: SnapshotAccount[];
   /** Whether the owner has a target mix, so the money is invested toward it. */
   investTowardMix: boolean;
+  /**
+   * The buffer is measured against today's balances (a bills-until-payday buffer, decision 0028),
+   * so what each account can give is what it holds today, not its 90-day average.
+   */
+  todayOnly?: boolean;
+  /** The brokerage account the owner picked for spare cash (policy cash.spare_cash_to). */
+  spareTo?: string | null;
 }
 
 export interface SpareCashResult {
@@ -85,8 +92,16 @@ export function rateAfterMove(a: AccountComparison): { apy: Big; product: string
 
 const accountName = (a: AccountComparison) => a.account_name;
 
-/** The brokerage account the money goes to: the biggest taxable one the owner already has. */
-function destination(brokerages: SnapshotAccount[]): SnapshotAccount | null {
+/**
+ * The brokerage account the money goes to: the one the owner picked, else the biggest taxable one
+ * they already have.
+ */
+function destination(
+  brokerages: SnapshotAccount[],
+  picked?: string | null,
+): SnapshotAccount | null {
+  const chosen = picked ? brokerages.find((b) => b.id === picked) : undefined;
+  if (chosen) return chosen;
   return (
     brokerages
       .filter((b) => !isTaxAdvantaged(b))
@@ -101,6 +116,7 @@ function destination(brokerages: SnapshotAccount[]): SnapshotAccount | null {
 function bufferHome(
   ranked: { a: AccountComparison; after: { product: string | null } }[],
   from: { account_id: string; amount: string }[],
+  held: (a: AccountComparison) => Big,
 ): string | null {
   const holder = ranked.find((r) => r.a.holds_choice);
   if (holder) return accountName(holder.a);
@@ -112,7 +128,7 @@ function bufferHome(
   for (const { a, after } of ranked) {
     const taken = from.find((f) => f.account_id === a.account_id)?.amount ?? "0";
     const where = after.product ?? accountName(a);
-    left.set(where, (left.get(where) ?? ZERO).plus(new Big(a.balance).minus(taken)));
+    left.set(where, (left.get(where) ?? ZERO).plus(held(a).minus(taken)));
   }
   return [...left].sort((x, y) => y[1].cmp(x[1]))[0]?.[0] ?? null;
 }
@@ -124,8 +140,11 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
   out.ran = true;
 
   const wanted = input.cashAccountIds ? new Set(input.cashAccountIds) : null;
+  // What each account holds for this: today's balance when the buffer is measured on it, else the
+  // 90-day average the buffer was measured on.
+  const held = (a: AccountComparison) => new Big(input.todayOnly ? a.today : a.balance);
   const accounts = comparison.accounts.filter(
-    (a) => (!wanted || wanted.has(a.account_id)) && !a.skipped && new Big(a.balance).gt(0),
+    (a) => (!wanted || wanted.has(a.account_id)) && !a.skipped && held(a).gt(0),
   );
   // The shared amount above the buffer, never a second sum of the balances here: the mix counts
   // the same dollars as cash, so moving them and counting them can't disagree.
@@ -141,7 +160,7 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
       (x, y) =>
         x.after.apy.cmp(y.after.apy) ||
         new Big(x.a.current.effective_apy).cmp(y.a.current.effective_apy) ||
-        new Big(y.a.balance).cmp(x.a.balance),
+        held(y.a).cmp(held(x.a)),
     );
   const from: {
     account_id: string;
@@ -159,7 +178,8 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
     // The bank already pays what the fund would: the rest can stay where it is.
     if (after.apy.gte(fund.yardstick)) break;
     // An everyday account kept open on purpose gives only what is above what it keeps.
-    const room = new Big(a.movable ?? a.balance);
+    const keep = new Big(a.keep ?? 0);
+    const room = input.todayOnly ? held(a).minus(keep) : new Big(a.movable ?? a.balance);
     if (room.lte(0)) continue;
     const take = left.lt(room) ? left : room;
     gain = gain.plus(take.times(fund.yardstick.minus(after.apy)).div(100));
@@ -178,8 +198,8 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
 
   const bankRate = from.reduce((s, f) => s.plus(new Big(f.amount).times(f.apy_after_move)), ZERO);
   const bankApy = bankRate.div(moved);
-  const to = destination(input.brokerages);
-  const keepIn = bufferHome(ranked, from);
+  const to = destination(input.brokerages, input.spareTo);
+  const keepIn = bufferHome(ranked, from, held);
   const fundName = `${fund.security.name} (${fund.ticker})`;
 
   out.item = {

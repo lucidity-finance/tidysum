@@ -164,6 +164,46 @@ describe("spare_cash", () => {
     });
   });
 
+  it("takes from today's balances when the buffer is measured on them", () => {
+    const [chase, ...rest] = OWNER;
+    if (!chase) throw new Error("no checking");
+    // A paycheck landed: 12,000 in checking today, 8,000 on average, 500 kept for checks.
+    const r = run({
+      comparison: {
+        accounts: [{ ...chase, today: "12000.00", keep: "500.00", movable: "7500.00" }, ...rest],
+      } as Comparison,
+      buffer: new Big("1000"),
+      aboveBuffer: new Big("13010"),
+      todayOnly: true,
+    });
+    expect(r.item?.inputs).toMatchObject({
+      spare: "13010.00",
+      from: [
+        { account_id: CHASE, amount: "11500.00" },
+        { account_id: SOFI, amount: "1510.00" },
+      ],
+    });
+  });
+
+  it("sends spare cash to the brokerage account the owner picked", () => {
+    const other = "00000000-0000-4000-8000-000000000206";
+    const r = run({
+      brokerages: [
+        broker(ROBINHOOD, "Robinhood individual", "brokerage", "20000"),
+        broker(other, "Big brokerage", "brokerage", "90000"),
+      ],
+    });
+    expect(r.item?.inputs).toMatchObject({ to: { id: other } });
+    const picked = run({
+      brokerages: [
+        broker(ROBINHOOD, "Robinhood individual", "brokerage", "20000"),
+        broker(other, "Big brokerage", "brokerage", "90000"),
+      ],
+      spareTo: ROBINHOOD,
+    });
+    expect(picked.item?.inputs).toMatchObject({ to: { id: ROBINHOOD } });
+  });
+
   it("says nothing while the cash above the buffer is within the tolerance", () => {
     const r = run({ buffer: new Big("10000") });
     expect(r.ran).toBe(true);
