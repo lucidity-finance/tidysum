@@ -359,6 +359,29 @@
       "verified_on": "2026-11-19"
     },
     {
+      "id": "robinhood-platinum-card",
+      "issuer": "Robinhood",
+      "name": "Robinhood Platinum Card",
+      "annual_fee": "695",
+      "foreign_transaction_fee": "0",
+      "reward": { "currency": "points", "program": "Robinhood Points", "cents_per_point": "1" },
+      "network": "visa",
+      "base_rate": "1",
+      "rates": [
+        {
+          "category": "dining",
+          "label": "dining",
+          "rate": "5",
+          "cap": { "amount": "50000", "period": "year" }
+        }
+      ],
+      "requires": "A Robinhood brokerage account to redeem points as cash (1 cent each). Robinhood Gold is included.",
+      "notes": "Visa Infinite, issued by Coastal Community Bank. Leaves out 5% on flights and 10% on prepaid hotels booked in Robinhood's travel portal, and the credits (up to $250 dining, $300 flights, $700 portal hotels, $250 Waymo, $120 DoorDash, DashPass, Global Entry, lounges, health memberships), which only pay back if used. Includes Robinhood Gold.",
+      "match": ["robinhood platinum"],
+      "source_url": "https://robinhood.com/us/en/creditcard/platinum/",
+      "verified_on": "2026-12-04"
+    },
+    {
       "id": "gemini-credit-card",
       "issuer": "Gemini",
       "name": "Gemini Credit Card",
