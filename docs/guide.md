@@ -229,7 +229,11 @@ the owner's chats with it) sets `TIDYSUM_AGENT_COMMAND=off` and opens each check
 the MCP tool `start_check_in`, which returns the same request, then closes it with
 `finish_check_in` and its summary (decision 0031). The Agent page shows those check-ins like the
 ones Tidysum starts and says it checks in on its own schedule; there is no Wake button, since
-Tidysum doesn't run that agent.
+Tidysum doesn't run that agent. So the owner needn't wait for its next check-in, such an agent can
+give Tidysum an address that starts it (`tidysum agent wake <address>`, decision 0032): a few
+minutes after the owner approves something ready for it, within its hours, Tidysum POSTs the
+request and the actions' ids there (a Claude Code scheduled task's API trigger takes it as is) and
+keeps each try in the log as `agent.pinged`. The agent then opens a check-in as usual.
 
 The owner talks to their agent in its own app. When they mention a worry, an idea, a plan or a
 fact that matters later ("my rent goes up in March"), the agent saves it to Tidysum with the MCP

@@ -22,6 +22,7 @@ import {
   sleepWatch,
 } from "./actions/schedule.js";
 import { listAgents, readAgentServers, setupAgent } from "./agentSetup.js";
+import { askHidden, runAgentWake } from "./agentWake.js";
 import { loadBonusCatalogFile } from "./bonuses/catalog.js";
 import { ownerBonuses, recordBonus, setHomeState } from "./bonuses/claims.js";
 import type { BonusState } from "./bonuses/find.js";
@@ -29,6 +30,7 @@ import { readBonusPlan } from "./bonuses/mcpTools.js";
 import {
   agentCommand,
   agentHours,
+  agentWake,
   bonusesPath,
   cardsPath,
   envFile,
@@ -212,6 +214,12 @@ const USAGE = `tidysum <command>
                                    leaves that out)
   agent list                       which agents setup knows, which are here and connected, and
                                    the MCP settings for any other client
+  agent wake [<address> | off | test]
+                                   for an agent on its own schedule (TIDYSUM_AGENT_COMMAND=off):
+                                   the address Tidysum POSTs to a few minutes after you approve
+                                   something, so it starts on it then (a webhook, or a Claude Code
+                                   scheduled task's API trigger). Asks for its token without
+                                   showing it. off stops it; test sends one; no argument shows it
   agent did <text> [--where <site>] [--as <agent>]
                                    record work an agent did for you outside Tidysum (in your
                                    browser, at a bank) in the Agent page's history, for agents
@@ -741,7 +749,7 @@ function scheduleRunner(
 /** The agent settings as .env has them now (see `liveEnv`). */
 function agentSettings() {
   const env = liveEnv();
-  return { command: agentCommand(env), hours: agentHours(env) };
+  return { command: agentCommand(env), hours: agentHours(env), wake: agentWake(env) };
 }
 
 /** The agents' MCP settings, read at most every 30 seconds: ~/.claude.json can be large. */
@@ -1974,6 +1982,11 @@ async function main(argv: string[]) {
           });
     for (const line of lines) console.log(line);
     return;
+  }
+  if (command === "agent" && arg === "wake") {
+    return runAgentWake(argv.slice(2), {
+      askToken: () => askHidden("Token your agent's address needs (Enter for none): "),
+    });
   }
   if (command === "phone") return runPhone(argv.slice(1));
   if (await runService(command, argv.slice(1))) return;

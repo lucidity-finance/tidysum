@@ -447,6 +447,8 @@ describe("the owner's agent", () => {
     expect(await none.json()).toEqual({
       set_up: false,
       own_schedule: false,
+      wakes_on_approval: false,
+      last_wake: null,
       running: false,
       ready: 0,
       gave_up: 0,
@@ -458,6 +460,8 @@ describe("the owner's agent", () => {
     const status = {
       set_up: true,
       own_schedule: false,
+      wakes_on_approval: false,
+      last_wake: null,
       running: false,
       ready: 2,
       gave_up: 0,

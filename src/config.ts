@@ -171,6 +171,46 @@ export const agentCommand = (env = process.env) => {
 export const isAgentCommandOff = (value: string | undefined) =>
   value?.trim().toLowerCase() === "off";
 
+/**
+ * Where Tidysum wakes an agent that runs on its own schedule (decision 0032): an https URL it POSTs
+ * to a few minutes after the owner approves something ready for the agent, with
+ * TIDYSUM_AGENT_WAKE_TOKEN as a bearer token. A Claude Code scheduled task's API trigger, or any
+ * webhook that starts the agent. Unset: the agent finds the work at its next check-in.
+ */
+export const agentWake = (env = process.env): { url: string; token?: string } | undefined => {
+  const url = env.TIDYSUM_AGENT_WAKE_URL?.trim();
+  if (!url) return undefined;
+  const problem = wakeUrlProblem(url);
+  if (problem) {
+    // Said once, without the address: it can carry a secret.
+    if (!warnedWake) console.error(`TIDYSUM_AGENT_WAKE_URL is ignored: ${problem}`);
+    warnedWake = true;
+    return undefined;
+  }
+  const token = env.TIDYSUM_AGENT_WAKE_TOKEN?.trim();
+  return token ? { url, token } : { url };
+};
+let warnedWake = false;
+
+/** Why Tidysum won't POST to a wake address, or null: https, or http only to this computer. */
+export function wakeUrlProblem(raw: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return "it isn't an address; give the whole URL, starting with https://";
+  }
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
+    return "the wake address must start with https:// (http:// only for this computer)";
+  }
+  if (url.username || url.password) {
+    return "put the secret in the token Tidysum asks for, not in the address";
+  }
+  if (/[\s'"]/.test(raw)) return "the address has spaces or quotes in it; copy it again";
+  return null;
+}
+
 /** Local hours, "from-to", in which Tidysum may start the owner's agent. Default 8-21. */
 export const agentHours = (env = process.env): [number, number] => {
   const m = /^(\d{1,2})-(\d{1,2})$/.exec(env.TIDYSUM_AGENT_HOURS?.trim() ?? "");
@@ -184,7 +224,12 @@ export const envFile = (env = process.env, cwd = process.cwd()) =>
   env.TIDYSUM_HOME && env.TIDYSUM_LAUNCHER ? join(env.TIDYSUM_HOME, ".env") : join(cwd, ".env");
 
 /** The settings a running `serve` reads afresh each hour, so a change needs no restart. */
-const LIVE = ["TIDYSUM_AGENT_COMMAND", "TIDYSUM_AGENT_HOURS"] as const;
+const LIVE = [
+  "TIDYSUM_AGENT_COMMAND",
+  "TIDYSUM_AGENT_HOURS",
+  "TIDYSUM_AGENT_WAKE_URL",
+  "TIDYSUM_AGENT_WAKE_TOKEN",
+] as const;
 
 /**
  * The environment with the .env file's current values of the agent settings over it: `tidysum

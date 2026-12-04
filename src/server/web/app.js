@@ -2002,7 +2002,7 @@ async function approveAction(button, a) {
         : carriedBy(a) === "agent"
           ? (r) =>
               r?.agent_at
-                ? `Approved. Tidysum starts your agent on it ${dayAndTime(r.agent_at).replace(/^today at /, "at ")}.`
+                ? `Approved. Tidysum wakes your agent on it ${dayAndTime(r.agent_at).replace(/^today at /, "at ")}.`
                 : "Approved. Your agent can carry it out now."
           : "Approved.",
     ["actions", "proposals", "mis", "agent"],
@@ -3011,7 +3011,7 @@ function agentHandoff(going) {
         (a) => carriedBy(a) === "agent" && (!a.progress || a.progress.status === "paused"),
       ).length;
   // Tidysum starts it (set_up), or it checks in on its own schedule (decision 0031).
-  const checksIn = st?.set_up || st?.own_schedule;
+  const checksIn = st?.set_up || st?.own_schedule || st?.wakes_on_approval;
   if (!ready && !checksIn) return null;
   const title = !ready
     ? st?.set_up
@@ -3055,7 +3055,11 @@ function agentHandoff(going) {
     : st.next
       ? `Next ${dayAndTime(st.next)}.`
       : !st.set_up && ready
-        ? "It carries these out at its next check-in."
+        ? st.wakes_on_approval
+          ? st.last_wake && !st.last_wake.ok
+            ? `Tidysum couldn't wake it ${dayAndTime(st.last_wake.at)}, so it carries these out at its next check-in. Check its address with tidysum agent wake test.`
+            : "Tidysum wakes it a few minutes after you approve, or it carries these out at its next check-in."
+          : "It carries these out at its next check-in."
         : "";
   const gaveUp = st.gave_up
     ? `Tidysum started it on ${st.gave_up === 1 ? "one action" : `${st.gave_up} actions`} 3 times without ${st.gave_up === 1 ? "it" : "them"} getting done, so ${st.gave_up === 1 ? "that one waits" : "those wait"} for you to wake it.`
@@ -3097,6 +3101,16 @@ function agentHandoff(going) {
           "Wake agent now",
         ),
   );
+}
+
+/** Whether Tidysum wakes an agent on its own schedule when the owner approves (decision 0032). */
+function wakeLine(st) {
+  if (!st?.wakes_on_approval) return null;
+  const w = st.last_wake;
+  if (w && !w.ok) {
+    return `Tidysum couldn't wake it ${dayAndTime(w.at)} (${w.status ? `HTTP ${w.status}` : w.error || "no answer"}): check the address and token with tidysum agent wake test`;
+  }
+  return "Woken a few minutes after you approve";
 }
 
 /** An agent on its own schedule that has missed a day's check-in (decision 0031). */
@@ -4498,10 +4512,11 @@ function agentPanel() {
               : `Last check-in ${dayAndTime(st.last.at)}`
             : null,
           "Checks in on its own schedule",
+          wakeLine(st),
         ]
       : [
           seen ? `Last used Tidysum ${ago(seen.at)}` : null,
-          seen ? "Tidysum doesn't wake it yet" : null,
+          st?.wakes_on_approval ? wakeLine(st) : seen ? "Tidysum doesn't wake it yet" : null,
         ];
   const can = h(
     "ul",
@@ -4532,6 +4547,16 @@ function agentPanel() {
       { class: "muted small" },
       `Run it once in your terminal (in a git checkout: pnpm tidysum agent setup). It finds the agents on this computer and connects each one: Claude Code, Codex, Gemini CLI, Antigravity, Claude Desktop and Cursor, and has Tidysum wake one each day${st?.own_schedule ? " (not while TIDYSUM_AGENT_COMMAND=off: yours checks in on its own schedule)" : ""}. Name one to connect only that one, like tidysum agent setup codex. Each gets Tidysum's MCP server, its skill where the agent reads skills, and permission to use Tidysum's tools without asking. None of it can move money.`,
     ),
+    st?.own_schedule || st?.wakes_on_approval
+      ? [
+          commandRow("Wake it when you approve", "tidysum agent wake <address>"),
+          h(
+            "p",
+            { class: "muted small" },
+            "For an agent on its own schedule: the address its scheduler can be started at (a webhook, or a Claude Code scheduled task's API trigger). Tidysum asks for its token without showing it, and calls it a few minutes after you approve something ready for your agent. tidysum agent wake test tries it.",
+          ),
+        ]
+      : null,
     commandRow("Any other MCP client", "tidysum agent list"),
     h(
       "p",

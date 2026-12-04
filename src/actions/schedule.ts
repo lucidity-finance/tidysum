@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { and, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
@@ -880,6 +880,10 @@ export interface AgentRunStatus {
    * overdue).
    */
   own_schedule: boolean;
+  /** Tidysum wakes that agent a few minutes after the owner approves (TIDYSUM_AGENT_WAKE_URL). */
+  wakes_on_approval: boolean;
+  /** Tidysum's last try at waking it (decision 0032), so a failing address shows on the page. */
+  last_wake: { at: string; ok: boolean; status: number | null; error: string | null } | null;
   /** A run Tidysum started is still going. */
   running: boolean;
   /** Approved actions ready for the agent now. */
@@ -917,6 +921,61 @@ const OWN_SCHEDULE_QUIET_MS = 30 * 86_400_000;
 export interface AgentRunSettings {
   command: string | undefined;
   hours: [number, number];
+  /** Where to wake an agent on its own schedule after an approval (decision 0032). */
+  wake?: { url: string; token?: string };
+}
+
+/**
+ * Wakes an agent that runs on its own schedule (decision 0032): one POST to the owner's URL with
+ * the request as `text` (what a Claude Code scheduled task's API trigger takes) and the ready
+ * actions' ids. Resolves to the HTTP status, or rejects when the request fails.
+ */
+export type WakeHook = (
+  wake: { url: string; token?: string },
+  body: { text: string; reason: "approved" | "test"; action_ids: string[] },
+) => Promise<number>;
+
+/** How far back a wake looks for check-ins, hand-overs and earlier wakes. */
+const WAKE_LOOKBACK_MS = 7 * 86_400_000;
+/** A check-in an agent opened itself stays open this long, as finish_check_in allows. */
+const CHECK_IN_OPEN_MS = 3 * 3_600_000;
+/** How long a woken agent gets to open its check-in before another approval wakes it again. */
+const WAKE_ARRIVES_MS = 15 * 60_000;
+
+/** The anthropic-version a Claude Code API trigger needs; other webhooks ignore the header. */
+const WAKE_API_VERSION = "2026-10-21";
+
+export const postWake: WakeHook = async (wake, body) => {
+  const res = await fetch(wake.url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "anthropic-version": WAKE_API_VERSION,
+      ...(wake.token ? { authorization: `Bearer ${wake.token}` } : {}),
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30_000),
+    // A redirect could carry the request somewhere the https rule would refuse: it counts as failed.
+    redirect: "manual",
+  });
+  await res.body?.cancel();
+  return res.status;
+};
+
+/** Which address and token a wake went to, without them: a changed setting starts afresh. */
+export const wakeKey = (wake: { url: string; token?: string }) =>
+  createHash("sha256")
+    .update(`${wake.url}\n${wake.token ?? ""}`)
+    .digest("hex")
+    .slice(0, 8);
+
+/** What a woken agent is asked to do: by id only, since an action's title can be an agent's text. */
+export function wakeText(ids: string[]): string {
+  return (
+    `Tidysum: the owner approved something, and ${ids.length === 1 ? "an approved action is" : `${ids.length} approved actions are`} ` +
+    `ready for you now (${ids.join(", ")}). Open a check-in with start_check_in, carry out ` +
+    "todays_work, and close it with finish_check_in."
+  );
 }
 
 /** Starts one agent run at a time: `agentRunner`, or a stand-in in tests. */
@@ -944,10 +1003,11 @@ export class AgentRuns {
     private readonly userId: string,
     private readonly settings: () => AgentRunSettings,
     readonly runner: Runner = agentRunner(60, saveRun(db, userId)),
+    private readonly wakeHook: WakeHook = postWake,
   ) {}
 
   async status(today: string, now = new Date()): Promise<AgentRunStatus> {
-    const { command, hours } = this.settings();
+    const { command, hours, wake } = this.settings();
     const actions = await listActions(this.agentDb, today);
     const work = agentWork(actions, now);
     const latest = async (events: string[]) =>
@@ -1012,9 +1072,27 @@ export class AgentRuns {
       !!woken &&
       (woken.data as { by?: string } | null)?.by === "agent" &&
       now.getTime() - woken.at.getTime() < OWN_SCHEDULE_QUIET_MS;
+    const pinged = !command && wake ? await latest(["agent.pinged"]) : undefined;
+    const ping = (pinged?.data ?? {}) as {
+      ok?: boolean;
+      status?: number | null;
+      error?: string | null;
+      key?: string;
+    };
     return {
       set_up: !!command,
       own_schedule: ownSchedule,
+      wakes_on_approval: !command && !!wake,
+      // A try at another address or token says nothing about this one.
+      last_wake:
+        pinged && wake && ping.key === wakeKey(wake)
+          ? {
+              at: pinged.at.toISOString(),
+              ok: ping.ok === true,
+              status: ping.status ?? null,
+              error: ping.error ?? null,
+            }
+          : null,
       running: this.runner.busy(),
       ready: work.length,
       gave_up: gaveUp,
@@ -1054,17 +1132,116 @@ export class AgentRuns {
    * every rule: the agent's hours, one run at a time, three tries per action.
    */
   afterApproval(delayMs = APPROVAL_DELAY_MS, now = new Date()): Date | null {
-    if (!this.pass || !this.settings().command) return null;
+    const { command, wake } = this.settings();
+    if (command ? !this.pass : !wake) return null;
     if (this.soon) clearTimeout(this.soon);
     this.soonAt = new Date(now.getTime() + delayMs);
     this.soon = setTimeout(() => {
       this.soon = null;
       this.soonAt = null;
-      void this.pass?.();
+      if (command) {
+        void this.pass?.();
+        return;
+      }
+      void this.wakeAgent()
+        .then((r) => {
+          // The agent is on a check-in now: try again once it's had time to finish it.
+          if (r.busy) this.afterApproval(delayMs);
+        })
+        .catch((err: Error) => console.error("waking the agent failed:", err.message));
     }, delayMs);
     this.soon.unref?.();
     // Outside the agent's hours the pass starts nothing; the next check-in picks it up.
     return inHours(this.soonAt.getHours(), this.settings().hours) ? this.soonAt : null;
+  }
+
+  /**
+   * Wakes an agent on its own schedule (decision 0032) on what's newly ready for it, inside its
+   * hours: one POST to the owner's wake URL, kept in the audit log as `agent.pinged`. Nothing new
+   * (an approval with a later day, or work it already has), outside the hours, or no URL: nothing
+   * is sent. While it's on a check-in (or one it was just woken for hasn't opened yet), `busy`.
+   */
+  async wakeAgent(now = new Date()): Promise<{ sent: boolean; status?: number; busy?: boolean }> {
+    const { command, wake, hours } = this.settings();
+    if (command || !wake || !inHours(now.getHours(), hours)) return { sent: false };
+    // The same day the page and start_check_in use.
+    const day = now.toISOString().slice(0, 10);
+    const work = agentWork(await listActions(this.agentDb, day), now);
+    if (!work.length) return { sent: false };
+    const ids = work.map((a) => a.id);
+    const since = new Date(now.getTime() - WAKE_LOOKBACK_MS);
+    const seen = await this.db
+      .select({
+        at: auditEvent.at,
+        actor: auditEvent.actor,
+        event: auditEvent.event,
+        proposalId: auditEvent.proposalId,
+        data: auditEvent.data,
+      })
+      .from(auditEvent)
+      .where(
+        and(
+          eq(auditEvent.userId, this.userId),
+          gt(auditEvent.at, since),
+          or(
+            and(eq(auditEvent.event, "proposal.dispatched"), inArray(auditEvent.proposalId, ids)),
+            inArray(auditEvent.event, ["agent.pinged", "agent.woken", "agent.run_ended"]),
+          ),
+        ),
+      )
+      .orderBy(auditEvent.id);
+    const data = (e: (typeof seen)[number]) =>
+      (e.data ?? {}) as { by?: string; ok?: boolean; action_ids?: string[] };
+    // On a check-in of its own (decision 0031) that hasn't ended, or just woken and not there yet.
+    // `seen` is in log order, as finish_check_in reads it.
+    const at = (pick: (e: (typeof seen)[number]) => boolean) => seen.findLastIndex(pick);
+    const start = at((e) => e.event === "agent.woken" && data(e).by === "agent");
+    const startEv = seen[start];
+    const open =
+      !!startEv &&
+      now.getTime() - startEv.at.getTime() < CHECK_IN_OPEN_MS &&
+      at((e) => e.event === "agent.run_ended" && e.actor === startEv.actor) < start;
+    const ping = at((e) => e.event === "agent.pinged" && data(e).ok === true);
+    const pingEv = seen[ping];
+    const coming =
+      !!pingEv && now.getTime() - pingEv.at.getTime() < WAKE_ARRIVES_MS && start < ping;
+    if (open || coming) return { sent: false, busy: true };
+    // New: not handed to it, and not woken for, since the owner approved it.
+    const fresh = work.filter((a) => {
+      const from = a.decided_at ? new Date(a.decided_at).getTime() : 0;
+      return !seen.some(
+        (e) =>
+          e.at.getTime() >= from &&
+          ((e.event === "proposal.dispatched" && e.proposalId === a.id) ||
+            (e.event === "agent.pinged" && data(e).ok && data(e).action_ids?.includes(a.id))),
+      );
+    });
+    if (!fresh.length) return { sent: false };
+    let status: number | null = null;
+    let error: string | null = null;
+    try {
+      status = await this.wakeHook(wake, {
+        text: wakeText(ids),
+        reason: "approved",
+        action_ids: ids,
+      });
+    } catch (err) {
+      // Only the kind of failure: fetch's own message can quote the whole address.
+      const cause = (err as { cause?: { code?: string } }).cause?.code;
+      error = cause ?? ((err as Error).name === "TimeoutError" ? "timed out" : "request failed");
+    }
+    const ok = status !== null && status >= 200 && status < 300;
+    // The URL and token stay out of the log: the token is a secret, and the URL can carry one too.
+    await this.db.insert(auditEvent).values({
+      userId: this.userId,
+      at: now,
+      actor: "tidysum",
+      event: "agent.pinged",
+      proposalId: null,
+      data: { action_ids: ids, ok, status, error, reason: "approved", key: wakeKey(wake) },
+    });
+    if (!ok) console.error(`waking the agent failed: ${error ?? `HTTP ${status}`}`);
+    return { sent: ok, ...(status !== null ? { status } : {}) };
   }
 
   /**

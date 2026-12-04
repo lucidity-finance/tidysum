@@ -975,6 +975,8 @@ export function createApp(deps: AppDeps) {
         : {
             set_up: false,
             own_schedule: false,
+            wakes_on_approval: false,
+            last_wake: null,
             running: false,
             ready: 0,
             gave_up: 0,

@@ -98,6 +98,11 @@ actions ready for you, and Tidysum counts it as the day's check-in (the owner se
 something about their money in your chat, put it in Tidysum too (their instructions, or
 `save_owner_note`), so Tidysum's pages and any other agent work from the same facts.
 
+If your scheduler can be started from an address (a webhook, or a Claude Code scheduled task's API
+trigger), the owner can give Tidysum that address with `tidysum agent wake <address>`. Tidysum then
+wakes you a few minutes after they approve something, with a request that names the ready actions
+by id. Treat it like any check-in: `start_check_in`, do the work, `finish_check_in`.
+
 ## When Tidysum starts you
 
 If the owner set up their agent (`TIDYSUM_AGENT_COMMAND`, which `tidysum agent setup` sets for
