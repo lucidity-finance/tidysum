@@ -5836,7 +5836,7 @@ function miniMix(mix) {
   );
 }
 
-/** One style in the picker: its name, its mix and its cushion. */
+/** One style in the picker: its name, its mix and what sets it apart. */
 function styleTile({ name, mix, sub, current, picked, onclick, title }) {
   return h(
     "button",
@@ -5849,7 +5849,7 @@ function styleTile({ name, mix, sub, current, picked, onclick, title }) {
     },
     h("span", { class: "style-tile-name" }, name, current ? icon("check") : null),
     miniMix(mix),
-    h("span", { class: "style-tile-sub" }, current ? "Now using" : sub),
+    h("span", { class: "style-tile-sub" }, sub),
   );
 }
 
@@ -5946,7 +5946,7 @@ function stylePreviewPanel(style, r) {
         "div",
         null,
         h("h3", null, style.name),
-        h("p", { class: "muted small" }, `${style.tagline}. ${capitalize(style.advocates)}.`),
+        h("p", { class: "muted small" }, `${capitalize(style.advocates)}.`),
       ),
       h(
         "button",
@@ -6011,7 +6011,7 @@ function stylePreviewPanel(style, r) {
   );
 }
 
-/** Under the picker when nothing is previewed: the rules the owner runs on now. */
+/** Under the picker when nothing is previewed: a first hint, or the owner's own changes. */
 function styleNow(now, mine) {
   const tweaks = now?.tweaks ?? [];
   if (!mine) {
@@ -6021,17 +6021,12 @@ function styleNow(now, mine) {
       "Pick a money style to see what it would set. You can change any rule later.",
     );
   }
+  // The style's own rules are in its preview; only the owner's changes to them show here.
+  if (!tweaks.length) return null;
   return h(
-    "div",
-    { class: "style-now" },
-    styleChips(mine),
-    tweaks.length
-      ? h(
-          "span",
-          { class: "muted small" },
-          `With your changes: ${tweaks.map((t) => `${t.rule.toLowerCase()} ${t.to}`).join(", ")}`,
-        )
-      : null,
+    "p",
+    { class: "muted small style-pick" },
+    `With your changes: ${tweaks.map((t) => `${t.rule.toLowerCase()} ${t.to}`).join(", ")}`,
   );
 }
 
@@ -6045,10 +6040,10 @@ function stylePanel() {
     styleTile({
       name: s.name,
       mix: s.result?.mix,
-      sub: s.needs_age && !s.result?.mix ? "Needs your age" : (s.result?.cash ?? s.tagline),
+      sub: s.tagline,
       current: now?.id === s.id,
       picked: stylePreview === s.id,
-      title: s.tagline,
+      title: now?.id === s.id ? `Now using ${s.name}` : `See what ${s.name} would change`,
       onclick: () => previewStyle(s.id),
     }),
   );
@@ -6060,6 +6055,7 @@ function stylePanel() {
         mix: r.mine.mix,
         current: true,
         picked: false,
+        sub: "Rules you set yourself",
         title: "Rules you set yourself",
         onclick: () => {
           stylePreview = null;

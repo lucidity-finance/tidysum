@@ -5441,26 +5441,6 @@ body.is-sorting * {
   color: var(--muted);
 }
 
-.style-tile.is-current .style-tile-sub {
-  font-weight: 600;
-  color: var(--brand);
-}
-
-.style-now {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 22px;
-}
-
-.style-now .style-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 22px;
-  padding: 0;
-  border: 0;
-}
-
 .style-pick {
   margin: 0;
 }
@@ -5553,7 +5533,7 @@ body.is-sorting * {
   }
 
   .style-tile {
-    flex: 0 0 138px;
+    flex: 0 0 150px;
     scroll-snap-align: start;
   }
 
