@@ -192,8 +192,46 @@ export interface AccountComparison {
    * they chose SoFi): the money is where they want it, so nothing is offered in its place.
    */
   holds_choice?: boolean;
+  /**
+   * A product that pays clearly more than the owner's pick, shown on the account that holds the
+   * pick (or, before it's open, the account whose money goes there). Only for the owner to look
+   * at: it isn't counted as money lost, and no finding or action comes from it.
+   */
+  worth_a_look?: WorthALook;
   skipped?: string;
 }
+
+/** See `AccountComparison.worth_a_look`. */
+export interface WorthALook {
+  product_id: string;
+  provider: string;
+  name: string;
+  insurance: string;
+  /** Its best rate on `on_balance`, with `requires` met. */
+  apy: string;
+  /** Its rate with no conditions. */
+  base_apy: string;
+  requires: string | null;
+  pick_product_id: string;
+  pick_name: string;
+  pick_provider: string;
+  /** The pick's rate on `on_balance`, with what it needs met. */
+  pick_apy: string;
+  /** The cash the owner keeps at their pick, or is moving there. */
+  on_balance: string;
+  /** What `on_balance` earns more there in a year. */
+  annual_gain: string;
+  notes: string | null;
+  source_url: string;
+  verified_on: string;
+}
+
+/**
+ * How much more a product must pay than the owner's pick, in percentage points and dollars a
+ * year, before Tidysum mentions it: small differences aren't worth second-guessing a choice.
+ */
+export const WORTH_A_LOOK_POINTS = "1.00";
+export const WORTH_A_LOOK_MIN_GAIN = "50";
 
 export interface Comparison {
   as_of: string;
@@ -222,6 +260,10 @@ const ASSUMPTIONS = [
     "direct deposit when the owner picked that product for their spare cash, the plain rate " +
     `otherwise. With under ${SHORT_HISTORY_DAYS} days of history it earns exactly that rate, since ` +
     "one monthly interest payment says little about a year.",
+  "Where the owner picked a product for their spare cash, nothing else is offered in its place. " +
+    `One that pays at least ${WORTH_A_LOOK_POINTS} percentage point more on the cash kept or ` +
+    `going there, and at least ${WORTH_A_LOOK_MIN_GAIN} dollars a year more, is mentioned once ` +
+    "for them to look at, and isn't counted as money lost.",
   "Checking balances are also compared with savings and cash management products, since money " +
     "held as a cash buffer doesn't need to sit in checking.",
   "An everyday account kept open on purpose keeps the amount its job says (what its bank needs " +
@@ -273,6 +315,7 @@ export function compareProducts(
 
   let annualLoss = new Big(0);
   let annualLossNoConditions = new Big(0);
+  const ownProduct = new Map<string, string>();
   const accounts = facts.map((f): AccountComparison => {
     const avg = f.average_balance ? new Big(f.average_balance) : null;
     const balance = avg ?? new Big(f.latest_balance ?? 0);
@@ -300,6 +343,7 @@ export function compareProducts(
     // at least that product's published rate.
     const own = catalog.products.find((p) => isThisProduct(f, p));
     const holdsChoice = !!own && picked.has(own.id);
+    if (own) ownProduct.set(f.id, own.id);
     const ownTiers = own && holdsChoice && own.conditional_apy ? own.conditional_apy.apy : own?.apy;
     const publishedApy = ownTiers ? apyFor(ownTiers, balance) : null;
     const published = publishedApy ? balance.times(publishedApy).div(100) : new Big(0);
@@ -421,6 +465,8 @@ export function compareProducts(
     return { ...base, alternatives };
   });
 
+  for (const id of picked) worthALook(catalog, id, accounts, ownProduct, stale);
+
   return {
     as_of: today,
     annual_loss: money(annualLoss),
@@ -430,6 +476,77 @@ export function compareProducts(
     warnings,
     assumptions: ASSUMPTIONS,
     disclosure: DISCLOSURE,
+  };
+}
+
+/** The subtype whose candidates a product of this kind is compared with. */
+const KIND_SUBTYPE: Record<Product["kind"], string> = {
+  checking: "checking",
+  savings: "savings",
+  cash_management: "cash management",
+};
+
+/**
+ * Finds a product that pays clearly more than the owner's pick (`WORTH_A_LOOK_POINTS` more on the
+ * cash kept or going there, and at least `WORTH_A_LOOK_MIN_GAIN` a year), and puts the best one
+ * on the account that holds the pick, else the first account whose money goes there.
+ */
+function worthALook(
+  catalog: Catalog,
+  pickId: string,
+  accounts: AccountComparison[],
+  ownProduct: Map<string, string>,
+  stale: Set<string>,
+): void {
+  const pick = catalog.products.find((p) => p.id === pickId);
+  if (!pick) return;
+  const usable = accounts.filter((a) => !a.skipped);
+  const holders = usable.filter((a) => a.holds_choice && ownProduct.get(a.account_id) === pickId);
+  const movers = usable.filter(
+    (a) =>
+      a.chosen_product_id === pickId &&
+      !(a.holds_choice && ownProduct.get(a.account_id) === pickId),
+  );
+  const target = holders[0] ?? movers[0];
+  if (!target) return;
+  const pool = holders
+    .reduce((s, a) => s.plus(a.balance), new Big(0))
+    .plus(movers.reduce((s, a) => s.plus(a.movable ?? a.balance), new Big(0)));
+  if (pool.lte(0)) return;
+  const pickApy = apyFor(pick.conditional_apy?.apy ?? pick.apy, pool);
+  const kinds = CANDIDATES[KIND_SUBTYPE[pick.kind]] ?? [];
+  let best: { p: Product; apy: Big; gain: Big } | null = null;
+  for (const p of catalog.products) {
+    if (p.id === pickId || p.country !== pick.country || !kinds.includes(p.kind) || stale.has(p.id))
+      continue;
+    const apy = apyFor(p.conditional_apy?.apy ?? p.apy, pool);
+    if (apy.minus(pickApy).lt(WORTH_A_LOOK_POINTS)) continue;
+    const gain = pool
+      .times(apy.minus(pickApy))
+      .div(100)
+      .minus(new Big(p.monthly_fee).minus(pick.monthly_fee).times(12));
+    if (gain.lt(WORTH_A_LOOK_MIN_GAIN)) continue;
+    if (!best || gain.gt(best.gain)) best = { p, apy, gain };
+  }
+  if (!best) return;
+  const { p } = best;
+  target.worth_a_look = {
+    product_id: p.id,
+    provider: p.provider,
+    name: p.name,
+    insurance: p.insurance,
+    apy: best.apy.toFixed(2),
+    base_apy: apyFor(p.apy, pool).toFixed(2),
+    requires: p.conditional_apy?.requires ?? null,
+    pick_product_id: pick.id,
+    pick_name: pick.name,
+    pick_provider: pick.provider,
+    pick_apy: pickApy.toFixed(2),
+    on_balance: money(pool),
+    annual_gain: money(best.gain),
+    notes: p.notes ?? null,
+    source_url: p.source_url,
+    verified_on: p.verified_on,
   };
 }
 

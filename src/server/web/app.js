@@ -4817,6 +4817,33 @@ function cashSplit(rows) {
   );
 }
 
+/**
+ * A product that pays clearly more than the owner's pick, in one calm line: theirs to look at,
+ * never counted as money lost.
+ */
+function worthALook(w) {
+  const pick = productName(w.pick_provider, w.pick_name);
+  const more = (Number(w.apy) - Number(w.pick_apy)).toFixed(2);
+  const facts = [
+    w.requires ? `${pct(w.apy)} needs ${w.requires}; without it, ${pct(w.base_apy)}.` : null,
+    w.insurance ? `${w.insurance}.` : null,
+    w.notes,
+    `Checked ${day(w.verified_on)}: ${w.source_url}`,
+  ].filter(Boolean);
+  return h(
+    "div",
+    { class: "cash-note cash-look" },
+    `Worth a look: ${productName(w.provider, w.name)} pays ${pct(w.apy)}, ${more} points more than ${pick}, `,
+    h("b", null, `about +${usd0(w.annual_gain)} a year`),
+    ` on ${usd0(w.on_balance)} of your cash.`,
+    h(
+      "span",
+      { class: "tag-cond", title: facts.join("\n") },
+      w.requires ? "conditions" : "details",
+    ),
+  );
+}
+
 function cashRow({ a, st }) {
   const name = cashName(a);
   const fees = cents(a.current.annual_fees);
@@ -4893,6 +4920,7 @@ function cashRow({ a, st }) {
             : null,
         )
       : null,
+    a.worth_a_look ? worthALook(a.worth_a_look) : null,
     st.kind === "skipped"
       ? h("div", { class: "cash-note muted" }, `Not compared: ${prose(a.skipped)}.`)
       : null,
