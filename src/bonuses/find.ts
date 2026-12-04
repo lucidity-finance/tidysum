@@ -3,7 +3,7 @@ import type { BonusCatalog, BonusKind, BonusOffer } from "./catalog.js";
 
 // Which welcome bonuses fit this owner, what each is worth after tax and costs, every downside in
 // plain words, and when each can start (decision 0029). Pure: facts in, plan out, so the same
-// plan feeds the findings, the Cash page and the agent's list_bonuses.
+// plan feeds the findings, the Cash, Spending and Investments pages and the agent's list_bonuses.
 
 const DAY_MS = 86_400_000;
 const addDays = (d: string, n: number) =>
@@ -174,6 +174,13 @@ function heldAt(
   );
 }
 
+function shortProvider(p: string) {
+  return p
+    .replace(/,? N\.A\.$/, "")
+    .replace(/ National Bank$/, "")
+    .replace(/^The /, "");
+}
+
 /** Why this owner can't get the offer at all, or null when they can. */
 function ineligible(o: BonusOffer, f: BonusFacts, claim: BonusClaim | undefined): string | null {
   if (claim && !["started", "met"].includes(claim.state)) {
@@ -189,18 +196,16 @@ function ineligible(o: BonusOffer, f: BonusFacts, claim: BonusClaim | undefined)
       return `You already got this bonus${claim.paid_on ? ` on ${longDate(claim.paid_on)}` : ""}.`;
     }
   }
+  // Bank and brokerage bonuses are for new customers. Holding any bank or brokerage account there
+  // (a card from the same bank doesn't count) rules the offer out: Tidysum can't always see what
+  // already lands there (Plaid shows some banks' balances only), and a bonus the owner is already
+  // working on is recorded as a claim, which is "in progress", never a new suggestion.
+  if (o.kind !== "card") {
+    const held = heldAt(f, o, (a) => a.type === "depository" || a.type === "investment");
+    if (held)
+      return `You already have an account at ${shortProvider(o.provider)}; the bonus is for new customers.`;
+  }
   switch (o.new_to) {
-    case "checking":
-      if (heldAt(f, o, (a) => a.type === "depository" && a.subtype === "checking")) {
-        return `You already have a ${o.provider.replace(/,? N\.A\.$/, "")} checking account.`;
-      }
-      break;
-    case "provider":
-      if (heldAt(f, o, () => true)) return `You already have an account at ${o.provider}.`;
-      break;
-    case "direct_deposit":
-      if (heldAt(f, o, (a) => a.paychecks)) return `Your paychecks already go to ${o.provider}.`;
-      break;
     case "card":
       if (o.card_id && f.held_card_ids.includes(o.card_id))
         return `You already have the ${o.name}.`;

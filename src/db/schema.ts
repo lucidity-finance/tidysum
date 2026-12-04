@@ -181,6 +181,11 @@ export const transaction = pgTable(
     currency: text("currency"),
     name: text("name"),
     merchantName: text("merchant_name"),
+    /**
+     * Where an in-person purchase happened, as the institution reports it (for US, the state's
+     * two-letter code). Untrusted; used only to guess the owner's home state.
+     */
+    region: text("region"),
     categoryPrimary: text("category_primary"),
     categoryDetailed: text("category_detailed"),
     pending: boolean("pending").notNull(),

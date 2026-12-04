@@ -248,6 +248,30 @@ describe("spare_cash", () => {
     expect(withSpareCash(comparison, null)).toBe(comparison);
   });
 
+  it("counts what stays behind from today's balance, not the higher average", () => {
+    // Average $15,000 (movable $14,500 above a $500 keep), but only $11,264 there today, all of
+    // it above the keep heading to the brokerage: no bank move is left for this account.
+    const chase = acct(CHASE, "Everyday Checking", "First Bank", "15000.00", "0.00", {
+      today: "11264.00",
+      keep: "500.00",
+      movable: "14500.00",
+      chosen_product_id: "sofi-savings",
+      alternatives: [alt("sofi-savings", "SoFi Bank, N.A.", "SoFi Savings", "3.30", "478.50")],
+    });
+    const comparison = {
+      accounts: [chase, OWNER[1]],
+      annual_loss: "478.50",
+      monthly_loss: "39.88",
+      annual_loss_without_conditions: "478.50",
+    } as Comparison;
+    const out = withSpareCash(comparison, {
+      from: [{ account_id: CHASE, amount: "10764.00" }],
+      to: { name: "Robinhood individual" },
+    });
+    expect(out.accounts[0]?.alternatives).toEqual([]);
+    expect(out.annual_loss).toBe("0.00");
+  });
+
   it("says nothing while the cash above the buffer is within the tolerance", () => {
     const r = run({ buffer: new Big("10000") });
     expect(r.ran).toBe(true);

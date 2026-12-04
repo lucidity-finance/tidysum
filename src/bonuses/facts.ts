@@ -27,11 +27,50 @@ export async function readBonusClaims(db: AgentDb): Promise<BonusClaim[]> {
   return rows;
 }
 
-export async function readHomeState(db: AgentDb): Promise<string | null> {
+/** The 50 states and DC: purchase regions that aren't one of these (territories, abroad) are left out. */
+const US_STATES = new Set(
+  (
+    "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH " +
+    "NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY"
+  ).split(" "),
+);
+/** Purchases are looked at over this many days to guess the home state. */
+const STATE_WINDOW_DAYS = 180;
+/** A guess needs purchases on at least this many days... */
+const STATE_MIN_DAYS = 5;
+/** ...and this share of the days with a known place. */
+const STATE_MIN_SHARE = 0.6;
+
+/**
+ * The owner's US state: what they or their agent recorded, else where most of their in-person
+ * purchases happened over the last six months (a trip doesn't move it), else null.
+ */
+export async function readHomeState(db: AgentDb, today: string): Promise<string | null> {
   const { rows } = await db.query<{ home_state: string | null }>(
     "select home_state from bonus_profile limit 1",
   );
-  return rows[0]?.home_state ?? null;
+  if (rows[0]?.home_state) return rows[0].home_state;
+  return homeStateFrom(
+    (
+      await db.query<{ region: string; days: number }>(
+        `select upper(t.region) as region, count(distinct t.date)::int as days
+         from transaction t
+         where t.removed_at is null and t.amount > 0 and t.region is not null
+           and t.date > $1::date - $2::int
+         group by 1`,
+        [today, STATE_WINDOW_DAYS],
+      )
+    ).rows,
+  );
+}
+
+/** The state most purchase days happened in, when it clearly stands out. */
+export function homeStateFrom(regions: { region: string; days: number }[]): string | null {
+  const states = regions.filter((r) => US_STATES.has(r.region));
+  const total = states.reduce((s, r) => s + r.days, 0);
+  const top = states.sort((a, b) => b.days - a.days)[0];
+  if (!top || top.days < STATE_MIN_DAYS || top.days < total * STATE_MIN_SHARE) return null;
+  return top.region;
 }
 
 /** The paycheck seen most often: its usual net amount and how often it comes. */
@@ -108,7 +147,7 @@ export interface BonusDbFacts
 export async function readBonusFacts(db: AgentDb, today: string): Promise<BonusDbFacts> {
   const region = await readAgentRegion(db);
   const [home, claims, plans] = await Promise.all([
-    readHomeState(db),
+    readHomeState(db, today),
     readBonusClaims(db),
     readWorkplacePlans(db),
   ]);

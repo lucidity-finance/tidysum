@@ -685,7 +685,7 @@ const ASSUMPTIONS = [
   "Merchants that take only some card networks (Costco takes only Visa) count only for cards on them.",
   "A card that needs a paid membership (the Robinhood Gold Card needs Robinhood Gold) is charged " +
     "the membership, unless you already pay for it to get a brokerage's IRA match.",
-  "Welcome bonuses are priced on their own, once (Sign-up bonuses on the Cash page); first-year fee waivers and rotating quarterly categories are left out.",
+  "Welcome bonuses are priced on their own, once (Sign-up bonuses on new cards, below); first-year fee waivers and rotating quarterly categories are left out.",
   "A card where you pick the bonus category (PayPal Debit's monthly 5%) is counted with the one " +
     "pick that earns you the most, as if you picked it every month.",
   "A bank or wallet account Tidysum knows as a rewards debit card (a PayPal account as PayPal " +

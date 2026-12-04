@@ -222,6 +222,8 @@ export function demoHousehold(today: string): DemoHousehold {
     currency: "USD",
     name,
     merchantName: merchant,
+    // Purchases happen where the household lives (Denver), as Plaid's location reports them.
+    region: amountCents > 0 && merchant ? "CO" : null,
     categoryPrimary: null,
     categoryDetailed: category,
     pending: false,

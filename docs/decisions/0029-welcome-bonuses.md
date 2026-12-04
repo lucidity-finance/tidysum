@@ -57,7 +57,7 @@ once, and never mixed into a card's yearly rewards.
   the agent opens the account or fills the application, the owner does identity checks and presses
   submit, the agent splits the paycheck, sweeps deposits back, undoes the split, checks the payout
   and, after the keep-open day, moves the money back and closes the account with the owner's OK.
-  The rest wait on the Cash page.
+  The rest wait on their page.
 - **Following each bonus**: table `bonus_claim` (started, met, paid, forfeited, closed, and
   `had_before` for accounts the owner had), written by the owner (`tidysum bonus record`) or the
   agent (`record_bonus`, always marked as the agent's). Tidysum watches the bonus account for
@@ -65,9 +65,18 @@ once, and never mixed into a card's yearly rewards.
   (a deadline near, a payout seen, a late payout, an account that can be closed). A paid bonus
   resolves the finding as acted on, with the amount paid, after the same tax and costs, as its
   realized value. The owner's US state lives in `bonus_profile` (`tidysum bonus state`, or the
-  agent's `set_home_state`, which can't override the owner's).
-- **Where it shows**: a "Sign-up bonuses" section on the Cash page: the total after tax, one row
-  per bonus that fits (what it takes, when, what's left of it), its downsides and forum reports one
+  agent's `set_home_state`, which can't override the owner's); when neither set it, it's the state
+  where most of the last six months' in-person purchases happened (`transaction.region`, from the
+  bank feed's location), if one clearly stands out.
+- **Existing customers**: a bank or brokerage bonus is never offered where the owner already has
+  a bank or brokerage account (a credit card from that bank doesn't count). Some banks show only
+  balances through the bank feed, so paychecks landing there can't be relied on to tell. A bonus
+  the owner is already working on is recorded as a claim and shows as in progress, and other bank
+  bonuses wait until its requirement is met, so its paychecks aren't split elsewhere.
+- **Where it shows**: each kind next to the money it uses. Bank bonuses: a "Sign-up bonuses"
+  section on the Cash page. Card bonuses: a "Sign-up bonuses on new cards" fold in Spending's
+  cards section. Brokerage bonuses: a "Sign-up bonuses" section on Investments. Each has the total
+  after tax, one row per bonus that fits (what it takes, when, what's left of it), its downsides and forum reports one
   fold away, and a fold with the ones that don't fit and why. `list_bonuses` gives agents the same
   plan; `tidysum bonuses` prints it.
 - **Kept current** by the weekly catalog research job: it checks each offer's page, adds new

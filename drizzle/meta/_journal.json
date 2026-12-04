@@ -435,6 +435,13 @@
       "when": 1796404336272,
       "tag": "0061_welcome_bonuses",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796409306400,
+      "tag": "0062_purchase_region",
+      "breakpoints": true
     }
   ]
 }

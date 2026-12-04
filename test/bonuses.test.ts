@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { bonusSteps } from "../src/actions/actions.js";
 import { type BonusCatalog, parseBonusCatalog } from "../src/bonuses/catalog.js";
 import { bonusFollowUps, ownerBonuses, recordBonus, setHomeState } from "../src/bonuses/claims.js";
-import { payFrom } from "../src/bonuses/facts.js";
+import { homeStateFrom, payFrom } from "../src/bonuses/facts.js";
 import { type BonusFacts, planBonuses } from "../src/bonuses/find.js";
 import { connect } from "../src/db/client.js";
 import { account, bonusClaim, item, misallocation, transaction } from "../src/db/schema.js";
@@ -186,11 +186,82 @@ describe("the welcome bonus catalog", () => {
 });
 
 describe("planBonuses", () => {
+  it("never offers a bank bonus where the owner already has a bank account, seen paychecks or not", () => {
+    // A savings account whose transactions Plaid doesn't show: no paychecks seen there.
+    const savingsOnly = facts({
+      accounts: [
+        {
+          account_id: "a1",
+          institution: "big bank",
+          type: "depository",
+          subtype: "checking",
+          paychecks: true,
+        },
+        {
+          account_id: "s1",
+          institution: "test bank",
+          type: "depository",
+          subtype: "savings",
+          paychecks: false,
+        },
+      ],
+    });
+    expect(item_(planBonuses(catalog, savingsOnly), "test-bank-300")).toMatchObject({
+      status: "not_for_you",
+      why: "You already have an account at Test Bank; the bonus is for new customers.",
+    });
+    // A credit card from the same bank doesn't make the owner a banking customer.
+    const cardOnly = facts({
+      accounts: [
+        {
+          account_id: "a1",
+          institution: "big bank",
+          type: "depository",
+          subtype: "checking",
+          paychecks: true,
+        },
+        {
+          account_id: "c1",
+          institution: "test bank",
+          type: "credit",
+          subtype: "credit card",
+          paychecks: false,
+        },
+      ],
+    });
+    expect(item_(planBonuses(catalog, cardOnly), "test-bank-300").status).not.toBe("not_for_you");
+    // A bonus the owner is already working on stays in progress, never a new suggestion.
+    const going = facts({
+      accounts: savingsOnly.accounts,
+      claims: [
+        {
+          offer_id: "test-bank-300",
+          state: "started",
+          account_id: "s1",
+          started_on: "2026-11-26",
+          deadline_on: "2026-12-20",
+          keep_until: null,
+          paid_on: null,
+          paid_amount: null,
+          note: null,
+          set_by: "agent",
+        },
+      ],
+    });
+    const plan = planBonuses(catalog, going);
+    expect(item_(plan, "test-bank-300").status).toBe("in_progress");
+    // Other bank bonuses wait until it's met, so its paychecks aren't split elsewhere.
+    for (const i of plan.items.filter((x) => x.kind === "bank" && x.offer_id !== "test-bank-300")) {
+      if (i.status === "next" || i.status === "later")
+        expect(i.start_on! > "2026-12-20").toBe(true);
+    }
+  });
+
   it("prices a bonus after tax and leaves out banks the owner already uses", () => {
     const plan = planBonuses(catalog, facts());
     expect(item_(plan, "big-bank-400")).toMatchObject({
       status: "not_for_you",
-      why: expect.stringMatching(/already have a Big Bank checking/),
+      why: "You already have an account at Big Bank; the bonus is for new customers.",
     });
     const t = item_(plan, "test-bank-300");
     expect(["next", "later"]).toContain(t.status);
@@ -561,5 +632,26 @@ describe("welcome bonuses end to end", () => {
     await expect(call("record_bonus", { offer_id: "nope", state: "started" })).rejects.toThrow(
       /unknown offer/,
     );
+  });
+});
+
+describe("homeStateFrom", () => {
+  it("takes the state most purchase days happened in, and only when it stands out", () => {
+    expect(
+      homeStateFrom([
+        { region: "TN", days: 40 },
+        { region: "GA", days: 3 },
+      ]),
+    ).toBe("TN");
+    // A long trip splits it: no guess.
+    expect(
+      homeStateFrom([
+        { region: "TN", days: 10 },
+        { region: "CA", days: 9 },
+      ]),
+    ).toBeNull();
+    // Too few days, or not a US state.
+    expect(homeStateFrom([{ region: "TN", days: 3 }])).toBeNull();
+    expect(homeStateFrom([{ region: "ON", days: 30 }])).toBeNull();
   });
 });

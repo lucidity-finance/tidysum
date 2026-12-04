@@ -249,6 +249,7 @@ async function upsertTransactions(
       currency: t.currency,
       name: t.name,
       merchantName: t.merchantName,
+      region: t.region ?? null,
       categoryPrimary: t.categoryPrimary,
       categoryDetailed: t.categoryDetailed,
       pending: t.pending,

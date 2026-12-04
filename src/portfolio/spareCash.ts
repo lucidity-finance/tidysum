@@ -276,9 +276,15 @@ export function withSpareCash(
     let alternatives = a.alternatives;
     let out = a;
     if (taken) {
+      // The spare cash is today's money, so what stays behind is today's balance less the job's
+      // keep and the move; the bank move is scaled to that share of the usual (average) balance.
+      // Without this, an account whose average sits above today's balance kept a bank move for
+      // money that's already heading to the brokerage.
       const base = new Big(a.movable ?? a.balance);
-      const left = base.minus(taken.amount);
-      const share = base.gt(0) && left.gt(0) ? left.div(base) : ZERO;
+      const today = new Big(a.today).minus(a.keep ?? "0");
+      const left = today.minus(taken.amount);
+      const share =
+        base.gt(0) && left.gt(0) ? (left.gte(base) ? new Big(1) : left.div(base)) : ZERO;
       const scale = (s: string) => money(new Big(s).times(share));
       alternatives = share.gt(0)
         ? alternatives.map((alt) => ({

@@ -49,6 +49,7 @@ function mapTransaction(t: Transaction): PlaidTransaction {
     currency: t.iso_currency_code ?? t.unofficial_currency_code,
     name: t.name,
     merchantName: t.merchant_name ?? null,
+    region: t.location?.region ?? null,
     categoryPrimary: t.personal_finance_category?.primary ?? null,
     categoryDetailed: t.personal_finance_category?.detailed ?? null,
     pending: t.pending,

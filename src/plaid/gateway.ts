@@ -27,6 +27,8 @@ export interface PlaidTransaction {
   currency: string | null;
   name: string | null;
   merchantName: string | null;
+  /** Where an in-person purchase happened (US: the state code), when the institution says. */
+  region?: string | null;
   categoryPrimary: string | null;
   categoryDetailed: string | null;
   pending: boolean;

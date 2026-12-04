@@ -1318,7 +1318,7 @@ function describe(m) {
         ...(i.community || []).map((c) => `Forum readers report: ${c.note}`),
       ],
       todo: prose(m.action),
-      primary: { label: "Sign-up bonuses", href: "#cash" },
+      primary: BONUS_HOME[i.kind] ?? BONUS_HOME.bank,
       secondary: i.source_url ? { label: "The offer", href: i.source_url } : null,
     };
   }
@@ -5275,7 +5275,7 @@ function renderCash() {
           : null,
       ),
     ),
-    bonusSection(),
+    bonusSection("bank", "bonuses"),
     cashHistorySection(),
     fineprint(notes),
   );
@@ -5303,14 +5303,63 @@ function bonusWhen(i, asOf) {
  * Sign-up bonuses (decision 0029): the ones that fit, each with what's left after tax and costs,
  * and every downside one fold away; the ones that don't fit, and why, in a fold of their own.
  */
-function bonusSection() {
+/**
+ * Where each kind of sign-up bonus lives: bank bonuses with the cash on Cash, card bonuses with the
+ * cards on Spending, brokerage bonuses on Investments.
+ */
+const BONUS_HOME = {
+  bank: { label: "Cash", href: "#cash" },
+  card: { label: "Spending", href: "#cards" },
+  brokerage: { label: "Investments", href: "#investments" },
+};
+const BONUS_FITS = {
+  bank: "that fit your paychecks",
+  card: "on purchases you already make",
+  brokerage: "using cash above your buffer",
+};
+
+/** The bonus plan's items of one kind, or null when the plan or the kind has none. */
+function bonusItems(kind) {
   const plan = ok("mis")?.bonus_plan;
-  if (!plan) return null;
-  const fit = plan.items.filter((i) => i.status !== "not_for_you");
-  const rest = plan.items.filter((i) => i.status === "not_for_you");
+  const items = plan?.items.filter((i) => i.kind === kind) ?? [];
+  return items.length ? { plan, items } : null;
+}
+
+/** "About $X after tax ...": the one line that sums one kind's bonuses. */
+function bonusHeadline(kind, fit) {
+  const sum = (xs) => xs.reduce((s, i) => s + cents(i.net), 0n);
   const soon = fit.filter((i) => i.status !== "later");
   const later = fit.filter((i) => i.status === "later");
-  const sum = (xs) => xs.reduce((s, i) => s + cents(i.net), 0n);
+  if (soon.length)
+    return [
+      "About ",
+      h("span", { class: "gain num" }, usd0(sum(soon))),
+      ` after tax from ${soon.length === 1 ? "one bonus" : `${soon.length} bonuses`} ${BONUS_FITS[kind]}`,
+      later.length ? `, and ${usd0(sum(later))} more later` : "",
+    ];
+  if (later.length)
+    return [
+      "About ",
+      h("span", { class: "gain num" }, usd0(sum(later))),
+      " after tax, starting later",
+    ];
+  return "No bonus fits you right now.";
+}
+
+/** A section of one kind's sign-up bonuses (Cash: bank, Investments: brokerage). */
+function bonusSection(kind, id) {
+  const panel = bonusPanel(kind);
+  return panel
+    ? h("section", { class: "section", id }, sectionHead("Sign-up bonuses"), panel)
+    : null;
+}
+
+function bonusPanel(kind) {
+  const got = bonusItems(kind);
+  if (!got) return null;
+  const { plan, items } = got;
+  const fit = items.filter((i) => i.status !== "not_for_you");
+  const rest = items.filter((i) => i.status === "not_for_you");
   const row = (i) =>
     h(
       "div",
@@ -5383,43 +5432,21 @@ function bonusSection() {
       ),
     );
   return h(
-    "section",
-    { class: "section", id: "bonuses" },
-    sectionHead("Sign-up bonuses"),
-    h(
-      "article",
-      { class: "panel bonus-panel" },
-      h(
-        "p",
-        { class: "hist-headline" },
-        soon.length
-          ? [
-              "About ",
-              h("span", { class: "gain num" }, usd0(sum(soon))),
-              ` after tax from ${soon.length === 1 ? "one bonus" : `${soon.length} bonuses`} that fit your paychecks and spending`,
-              later.length ? `, and ${usd0(sum(later))} more later` : "",
-            ]
-          : later.length
-            ? [
-                "About ",
-                h("span", { class: "gain num" }, usd0(sum(later))),
-                " after tax, starting later",
-              ]
-            : "No bonus fits you right now.",
-      ),
-      fit.length ? h("div", { class: "bonus-rows" }, fit.map(row)) : null,
-      rest.length
-        ? fold(
-            "bonus-not-for-you",
-            `${rest.length} that don't fit you`,
-            h(
-              "ul",
-              { class: "bonus-rest" },
-              rest.map((i) => h("li", null, h("strong", null, i.name), ` · ${i.why}`)),
-            ),
-          )
-        : null,
-    ),
+    "article",
+    { class: "panel bonus-panel" },
+    h("p", { class: "hist-headline" }, bonusHeadline(kind, fit)),
+    fit.length ? h("div", { class: "bonus-rows" }, fit.map(row)) : null,
+    rest.length
+      ? fold(
+          `bonus-not-for-you-${kind}`,
+          `${rest.length} that ${rest.length === 1 ? "doesn't" : "don't"} fit you`,
+          h(
+            "ul",
+            { class: "bonus-rest" },
+            rest.map((i) => h("li", null, h("strong", null, i.name), ` · ${i.why}`)),
+          ),
+        )
+      : null,
   );
 }
 
@@ -6020,6 +6047,7 @@ function renderInvestments() {
         )
       : null,
     researchSection(),
+    bonusSection("brokerage", "brokerage-bonuses"),
     fineprint({
       notes: [
         ...(r.counted_once || []).map(
@@ -8120,7 +8148,20 @@ function cardSection(c) {
           "No card Tidysum knows would pay for itself on your spending.",
         ),
   );
-  return [yours, news];
+  const cardBonus = bonusPanel("card");
+  const fitting = bonusItems("card")?.items.filter((i) => i.status !== "not_for_you") ?? [];
+  const bonuses = cardBonus
+    ? spendFold(
+        "card-bonuses",
+        "Sign-up bonuses on new cards",
+        fitting.length
+          ? `About ${usd0(fitting.reduce((t, i) => t + cents(i.net), 0n))} after tax, once`
+          : "None fits you right now",
+        fitting.some((i) => actionFor(`welcome_bonus:${i.offer_id}`)?.list === "queue"),
+        cardBonus,
+      )
+    : null;
+  return [yours, news, bonuses];
 }
 
 /** Where a finding's action stands, in a few words, for the moves at the top of Spending. */
