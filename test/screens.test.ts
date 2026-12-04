@@ -348,6 +348,7 @@ describe("screen checks", () => {
           action({
             steps,
             progress: { done: [2] } as Action["progress"],
+            headline: "Sign in to Robinhood",
           }),
         ],
         scheduled: [],
@@ -355,6 +356,44 @@ describe("screen checks", () => {
       },
     });
     expect(failing(done)).toEqual([]);
+  });
+
+  it("catch a part-done action that leads with work behind it, or one left open when all is done", () => {
+    const steps = [
+      { text: "Move the card autopays to Savings", by: "agent" as const },
+      { text: "Move Checking above $500 to Savings", by: "agent" as const },
+    ];
+    const at = (over: Partial<Action>) =>
+      inputs({
+        actions: {
+          queue: [],
+          snoozed: 0,
+          in_progress: [action(over)],
+          scheduled: [],
+          finished: [],
+        },
+      });
+    const half = { steps, progress: { status: "working", done: [1] } as Action["progress"] };
+    expect(runChecks(at(half)).problems).toMatchObject([
+      {
+        check: "actions.says_whats_left",
+        fix: "code",
+        text: '"Move your bills to SoFi" has steps done but still leads with its title, not with what\'s left.',
+      },
+    ]);
+    // Leading with what's left is right.
+    expect(failing(at({ ...half, headline: "Move Checking above $500 to Savings" }))).toEqual([]);
+    // Every step done but never finished: its agent closes it.
+    expect(
+      runChecks(at({ steps, progress: { status: "working", done: [1, 2] } as Action["progress"] }))
+        .problems,
+    ).toMatchObject([
+      {
+        check: "actions.says_whats_left",
+        fix: "agent",
+        text: '"Move your bills to SoFi" has every step done but is still open.',
+      },
+    ]);
   });
 
   it("catch a connection that broke or stopped syncing, not a CSV import", () => {

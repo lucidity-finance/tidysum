@@ -1141,6 +1141,15 @@ a.task:hover .task-cta svg {
   border-color: var(--line-strong);
 }
 
+/* The action a link on another page opened: a brief ring so the eye lands on it. */
+.finding.is-target,
+.action-card.is-target {
+  border-color: var(--brand);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent),
+    var(--shadow-hover);
+}
+
 .finding-head {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;

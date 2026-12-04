@@ -422,8 +422,20 @@ describe("headline", () => {
         progress: { status: "stopped", paused: null, done: [1] },
       }),
     ).toBe("Move the bills to Savings");
-    // An action with its own title already says what to do.
+    // An action with its own title already says what to do, until part of it is done.
     expect(headlineOf({ ...base, finding: null })).toBeNull();
+    expect(
+      headlineOf({
+        ...base,
+        finding: null,
+        timing: null,
+        progress: { status: "working", paused: null, done: [1] },
+      }),
+    ).toBe("Move the bills to Savings");
+    // Every step done but not finished: no step left to lead with.
+    expect(
+      headlineOf({ ...base, progress: { status: "working", paused: null, done: [1, 2] } }),
+    ).toBeNull();
     // A step too long for a headline leaves the title.
     expect(headlineOf({ ...base, steps: [{ text: "word ".repeat(30), by: "agent" }] })).toBeNull();
   });

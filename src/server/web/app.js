@@ -145,6 +145,17 @@ const VIEWS = ["actions", "cash", "investments", "spending", "accounts", "agent"
 const VIEW_ALIASES = { plan: "agent", connections: "accounts", cards: "spending" };
 /** Set by a #cards link: the Spending page scrolls to its cards once it's drawn. */
 let jumpToCards = false;
+/** Set by an #actions/<id> link: the Actions page opens on that action once it's drawn. */
+let jumpToAction = null;
+
+/**
+ * The address of one action: the Actions page, opened on it. Every link to an action uses it, so
+ * a chip on another page never drops the owner at the top of Actions to look for it.
+ */
+const actionHref = (id) => (id ? `#actions/${encodeURIComponent(id)}` : "#actions");
+
+/** What an action has left to do, for a chip on another page: its next step, else its title. */
+const actionLeft = (a) => prose(a.headline || a.title);
 
 // DOM ---------------------------------------------------------------------------------------
 
@@ -1429,6 +1440,7 @@ function fixRow({
   const article = h(
     "article",
     {
+      id: key,
       class: `finding cat-${category} ${dismissed ? "is-dismissed" : ""} ${gain ? "is-gain" : ""} ${open ? "is-open" : ""}`,
     },
     h(
@@ -1640,7 +1652,7 @@ function stuckRows() {
     if (a.progress?.status !== "your_turn") continue;
     rows.push(
       needsYouRow(
-        "#in-progress",
+        actionHref(a.id),
         h("span", { class: `avatar avatar-icon cat-${a.category}` }, icon("alert")),
         actionTitle(a),
         a.progress.your_turn.note,
@@ -3291,6 +3303,8 @@ function renderActions() {
       : null,
     fineprint({ notes, notCovered: mis.not_covered.map(tidyNotCovered) }),
   );
+  // Opened from a link to one action before the actions had loaded: open on it now.
+  if (jumpToAction && currentView === "actions") queueMicrotask(revealAction);
 }
 
 // Left and right arrows look through the waiting actions, unless a control has the keys.
@@ -4695,7 +4709,7 @@ function actLink(act) {
   if (!act) return null;
   return h(
     "a",
-    { class: `cash-act is-${act.list}`, href: "#actions" },
+    { class: `cash-act is-${act.list}`, href: actionHref(act.id) },
     icon(act.list === "queue" ? "arrow" : act.list === "scheduled" ? "clock" : "check"),
     h(
       "span",
@@ -4709,7 +4723,7 @@ function actLink(act) {
             ? `Scheduled${act.starts_on ? ` for ${day(act.starts_on)}` : ""}`
             : "Already under way",
       ),
-      h("span", null, act.title),
+      h("span", null, actionLeft(act)),
     ),
   );
 }
@@ -7733,7 +7747,7 @@ function spendMoves(all) {
     const act = actionFor(m.key);
     return h(
       "a",
-      { class: `sp-move ${act ? `is-${act.list}` : ""}`, href: "#actions" },
+      { class: `sp-move ${act ? `is-${act.list}` : ""}`, href: actionHref(act?.id) },
       h(
         "span",
         { class: "sp-move-text" },
@@ -7797,7 +7811,7 @@ function actChip(act) {
   if (!act) return null;
   return h(
     "a",
-    { class: `rc-act is-${act.list}`, href: "#actions" },
+    { class: `rc-act is-${act.list}`, href: actionHref(act.id) },
     icon(act.list === "queue" ? "arrow" : act.list === "scheduled" ? "clock" : "check"),
     act.list === "queue"
       ? "Waiting for your approval"
@@ -7943,7 +7957,10 @@ function switchChip(r, sw) {
         : `Moving to ${to} · your agent is on it`;
   return h(
     "a",
-    { class: `rc-act is-${sw.state === "proposed" ? "queue" : "progress"}`, href: "#actions" },
+    {
+      class: `rc-act is-${sw.state === "proposed" ? "queue" : "progress"}`,
+      href: actionHref(sw.action_id),
+    },
     icon(sw.state === "proposed" ? "arrow" : sw.state === "done" ? "check" : "clock"),
     text,
   );
@@ -8451,6 +8468,14 @@ function enter() {
 
 let currentView = null;
 function route() {
+  const one = /^actions\/(.+)$/.exec(location.hash.slice(1));
+  if (one) {
+    // A link to one action: the Actions page opens on it. The address goes back to the page's
+    // own, so Back returns where the link was and the same link works again.
+    jumpToAction = decodeURIComponent(one[1]);
+    history.replaceState(null, "", "#actions");
+    if (currentView === "actions") return revealAction();
+  }
   const asked = location.hash.slice(1);
   const hash = VIEW_ALIASES[asked] ?? asked;
   if (asked === "cards") {
@@ -8493,6 +8518,28 @@ function route() {
   document.title = view === "actions" ? "Tidysum" : `${title} · Tidysum`;
   if (VIEWS.includes(hash)) window.scrollTo({ top: 0 });
   if (jumpToCards) renderSpending();
+  if (jumpToAction) revealAction();
+}
+
+/**
+ * Opens the Actions page on the action a link named: a waiting one becomes the card in front,
+ * any other unfolds where it's listed and comes into view. Waits for the actions to load; an
+ * action that's gone leaves the page at its top.
+ */
+function revealAction() {
+  const id = jumpToAction;
+  const r = ok("actions");
+  if (!id || !r) return;
+  jumpToAction = null;
+  const queued = r.queue.some((a) => a.id === id);
+  if (queued) actionFocus = id;
+  else openFolds.add(`action-${id}`);
+  renderActions();
+  const el = queued ? $("#decide") : document.getElementById(`action-${id}`);
+  if (!el) return;
+  el.scrollIntoView({ block: "start", behavior: "smooth" });
+  el.classList.add("is-target");
+  setTimeout(() => el.classList.remove("is-target"), 1600);
 }
 
 for (const el of document.querySelectorAll("[data-icon]")) el.replaceWith(icon(el.dataset.icon));

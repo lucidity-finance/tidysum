@@ -1465,10 +1465,11 @@ export interface Action {
   /**
    * What its card leads with instead of its title, when that's the next step (owner,
    * 2026-11-20: a scheduled "Checking earns nothing" didn't say the day's job was to
-   * check the paycheck landed): a paused action's next step, and for an approved action about a
-   * finding that waits for a day or is part done, its next step when it fits in a headline. The
-   * title then goes underneath. Null to lead with the title, as for an action with its own title,
-   * which already says what to do.
+   * check the paycheck landed): a paused action's next step; for any approved action with steps
+   * done, its next step, since its title names work partly behind it; and for one about a finding
+   * that waits for a day, its next step when it fits in a headline. The title then goes
+   * underneath. Null to lead with the title, as for an untouched action with its own title, which
+   * already says what to do. Every page that names an action names it this way.
    */
   headline: string | null;
   /** Where it stands against those days, today: see `timingOf`. Null when it has neither. */
@@ -1653,12 +1654,14 @@ export function headlineOf(
 ): string | null {
   const p = a.progress;
   if (p?.status === "paused" && p.paused?.next) return p.paused.next;
-  if (a.state !== "approved" || p?.status === "finished" || !a.finding) return null;
-  const waits = a.timing === "scheduled" || a.timing === "waiting" || !!p?.done.length;
-  if (!waits) return null;
+  if (a.state !== "approved" || p?.status === "finished") return null;
   const open = a.steps.findIndex((_, i) => !p?.done.includes(i + 1));
   const step = a.steps[open];
   if (!step) return null;
+  // Part done: its title, its own or its finding's, names work that's behind it now (the owner,
+  // 2026-12-04, on a Cash chip still saying "Switch bills to SoFi" after the bills had moved).
+  if (p?.done.length) return stepHeadline(step.text);
+  if (!a.finding || (a.timing !== "scheduled" && a.timing !== "waiting")) return null;
   const line = firstSentence(step.text);
   return line.length <= HEADLINE_MAX ? line : null;
 }

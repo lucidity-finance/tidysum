@@ -247,6 +247,29 @@ export const CHECKS: ScreenCheck[] = [
         })),
   },
   {
+    id: "actions.says_whats_left",
+    page: "actions",
+    rule: "An action with steps done leads, on every page, with what's left; one with every step done is finished, not left open.",
+    run: (i) =>
+      open(i.actions).flatMap((a) => {
+        const p = a.progress;
+        if (!p?.done.length || p.status === "finished" || a.headline) return [];
+        const all = a.steps.every((_, n) => p.done.includes(n + 1));
+        return [
+          {
+            key: `actions.says_whats_left:${a.id}`,
+            check: "actions.says_whats_left",
+            page: "actions" as const,
+            text: all
+              ? `"${a.title}" has every step done but is still open.`
+              : `"${a.title}" has steps done but still leads with its title, not with what's left.`,
+            // A finished job is its agent's to close; a page that hides what's left is Tidysum's.
+            fix: all ? ("agent" as const) : ("code" as const),
+          },
+        ];
+      }),
+  },
+  {
     id: "actions.no_look_ups_for_you",
     page: "actions",
     rule: "No action leaves the owner a step that only looks something up: their agent does those.",
