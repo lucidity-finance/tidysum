@@ -1235,6 +1235,14 @@ export async function draftActions(
           result.updated++;
         }
       }
+      // One an agent is part way through keeps its steps and numbers, but its why reads as the
+      // finding does now: the same pages show both, and a stale why (an old yearly figure, an
+      // older wording) would disagree with them. Words only, so nothing for the owner to approve.
+      for (const p of ours.filter((x) => x.state === "approved" && inHand.has(x.id))) {
+        if (p.rationale === draft.rationale) continue;
+        await tx.update(proposal).set({ rationale: draft.rationale }).where(eq(proposal.id, p.id));
+        result.updated++;
+      }
       for (const p of ours.filter((x) => x.state === "proposed")) {
         const unchanged =
           p.title === draft.title &&

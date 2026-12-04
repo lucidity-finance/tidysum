@@ -882,6 +882,17 @@ describe("approved actions follow fresh numbers", () => {
       state: "approved",
       title: "Pay an extra $1,000 on the loan",
     });
+    // Its why still reads as the finding does now: words only, nothing to approve again.
+    await owner.db
+      .update(misallocation)
+      .set({ summary: "The loan charges 9% a year." })
+      .where(eq(misallocation.id, finding));
+    await draftActions(owner.db, userId);
+    expect(await getAction(agentDb, action, TODAY)).toMatchObject({
+      state: "approved",
+      title: "Pay an extra $1,000 on the loan",
+      rationale: "The loan charges 9% a year.",
+    });
   });
 
   it("doesn't ask again when only Tidysum's wording changed", async () => {
