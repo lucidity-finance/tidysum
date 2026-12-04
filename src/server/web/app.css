@@ -2460,8 +2460,18 @@ a.task:hover .task-cta svg {
   margin-top: 26px;
 }
 
-.pay-recs > h3 {
-  margin: 0 0 12px;
+/* "Your cards" and "New cards that would pay you more": small heads that tell the two apart. */
+.pay-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  margin: 4px 0 10px;
+}
+
+.pay-sub h3 {
+  margin: 0;
   font-size: 13px;
   font-weight: 620;
   letter-spacing: 0.02em;

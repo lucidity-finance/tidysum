@@ -28,7 +28,9 @@ card. Tidysum is meant to be one picture of the owner's money, not pages that ea
   Everything else 1.5%"). `compare_cards` and `GET /api/cards` carry it as `use_for` on each
   held card, from the same allocation the rewards are priced with.
 - **Paid off from.** A card's payoff (decision 0024) stays on its row, with Change.
-- **Cards that would pay you more** follow the owner's cards, each with a link to its action when
+- **Your cards, then new ones.** The owner's cards sit under their own small head, "Your cards"
+  with their count and Add card, so they never read as suggestions (the owner: "it's not clear
+  that those are my cards"). **New cards that would pay you more** follow the owner's cards, each with a link to its action when
   one is waiting. Other card findings (bills paid from the bank, foreign fees) show as one line
   each above the cards, unless the summary already leads with it. Interest charged shows first.
 - The no-referral disclosure shows under Spending now that it ranks cards.

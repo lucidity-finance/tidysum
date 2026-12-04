@@ -7546,19 +7546,7 @@ function cardSection(c, top) {
   return h(
     "section",
     { class: "section", id: "pay-cards" },
-    h(
-      "div",
-      { class: "section-head" },
-      h("h2", null, "Paying with the right card"),
-      c.catalog_cards?.length
-        ? h(
-            "button",
-            { class: "btn btn-sm", type: "button", onclick: () => addCardDialog(c) },
-            icon("plus"),
-            "Add card",
-          )
-        : null,
-    ),
+    h("div", { class: "section-head" }, h("h2", null, "Paying with the right card")),
     interest.map((w) => notice("danger", prose(w))),
     others.map((m) => {
       const v = describe(m);
@@ -7570,6 +7558,25 @@ function cardSection(c, top) {
         actChip(actionFor(m.key)),
       );
     }),
+    // The owner's own cards, headed as theirs, so they never read as the suggestions below.
+    h(
+      "div",
+      { class: "pay-sub" },
+      h(
+        "h3",
+        null,
+        "Your cards",
+        c.held_cards.length ? h("span", { class: "num" }, ` · ${c.held_cards.length}`) : null,
+      ),
+      c.catalog_cards?.length
+        ? h(
+            "button",
+            { class: "btn btn-sm", type: "button", onclick: () => addCardDialog(c) },
+            icon("plus"),
+            "Add card",
+          )
+        : null,
+    ),
     c.held_cards.length
       ? h(
           "div",
@@ -7580,7 +7587,7 @@ function cardSection(c, top) {
     h(
       "div",
       { class: "pay-recs" },
-      h("h3", null, "Cards that would pay you more"),
+      h("div", { class: "pay-sub" }, h("h3", null, "New cards that would pay you more")),
       recs.length
         ? h("div", { class: "rec-grid" }, recs)
         : h(
