@@ -889,6 +889,11 @@ docs/                     decisions and spikes
 
 ## Design rules that already hold
 
+- **No suggestion reasons alone** (decision 0030). Every finding passes the planner
+  (`src/plan/`) before the owner sees it: a new detector says what it uses up (cash, a paycheck,
+  a credit check, a new account) in `src/plan/claims.ts`, and the screen check
+  `actions.fit_together` keeps the open list one plan. Preview a change on a copy of a real
+  owner's data (`deploy/preview.sh`) before it reaches them.
 - **Money is never a float.** Plaid's JSON numbers become decimal strings at the gateway
   edge and are stored as Postgres `numeric`.
 - **Money is never added across currencies.** Each user has a country and home currency

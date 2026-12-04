@@ -576,7 +576,7 @@ describe("plan fund fees", () => {
       () => null,
     );
     expect(sellAll[0]?.text).toBe(
-      "In PCRA Trust at Charles Schwab, Acme 401(k)'s brokerage window, sell everything (Schwab S&P 500 Index Fund and Schwab Fundamental Global Real Estate Index Fund)",
+      "In PCRA Trust at Charles Schwab, Acme 401(k)'s brokerage window, sell everything (Schwab Fundamental Global Real Estate Index Fund and Schwab S&P 500 Index Fund)",
     );
     // Selling and buying back waits for calm markets (decision 0008).
     expect(all?.inputs).toMatchObject({ wait_for: "calm_markets", matches: null });

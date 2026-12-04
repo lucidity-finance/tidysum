@@ -259,8 +259,28 @@ export async function recordMisallocations(
     const undecided = new Set(detection.holdings.undecided_keys ?? []);
     const suppressed = new Set<string>(detection.suppressed ?? []);
     const suppressedKeys = new Set(detection.suppressed_keys ?? []);
+    const held = new Map((detection.held ?? []).map((h) => [h.key, h]));
     for (const row of existing) {
       if (seen.has(row.key) || undecided.has(row.key)) continue;
+      const hold = held.get(row.key);
+      if (hold) {
+        // The planner held it back (decision 0030): it doesn't fit with what comes first. Not
+        // fixed, and not the owner's no either: an owner's dismissal stays as it is.
+        if (row.state !== "open") continue;
+        await tx
+          .update(misallocation)
+          .set({ state: "withdrawn", decidedAt: now })
+          .where(eq(misallocation.id, row.id));
+        await audit("withdrawn", row, {
+          was: row.state,
+          annual_cost: new Big(row.annualCost).toFixed(2),
+          reason: "held",
+          why: hold.reason,
+          behind: hold.behind,
+        });
+        result.withdrawn++;
+        continue;
+      }
       if (suppressed.has(row.detector) || suppressedKeys.has(row.key)) {
         // The owner's rules no longer ask for this kind of advice: withdrawn, not fixed.
         if (row.state !== "open" && row.state !== "dismissed") continue;

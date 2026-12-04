@@ -1,5 +1,7 @@
 import Big from "big.js";
 import type { Action, ActionQueue } from "../actions/actions.js";
+import type { Arbitration } from "../plan/arbitrate.js";
+import type { CashPlan } from "../plan/cashPlan.js";
 import type { AllocationResult } from "../portfolio/allocation.js";
 import type { Comparison } from "../products/compare.js";
 import { boughtInPerson, type Recurring, type SpendingReport } from "../spending/spending.js";
@@ -42,6 +44,12 @@ export interface ScreenInputs {
     status: string;
     last_synced_at: string | null;
   }[];
+  /**
+   * The open actions weighed as one plan (decision 0030): waiting ones that reach for what an
+   * approved one or a more valuable one already has, and approved ones that clash. Null when it
+   * couldn't be worked out.
+   */
+  fit?: Arbitration | null;
   /** How the latest daily check-in the owner's agent ran ended, if it ran in the last few days. */
   last_run: { at: string; ok: boolean; timed_out: boolean } | null;
 }
@@ -211,6 +219,56 @@ export const CHECKS: ScreenCheck[] = [
     },
   },
   {
+    id: "cash.plan_adds_up",
+    page: "cash",
+    rule: "The Cash page's plan never moves more out of an account than it holds above what it keeps.",
+    run: (i) => {
+      const plan = (i.cash as (Comparison & { plan?: CashPlan }) | null)?.plan;
+      if (!plan || !i.cash) return [];
+      // What stays must still cover the buffer.
+      const a = i.allocation;
+      const buffer = a?.state === "ready" ? a.bank_cash.buffer : null;
+      // Bank cash after the plan: what stays, and what moves to another bank.
+      const stays = plan.stays
+        .reduce((s, x) => s.plus(x.amount), new Big(0))
+        .plus(
+          plan.moves.filter((m) => m.within_bank).reduce((s, m) => s.plus(m.amount), new Big(0)),
+        );
+      const short =
+        plan.moves.length && buffer && stays.plus(5).lt(buffer)
+          ? [
+              {
+                key: "cash.plan_adds_up:buffer",
+                check: "cash.plan_adds_up",
+                page: "cash" as const,
+                text: `The cash plan leaves ${usd(stays)} in the bank, less than your ${usd(big(buffer))} buffer.`,
+                fix: "code" as const,
+              },
+            ]
+          : [];
+      return [
+        ...short,
+        ...i.cash.accounts.flatMap((a) => {
+          const out = plan.moves
+            .filter((m) => m.from_id === a.account_id)
+            .reduce((s, m) => s.plus(m.amount), new Big(0));
+          const can = big(a.today).minus(a.keep ?? 0);
+          // Balances move a little between the hourly passes.
+          if (out.lte(can.plus(5))) return [];
+          return [
+            {
+              key: `cash.plan_adds_up:${a.account_id}`,
+              check: "cash.plan_adds_up",
+              page: "cash" as const,
+              text: `The cash plan moves ${usd(out)} out of ${a.account_name}, which has only ${usd(can.gt(0) ? can : new Big(0))} above what it keeps.`,
+              fix: "code" as const,
+            },
+          ];
+        }),
+      ];
+    },
+  },
+  {
     id: "investments.adds_up",
     page: "investments",
     rule: "The mix and its target each add up to 100%.",
@@ -262,6 +320,29 @@ export const CHECKS: ScreenCheck[] = [
           text: `"${titleOf(a)}" is still open, though what it fixes went away over a day ago.`,
           fix: "code" as const,
         })),
+  },
+  {
+    id: "actions.fit_together",
+    page: "actions",
+    rule: "The open actions are one plan: none reaches for cash, a paycheck or a credit check another already has, or opens an account the owner already has.",
+    run: (i) => [
+      ...(i.fit?.held ?? []).map((h) => ({
+        key: `actions.fit_together:${h.key}`,
+        check: "actions.fit_together",
+        page: "actions" as const,
+        text: `"${h.label}" doesn't fit with the rest of your plan: ${h.reason}`,
+        // The planner holds these back before they're drafted; one that got through anyway (an
+        // agent's own proposal, or a rule the planner lacks) is Tidysum's to fix for everyone.
+        fix: "code" as const,
+      })),
+      ...(i.fit?.clashes ?? []).map((h) => ({
+        key: `actions.fit_together:${h.key}`,
+        check: "actions.fit_together",
+        page: "actions" as const,
+        text: `"${h.label}" clashes with another approved action: ${h.reason}`,
+        fix: "agent" as const,
+      })),
+    ],
   },
   {
     id: "actions.says_whats_left",

@@ -21,7 +21,13 @@
 - Changes land on the `dev` branch first; `main` is what users install, and a release
   fast-forwards it to a `dev` commit whose ci passed. Base new work on `origin/dev`.
 - The owner's Mac follows `dev` (`TIDYSUM_DEPLOY_BRANCH=dev` in its `.env`) and deploys every new
-  commit there by itself within about a minute, before ci finishes, so run the checks above
+  commit there by itself within a few minutes (after a preview on a copy of its data), before ci
+  finishes, so run the checks above
   first (`deploy/auto-deploy.sh`, launchd agent `com.tidysum.auto-deploy`). It backs up the
   database before an update with migrations. Don't run deploys by hand; to confirm one, read
   `.deploy/status` in the Mac's clone (`result=ok` and the commit).
+- Every finding passes the planner (`src/plan/`, decision 0030): a new detector says what it uses
+  up in `src/plan/claims.ts`. Before a change reaches an owner who runs Tidysum, preview it on a
+  copy of their data (`deploy/preview.sh --patch <file>`) and have a reviewer who didn't write the
+  change read the diff and the preview for actions or pages that are wrong, contradict each other
+  or sit in the wrong place. A new kind of suggestion ships only after that review.

@@ -7,7 +7,10 @@
 #
 #   1. fetches the branch from origin (over the clone's own remote; falls back to `gh` over HTTPS),
 #   2. does nothing if that commit is already deployed,
-#   3. otherwise backs up the database if the update brings new migrations (drizzle/), fast-forwards
+#   3. otherwise previews the commit on a copy of the database (deploy/preview.sh, decision 0030) and
+#      holds it if it brings a new problem Tidysum itself causes (two actions contradicting each
+#      other, pages that disagree),
+#   4. otherwise backs up the database if the update brings new migrations (drizzle/), fast-forwards
 #      the clone, runs deploy/macos-setup.sh and waits for /healthz.
 #
 # A run with nothing to do writes nothing. What happened last is in .deploy/status (one line
@@ -42,6 +45,11 @@ FETCH_FAILURES_BEFORE_NOTICE=60
 # Copies of the database from before each update that brought migrations; the newest are kept.
 BACKUPS="${TIDYSUM_BACKUP_DIR:-$HOME/Library/Application Support/tidysum/db-backups}"
 KEEP_BACKUPS=10
+# Previews a commit before it is deployed (decision 0030): exit 3 (new problems) or 4 (the commit
+# fails on the copy) holds it. "off" skips it; a preview that can't run, or runs past
+# PREVIEW_SECONDS, is logged and doesn't stop the deploy.
+PREVIEW="${TIDYSUM_PREVIEW:-$REPO/deploy/preview.sh}"
+PREVIEW_SECONDS="${TIDYSUM_PREVIEW_SECONDS:-900}"
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 log() { echo "$(now) $*"; }
@@ -159,6 +167,61 @@ backup_before_migrations() {
   return 0
 }
 
+# Runs a command for at most $1 seconds: then it and everything it started are stopped (exit 124).
+# macOS has no timeout(1); perl is always there.
+with_timeout() {
+  local secs="$1"
+  shift
+  perl -e '
+    my $secs = shift;
+    my $pid = fork;
+    die "fork: $!" unless defined $pid;
+    if ($pid == 0) { setpgrp(0, 0); exec @ARGV or exit 127 }
+    $SIG{ALRM} = sub {
+      kill "TERM", -$pid;
+      for (1 .. 30) { last if waitpid($pid, 1) > 0; sleep 1 }
+      kill "KILL", -$pid;
+      exit 124;
+    };
+    alarm $secs;
+    waitpid $pid, 0;
+    exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+  ' "$secs" "$@"
+}
+
+# Runs the commit's own preview on a copy of the database. Returns 3 when the commit brings a new
+# problem Tidysum's code causes or fails on the copy itself (preview.sh exits 3 or 4); 0
+# otherwise, also when the preview couldn't run or took too long (noted in the log). What it
+# changes is kept in .deploy/preview/<commit>.txt for whoever reviews it.
+preview() {
+  local target="$1" script code
+  [[ "$PREVIEW" == off ]] && return 0
+  # A retry of a deploy that failed after its preview passed doesn't preview it again.
+  [[ "$(read_state previewed-commit)" == "$target" ]] && return 0
+  mkdir -p "$STATE/preview"
+  # The commit's own preview script, so a fix to it applies to the commit that brings it.
+  script="$PREVIEW"
+  if [[ "$PREVIEW" == "$REPO/deploy/preview.sh" ]]; then
+    git show "$target:deploy/preview.sh" >"$STATE/preview/preview.sh" 2>/dev/null || return 0
+    script="$STATE/preview/preview.sh"
+  fi
+  [[ -f "$script" ]] || return 0
+  TIDYSUM_REPO="$REPO" with_timeout "$PREVIEW_SECONDS" bash "$script" "$target" \
+    --out "$STATE/preview/$target.txt" >"$STATE/preview/last.log" 2>&1
+  code=$?
+  # Keep the newest previews only.
+  # shellcheck disable=SC2012 # names are our own commit ids
+  ls -1t "$STATE/preview"/*.txt 2>/dev/null | tail -n +21 | while read -r old; do rm -f "$old"; done
+  if ((code == 3 || code == 4)); then return 3; fi
+  if ((code == 124)); then
+    log "preview of $target took over $PREVIEW_SECONDS seconds and was stopped, deploying without it"
+  elif ((code != 0)); then
+    log "preview of $target couldn't run (exit $code), deploying without it: $(tail -3 "$STATE/preview/last.log" | tr '\n' ' ')"
+  fi
+  write_state previewed-commit "$target"
+  return 0
+}
+
 deploy() {
   local target="$1" subject="$2" previous="$3" problem=""
   log "deploying $target ($subject)"
@@ -264,6 +327,15 @@ check_once() {
   local attempts=0
   [[ "$(read_state failed-commit)" == "$target" ]] && attempts="$(read_state failed-attempts)"
   if ((attempts >= MAX_ATTEMPTS)); then return 0; fi
+
+  # A commit the preview held stays held until the branch moves on (decision 0030).
+  [[ "$(read_state held-commit)" == "$target" ]] && return 0
+  if ! preview "$target"; then
+    write_state held-commit "$target"
+    status held "$target" "not deployed: on a copy of your data it brings new problems or fails (see .deploy/preview/$target.txt)"
+    notify "held:$target" "Not deploying $subject: on a copy of your data it shows actions or pages that contradict each other, or fails. Details: .deploy/preview/$target.txt"
+    return 0
+  fi
 
   if deploy "$target" "$subject" "$head"; then
     rm -f "$STATE/failed-commit" "$STATE/failed-attempts"

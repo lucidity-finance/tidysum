@@ -1866,6 +1866,24 @@ a.task:hover .task-cta svg {
   color: var(--text-2);
 }
 
+.cash-plan-head {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 620;
+}
+
+.cash-plan-table td:nth-child(3) {
+  white-space: nowrap;
+}
+
+.cash-plan-approve {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin-top: 14px;
+}
+
 .cash-act {
   display: inline-flex;
   align-items: center;

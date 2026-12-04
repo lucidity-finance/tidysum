@@ -5,6 +5,9 @@ import { readBonusFacts } from "../bonuses/facts.js";
 import { type BonusPlan, type BonusPlanItem, categoryOf, planBonuses } from "../bonuses/find.js";
 import { readFundFees, readTreasuryBenchmark } from "../facts/read.js";
 import type { AgentDb } from "../mcp/agentDb.js";
+import { cashPlan, type PlanSource, rothTakes, withoutLeaving } from "../plan/cashPlan.js";
+import { cashRooms, readKeeps } from "../plan/household.js";
+import { type Held, planFindings } from "../plan/plan.js";
 import { cashAccounts, spendable } from "../policy/cash.js";
 import { cashPosition, evaluatePolicy, type KeyedFinding } from "../policy/engine.js";
 import { canonical } from "../policy/policy.js";
@@ -155,6 +158,14 @@ export interface Detection {
   /** Welcome bonuses: which fit, what each is worth after tax, and when each can start. */
   bonus_plan?: BonusPlan;
   /**
+   * Findings the planner held back (decision 0030): they reach for cash, a paycheck or a credit
+   * check that something worth more, or already under way, has; or open an account the owner
+   * already has. Open ones are withdrawn with the reason, and come back once they fit.
+   */
+  held?: Held[];
+  /** Things already under way that reach for the same thing (the screen check reports them). */
+  clashes?: Held[];
+  /**
    * Accounts whose data may be out of date: the connection needs repair or hasn't synced
    * recently, or the account was imported from a file. A finding that went away on these may
    * only have gone quiet, so the ledger doesn't count it as acted on.
@@ -226,7 +237,10 @@ export async function detectMisallocations(
 
   items.push(...(await policyFindings(db, today, ran, warnings, region.currency)));
   // Cash above the buffer a Roth IRA contribution takes first, which spare_cash then leaves out.
-  const claims = { roth_ira: new Big(0) };
+  const claims: { roth_ira: Big; roth_from: Map<string, Big> } = {
+    roth_ira: new Big(0),
+    roth_from: new Map(),
+  };
   // 401(k), IRA and backdoor Roth rules are US tax law; elsewhere they would be wrong advice.
   if (features(region).usRetirement) {
     items.push(
@@ -371,14 +385,31 @@ export async function detectMisallocations(
     bonusPlan = plan;
   }
 
+  const found = items
+    .filter((m) => new Big(m.annual_cost).gte(MIN_ANNUAL_COST))
+    .sort((a, b) => new Big(b.annual_cost).cmp(a.annual_cost) || a.key.localeCompare(b.key));
+  // Decision 0030: everything found is weighed together, against the household and what is
+  // already under way, before any of it reaches the owner.
+  let planned: Misallocation[] = found;
+  let held: Held[] = [];
+  let clashes: Held[] = [];
+  try {
+    const plan = await planFindings(db, today, found, catalogs, holdings.card_ids);
+    planned = plan.items;
+    held = plan.held;
+    clashes = plan.clashes;
+  } catch (err) {
+    warnings.push(`The planner couldn't weigh the findings together: ${String(err)}`);
+  }
   return {
     as_of: today,
     ran,
     ...(suppressed.length ? { suppressed } : {}),
+    // Held findings travel apart (held): held for now isn't "the owner's rules forbid it".
     ...(suppressedKeys.length ? { suppressed_keys: suppressedKeys } : {}),
-    items: items
-      .filter((m) => new Big(m.annual_cost).gte(MIN_ANNUAL_COST))
-      .sort((a, b) => new Big(b.annual_cost).cmp(a.annual_cost) || a.key.localeCompare(b.key)),
+    items: planned,
+    ...(held.length ? { held } : {}),
+    ...(clashes.length ? { clashes } : {}),
     holdings,
     ...(bonusPlan ? { bonus_plan: bonusPlan } : {}),
     stale_account_ids: stale,
@@ -496,7 +527,7 @@ async function retirementFindings(
   warnings: string[],
   holdings: Detection["holdings"],
   deposits: Comparison | null,
-  claims: { roth_ira: Big },
+  claims: { roth_ira: Big; roth_from: Map<string, Big> },
 ): Promise<Misallocation[]> {
   const snapshot = await readSnapshot(db, today);
   if (!snapshot.investing_enabled) return [];
@@ -527,8 +558,13 @@ async function retirementFindings(
   );
   const no = new Set(dismissed.map((r) => r.key));
   for (const item of ira.items) {
-    const now = (item.inputs as Partial<RothIraInputs>).available_now;
-    if (now && !no.has(item.key)) claims.roth_ira = claims.roth_ira.plus(now);
+    const i = item.inputs as Partial<RothIraInputs>;
+    const now = i.available_now;
+    if (now && !no.has(item.key)) {
+      claims.roth_ira = claims.roth_ira.plus(now);
+      const from = i.from_account?.id;
+      if (from) claims.roth_from.set(from, (claims.roth_from.get(from) ?? new Big(0)).plus(now));
+    }
   }
   warnings.push(...ira.warnings);
   holdings.ira_recorded = ira.recorded;
@@ -552,14 +588,23 @@ async function rothFunding(
   if (rows.length === 0) return null;
   const policy = (await loadActivePolicy(db)).policy;
   const accounts = cashAccounts(policy, snapshot);
+  const cash = cashPosition(policy, snapshot);
+  // The money comes from where the cash above the buffer actually sits (decision 0030): the
+  // account with the most to give once each keeps what it keeps and the buffer stays whole, the
+  // same rooms the planner checks against. Before, it named the owner's chosen bank even when
+  // that held only the buffer.
+  const rooms = cash.buffer ? ((await householdRooms(db, policy, snapshot)) ?? []) : [];
+  const roomiest = [...rooms].sort((x, y) => new Big(y.room).cmp(x.room))[0];
   const picked = deposits?.accounts.find(
     (a) => a.holds_choice && accounts.some((x) => x.id === a.account_id),
   );
   const from =
+    (roomiest && new Big(roomiest.room).gt(0)
+      ? accounts.find((a) => a.id === roomiest.account_id)
+      : undefined) ??
     accounts.find((a) => a.id === picked?.account_id) ??
     [...accounts].sort((x, y) => spendable(y).cmp(spendable(x)))[0] ??
     null;
-  const cash = cashPosition(policy, snapshot);
   const debtFirst = evaluatePolicy(policy, snapshot).some(
     (f) => f.check === "extra_payment" && f.status === "action",
   );
@@ -639,7 +684,7 @@ async function spareCashFindings(
   ran: Detector[],
   warnings: string[],
   holdings: Detection["holdings"],
-  claims: { roth_ira: Big },
+  claims: { roth_ira: Big; roth_from: Map<string, Big> },
 ): Promise<Misallocation[]> {
   const snapshot = await readSnapshot(db, today);
   if (!snapshot.investing_enabled) return [];
@@ -678,11 +723,41 @@ async function spareCashFindings(
     todayOnly: cash.todayOnly,
     spareTo: policy.cash.spare_cash_to ?? null,
     setAside: { amount: claims.roth_ira, for: "your Roth IRA" },
+    setAsideFrom: claims.roth_from,
+    // The same rooms the planner checks (decision 0030), less what the Roth IRA takes from each.
+    rooms: await (async () => {
+      const rooms =
+        cash.todayOnly && cash.buffer ? await householdRooms(db, policy, snapshot) : null;
+      if (!rooms) return null;
+      return new Map(
+        rooms.map((r) => {
+          const left = new Big(r.room).minus(claims.roth_from.get(r.account_id) ?? 0);
+          return [r.account_id, left.gt(0) ? left : new Big(0)];
+        }),
+      );
+    })(),
   });
   if (found.ran) ran.push("spare_cash");
   if (found.spare !== null) holdings.spare_cash = found.spare;
   warnings.push(...found.warnings);
   return found.item ? [found.item] : [];
+}
+
+/**
+ * Each bank account's room from the household (decision 0030), or null when it can't be read: a
+ * detector then falls back to its own reckoning rather than failing the whole pass.
+ */
+async function householdRooms(
+  db: AgentDb,
+  policy: Parameters<typeof cashRooms>[0],
+  snapshot: Parameters<typeof cashRooms>[1],
+): Promise<ReturnType<typeof cashRooms> | null> {
+  try {
+    return cashRooms(policy, snapshot, await readKeeps(db));
+  } catch (err) {
+    console.warn(`Couldn't read what each bank account can give: ${String(err)}`);
+    return null;
+  }
 }
 
 const POLICY_ACTIONS: Partial<Record<KeyedFinding["check"], string>> = {
@@ -923,6 +998,8 @@ export interface MisallocationReport {
   disclosure: string;
   /** Welcome bonuses: which fit, what each is worth after tax, every downside (decision 0029). */
   bonus_plan?: BonusPlan;
+  /** What the planner held back, and why (decision 0030). */
+  held?: Held[];
 }
 
 const NOT_COVERED = [
@@ -978,6 +1055,7 @@ export async function misallocationReport(
     warnings: detection.warnings,
     disclosure: DISCLOSURE,
     ...(detection.bonus_plan ? { bonus_plan: detection.bonus_plan } : {}),
+    ...(detection.held?.length ? { held: detection.held } : {}),
   };
 }
 
@@ -1003,11 +1081,31 @@ export function spareFrom(m: Pick<Misallocation, "inputs"> | null | undefined) {
  */
 export async function compareWithSpare(db: AgentDb, catalog: Catalog, today: string) {
   const comparison = await readAndCompare(db, catalog, today);
-  const { rows } = await db.query<{ inputs: unknown }>(
-    "select inputs from misallocation where key = 'spare_cash' and state = 'open'",
+  // Every open move of bank cash, after the planner held back what doesn't fit (decision 0030):
+  // the Roth IRA contribution and the spare cash leave the bank, so no bank move or product worth
+  // a look is shown for those dollars, and the page shows them as one plan.
+  const { rows } = await db.query<PlanSource>(
+    `select key, detector, action, annual_cost::text as annual_cost, account_ids, inputs
+     from misallocation
+     where state = 'open' and detector in ('spare_cash', 'roth_ira', 'deposit_rate')
+     order by case detector when 'roth_ira' then 0 when 'spare_cash' then 1 else 2 end, key`,
   );
-  const row = rows[0];
-  return row
-    ? withSpareCash(comparison, spareFrom({ inputs: row.inputs as Record<string, unknown> }))
-    : comparison;
+  const spareRow = rows.find((r) => r.key === "spare_cash");
+  const roth = rothTakes(rows);
+  const spare = spareRow ? spareFrom(spareRow) : null;
+  const leaving = new Map(roth);
+  for (const f of spare?.from ?? []) {
+    leaving.set(f.account_id, (leaving.get(f.account_id) ?? new Big(0)).plus(f.amount));
+  }
+  const { rows: bonuses } = await db.query<{ account_id: string | null }>(
+    `select account_id from bonus_claim
+     where state = 'started' and coalesce(keep_until, deadline_on, $1::date) >= $1::date`,
+    [today],
+  );
+  const adjusted = withoutLeaving(
+    withSpareCash(comparison, spare, roth),
+    leaving,
+    new Set(bonuses.map((b) => b.account_id)),
+  );
+  return { ...adjusted, plan: cashPlan(adjusted, rows) };
 }

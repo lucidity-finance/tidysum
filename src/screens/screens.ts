@@ -1,11 +1,14 @@
 import { and, desc, eq } from "drizzle-orm";
 import { type Action, listActions } from "../actions/actions.js";
+import type { BonusCatalog } from "../bonuses/catalog.js";
 import type { Db } from "../db/client.js";
 import { auditEvent } from "../db/schema.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { compareWithSpare } from "../misallocation/detect.js";
+import { arbitrateActions } from "../plan/plan.js";
 import { readAllocation } from "../portfolio/allocation.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
+import type { CardCatalog } from "../products/cardCatalog.js";
 import type { Catalog } from "../products/catalog.js";
 import { readSpendingReport } from "../spending/spending.js";
 import { readAgentRegion } from "../users.js";
@@ -18,6 +21,8 @@ import { listProblems, type ReportedProblem } from "./problems.js";
 export interface ScreenSources {
   loadCatalog: () => Promise<Catalog>;
   loadSecurityCatalog?: (() => Promise<SecurityCatalog>) | undefined;
+  loadBonusCatalog?: (() => Promise<BonusCatalog>) | undefined;
+  loadCardCatalog?: (() => Promise<CardCatalog>) | undefined;
 }
 
 /** A check-in older than this is history; whether it failed no longer says much. */
@@ -78,7 +83,17 @@ export async function readScreenInputs(
       ),
     ]);
   const run = runs.rows[0];
+  // The open list as one plan (decision 0030): what contradicts what's approved, or each other.
+  const fit = await arbitrateActions(db, today, {
+    deposits: await sources.loadCatalog().catch(() => undefined),
+    bonuses: await sources.loadBonusCatalog?.().catch(() => undefined),
+    cards: await sources.loadCardCatalog?.().catch(() => undefined),
+  }).catch((err) => {
+    console.warn(`Couldn't weigh the open actions together: ${String(err)}`);
+    return null;
+  });
   return {
+    fit,
     today,
     now,
     actions,

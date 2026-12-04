@@ -1228,7 +1228,10 @@ function registerProductTools(
         "that you said to cancel. Each item has a stable key, a category (cash, card, debt, " +
         "securities, spending), the action that fixes it, and the inputs and catalog version the " +
         "cost came from. state 'dismissed' means the owner said no; leave those out of advice. " +
-        "not_covered lists what isn't checked yet. Start here for 'where am I losing money'. " +
+        "not_covered lists what isn't checked yet. held lists findings Tidysum's planner held " +
+        "back because they don't fit with what's approved or worth more (the same cash, " +
+        "paycheck or credit check, or an account the owner already has), each with why: don't " +
+        "propose those yourself. Start here for 'where am I losing money'. " +
         UNTRUSTED,
       annotations: readOnly,
     },

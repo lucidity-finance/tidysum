@@ -224,4 +224,64 @@ describe("auto-deploy", () => {
     await autoDeploy();
     expect(readLines(calls())).toEqual([second]);
   });
+
+  it("holds a commit whose preview finds new contradictions, until the branch moves on", async () => {
+    // The preview "finds" a contradiction while the repo has a file named contradiction.
+    const preview = join(root, "preview.sh");
+    writeFileSync(
+      preview,
+      'out=""; while (($#)); do [[ "$1" == --out ]] && out="$2"; shift; done\n' +
+        'echo previewed > "$out"\n' +
+        'git -C "$TIDYSUM_REPO" cat-file -e "$(git -C "$TIDYSUM_REPO" rev-parse origin/main):contradiction" 2>/dev/null && exit 3\n' +
+        "exit 0\n",
+    );
+    const before = await git(dev, "rev-parse", "HEAD");
+    const bad = await commit("contradiction", "", "two actions want the same cash");
+    await autoDeploy({ TIDYSUM_PREVIEW: preview });
+    expect(await git(mac, "rev-parse", "HEAD")).toBe(before);
+    expect(readLines(calls())).toEqual([]);
+    expect(status()).toMatchObject({ result: "held", commit: bad });
+    expect(readFileSync(join(mac, `.deploy/preview/${bad}.txt`), "utf8")).toBe("previewed\n");
+    expect(readLines(notices())).toHaveLength(1);
+    // Held, not retried every minute.
+    await autoDeploy({ TIDYSUM_PREVIEW: preview });
+    expect(readLines(notices())).toHaveLength(1);
+    await git(dev, "rm", "-q", "contradiction");
+    await git(dev, "commit", "-q", "-m", "fix");
+    await git(dev, "push", "-q", "origin", "HEAD:main");
+    const fixed = await git(dev, "rev-parse", "HEAD");
+    await autoDeploy({ TIDYSUM_PREVIEW: preview });
+    expect(await git(mac, "rev-parse", "HEAD")).toBe(fixed);
+    expect(status()).toMatchObject({ result: "ok", commit: fixed });
+  });
+
+  it("deploys anyway when the preview itself can't run, and says so in the log", async () => {
+    const preview = join(root, "preview.sh");
+    writeFileSync(preview, 'echo "no docker" >&2\nexit 1\n');
+    const second = await commit("app.txt", "v2", "second");
+    const { stdout } = await autoDeploy({ TIDYSUM_PREVIEW: preview });
+    expect(await git(mac, "rev-parse", "HEAD")).toBe(second);
+    expect(stdout).toContain("couldn't run (exit 1)");
+  });
+
+  it("holds a commit that fails on the copy of the data itself", async () => {
+    const preview = join(root, "preview.sh");
+    writeFileSync(preview, 'echo "the pass crashed" >&2\nexit 4\n');
+    const before = await git(dev, "rev-parse", "HEAD");
+    const bad = await commit("app.txt", "v2", "crashes on real data");
+    await autoDeploy({ TIDYSUM_PREVIEW: preview });
+    expect(await git(mac, "rev-parse", "HEAD")).toBe(before);
+    expect(status()).toMatchObject({ result: "held", commit: bad });
+  });
+
+  it("stops a preview that runs too long and deploys without it", async () => {
+    const preview = join(root, "preview.sh");
+    writeFileSync(preview, "sleep 60\nexit 3\n");
+    const second = await commit("app.txt", "v2", "second");
+    const started = Date.now();
+    const { stdout } = await autoDeploy({ TIDYSUM_PREVIEW: preview, TIDYSUM_PREVIEW_SECONDS: "1" });
+    expect(Date.now() - started).toBeLessThan(45_000);
+    expect(await git(mac, "rev-parse", "HEAD")).toBe(second);
+    expect(stdout).toContain("was stopped, deploying without it");
+  });
 });

@@ -157,7 +157,7 @@ describe("spare_cash", () => {
       set_aside: { amount: "3000.00", for: "your Roth IRA" },
     });
     expect(r.item?.summary).toMatch(
-      /^About \$2,010 of cash sits above your \$5,000 buffer, besides the \$3,000 for your Roth IRA, at about 0% in the bank\./,
+      /^About \$2,010 of the cash above your \$5,000 buffer, besides the \$3,000 for your Roth IRA, can be invested; it earns about 0% in the bank\./,
     );
     // All of it set aside: nothing is spare.
     expect(run({ setAside: { amount: new Big("6000"), for: "your Roth IRA" } }).item).toBeNull();
@@ -175,9 +175,10 @@ describe("spare_cash", () => {
       from: [
         { account_id: CHASE, amount: "2000.00" },
         { account_id: SOFI, amount: "2000.00" },
-        { account_id: CASHPLUS, amount: "10.00" },
       ],
     });
+    // $10 from one more account isn't worth a transfer of its own (decision 0030).
+    expect((r.item?.inputs as { from?: unknown[] } | undefined)?.from).toHaveLength(2);
   });
 
   it("takes from today's balances when the buffer is measured on them", () => {
@@ -327,7 +328,7 @@ describe("spare_cash", () => {
     );
     expect(steps).toEqual([
       {
-        text: "Move about $5,010 from Everyday Checking to Robinhood individual, keeping your $5,000 buffer in SoFi Savings",
+        text: "Move about $5,010 from Everyday Checking to Robinhood individual. What stays covers your $5,000 buffer: $2,990 in Everyday Checking and $2,000 in SoFi Savings",
         by: "agent",
         needs_you: "Two-factor code",
       },

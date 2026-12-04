@@ -93,7 +93,13 @@ If the owner set up their agent (`TIDYSUM_AGENT_COMMAND`, which `tidysum agent s
 the agent it connects), Tidysum wakes it once a day for a check-in. You drive; the owner approves. First
 look everything over: check what `list_stale_facts` lists, then put the actions waiting for
 approval (`list_actions` queue) in the order the owner should decide them, most worth it first
-given their instructions, money and deadlines, with `order_actions` and a one-line reason. If an
+given their instructions, money and deadlines, with `order_actions` and a one-line reason. Read
+the list as one plan while you do: Tidysum's planner already holds back findings that reach for
+cash, a paycheck or a credit check something else has, or open an account the owner already has
+(`find_misallocations` lists them under `held`, with why), and its screen check
+`actions.fit_together` flags open actions that still contradict each other. Anything else that
+doesn't fit (a step already done, an action at odds with what the owner told you) you stop
+(`stop_action`) or report (`report_problem`, kind `code`). If an
 action an agent suggested reads badly (long, about the owner instead of to them, or citing rule
 numbers or chat dates), reword it with `reword_action`: the same facts in plain words, one or two
 short sentences first, then a blank line and the details. Then

@@ -4926,6 +4926,122 @@ function spareMove(m) {
   ];
 }
 
+/**
+ * Every move the open suggestions make with the bank cash, as one plan: from, to, how much and
+ * why, what stays where, and one button for the moves waiting for the owner (decision 0030). The
+ * server builds it from the same findings the Actions page shows, so the two can't disagree.
+ */
+function cashPlanView(plan, buffer) {
+  if (!plan?.moves?.length) return null;
+  const keys = [...new Set(plan.moves.map((m) => m.finding_key))];
+  const acts = keys.map((k) => actionFor(k)).filter(Boolean);
+  const waiting = acts.filter((a) => a.list === "queue" && a.state === "proposed");
+  const status = (a) =>
+    !a
+      ? null
+      : a.list === "queue"
+        ? "waiting for you"
+        : a.list === "scheduled"
+          ? "scheduled"
+          : "approved";
+  return h(
+    "div",
+    { class: "cash-plan" },
+    h("h3", { class: "cash-plan-head" }, "Your cash plan"),
+    h(
+      "div",
+      { class: "hist-table-wrap" },
+      h(
+        "table",
+        { class: "hist-table cash-plan-table" },
+        h(
+          "thead",
+          null,
+          h(
+            "tr",
+            null,
+            ["From", "To", "Amount", "Why"].map((t) => h("th", null, t)),
+          ),
+        ),
+        h(
+          "tbody",
+          null,
+          plan.moves.map((m) => {
+            const a = actionFor(m.finding_key);
+            return h(
+              "tr",
+              null,
+              h("td", null, accountLabel(m.from, m.from_institution)),
+              h("td", null, m.to),
+              h("td", { class: "num" }, usd0(m.amount)),
+              h(
+                "td",
+                null,
+                m.why,
+                m.annual_gain && cents(m.annual_gain) >= 100n
+                  ? [" ", h("b", { class: "gain" }, `+${usd0(m.annual_gain)} a year`)]
+                  : null,
+                a
+                  ? [" (", h("a", { class: "inline-link", href: actionHref(a.id) }, status(a)), ")"]
+                  : null,
+              ),
+            );
+          }),
+        ),
+      ),
+    ),
+    plan.stays.length
+      ? h(
+          "p",
+          { class: "cash-move" },
+          "What stays: ",
+          plan.stays
+            .filter((x) => cents(x.amount) >= 5000n)
+            .map(
+              (x) =>
+                `${usd0(x.amount)} in ${accountLabel(x.name, x.institution)}${x.keep ? ` (it keeps ${usd0(x.keep)} on purpose)` : ""}`,
+            )
+            .join(", "),
+          buffer && plan.stays.reduce((t, x) => t + cents(x.amount), 0n) + 100n >= cents(buffer)
+            ? `. Together that covers your ${usd0(buffer)} buffer.`
+            : ".",
+        )
+      : null,
+    waiting.length
+      ? h(
+          "div",
+          { class: "cash-plan-approve" },
+          h(
+            "button",
+            {
+              class: "btn btn-sm btn-primary",
+              onclick: (ev) => approvePlan(ev.currentTarget, waiting),
+            },
+            waiting.length === 1 ? "Approve this plan" : `Approve all ${waiting.length} moves`,
+          ),
+          h(
+            "span",
+            { class: "muted small" },
+            ` Approves ${waiting.map((a) => `"${a.title}"`).join(" and ")} on Actions, with every step there.`,
+          ),
+        )
+      : null,
+  );
+}
+
+/** Approves every action of the cash plan that waits for the owner, one after another. */
+async function approvePlan(button, waiting) {
+  actionFocus = null;
+  await act(
+    button,
+    async () => {
+      for (const a of waiting) await api(`/api/proposals/${a.id}/approve`, {});
+    },
+    waiting.length === 1 ? "Approved." : `Approved all ${waiting.length}.`,
+    ["actions", "proposals", "mis", "agent", "products"],
+  );
+}
+
 /** One bar for all the cash: the part earning a good rate, and the part that could earn more. */
 function cashSplit(rows) {
   const held = rows.filter((x) => x.st.kind !== "empty");
@@ -5153,7 +5269,7 @@ function bufferStanding(c) {
 }
 
 /** Where the buffer and the cash above it fit the investment mix, when there is one. */
-function cashInMix() {
+function cashInMix(planned = false) {
   const r = ok("allocation");
   const c = r?.state === "ready" ? r.bank_cash : null;
   if (!c?.bucket || !c.buffer) return null;
@@ -5166,7 +5282,9 @@ function cashInMix() {
       "p",
       { class: "cash-move muted" },
       c.state === "above"
-        ? `The ${usd0(c.counted)} above your buffer counts in your investment mix as ${label}. `
+        ? planned
+          ? `Until these moves are made, the ${usd0(c.counted)} above your buffer counts in your investment mix as ${label}. `
+          : `The ${usd0(c.counted)} above your buffer counts in your investment mix as ${label}. `
         : `${bufferStanding(c) ?? ""} `,
       h("a", { class: "inline-link", href: "#investments" }, "See Investments"),
     ),
@@ -5265,7 +5383,15 @@ function renderCash() {
               tone: "quiet",
             }),
       ),
-      h("div", { class: "statement-body" }, cashMove(rows), spareMove(spare), cashInMix()),
+      h(
+        "div",
+        { class: "statement-body" },
+        // One plan when the suggestions move cash; the single-move sentences otherwise.
+        r.plan?.moves?.length
+          ? cashPlanView(r.plan, bank?.buffer)
+          : [cashMove(rows), spareMove(spare)],
+        cashInMix(r.plan?.moves?.length > 0),
+      ),
     ),
     h(
       "section",

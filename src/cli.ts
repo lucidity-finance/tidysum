@@ -113,6 +113,7 @@ import {
 import { PlaidApiGateway } from "./plaid/plaidApiGateway.js";
 import { unconfiguredPlaid } from "./plaid/unconfigured.js";
 import { PlaidWebhookVerifier } from "./plaid/webhookVerifier.js";
+import { capturePreview, diffPreview, previewText } from "./plan/preview.js";
 import { evaluatePolicy } from "./policy/engine.js";
 import { loadPolicyFile, parsePolicy } from "./policy/policy.js";
 import { listProposals } from "./policy/proposals.js";
@@ -307,6 +308,9 @@ const USAGE = `tidysum <command>
                                    work when TIDYSUM_AGENT_COMMAND is set
   work                             what your agent is handed now (approved actions ready for
                                    it), and whether Tidysum starts it by itself once a day
+  preview [--json]                 on a copy of the database: run this version's pass and print
+                                   what it changes (findings, actions, screen checks); exits 3 on
+                                   a new problem Tidysum causes (deploy/preview.sh, decision 0030)
   screens [--json]                 run the screen checks now (serve does it after every sync
                                    and hourly): what a page gets wrong, and the problems your
                                    agent reported that are still open
@@ -786,6 +790,44 @@ async function runScreens(h: DbHandle, asJson: boolean) {
         `  ${p.id}  [${p.page}, ${p.kind}] ${p.text}${p.expected ? `  expected: ${p.expected}` : ""}`,
       );
     }
+  } finally {
+    await agentDb.end();
+  }
+}
+
+/**
+ * `tidysum preview [--json]` (decision 0030): what this version of Tidysum changes for the owner.
+ * Captures their findings, actions and screen checks, runs the pass `serve` runs after a sync, and
+ * prints the difference. Meant for a copy of the database (deploy/preview.sh makes one): it writes
+ * what that pass writes. Exits 3 when the pass brings a new problem Tidysum's code causes.
+ */
+async function runPreview(h: DbHandle, asJson: boolean): Promise<number> {
+  // It runs the whole pass and writes what it finds: only ever on the copy deploy/preview.sh makes.
+  const name = new URL(loadDbConfig().DATABASE_URL).pathname.replace(/^\//, "");
+  if (!/^tidysum_preview/.test(decodeURIComponent(name))) {
+    console.error(
+      "tidysum preview runs only on a copy of the database: use deploy/preview.sh <commit> or --patch <file>.",
+    );
+    return 64;
+  }
+  const userId = await resolveUserId(h.db);
+  const agentDb = connectAgent(loadDbConfig().DATABASE_URL, userId);
+  try {
+    const sources = productTools(agentDb);
+    const day = today();
+    const before = await capturePreview(agentDb, sources, day);
+    await refreshMisallocations(h.db, agentDb, userId, await loadCatalogs(sources), day);
+    await draftActions(
+      h.db,
+      userId,
+      new Date(),
+      await allocationNow(agentDb),
+      await readWorkplacePlans(agentDb),
+    );
+    await settleAutopaySwitches(h.db, agentDb, userId, day);
+    const diff = diffPreview(before, await capturePreview(agentDb, sources, day));
+    console.log(asJson ? JSON.stringify(diff, null, 2) : previewText(diff));
+    return diff.blocking.length ? 3 : 0;
   } finally {
     await agentDb.end();
   }
@@ -2148,6 +2190,9 @@ async function main(argv: string[]) {
         break;
       case "screens":
         await runScreens(h, argv.includes("--json"));
+        break;
+      case "preview":
+        process.exitCode = await runPreview(h, argv.includes("--json"));
         break;
       case "problems":
         await runProblems(h, argv.slice(1));

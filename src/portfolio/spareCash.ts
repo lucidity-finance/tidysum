@@ -33,6 +33,13 @@ const trim = (s: string) => (s.includes(".") ? s.replace(/\.?0+$/, "") : s);
 
 /** Below this a move isn't worth the owner's time. */
 const MIN_GAIN = new Big(1);
+/** Below this, one account's part of the move is left where it is. */
+const MIN_SOURCE = new Big(50);
+/**
+ * Below this a year, one account's part is left where it is too: a few dollars a year isn't worth
+ * a transfer of its own, least of all out of the account that holds the bills buffer.
+ */
+const MIN_SOURCE_GAIN = new Big(10);
 
 export interface SpareCashInput {
   region: Region;
@@ -69,6 +76,15 @@ export interface SpareCashInput {
    * comes out of it first (src/retirement/ira.ts), so the same dollars aren't sent two places.
    */
   setAside?: { amount: Big; for: string } | null;
+  /** What the set-aside takes from each account, by account id: it isn't staying there either. */
+  setAsideFrom?: Map<string, Big> | null;
+  /**
+   * What each bank account can give, by account id, from the household the planner reads
+   * (src/plan/household.ts: what it keeps and its share of the buffer are left), less what the
+   * set-aside already takes from it (decision 0030). When given, these are the only rooms used, so
+   * the move and the planner can't disagree about the same account.
+   */
+  rooms?: Map<string, Big> | null;
 }
 
 export interface SpareCashResult {
@@ -188,13 +204,18 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
     if (after.apy.gte(fund.yardstick)) break;
     // An everyday account kept open on purpose gives only what is above what it keeps.
     const keep = new Big(a.keep ?? 0);
-    const room = input.todayOnly ? held(a).minus(keep) : new Big(a.movable ?? a.balance);
+    const room =
+      input.rooms?.get(a.account_id) ??
+      (input.todayOnly ? held(a).minus(keep) : new Big(a.movable ?? a.balance));
     if (room.lte(0)) continue;
     const take = left.lt(room) ? left : room;
     // It goes straight from this account to the fund, so it's priced from what it earns here
     // now, and deposit_rate no longer counts it (withSpareCash): never the same dollars twice.
     const now = new Big(a.current.effective_apy);
-    gain = gain.plus(take.times(fund.yardstick.minus(now)).div(100));
+    const part = take.times(fund.yardstick.minus(now)).div(100);
+    // A few dollars, or a few dollars a year, from one more account isn't worth a transfer.
+    if (take.lt(MIN_SOURCE) || part.lt(MIN_SOURCE_GAIN)) continue;
+    gain = gain.plus(part);
     moved = moved.plus(take);
     left = left.minus(take);
     from.push({
@@ -213,6 +234,24 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
   const bankApy = bankRate.div(moved);
   const to = destination(input.brokerages, input.spareTo);
   const keepIn = bufferHome(ranked, from, held);
+  // What stays in each bank account once this move and the set-aside are made: the owner reads
+  // where the buffer sits from this, not from one account's name.
+  const stays = ranked.flatMap(({ a }) => {
+    const taken = from.find((f) => f.account_id === a.account_id)?.amount ?? "0";
+    const left = held(a)
+      .minus(taken)
+      .minus(input.setAsideFrom?.get(a.account_id) ?? 0);
+    return left.gte(1)
+      ? [
+          {
+            account_id: a.account_id,
+            name: accountName(a),
+            amount: money(left),
+            keep: a.keep ?? null,
+          },
+        ]
+      : [];
+  });
   const fundName = `${fund.security.name} (${fund.ticker})`;
   const say = (b: Big) => formatPrice(money(b), region.currency);
 
@@ -221,11 +260,11 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
     category: "securities",
     detector: "spare_cash",
     summary:
-      `About ${say(moved)} of cash sits above your ${say(buffer)} buffer` +
+      `About ${say(moved)} of the cash above your ${say(buffer)} buffer` +
       (claimed.gt(0) && input.setAside
         ? `, besides the ${say(claimed)} for ${input.setAside.for},`
         : "") +
-      ` at about ${trim(bankApy.toFixed(2))}% in the bank. ` +
+      ` can be invested; it earns about ${trim(bankApy.toFixed(2))}% in the bank. ` +
       `${fundName} pays about ${fund.yardstick.toFixed(2)}% after its fee, in line with the ${benchmark.name} ` +
       `(${trim(benchmark.yield)}% on ${benchmark.as_of}).`,
     annual_cost: money(gain),
@@ -240,6 +279,7 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
         ? { set_aside: { amount: money(claimed), for: input.setAside.for } }
         : {}),
       keep_in: keepIn,
+      stays,
       bank_apy: bankApy.toFixed(2),
       from,
       to: to ? { id: to.id, name: to.name, institution: to.institution_name ?? null } : null,
@@ -266,23 +306,29 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
 export function withSpareCash(
   comparison: Comparison,
   spare: { from?: { account_id: string; amount: string }[]; to?: { name: string } | null } | null,
+  /**
+   * Other cash leaving each account for something besides the brokerage (a Roth IRA
+   * contribution, decision 0030), by account id: no bank move is counted for it either.
+   */
+  alsoLeaving?: Map<string, Big>,
 ): Comparison {
   const from = spare?.from ?? [];
-  if (!from.length) return comparison;
+  if (!from.length && !alsoLeaving?.size) return comparison;
   let loss = ZERO;
   let lossNoConditions = ZERO;
   const accounts = comparison.accounts.map((a): AccountComparison => {
     const taken = from.find((f) => f.account_id === a.account_id);
+    const other = alsoLeaving?.get(a.account_id);
     let alternatives = a.alternatives;
     let out = a;
-    if (taken) {
+    if (taken || other?.gt(0)) {
       // The spare cash is today's money, so what stays behind is today's balance less the job's
       // keep and the move; the bank move is scaled to that share of the usual (average) balance.
       // Without this, an account whose average sits above today's balance kept a bank move for
       // money that's already heading to the brokerage.
       const base = new Big(a.movable ?? a.balance);
       const today = new Big(a.today).minus(a.keep ?? "0");
-      const left = today.minus(taken.amount);
+      const left = today.minus(taken?.amount ?? 0).minus(other ?? 0);
       const share =
         base.gt(0) && left.gt(0) ? (left.gte(base) ? new Big(1) : left.div(base)) : ZERO;
       const scale = (s: string) => money(new Big(s).times(share));
@@ -297,7 +343,9 @@ export function withSpareCash(
       out = {
         ...a,
         alternatives,
-        to_brokerage: { amount: money(new Big(taken.amount)), to: spare?.to?.name ?? null },
+        ...(taken
+          ? { to_brokerage: { amount: money(new Big(taken.amount)), to: spare?.to?.name ?? null } }
+          : {}),
       };
     }
     const best = alternatives[0];

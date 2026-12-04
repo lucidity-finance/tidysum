@@ -72,6 +72,8 @@ interface DepositInputs {
   keep?: string;
   movable?: string;
   chosen_by_owner?: boolean;
+  /** The owner already banks there (the planner says so, decision 0030): nothing to open. */
+  already_held?: boolean;
   alternative?: { provider?: string; name?: string; requires?: string | null };
 }
 
@@ -130,7 +132,8 @@ interface SpareCashInputs {
   spare?: string;
   buffer?: string;
   keep_in?: string | null;
-  from?: { name: string }[];
+  from?: { name: string; amount: string }[];
+  stays?: { name: string; amount: string; keep: string | null }[];
   to?: { name?: string } | null;
   alternative?: { ticker?: string };
   invest_toward_mix?: boolean;
@@ -157,6 +160,19 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
       // The owner picked a bank whose rate needs their paycheck there: the paycheck moves, and
       // the bills with it. Tidysum's own suggestion doesn't assume that.
       const paycheck = !!i.chosen_by_owner && /direct deposit/i.test(i.alternative?.requires ?? "");
+      if (i.already_held) {
+        // The account is already theirs, paycheck and all: only the money is left to move.
+        const to = i.alternative?.name ?? "it";
+        return [
+          {
+            text: i.keep
+              ? `Move about ${dollars(i.movable)}${from ? ` from ${from}` : ""} to your ${to}, leaving the ${dollars(i.keep)} ${from ?? "the account"} keeps`
+              : `Move about ${dollars(i.balance)}${from ? ` from ${from}` : ""} to your ${to}`,
+            by: "agent",
+            needs_you: "Two-factor code",
+          },
+        ];
+      }
       return [
         {
           text: `Open a ${product}`,
@@ -293,8 +309,15 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
       const plan = i.plan_name ?? "your 401(k)";
       const at = i.window_account?.institution ? ` at ${i.window_account.institution}` : "";
       const where = `${i.window_account?.name ?? "the brokerage window"}${at}`;
-      const funds = (i.funds ?? []).map((x) => x.name).join(" and ");
-      const stays = (i.stays ?? []).map((x) => x.name).join(" and ");
+      // Named in a fixed order: the holdings come in whatever order the database returns them,
+      // and a reshuffle isn't a change the owner has to approve again.
+      const names = (xs: { name: string }[]) =>
+        xs
+          .map((x) => x.name)
+          .sort((a, b) => a.localeCompare(b))
+          .join(" and ");
+      const funds = names(i.funds ?? []);
+      const stays = names(i.stays ?? []);
       const steps: ActionStep[] = [
         {
           text: stays
@@ -369,9 +392,28 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
       const i = f.inputs as SpareCashInputs;
       const to = i.to?.name;
       const fund = i.alternative?.ticker ?? "a Treasury bill fund";
-      const banks = [...new Set((i.from ?? []).map((x) => x.name))];
-      const fromText = banks.length ? ` from ${banks.join(" and ")}` : "";
+      const from = i.from ?? [];
+      // From more than one account, each says how much, so the owner can tell what leaves where.
+      const fromText =
+        from.length > 1
+          ? ` (${from.map((x) => `${dollars(x.amount)} from ${x.name}`).join(" and ")})`
+          : from[0]
+            ? ` from ${from[0].name}`
+            : "";
       const keep = i.keep_in ? ` in ${i.keep_in}` : " in the bank";
+      // Where the buffer really sits once the money moves, when that covers it.
+      // Each account's part, leaving out a few dollars here and there.
+      const staysTotal = (i.stays ?? []).reduce((s, x) => s.plus(x.amount), new Big(0));
+      const stays = (i.stays ?? []).filter((x) => new Big(x.amount).gte(50));
+      const where =
+        stays.length && i.buffer && staysTotal.plus(1).gte(i.buffer)
+          ? `. What stays covers your ${dollars(i.buffer)} buffer: ${stays
+              .map(
+                (x) =>
+                  `${dollars(x.amount)} in ${x.name}${x.keep ? ` (it keeps ${dollars(x.keep)} on purpose)` : ""}`,
+              )
+              .join(" and ")}`
+          : `, keeping your ${dollars(i.buffer)} buffer${keep}`;
       return [
         ...(to
           ? []
@@ -384,7 +426,7 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
               { text: "Link it on the Accounts page", by: "you" } satisfies ActionStep,
             ]),
         {
-          text: `Move about ${dollars(i.spare)}${fromText} to ${to ?? "the brokerage account"}, keeping your ${dollars(i.buffer)} buffer${keep}`,
+          text: `Move about ${dollars(i.spare)}${fromText} to ${to ?? "the brokerage account"}${where}`,
           by: "agent",
           needs_you: "Two-factor code",
         },

@@ -513,6 +513,10 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     "decide them, most worth it first given my instructions (get_instructions), money and deadlines (order_actions). " +
     "If an agent's action there reads badly (long, about me instead of to me, or citing rule " +
     "numbers or chat dates), reword it with reword_action: same facts, plain words. " +
+    "Read the list as one plan, next to what's approved and what I told you: the same cash " +
+    "promised twice, a paycheck split two ways, several card applications at once, an account " +
+    "I already have, a step that's already done. Stop an approved one that no longer fits " +
+    "(stop_action) and report any that contradict each other with report_problem, kind code. " +
     "Then call get_spending and review each repeating charge in its to_review list with " +
     "review_recurring: keep, cancel or cheaper, with one short reason written to me. When " +
     "unsure, keep it and ask me in your summary. If an autopay there (recurring or payments) " +
