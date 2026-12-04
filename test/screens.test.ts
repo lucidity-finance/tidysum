@@ -14,7 +14,7 @@ import { CHECKS, runChecks, type ScreenInputs } from "../src/screens/checks.js";
 import { closeProblem, listProblems } from "../src/screens/problems.js";
 import { failingChecks, recordScreenChecks } from "../src/screens/screens.js";
 import { createApp } from "../src/server/app.js";
-import type { Recurring, SpendingReport } from "../src/spending/spending.js";
+import { placeAutopay, type Recurring, type SpendingReport } from "../src/spending/spending.js";
 
 const TODAY = "2026-12-04";
 const NOW = new Date(`${TODAY}T15:00:00Z`);
@@ -48,6 +48,7 @@ function recurring(over: Partial<Recurring> = {}): Recurring {
     next_from: { account_id: "chase", by_hand: false, basis: "last_charge" },
     list: "autopays",
     per_charge: "17.99",
+    varies: false,
     ...over,
   };
 }
@@ -198,6 +199,26 @@ describe("screen checks", () => {
       fix: "code",
     });
     expect(p?.text).toBe("Netflix shows $187 a charge 12 times a year but $17,500 a year.");
+  });
+
+  it("hold for a charge whose amount moves: the page shows the average it is priced at", () => {
+    // A haircut with a tip: $42 the latest time, priced at its average of $41.75 a month.
+    const r = placeAutopay(
+      recurring({
+        key: "barber",
+        payee: "Barbershop",
+        amount: "42.00",
+        yearly: "501.00",
+        accounts: [
+          { ...recurring().accounts[0], amount: "42.00", yearly: "501.00" },
+        ] as Recurring["accounts"],
+      }),
+    );
+    expect(r).toMatchObject({ per_charge: "41.75", varies: true, list: "autopays" });
+    expect(placeAutopay(recurring())).toMatchObject({ per_charge: "17.99", varies: false });
+    const i = inputs();
+    i.spending.recurring.push(r);
+    expect(failing(i)).toEqual([]);
   });
 
   it("leave a service paid from two accounts to its own finding", () => {

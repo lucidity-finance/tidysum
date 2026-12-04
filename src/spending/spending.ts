@@ -145,24 +145,31 @@ export interface Recurring {
    */
   list: AutopayList;
   /**
-   * What one charge shows as on the page, next to `yearly`: the latest for a subscription, and
-   * for one that moves from charge to charge (a bill, a card's payment, a loan) the average its
-   * yearly cost is priced at, so the two always agree.
+   * What one charge shows as on the page, next to `yearly`: the price, for one that holds a
+   * price, and for one that moves from charge to charge (a bill, a card's payment, a haircut
+   * with a tip) the average its yearly cost is priced at, so the two always agree.
    */
   per_charge: string;
+  /** Its charges move, so per_charge is an average and the page marks it as about that much. */
+  varies: boolean;
 }
 
 /** The Spending page's lists of repeating payments: see `Recurring.list`. */
 export type AutopayList = "autopays" | "by_hand" | "cards";
 
-/** Kinds that move from charge to charge: a month of them is their average, not the latest. */
+/** Kinds that move from charge to charge: the page marks their charge as an average. */
 const VARYING: ReadonlySet<AutopayKind> = new Set(["bill", "card_payment", "loan"]);
 
-/** Places a repeating payment on the page once where its next payment comes from is known. */
+/**
+ * Places a repeating payment on the page once where its next payment comes from is known. One
+ * charge is its yearly cost over its charges a year, from the account it's charged to now: the
+ * latest price for one that holds a price, the average it is priced at for one that moves.
+ */
 export function placeAutopay(r: Recurring): Recurring {
   r.list = r.next_from.by_hand ? "by_hand" : r.kind === "card_payment" ? "cards" : "autopays";
   const perYear = CADENCES.find((c) => c.name === r.cadence)?.per_year ?? 12;
-  r.per_charge = VARYING.has(r.kind) ? money(new Big(r.yearly).div(perYear)) : r.amount;
+  r.per_charge = money(new Big(r.accounts[0]?.yearly ?? r.yearly).div(perYear));
+  r.varies = VARYING.has(r.kind) || r.per_charge !== money(new Big(r.amount));
   return r;
 }
 
@@ -780,6 +787,7 @@ function repeating(
       next_from: { account_id: p0Account(shown), by_hand: false, basis: "last_charge" },
       list: "autopays",
       per_charge: money(r.latest),
+      varies: false,
     });
   }
   return all;

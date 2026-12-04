@@ -7869,9 +7869,7 @@ function recurringRow(x, findsByKey, r) {
       // What moves from charge to charge (a bill, a card's statement) shows its average, the one
       // its yearly cost is priced at, so the two columns agree; the latest charge can be far off.
       // The server works it out (per_charge), so the screen checks see the same figure.
-      x.kind === "bill" || x.kind === "card_payment" || x.kind === "loan"
-        ? `~${usd0(x.per_charge)}`
-        : price(x.per_charge),
+      x.varies ? `~${usd0(x.per_charge)}` : price(x.per_charge),
       h("small", null, perCharge(x.cadence)),
     ),
     h("div", { class: "rc-year num" }, usd0(x.yearly), h("small", null, "a year")),
