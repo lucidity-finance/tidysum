@@ -57,7 +57,7 @@ once, and never mixed into a card's yearly rewards.
   the agent opens the account or fills the application, the owner does identity checks and presses
   submit, the agent splits the paycheck, sweeps deposits back, undoes the split, checks the payout
   and, after the keep-open day, moves the money back and closes the account with the owner's OK.
-  The rest wait on their page.
+  The rest wait on Extras.
 - **Following each bonus**: table `bonus_claim` (started, met, paid, forfeited, closed, and
   `had_before` for accounts the owner had), written by the owner (`tidysum bonus record`) or the
   agent (`record_bonus`, always marked as the agent's). Tidysum watches the bonus account for
@@ -73,12 +73,18 @@ once, and never mixed into a card's yearly rewards.
   balances through the bank feed, so paychecks landing there can't be relied on to tell. A bonus
   the owner is already working on is recorded as a claim and shows as in progress, and other bank
   bonuses wait until its requirement is met, so its paychecks aren't split elsewhere.
-- **Where it shows**: each kind next to the money it uses. Bank bonuses: a "Sign-up bonuses"
-  section on the Cash page. Card bonuses: a "Sign-up bonuses on new cards" fold in Spending's
-  cards section. Brokerage bonuses: a "Sign-up bonuses" section on Investments. Each has the total
-  after tax, one row per bonus that fits (what it takes, when, what's left of it), its downsides and forum reports one
-  fold away, and a fold with the ones that don't fit and why. `list_bonuses` gives agents the same
-  plan; `tidysum bonuses` prints it.
+- **Where it shows**: its own page, **Extras** ("Optional ways to earn a bit more"), a tab
+  between Spending and Accounts that shows once there is a bonus plan. An early user (2026-12-04) found
+  bonuses noise among the regular actions and wanted sign-up bonuses and similar optional
+  "gaming the system" plays on a page of their own; later plays of that kind (card churning, say)
+  go there too. It starts with "Sign-up bonuses": what the ones that fit are worth after tax, then
+  bank, card and brokerage bonuses together, each with what it takes and when, what's left after
+  tax and costs, an Approve button while its action waits, its downsides and forum reports one
+  fold away, and a fold with the ones that don't fit and why. Bonus actions waiting for approval
+  stay out of the main queue, its headline total, the tab badge and Spending's total; Actions
+  shows one quiet line pointing to Extras while any wait. Once approved, a bonus's steps show
+  under In progress or Scheduled like any other action. Links to a bonus go to `#extras` (old
+  `#bonuses` links too). `list_bonuses` gives agents the same plan; `tidysum bonuses` prints it.
 - **Kept current** by the weekly catalog research job: it checks each offer's page, adds new
   offers from the providers' pages, and reads forums for new offers and gotchas.
 

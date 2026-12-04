@@ -11,7 +11,15 @@ import { boughtInPerson, type Recurring, type SpendingReport } from "../spending
 // and the hourly pass on real data records it on the Agent page and hands it to the owner's agent
 // at its daily check-in. Pure functions: `readScreenInputs` (screens.ts) gathers the data.
 
-export const PAGES = ["actions", "cash", "investments", "spending", "accounts", "agent"] as const;
+export const PAGES = [
+  "actions",
+  "cash",
+  "investments",
+  "spending",
+  "extras",
+  "accounts",
+  "agent",
+] as const;
 export type Page = (typeof PAGES)[number];
 
 export interface ScreenInputs {

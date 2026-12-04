@@ -22,6 +22,7 @@ const ICONS = {
   shield:
     '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/>',
   pencil:
     '<path d="M21.17 6.81a1 1 0 0 0-3.98-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>',
   arrow: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
@@ -140,9 +141,14 @@ function themeMenu(open) {
   if (open) $("#theme-pop [aria-checked='true']")?.focus();
 }
 
-const VIEWS = ["actions", "cash", "investments", "spending", "accounts", "agent"];
+const VIEWS = ["actions", "cash", "investments", "spending", "extras", "accounts", "agent"];
 /** Old addresses still land somewhere sensible. Cards is a section of Spending (decision 0025). */
-const VIEW_ALIASES = { plan: "agent", connections: "accounts", cards: "spending" };
+const VIEW_ALIASES = {
+  plan: "agent",
+  connections: "accounts",
+  cards: "spending",
+  bonuses: "extras",
+};
 /** Set by a #cards link: the Spending page scrolls to its cards once it's drawn. */
 let jumpToCards = false;
 /** Set by an #actions/<id> link: the Actions page opens on that action once it's drawn. */
@@ -562,6 +568,7 @@ async function load(...keys) {
       try {
         const src = SOURCES[k];
         data[k] = await api(typeof src === "function" ? src() : src);
+        if (k === "actions" && data.actions.queue) splitBonuses(data.actions);
         if (k === "items" && data.items.currency) setCurrency(data.items.currency);
       } catch (e) {
         data[k] = { error: e.message, status: e.status };
@@ -569,6 +576,19 @@ async function load(...keys) {
     }),
   );
   render();
+}
+
+/** A sign-up bonus action (decision 0029): it lives in its own section, not the main queue. */
+const isBonusKey = (key) => !!key?.startsWith("welcome_bonus:");
+
+/**
+ * Sign-up bonuses waiting for approval leave the main queue (and so its count, the headline
+ * and the tab badge) for their own section on Actions; once approved they show under In
+ * progress or Scheduled like any other action.
+ */
+function splitBonuses(r) {
+  r.bonus_queue = r.queue.filter((a) => isBonusKey(a.finding_key));
+  r.queue = r.queue.filter((a) => !isBonusKey(a.finding_key));
 }
 
 const ALL = Object.keys(SOURCES);
@@ -1318,7 +1338,7 @@ function describe(m) {
         ...(i.community || []).map((c) => `Forum readers report: ${c.note}`),
       ],
       todo: prose(m.action),
-      primary: BONUS_HOME[i.kind] ?? BONUS_HOME.bank,
+      primary: BONUS_HOME,
       secondary: i.source_url ? { label: "The offer", href: i.source_url } : null,
     };
   }
@@ -3093,7 +3113,10 @@ const fixesFinding = (a) => (a.finding_key === "new_money" ? "allocation_drift" 
  * action the owner turned down or set aside counts in neither.
  */
 function heroTotals(mis, r) {
-  const byKey = new Map(mis.items.filter((m) => m.state === "open").map((m) => [m.key, m]));
+  // Sign-up bonuses waiting for approval are one-off and have their own section: not in the total.
+  const byKey = new Map(
+    mis.items.filter((m) => m.state === "open" && !isBonusKey(m.key)).map((m) => [m.key, m]),
+  );
   const drafted = new Set(
     [
       ...r.queue,
@@ -3274,7 +3297,9 @@ function renderActions() {
       .map(fixesFinding)
       .filter(Boolean),
   );
-  const loose = mis.items.filter((m) => m.state !== "dismissed" && !drafted.has(m.key));
+  const loose = mis.items.filter(
+    (m) => m.state !== "dismissed" && !drafted.has(m.key) && !isBonusKey(m.key),
+  );
   const dismissed = mis.items.filter((m) => m.state === "dismissed");
   const items = ok("items")?.items || [];
   // With nothing in progress, the agent's runs still show: when it ran, and when it runs next.
@@ -3291,6 +3316,7 @@ function renderActions() {
   fill(
     root,
     hero(mis, r),
+    extrasOnActions(),
     stuck.length || current
       ? h(
           "section",
@@ -4804,7 +4830,7 @@ function cashState(a) {
 /** The action that fixes a finding, by its key, if Tidysum or an agent drafted one. */
 function actionFor(key) {
   const r = ok("actions");
-  for (const list of ["in_progress", "scheduled", "queue"]) {
+  for (const list of ["in_progress", "scheduled", "queue", "bonus_queue"]) {
     const hit = (r?.[list] || []).find((x) => x.finding_key === key);
     if (hit) return { ...hit, list };
   }
@@ -5275,7 +5301,6 @@ function renderCash() {
           : null,
       ),
     ),
-    bonusSection("bank", "bonuses"),
     cashHistorySection(),
     fineprint(notes),
   );
@@ -5303,61 +5328,108 @@ function bonusWhen(i, asOf) {
  * Sign-up bonuses (decision 0029): the ones that fit, each with what's left after tax and costs,
  * and every downside one fold away; the ones that don't fit, and why, in a fold of their own.
  */
-/**
- * Where each kind of sign-up bonus lives: bank bonuses with the cash on Cash, card bonuses with the
- * cards on Spending, brokerage bonuses on Investments.
- */
-const BONUS_HOME = {
-  bank: { label: "Cash", href: "#cash" },
-  card: { label: "Spending", href: "#cards" },
-  brokerage: { label: "Investments", href: "#investments" },
-};
-const BONUS_FITS = {
-  bank: "that fit your paychecks",
-  card: "on purchases you already make",
-  brokerage: "using cash above your buffer",
-};
+/** Every sign-up bonus has one home: the Extras page (decision 0029). */
+const BONUS_HOME = { label: "Extras", href: "#extras" };
 
-/** The bonus plan's items of one kind, or null when the plan or the kind has none. */
-function bonusItems(kind) {
+/** The bonus plan, or null when there is none. */
+function bonusPlan() {
   const plan = ok("mis")?.bonus_plan;
-  const items = plan?.items.filter((i) => i.kind === kind) ?? [];
-  return items.length ? { plan, items } : null;
+  return plan?.items.length ? plan : null;
 }
 
-/** "About $X after tax ...": the one line that sums one kind's bonuses. */
-function bonusHeadline(kind, fit) {
-  const sum = (xs) => xs.reduce((s, i) => s + cents(i.net), 0n);
+const bonusSum = (xs) => xs.reduce((s, i) => s + cents(i.net), 0n);
+
+/** A bonus's Approve button while its action waits; once approved, where it stands. */
+function bonusControl(i) {
+  const act = actionFor(`welcome_bonus:${i.offer_id}`);
+  if (!act) return null;
+  if (act.list === "bonus_queue")
+    return h(
+      "button",
+      {
+        class: "btn btn-primary btn-sm",
+        type: "button",
+        onclick: (ev) => approveAction(ev.currentTarget, act),
+      },
+      icon("tick"),
+      "Approve",
+    );
+  return h(
+    "a",
+    { class: "small", href: actionHref(act.id) },
+    act.list === "scheduled" && act.not_before
+      ? `Approved, starts ${dayShort(act.not_before)}`
+      : "Approved, in progress",
+  );
+}
+
+/**
+ * One quiet line on Actions while sign-up bonuses wait for approval on Extras: they're optional,
+ * one-off money, so they never sit in the main queue or its total.
+ */
+function extrasOnActions() {
+  const waiting = ok("actions")?.bonus_queue || [];
+  if (!waiting.length) return null;
+  const plan = bonusPlan();
+  const worth = plan
+    ? bonusSum(
+        plan.items.filter((i) =>
+          waiting.some((a) => a.finding_key === `welcome_bonus:${i.offer_id}`),
+        ),
+      )
+    : 0n;
+  return h(
+    "p",
+    { class: "extras-line muted small" },
+    icon("gift"),
+    `${waiting.length === 1 ? "A sign-up bonus" : `${waiting.length} sign-up bonuses`}${worth > 0n ? `, about ${usd0(worth)} after tax,` : ""} ${waiting.length === 1 ? "is" : "are"} on `,
+    h("a", { href: "#extras" }, "Extras"),
+    ", if you want them.",
+  );
+}
+
+/** Extras: optional ways to earn a bit more, starting with sign-up bonuses (decision 0029). */
+function renderExtras() {
+  const root = $("#extras-body");
+  const plan = bonusPlan();
+  $("#nav-extras").hidden = !plan;
+  if (!data.mis) return fill(root, skeleton(2));
+  if (data.mis.error) return fill(root, failed("Extras", data.mis));
+  if (!plan)
+    return fill(root, empty("gift", "Nothing here yet", "Sign-up bonuses that fit you show here."));
+  const fit = plan.items.filter((i) => i.status !== "not_for_you");
   const soon = fit.filter((i) => i.status !== "later");
   const later = fit.filter((i) => i.status === "later");
-  if (soon.length)
-    return [
-      "About ",
-      h("span", { class: "gain num" }, usd0(sum(soon))),
-      ` after tax from ${soon.length === 1 ? "one bonus" : `${soon.length} bonuses`} ${BONUS_FITS[kind]}`,
-      later.length ? `, and ${usd0(sum(later))} more later` : "",
-    ];
-  if (later.length)
-    return [
-      "About ",
-      h("span", { class: "gain num" }, usd0(sum(later))),
-      " after tax, starting later",
-    ];
-  return "No bonus fits you right now.";
+  const headline = soon.length
+    ? [
+        "About ",
+        h("span", { class: "gain num" }, usd0(bonusSum(soon))),
+        ` after tax from ${soon.length === 1 ? "one bonus" : `${soon.length} bonuses`} you can start now`,
+        later.length ? `, and ${usd0(bonusSum(later))} more later` : "",
+        ".",
+      ]
+    : later.length
+      ? [
+          "About ",
+          h("span", { class: "gain num" }, usd0(bonusSum(later))),
+          " after tax, starting later.",
+        ]
+      : "No sign-up bonus fits you right now.";
+  fill(
+    root,
+    h(
+      "section",
+      { class: "section", id: "bonuses" },
+      sectionHead("Sign-up bonuses", "bank, card and brokerage"),
+      h("p", { class: "extras-headline" }, headline),
+      bonusPanel(plan),
+    ),
+    fineprint({ assumptions: plan.assumptions || [] }),
+  );
 }
 
-/** A section of one kind's sign-up bonuses (Cash: bank, Investments: brokerage). */
-function bonusSection(kind, id) {
-  const panel = bonusPanel(kind);
-  return panel
-    ? h("section", { class: "section", id }, sectionHead("Sign-up bonuses"), panel)
-    : null;
-}
-
-function bonusPanel(kind) {
-  const got = bonusItems(kind);
-  if (!got) return null;
-  const { plan, items } = got;
+function bonusPanel(plan) {
+  const items = plan.items;
   const fit = items.filter((i) => i.status !== "not_for_you");
   const rest = items.filter((i) => i.status === "not_for_you");
   const row = (i) =>
@@ -5386,6 +5458,7 @@ function bonusPanel(kind) {
             ? "after costs"
             : `of ${usd0(i.gross)}, after tax and costs`,
         ),
+        bonusControl(i),
       ),
       h(
         "div",
@@ -5434,11 +5507,10 @@ function bonusPanel(kind) {
   return h(
     "article",
     { class: "panel bonus-panel" },
-    h("p", { class: "hist-headline" }, bonusHeadline(kind, fit)),
     fit.length ? h("div", { class: "bonus-rows" }, fit.map(row)) : null,
     rest.length
       ? fold(
-          `bonus-not-for-you-${kind}`,
+          "bonus-not-for-you",
           `${rest.length} that ${rest.length === 1 ? "doesn't" : "don't"} fit you`,
           h(
             "ul",
@@ -6047,7 +6119,6 @@ function renderInvestments() {
         )
       : null,
     researchSection(),
-    bonusSection("brokerage", "brokerage-bonuses"),
     fineprint({
       notes: [
         ...(r.counted_once || []).map(
@@ -8232,20 +8303,7 @@ function cardSection(c) {
           "No card Tidysum knows would pay for itself on your spending.",
         ),
   );
-  const cardBonus = bonusPanel("card");
-  const fitting = bonusItems("card")?.items.filter((i) => i.status !== "not_for_you") ?? [];
-  const bonuses = cardBonus
-    ? spendFold(
-        "card-bonuses",
-        "Sign-up bonuses on new cards",
-        fitting.length
-          ? `About ${usd0(fitting.reduce((t, i) => t + cents(i.net), 0n))} after tax, once`
-          : "None fits you right now",
-        fitting.some((i) => actionFor(`welcome_bonus:${i.offer_id}`)?.list === "queue"),
-        cardBonus,
-      )
-    : null;
-  return [yours, news, bonuses];
+  return [yours, news];
 }
 
 /** Where a finding's action stands, in a few words, for the moves at the top of Spending. */
@@ -8740,7 +8798,7 @@ function renderSpending() {
   const finds = spendingFinds();
   // What you pay for and how you pay for it: one total, like the Actions page's.
   const cardFinds = (ok("mis")?.items || []).filter(
-    (m) => m.category === "card" && m.state !== "dismissed",
+    (m) => m.category === "card" && m.state !== "dismissed" && !isBonusKey(m.key),
   );
   const all = [...finds.values(), cardFinds]
     .flat()
@@ -8980,6 +9038,7 @@ function render() {
   renderCash();
   renderSpending();
   renderInvestments();
+  renderExtras();
   renderAgent();
   renderBadges();
 }
@@ -9027,7 +9086,7 @@ function route() {
   for (const s of document.querySelectorAll("[data-view]")) s.hidden = s.dataset.view !== view;
   // The no-referral disclosure is about ranking products, so it sits under the pages that rank
   // them. The not-advice line under it shows on every page.
-  $("#disclosure").hidden = !["actions", "cash", "spending"].includes(view);
+  $("#disclosure").hidden = !["actions", "cash", "spending", "extras"].includes(view);
   for (const a of document.querySelectorAll("[data-nav]")) {
     if (a.dataset.nav === view) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
