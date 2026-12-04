@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import Big from "big.js";
 import { and, desc, eq, gt, gte, inArray, isNotNull } from "drizzle-orm";
+import type { BonusPlanItem } from "../bonuses/find.js";
 import type { Db } from "../db/client.js";
 import {
   type ActionStep,
@@ -441,9 +442,117 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
         },
       ];
     }
+    case "welcome_bonus":
+      return bonusSteps(f.inputs as Partial<BonusPlanItem>);
     default:
       return [{ text: f.action, by: "you" }];
   }
+}
+
+const shortDate = (d: string | null | undefined) =>
+  d
+    ? new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      })
+    : null;
+
+/**
+ * A welcome bonus (decision 0029), from opening the account to winding it down. The owner signs
+ * every application and does every identity check; the agent does the rest and checks the payout.
+ */
+export function bonusSteps(i: Partial<BonusPlanItem>): ActionStep[] {
+  const name = i.name ?? "the account";
+  const gross = i.gross ? dollars(i.gross) : "the";
+  const code = i.promo_code ? ` with promo code ${i.promo_code}` : "";
+  const by = shortDate(i.meet_by);
+  const paidBy = shortDate(i.paid_by);
+  const keep = shortDate(i.keep_until);
+  const started = i.status === "in_progress";
+  const steps: ActionStep[] = [];
+  if (!started) {
+    steps.push(
+      i.kind === "card"
+        ? {
+            text: `Apply for the ${name}${code} (${i.how ?? "on the card's page"})`,
+            by: "agent",
+            needs_you: "Credit check consent, and you press submit",
+          }
+        : {
+            text: `Open ${name}${code} (${i.how ?? "on its offer page"})`,
+            by: "agent",
+            needs_you: "Identity check, and you press submit",
+          },
+      { text: "Link it on the Accounts page", by: "you" },
+    );
+  }
+  if (i.kind === "bank") {
+    const per = i.per_paycheck ? dollars(i.per_paycheck) : null;
+    const n = i.paychecks ?? 1;
+    steps.push(
+      {
+        text: per
+          ? `Split your paycheck's direct deposit: send ${per} of ${n === 1 ? "the next paycheck" : `each of the next ${n} paychecks`} to ${name}${by ? `, done by ${by}` : ""}`
+          : `Send your direct deposits to ${name} until its requirement is met${by ? ` (by ${by})` : ""}`,
+        by: "agent",
+        needs_you: "Payroll sign-in",
+      },
+      {
+        text: "Move each deposit back to your main account the day it lands, keeping what the account needs open",
+        by: "agent",
+        needs_you: "Two-factor code",
+      },
+      {
+        text: "Once the requirement is met, undo the paycheck split",
+        by: "agent",
+        needs_you: "Payroll sign-in",
+      },
+    );
+  } else if (i.kind === "brokerage") {
+    steps.push(
+      {
+        text: `Move ${i.needs ? dollars(i.needs) : "the amount it needs"} of spare cash there${by ? ` by ${by}` : ""}`,
+        by: "agent",
+        needs_you: "Two-factor code",
+      },
+      {
+        text: "Invest it the way the new-money action splits each paycheck",
+        by: "agent",
+        needs_you: SUBMIT,
+      },
+    );
+  } else if (i.kind === "card") {
+    steps.push(
+      {
+        text: `Put ${i.needs ? dollars(i.needs) : "the required amount"} of your usual purchases on it${by ? ` by ${by}` : ""}, nothing extra`,
+        by: "you",
+      },
+      {
+        text: "Turn on full-statement autopay for it",
+        by: "agent",
+        needs_you: "Two-factor code",
+      },
+    );
+  }
+  steps.push({
+    text: `Check the ${gross} bonus is paid${paidBy ? ` by ${paidBy}` : ""}, and record it`,
+    by: "agent",
+  });
+  steps.push(
+    i.kind === "card"
+      ? {
+          text: "Before the next annual fee, keep the card only if its rewards beat the fee; otherwise downgrade it to a no-fee card",
+          by: "agent",
+          needs_you: "Your OK",
+        }
+      : {
+          text: `${keep ? `After ${keep}, ` : "Once it's paid, "}move the money back and close ${name}, unless it's worth keeping`,
+          by: "agent",
+          needs_you: "Your OK before closing",
+        },
+  );
+  return steps;
 }
 
 /** A Roth IRA contribution, straight in or through a traditional IRA (a backdoor Roth). */

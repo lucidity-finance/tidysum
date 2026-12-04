@@ -22,9 +22,14 @@ import {
   sleepWatch,
 } from "./actions/schedule.js";
 import { listAgents, readAgentServers, setupAgent } from "./agentSetup.js";
+import { loadBonusCatalogFile } from "./bonuses/catalog.js";
+import { ownerBonuses, recordBonus, setHomeState } from "./bonuses/claims.js";
+import type { BonusState } from "./bonuses/find.js";
+import { readBonusPlan } from "./bonuses/mcpTools.js";
 import {
   agentCommand,
   agentHours,
+  bonusesPath,
   cardsPath,
   envFile,
   isLoopbackHost,
@@ -310,6 +315,14 @@ const USAGE = `tidysum <command>
                                    cost per year, and what acting on past findings gained
   misallocation dismiss|undismiss <id>
                                    say a finding isn't for you, or take that back
+  bonuses                          bank, brokerage and card welcome bonuses that fit you: what
+                                   each pays after tax and costs, every downside, and when to
+                                   start (TIDYSUM_BONUSES_FILE, default catalog/welcome-bonuses.json)
+  bonus record <offer_id> <state> [--started <date>] [--account <id>] [--deadline <date>]
+               [--keep-until <date>] [--paid-on <date>] [--paid <amount>] [--note <text>]
+                                   record a bonus as it goes: started, met, paid, forfeited,
+                                   closed, or had_before (an account you had)
+  bonus state <XX>                 the US state you live in, for offers only some states get
   card-add <card_id>               add a catalog card you have that no linked account shows
   card-remove <id>                 remove one of your cards (the id \`cards\` prints): a card
                                    added by hand is deleted, a linked one stops counting as a
@@ -887,6 +900,7 @@ function productTools(db?: AgentDb): ProductTools {
     loadCatalog: () => loadCatalogFile(path),
     loadCardCatalog: () => loadCardCatalogFile(cards),
     loadSecurityCatalog: () => loadSecurityCatalogFile(securitiesPath()),
+    loadBonusCatalog: () => loadBonusCatalogFile(bonusesPath()),
   };
   return db ? forOwnerPreferences(forUserRegion(withPublicFacts(files, db), db), db) : files;
 }
@@ -1094,6 +1108,34 @@ async function runProposals() {
       }
       for (const v of p.validation.violations) console.log(`    blocked: ${v}`);
     }
+  } finally {
+    await db.end();
+  }
+}
+
+async function runBonuses() {
+  const url = loadDbConfig().DATABASE_URL;
+  const db = connectAgent(url, await currentUser(url));
+  try {
+    const plan = await readBonusPlan(db, await loadCatalogs(productTools(db)), today());
+    if (!plan) return console.log("no welcome bonus catalog configured");
+    for (const i of plan.items) {
+      const head = `${i.status.padEnd(11)} ${i.name} (${i.kind})`;
+      if (i.status === "not_for_you") {
+        console.log(`${head}: ${i.why}`);
+        continue;
+      }
+      console.log(
+        `${head}: $${i.gross} bonus, $${i.tax} tax, net $${i.net}` +
+          `${i.start_on ? `, start ${i.start_on}` : ""}${i.why ? ` (${i.why})` : ""}`,
+      );
+      if (i.plan) console.log(`    ${i.plan}`);
+      for (const d of i.downsides) console.log(`    - ${d}`);
+      for (const c of i.community) console.log(`    forum: ${c.note} (${c.source_url})`);
+      console.log(`    ${i.source_url} (checked ${i.verified_on})`);
+    }
+    console.log(`\nIn progress and next: $${plan.total_net} after tax and costs.`);
+    for (const a of plan.assumptions) console.log(`  * ${a}`);
   } finally {
     await db.end();
   }
@@ -1883,6 +1925,7 @@ async function main(argv: string[]) {
   if (command === "cash-history") return runCashHistory();
   if (command === "cards") return runCards(argv.slice(1));
   if (command === "card-for") return runCardFor(argv.slice(1));
+  if (command === "bonuses") return runBonuses();
   const h = connect(loadDbConfig().DATABASE_URL);
   try {
     switch (command) {
@@ -1977,6 +2020,44 @@ async function main(argv: string[]) {
           command === "card-add"
             ? await addCard(owner, await loadCardCatalogFile(cardsPath()), id)
             : await removeCard(owner, await loadCardCatalogFile(cardsPath()), id);
+        console.log(JSON.stringify(r, null, 2));
+        break;
+      }
+      case "bonus": {
+        const owner = ownerBonuses(h.db, await resolveUserId(h.db));
+        if (argv[1] === "state") {
+          if (!argv[2]) throw new Error(`bonus state needs a two-letter state\n\n${USAGE}`);
+          console.log(JSON.stringify(await setHomeState(owner, argv[2]), null, 2));
+          break;
+        }
+        if (argv[1] !== "record") throw new Error(`unknown bonus command\n\n${USAGE}`);
+        const { values, positionals } = parseArgs({
+          args: argv.slice(2),
+          allowPositionals: true,
+          options: {
+            started: { type: "string" },
+            account: { type: "string" },
+            deadline: { type: "string" },
+            "keep-until": { type: "string" },
+            "paid-on": { type: "string" },
+            paid: { type: "string" },
+            note: { type: "string" },
+          },
+        });
+        const [offerId, state] = positionals;
+        if (!offerId || !state)
+          throw new Error(`bonus record needs an offer id and a state\n\n${USAGE}`);
+        const r = await recordBonus(owner, await loadBonusCatalogFile(bonusesPath()), {
+          offer_id: offerId,
+          state: state as BonusState,
+          account_id: values.account,
+          started_on: values.started,
+          deadline_on: values.deadline,
+          keep_until: values["keep-until"],
+          paid_on: values["paid-on"],
+          paid_amount: values.paid,
+          note: values.note,
+        });
         console.log(JSON.stringify(r, null, 2));
         break;
       }

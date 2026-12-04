@@ -428,6 +428,13 @@
       "when": 1796319326373,
       "tag": "0060_autopay_source",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796404336272,
+      "tag": "0061_welcome_bonuses",
+      "breakpoints": true
     }
   ]
 }

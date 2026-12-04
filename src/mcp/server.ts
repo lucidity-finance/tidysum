@@ -15,6 +15,10 @@ import {
 } from "../actions/agentRun.js";
 import { listNotes, NOTE_MAX, saveNote, updateNote } from "../actions/notes.js";
 import { agentWork, parseSchedule, scheduleActionAsAgent } from "../actions/schedule.js";
+import type { BonusCatalog } from "../bonuses/catalog.js";
+import { bonusFollowUps } from "../bonuses/claims.js";
+import { readBonusProgress } from "../bonuses/facts.js";
+import { registerBonusTools } from "../bonuses/mcpTools.js";
 import { registerFactTools } from "../facts/mcpTools.js";
 import { readInstructions } from "../instructions/instructions.js";
 import { compareWithSpare, loadCatalogs, misallocationReport } from "../misallocation/detect.js";
@@ -117,6 +121,14 @@ the owner told you, overlaps (two services that do the same thing) and the provi
 plans. Cancel and cheaper become actions the owner approves; nothing is cancelled before that. Every autopay has
 next_from, where its next payment comes from; when you move one as part of another action, or the
 owner pays one by hand, record it with record_autopay_source.
+
+Welcome bonuses are free money when they fit: list_bonuses has the bank, brokerage and card
+sign-up bonuses that fit the owner's paychecks, spending and spare cash, each priced after tax and
+costs, with every downside (credit or ChexSystems checks, tax, fees, how long to keep it, what
+forum readers report). Show the downsides with the value, every time. The owner presses submit on
+every application and does identity checks themselves. Record each bonus as it goes with
+record_bonus (started, met, paid, closed; had_before for accounts they had), and check the payout
+lands. A bonus under way keeps the paychecks it needs: don't move a direct deposit it relies on.
 
 Tidysum's rates come from each provider's own page, never from comparison or referral sites,
 and you keep them current: at the start of a session call list_stale_facts, open each listed page
@@ -222,6 +234,8 @@ export interface ProductTools {
   loadCardCatalog?: () => Promise<CardCatalog>;
   /** What funds hold by asset class, for the allocation; read on every call too. */
   loadSecurityCatalog?: () => Promise<SecurityCatalog>;
+  /** Welcome bonus offers (decision 0029), read on every call too. */
+  loadBonusCatalog?: () => Promise<BonusCatalog>;
   today?: () => string;
 }
 
@@ -448,6 +462,17 @@ export function createTidysumMcpServer(
     registerFactTools(server, db, { ...products, today: products.today ?? today }, writer);
     registerSpendingTools(server, db, products.today ?? today, writer);
     registerScreenTools(server, db, products, products.today ?? today, writer);
+    const loadBonuses = products.loadBonusCatalog;
+    if (loadBonuses) {
+      registerBonusTools(
+        server,
+        db,
+        () => loadCatalogs(products),
+        loadBonuses,
+        products.today ?? today,
+        writer,
+      );
+    }
   }
   if (writer) registerToolReport(server, writer);
   return server;
@@ -1016,6 +1041,11 @@ function registerPolicyTools(
                 institution_name: h.institution_name,
               }))
           : [];
+      const loadBonuses = products?.loadBonusCatalog;
+      const bonuses =
+        proposals && loadBonuses
+          ? bonusFollowUps(await readBonusProgress(db), await loadBonuses(), now())
+          : [];
       return json({
         actions: work.map((a) => ({
           id: a.id,
@@ -1033,6 +1063,13 @@ function registerPolicyTools(
               account_jobs: jobs,
               account_jobs_next:
                 "These accounts have no job yet. Work out what each is for from its transactions and the owner's instructions, and write it with set_account_job.",
+            }
+          : {}),
+        ...(bonuses.length
+          ? {
+              bonuses_to_follow: bonuses,
+              bonuses_to_follow_next:
+                "Welcome bonuses under way that need you today: do what each says, and record what you find with record_bonus.",
             }
           : {}),
         ...(unknownCards.length

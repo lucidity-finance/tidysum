@@ -120,6 +120,12 @@ export function actedOn(
       if (row.detector === "duplicate_recurring") return now.accounts < (i.accounts?.length ?? 0);
       return row.detector !== "recurring_cancel" && !!i.amount && new Big(now.amount).lt(i.amount);
     }
+    // The bonus was paid (recorded, or seen on the account). Gone for any other reason (the offer
+    // ended, the owner no longer qualifies), it wasn't acted on.
+    case "welcome_bonus": {
+      const id = row.productId ?? "";
+      return !!holdings.bonus_paid && id in holdings.bonus_paid;
+    }
     // The mix is back inside its band.
     case "allocation_drift":
     case "foreign_fees":
@@ -130,6 +136,18 @@ export function actedOn(
     default:
       return false;
   }
+}
+
+/**
+ * What a paid welcome bonus came to: the amount paid, less the tax and costs the finding was
+ * priced with (in the same proportion when the bank paid a different tier).
+ */
+function bonusRealized(row: Row, detection: Detection): string | null {
+  const paid = detection.holdings.bonus_paid?.[row.productId ?? ""];
+  const i = row.inputs as { gross?: string; net?: string } | null;
+  if (!paid || !i?.gross || !i.net || new Big(i.gross).eq(0)) return null;
+  const amount = new Big(paid).gt(0) ? new Big(paid) : new Big(i.gross);
+  return amount.times(i.net).div(i.gross).toFixed(2);
 }
 
 /** Detectors that read all of the user's spending, so any out-of-date account can hide them. */
@@ -265,12 +283,20 @@ export async function recordMisallocations(
       // A fee that stopped is measured: the user no longer pays what they paid.
       const measured =
         resolved && (row.detector === "foreign_fees" || row.detector === "card_usage");
+      const bonus =
+        resolved && row.detector === "welcome_bonus" ? bonusRealized(row, detection) : null;
       const realized = measured
         ? {
             realizedAnnualValue: row.annualCost,
             realizedBasis: "The cost was observed in your transactions and has stopped.",
           }
-        : {};
+        : bonus
+          ? {
+              realizedAnnualValue: bonus,
+              realizedBasis:
+                "The bonus was paid; counted after tax and the costs it was priced with.",
+            }
+          : {};
       await tx
         .update(misallocation)
         .set({ state: resolved ? "resolved" : "withdrawn", decidedAt: now, ...realized })
@@ -279,6 +305,7 @@ export async function recordMisallocations(
         was: row.state,
         annual_cost: new Big(row.annualCost).toFixed(2),
         ...(measured ? { realized_annual_value: new Big(row.annualCost).toFixed(2) } : {}),
+        ...(bonus ? { realized_annual_value: bonus } : {}),
       });
       if (resolved) result.resolved++;
       else result.withdrawn++;

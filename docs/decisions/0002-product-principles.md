@@ -68,7 +68,7 @@ place is the layer in between: deciding, acting within limits, and accounting fo
   or realized value, and `finding_key` is free text, not a link to a ledger row.
   `best_card_for_purchase` answers aren't recorded.
 - **5 No referral money: followed.** Catalogs have no payout field; every product answer carries
-  `DISCLOSURE` (`src/products/disclosure.ts`); welcome bonuses are never counted.
+  `DISCLOSURE` (`src/products/disclosure.ts`); welcome bonuses are never counted in a card's yearly value (decision 0029 prices them on their own, once).
 - **6 Aggregator-neutral: partial.** Plaid sits behind `PlaidGateway` (`src/plaid/gateway.ts`),
   but core tables have `plaid_*` id columns and Plaid's category codes are the shared vocabulary
   (detectors match `BANK_FEES_*`, `INCOME_INTEREST_EARNED`; card catalog `codes.plaid`). Keying

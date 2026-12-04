@@ -107,6 +107,10 @@ export const productsPath = (env = process.env) =>
 export const cardsPath = (env = process.env) =>
   env.TIDYSUM_CARDS_FILE || catalog("credit-cards.json");
 
+/** Welcome bonus offers with their sources. A relative path set here resolves from the working directory. */
+export const bonusesPath = (env = process.env) =>
+  env.TIDYSUM_BONUSES_FILE || catalog("welcome-bonuses.json");
+
 /** What funds hold by asset class. A relative path set here resolves from the working directory. */
 export const securitiesPath = (env = process.env) =>
   env.TIDYSUM_SECURITIES_FILE || catalog("securities.json");

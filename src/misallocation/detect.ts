@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
 import Big from "big.js";
+import type { BonusCatalog } from "../bonuses/catalog.js";
+import { readBonusFacts } from "../bonuses/facts.js";
+import { type BonusPlan, type BonusPlanItem, categoryOf, planBonuses } from "../bonuses/find.js";
 import { readFundFees, readTreasuryBenchmark } from "../facts/read.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { cashPosition, evaluatePolicy, type KeyedFinding } from "../policy/engine.js";
@@ -9,7 +12,7 @@ import { loadActivePolicy, readPreferences } from "../policy/store.js";
 import { brokerageFindings, cashFund, type Fee, pricedAccounts } from "../portfolio/brokerage.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
 import { spareCash, withSpareCash } from "../portfolio/spareCash.js";
-import { type CardCatalog, withoutCryptoRewards } from "../products/cardCatalog.js";
+import { type CardCatalog, cashPercent, withoutCryptoRewards } from "../products/cardCatalog.js";
 import {
   compareCards,
   identifyCards,
@@ -62,6 +65,7 @@ export const DETECTORS = [
   "duplicate_recurring",
   "recurring_cancel",
   "recurring_cheaper",
+  "welcome_bonus",
 ] as const;
 export type Detector = (typeof DETECTORS)[number];
 
@@ -142,7 +146,13 @@ export interface Detection {
      * accounts pay it (decision 0018).
      */
     recurring?: Record<string, { amount: string; accounts: number }>;
+    /** Each recorded welcome bonus's state, by offer id (decision 0029). */
+    bonus_claims?: Record<string, string>;
+    /** Welcome bonuses paid, by offer id: the amount paid before tax. */
+    bonus_paid?: Record<string, string>;
   };
+  /** Welcome bonuses: which fit, what each is worth after tax, and when each can start. */
+  bonus_plan?: BonusPlan;
   /**
    * Accounts whose data may be out of date: the connection needs repair or hasn't synced
    * recently, or the account was imported from a file. A finding that went away on these may
@@ -157,6 +167,8 @@ export interface Catalogs {
   cards?: CardCatalog | undefined;
   /** Asset classes of funds, for pricing workplace plan funds by what they hold. */
   securities?: SecurityCatalog | undefined;
+  /** Welcome bonuses (decision 0029). */
+  bonuses?: BonusCatalog | undefined;
 }
 
 /** Loads whichever catalogs are configured. */
@@ -164,11 +176,13 @@ export async function loadCatalogs(p: {
   loadCatalog: () => Promise<Catalog>;
   loadCardCatalog?: (() => Promise<CardCatalog>) | undefined;
   loadSecurityCatalog?: (() => Promise<SecurityCatalog>) | undefined;
+  loadBonusCatalog?: (() => Promise<BonusCatalog>) | undefined;
 }): Promise<Catalogs> {
   return {
     deposits: await p.loadCatalog(),
     cards: await p.loadCardCatalog?.(),
     securities: await p.loadSecurityCatalog?.(),
+    bonuses: await p.loadBonusCatalog?.(),
   };
 }
 
@@ -191,6 +205,7 @@ export async function detectMisallocations(
   const warnings: string[] = [];
   const holdings: Detection["holdings"] = { card_ids: [], cash_institutions: [] };
   const stale = await staleAccounts(db, today, warnings);
+  let bonusPlan: BonusPlan | undefined;
   const region = await readAgentRegion(db);
 
   let deposits: Comparison | null = null;
@@ -242,9 +257,11 @@ export async function detectMisallocations(
   items.push(...foreignFeeFindings(fees, region.currency));
   ran.push("foreign_fees");
 
+  let cardSpend: { yearly: string; reward_rate: string } | null = null;
+  let cardRates = new Map<string, { name: string; base_rate: string }>();
+  const avoidCards = await avoidsCreditCards(db);
   if (catalogs.cards) {
     const heldRows = await readHeldCards(db);
-    const avoidCards = await avoidsCreditCards(db);
     // With crypto left out, a card paying rewards in crypto earns nothing here, as everywhere.
     const noCrypto = (await readPreferences(db)).no_crypto === true;
     const cardCatalog = noCrypto ? withoutCryptoRewards(catalogs.cards) : catalogs.cards;
@@ -272,6 +289,22 @@ export async function detectMisallocations(
       ran.push("card_wallet", "card_usage");
     } else suppressed.push("card_wallet", "card_usage");
     warnings.push(...report.warnings);
+    const yearly = new Big(report.spending.on_cards).plus(report.spending.from_bank_card_payable);
+    if (yearly.gt(0)) {
+      cardSpend = {
+        yearly: money(yearly),
+        reward_rate: new Big(report.rewards.with_bank_spending_on_cards)
+          .div(yearly)
+          .times(100)
+          .toFixed(2),
+      };
+    }
+    cardRates = new Map(
+      cardCatalog.cards.map((c) => [
+        c.id,
+        { name: c.name, base_rate: cashPercent(c, c.base_rate).toFixed() },
+      ]),
+    );
   }
 
   // Repeating charges (decision 0018): price rises, a service paid twice, and what the owner's
@@ -283,6 +316,29 @@ export async function detectMisallocations(
     spending.recurring.map((r) => [r.key, { amount: r.amount, accounts: r.accounts.length }]),
   );
 
+  // Welcome bonuses (decision 0029), from the same picture of paychecks, cards and spare cash.
+  if (catalogs.bonuses) {
+    const facts = await readBonusFacts(db, today);
+    const plan = planBonuses(catalogs.bonuses, {
+      ...facts,
+      today,
+      avoid_cards: avoidCards,
+      held_card_ids: holdings.card_ids,
+      card_spend: cardSpend,
+      spare_cash: holdings.spare_cash ?? null,
+      cards: cardRates,
+    });
+    holdings.bonus_claims = Object.fromEntries(facts.claims.map((c) => [c.offer_id, c.state]));
+    holdings.bonus_paid = Object.fromEntries(
+      facts.claims.flatMap((c) =>
+        c.state === "paid" || c.state === "closed" ? [[c.offer_id, c.paid_amount ?? "0"]] : [],
+      ),
+    );
+    items.push(...bonusFindings(plan, catalogs.bonuses, region.currency, holdings));
+    ran.push("welcome_bonus");
+    bonusPlan = plan;
+  }
+
   return {
     as_of: today,
     ran,
@@ -292,9 +348,76 @@ export async function detectMisallocations(
       .filter((m) => new Big(m.annual_cost).gte(MIN_ANNUAL_COST))
       .sort((a, b) => new Big(b.annual_cost).cmp(a.annual_cost) || a.key.localeCompare(b.key)),
     holdings,
+    ...(bonusPlan ? { bonus_plan: bonusPlan } : {}),
     stale_account_ids: stale,
     warnings,
   };
+}
+
+/**
+ * Welcome bonuses under way and the next ones to do, as findings: a bonus is worth its net after
+ * tax and costs, once. One the owner's bank shows paid (a credit named as a bonus on its account)
+ * stops being a finding, as acted on.
+ */
+function bonusFindings(
+  plan: BonusPlan,
+  catalog: BonusCatalog,
+  currency: string,
+  holdings: Detection["holdings"],
+): Misallocation[] {
+  const version = catalogVersion(catalog);
+  return plan.items.flatMap((i): Misallocation[] => {
+    if (i.status !== "in_progress" && i.status !== "next") return [];
+    const paid = paidSeen(i);
+    if (paid) {
+      holdings.bonus_paid = { ...holdings.bonus_paid, [i.offer_id]: paid };
+      return [];
+    }
+    return [
+      {
+        key: `welcome_bonus:${i.offer_id}`,
+        category: categoryOf(i.kind),
+        detector: "welcome_bonus",
+        summary: bonusSummary(i),
+        annual_cost: i.net,
+        currency,
+        account_ids: i.claim?.account_id ? [i.claim.account_id] : [],
+        product_id: i.offer_id,
+        action:
+          i.status === "in_progress"
+            ? `Finish the ${i.name} bonus: ${i.plan ?? i.requirement}`
+            : `Open ${i.name} for its $${new Big(i.gross).toFixed(0)} bonus. ${i.plan ?? ""}`.trim(),
+        inputs: {
+          catalog: { name: "welcome-bonuses", version },
+          one_time: true,
+          ...i,
+          window: {
+            ...(i.status === "next" && i.start_on && i.start_on > plan.as_of
+              ? { not_before: i.start_on }
+              : {}),
+            ...(i.status === "next" && i.open_by ? { due_by: i.open_by } : {}),
+          },
+        },
+      },
+    ];
+  });
+}
+
+/** The bonus as paid, when the bank shows it: a credit named as a bonus, at least the tier less a dollar. */
+function paidSeen(i: BonusPlanItem): string | null {
+  const seen = i.claim?.paid_seen;
+  if (!seen || !i.tier) return null;
+  return new Big(seen).gte(new Big(i.tier.amount).minus(1)) ? seen : null;
+}
+
+function bonusSummary(i: BonusPlanItem): string {
+  const gross = `$${new Big(i.gross).toFixed(0)}`;
+  const net = `$${new Big(i.net).toFixed(0)}`;
+  const what = i.requirement.charAt(0).toLowerCase() + i.requirement.slice(1);
+  if (i.status === "in_progress") {
+    return `The ${i.name} bonus is under way: ${gross} for ${what}, about ${net} after tax and costs.`;
+  }
+  return `${i.name} pays a ${gross} welcome bonus for ${what}: about ${net} after tax and costs, once.`;
 }
 
 /** Accounts on connections that need repair or haven't synced in STALE_AFTER_DAYS. */
@@ -719,6 +842,8 @@ export interface MisallocationReport {
   not_covered: string[];
   warnings: string[];
   disclosure: string;
+  /** Welcome bonuses: which fit, what each is worth after tax, every downside (decision 0029). */
+  bonus_plan?: BonusPlan;
 }
 
 const NOT_COVERED = [
@@ -728,6 +853,7 @@ const NOT_COVERED = [
   "debt: loan refinancing is not priced yet.",
   "cash above the buffer is priced against a Treasury bill fund only for users with investing enabled (spare_cash); for others deposit_rate prices it at the best bank rate.",
   "Cards and accounts that aren't linked are invisible, so spending on them is missing.",
+  "welcome bonuses: only offers in Tidysum's catalog, checked weekly against each provider's page; closed accounts and past bonuses are known only as recorded (record_bonus), and a state-limited offer needs your state.",
   "spending: whether a subscription is still worth it is your agent's call in its daily check-in (recurring_cancel, recurring_cheaper); Tidysum itself only finds price rises and services paid twice.",
 ];
 
@@ -772,6 +898,7 @@ export async function misallocationReport(
     not_covered: NOT_COVERED,
     warnings: detection.warnings,
     disclosure: DISCLOSURE,
+    ...(detection.bonus_plan ? { bonus_plan: detection.bonus_plan } : {}),
   };
 }
 

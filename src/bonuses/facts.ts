@@ -1,0 +1,170 @@
+import Big from "big.js";
+import type { AgentDb } from "../mcp/agentDb.js";
+import { readWorkplacePlans } from "../retirement/workplace.js";
+import { merchantKey } from "../spending/spending.js";
+import { readAgentRegion } from "../users.js";
+import { ASSUMED_TAX_RATE, type BonusClaim, type BonusFacts, type PayFacts } from "./find.js";
+
+// What the welcome-bonus plan needs to know about the owner, read through the agent's own
+// connection (row-level security keeps it to their rows). The rest (cards held, card spending,
+// spare cash) comes from the detection run that already worked it out, so every page agrees.
+
+/** Paychecks are looked for over this many days. */
+const PAY_WINDOW_DAYS = 120;
+/** A credit whose name says this, on a bonus account, is taken as the bonus being paid. */
+const PAYOUT_NAME = "(bonus|promo|promotion|offer|reward)";
+
+export async function readBonusClaims(db: AgentDb): Promise<BonusClaim[]> {
+  const { rows } = await db.query<BonusClaim>(
+    `select offer_id, state, account_id::text as account_id,
+       to_char(started_on, 'YYYY-MM-DD') as started_on,
+       to_char(deadline_on, 'YYYY-MM-DD') as deadline_on,
+       to_char(keep_until, 'YYYY-MM-DD') as keep_until,
+       to_char(paid_on, 'YYYY-MM-DD') as paid_on,
+       paid_amount::numeric(19,2)::text as paid_amount, note, set_by
+     from bonus_claim order by offer_id`,
+  );
+  return rows;
+}
+
+export async function readHomeState(db: AgentDb): Promise<string | null> {
+  const { rows } = await db.query<{ home_state: string | null }>(
+    "select home_state from bonus_profile limit 1",
+  );
+  return rows[0]?.home_state ?? null;
+}
+
+/** The paycheck seen most often: its usual net amount and how often it comes. */
+export function payFrom(
+  deposits: { date: string; payee: string; amount: string }[],
+): PayFacts | null {
+  const byPayer = new Map<string, Map<string, Big>>();
+  for (const d of deposits) {
+    const key = merchantKey(d.payee);
+    const days = byPayer.get(key) ?? new Map<string, Big>();
+    // A paycheck split between two accounts lands as two deposits the same day.
+    days.set(d.date, (days.get(d.date) ?? new Big(0)).plus(d.amount));
+    byPayer.set(key, days);
+  }
+  const best = [...byPayer.values()].filter((m) => m.size >= 2).sort((a, b) => b.size - a.size)[0];
+  if (!best) return null;
+  const dates = [...best.keys()].sort();
+  const gaps = dates
+    .slice(1)
+    .map((d, i) => (Date.parse(d) - Date.parse(dates[i] as string)) / 86_400_000)
+    .filter((g) => g > 3)
+    .sort((a, b) => a - b);
+  const gap = gaps[Math.floor(gaps.length / 2)];
+  if (!gap || gap < 6 || gap > 35) return null;
+  const amounts = [...best.values()].sort((a, b) => a.cmp(b));
+  const median = amounts[Math.floor(amounts.length / 2)] ?? new Big(0);
+  return { paycheck: median.toFixed(2), every_days: Math.round(gap), basis: "observed" };
+}
+
+/** Each recorded bonus with what its account shows since it started, for the agent's follow-ups. */
+export async function readBonusProgress(db: AgentDb) {
+  const claims = await readBonusClaims(db);
+  const progress = await readProgress(db, claims);
+  return claims.map((c) => {
+    const p = progress.get(c.offer_id);
+    return p ? { ...c, deposited: p.deposited, paid_seen: p.paid } : c;
+  });
+}
+
+async function readProgress(db: AgentDb, claims: BonusClaim[]) {
+  const progress = new Map<string, { deposited: string; deposits: number; paid: string | null }>();
+  for (const c of claims) {
+    if (!c.account_id || !c.started_on) continue;
+    const { rows } = await db.query<{ deposited: string; deposits: number; paid: string | null }>(
+      `select coalesce(sum(-t.amount) filter (where t.category_detailed = 'INCOME_WAGES'), 0)::numeric(19,2)::text
+           as deposited,
+         (count(*) filter (where t.category_detailed = 'INCOME_WAGES'))::int as deposits,
+         (max(-t.amount) filter (where t.name ~* $3 or t.merchant_name ~* $3))::numeric(19,2)::text
+           as paid
+       from transaction t
+       where t.account_id = $1 and t.removed_at is null and not t.pending and t.amount < 0
+         and t.date >= $2::date`,
+      [c.account_id, c.started_on, PAYOUT_NAME],
+    );
+    const r = rows[0];
+    if (r) progress.set(c.offer_id, r);
+  }
+  return progress;
+}
+
+export interface BonusDbFacts
+  extends Pick<
+    BonusFacts,
+    | "country"
+    | "home_state"
+    | "tax_rate"
+    | "investing_enabled"
+    | "accounts"
+    | "pay"
+    | "claims"
+    | "progress"
+  > {}
+
+export async function readBonusFacts(db: AgentDb, today: string): Promise<BonusDbFacts> {
+  const region = await readAgentRegion(db);
+  const [home, claims, plans] = await Promise.all([
+    readHomeState(db),
+    readBonusClaims(db),
+    readWorkplacePlans(db),
+  ]);
+  const { rows: users } = await db.query<{ investing_enabled: boolean }>(
+    "select investing_enabled from app_user limit 1",
+  );
+  const { rows: accounts } = await db.query<BonusFacts["accounts"][number]>(
+    `select a.id::text as account_id, lower(i.institution_name) as institution, a.type, a.subtype,
+       exists (
+         select 1 from transaction t
+         where t.account_id = a.id and t.removed_at is null and t.amount < 0
+           and t.category_detailed = 'INCOME_WAGES' and t.date > $1::date - ${PAY_WINDOW_DAYS}
+       ) as paychecks
+     from account a join item i on i.id = a.item_id
+     where i.status <> 'disconnected'`,
+    [today],
+  );
+  const { rows: deposits } = await db.query<{ date: string; payee: string; amount: string }>(
+    `select to_char(t.date, 'YYYY-MM-DD') as date,
+       coalesce(nullif(t.merchant_name, ''), t.name, 'Paycheck') as payee,
+       (-t.amount)::text as amount
+     from transaction t join account a on a.id = t.account_id
+     where t.removed_at is null and not t.pending and t.amount < 0 and a.type = 'depository'
+       and t.category_detailed = 'INCOME_WAGES'
+       and t.date > $1::date - ${PAY_WINDOW_DAYS} and t.date <= $1::date
+     order by t.date`,
+    [today],
+  );
+  let pay = payFrom(deposits);
+  const salaryPlan = plans.find((p) => p.facts.pay?.salary);
+  if (!pay && salaryPlan) {
+    // Take-home is roughly 60% of gross once taxes and a typical 401(k) share are out.
+    const per = new Big(salaryPlan.facts.pay.salary)
+      .div(salaryPlan.facts.pay.paychecks_per_year)
+      .times("0.6");
+    pay = {
+      paycheck: per.toFixed(2),
+      every_days: Math.round(365 / salaryPlan.facts.pay.paychecks_per_year),
+      basis: "workplace",
+    };
+  }
+  const rates = plans.map((p) => new Big(p.facts.marginal_tax_rate));
+  const rate = rates.reduce<Big | null>((a, b) => (a?.gte(b) ? a : b), null);
+
+  const progress = await readProgress(db, claims);
+
+  return {
+    country: region.country,
+    home_state: home,
+    tax_rate: rate
+      ? { rate: rate.toFixed(), assumed: false }
+      : { rate: ASSUMED_TAX_RATE, assumed: true },
+    investing_enabled: users[0]?.investing_enabled === true,
+    accounts,
+    pay,
+    claims,
+    progress,
+  };
+}

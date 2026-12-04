@@ -6764,3 +6764,65 @@ body.is-sorting * {
   padding-left: 0;
   padding-right: 0;
 }
+
+/* Sign-up bonuses (Cash page) */
+.bonus-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 22px 24px;
+}
+.bonus-rows {
+  display: grid;
+  gap: 0;
+}
+.bonus-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 4px 14px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.bonus-row:first-child {
+  border-top: 0;
+}
+.bonus-name {
+  font-weight: 600;
+}
+.bonus-worth {
+  display: grid;
+  justify-items: end;
+  text-align: right;
+}
+.bonus-more {
+  grid-column: 2 / -1;
+}
+.bonus-more .fold summary {
+  font-size: 0.85rem;
+}
+.bonus-downsides,
+.bonus-community ul,
+.bonus-rest {
+  margin: 6px 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+.bonus-row.is-later .bonus-name {
+  color: var(--muted);
+}
+@media (max-width: 640px) {
+  .bonus-panel {
+    padding: 18px 16px;
+  }
+  .bonus-row {
+    grid-template-columns: auto 1fr;
+  }
+  .bonus-worth {
+    grid-column: 2;
+    justify-items: start;
+    text-align: left;
+  }
+}

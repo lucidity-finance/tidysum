@@ -900,3 +900,52 @@ export const factCheck = pgTable(
   },
   (t) => [index("fact_check_product_idx").on(t.kind, t.productId, t.at)],
 );
+
+/**
+ * Welcome bonuses the owner went for, or had before (decision 0029): one row per catalog offer
+ * (catalog/welcome-bonuses.json), written by the owner or their agent. It follows a bonus from the
+ * account being opened (started) through the requirement met (met) to the payout (paid), or lost
+ * (forfeited), and finally wound down (closed: the account closed or kept on purpose).
+ * had_before records an account or card the owner already had, so offers for new customers only
+ * aren't suggested.
+ */
+export const bonusClaimState = [
+  "started",
+  "met",
+  "paid",
+  "forfeited",
+  "closed",
+  "had_before",
+] as const;
+export const bonusClaim = pgTable(
+  "bonus_claim",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: userId(),
+    offerId: text("offer_id").notNull(),
+    state: text("state", { enum: bonusClaimState }).notNull(),
+    /** The account the bonus is paid into or earned on, once it's linked. */
+    accountId: uuid("account_id").references(() => account.id, { onDelete: "set null" }),
+    startedOn: date("started_on", { mode: "string" }),
+    /** The last day to meet the requirement. */
+    deadlineOn: date("deadline_on", { mode: "string" }),
+    /** Keep the account open (and the money in it) until this day. */
+    keepUntil: date("keep_until", { mode: "string" }),
+    paidOn: date("paid_on", { mode: "string" }),
+    paidAmount: money("paid_amount"),
+    note: text("note"),
+    setBy: text("set_by", { enum: cardSetBy }).notNull(),
+    updatedAt: tstz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [unique("bonus_claim_user_offer_unique").on(t.userId, t.offerId)],
+);
+
+/** Facts about the owner that only bonus eligibility needs: the US state they live in. */
+export const bonusProfile = pgTable("bonus_profile", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => appUser.id, { onDelete: "cascade" }),
+  homeState: text("home_state"),
+  setBy: text("set_by", { enum: cardSetBy }).notNull(),
+  setAt: tstz("set_at").notNull().defaultNow(),
+});

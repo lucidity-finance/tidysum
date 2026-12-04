@@ -1301,6 +1301,28 @@ function describe(m) {
     };
   }
 
+  if (m.detector === "welcome_bonus" && i.offer_id) {
+    const going = i.status === "in_progress";
+    return {
+      ...base,
+      title: going ? `Finish the ${i.name} bonus` : `Get the ${i.name} welcome bonus`,
+      sub: `${usd0(i.gross)} for ${lowerFirst(i.requirement)}. ${i.plan ?? ""}`.trim(),
+      facts: [
+        fact("Bonus", usd0(i.gross)),
+        cents(i.tax) > 0n ? fact("Tax", usd0(i.tax)) : null,
+        ...(i.costs || []).map((c) => fact(titleCase(c.label), usd0(c.amount))),
+        fact("Yours, once", usd0(i.net), "gain"),
+      ],
+      notes: [
+        ...(i.downsides || []),
+        ...(i.community || []).map((c) => `Forum readers report: ${c.note}`),
+      ],
+      todo: prose(m.action),
+      primary: { label: "Sign-up bonuses", href: "#cash" },
+      secondary: i.source_url ? { label: "The offer", href: i.source_url } : null,
+    };
+  }
+
   if (m.detector === "spare_cash" && i.alternative) {
     const to = i.to?.name ? accountLabel(i.to.name, i.to.institution) : "a brokerage account";
     return {
@@ -2079,7 +2101,7 @@ function actionCard(a, position, count) {
           "p",
           { class: "action-worth" },
           h("span", { class: "num" }, `+${usd0(value)}`),
-          h("small", null, " a year"),
+          h("small", null, a.finding?.inputs?.one_time ? " once" : " a year"),
         )
       : null,
     newMoney
@@ -5224,8 +5246,151 @@ function renderCash() {
           : null,
       ),
     ),
+    bonusSection(),
     cashHistorySection(),
     fineprint(notes),
+  );
+}
+
+function lowerFirst(s) {
+  return s ? s.charAt(0).toLowerCase() + s.slice(1) : "";
+}
+
+const BONUS_KIND = { bank: "Bank", brokerage: "Brokerage", card: "Card" };
+
+/** When a bonus happens, in a few words. */
+function bonusWhen(i, asOf) {
+  if (i.status === "in_progress") {
+    const c = i.claim || {};
+    if (c.state === "met") return `Done; paid by ${day(i.paid_by)}`;
+    return i.meet_by ? `Under way, until ${day(i.meet_by)}` : "Under way";
+  }
+  if (i.status === "later") return `Around ${day(i.start_on)}`;
+  if (i.start_on && i.start_on > asOf) return `From ${day(i.start_on)}`;
+  return i.open_by ? `Now, open by ${day(i.open_by)}` : "Now";
+}
+
+/**
+ * Sign-up bonuses (decision 0029): the ones that fit, each with what's left after tax and costs,
+ * and every downside one fold away; the ones that don't fit, and why, in a fold of their own.
+ */
+function bonusSection() {
+  const plan = ok("mis")?.bonus_plan;
+  if (!plan) return null;
+  const fit = plan.items.filter((i) => i.status !== "not_for_you");
+  const rest = plan.items.filter((i) => i.status === "not_for_you");
+  const soon = fit.filter((i) => i.status !== "later");
+  const later = fit.filter((i) => i.status === "later");
+  const sum = (xs) => xs.reduce((s, i) => s + cents(i.net), 0n);
+  const row = (i) =>
+    h(
+      "div",
+      { class: `bonus-row is-${i.status}` },
+      h("div", { class: "avatar", style: { "--hue": hue(i.provider) } }, initials(i.provider)),
+      h(
+        "div",
+        { class: "bonus-id" },
+        h("div", { class: "bonus-name" }, i.name),
+        h(
+          "div",
+          { class: "bonus-plan muted small" },
+          `${BONUS_KIND[i.kind] ?? i.kind} · ${bonusWhen(i, plan.as_of)}${i.plan ? ` · ${i.plan}` : ""}`,
+        ),
+      ),
+      h(
+        "div",
+        { class: "bonus-worth" },
+        h("span", { class: "gain num" }, usd0(i.net)),
+        h(
+          "small",
+          { class: "muted" },
+          cents(i.net) === cents(i.gross)
+            ? "after costs"
+            : `of ${usd0(i.gross)}, after tax and costs`,
+        ),
+      ),
+      h(
+        "div",
+        { class: "bonus-more" },
+        fold(
+          `bonus-${i.offer_id}`,
+          `Downsides (${(i.downsides || []).length})`,
+          h(
+            "ul",
+            { class: "bonus-downsides" },
+            (i.downsides || []).map((d) => h("li", null, d)),
+          ),
+          i.community?.length
+            ? h(
+                "div",
+                { class: "bonus-community" },
+                h(
+                  "p",
+                  { class: "small muted" },
+                  "What forum readers report (not the bank's terms):",
+                ),
+                h(
+                  "ul",
+                  null,
+                  i.community.map((c) =>
+                    h(
+                      "li",
+                      null,
+                      `${c.note} `,
+                      h("a", { href: c.source_url, target: "_blank", rel: "noopener" }, "Source"),
+                    ),
+                  ),
+                ),
+              )
+            : null,
+          h(
+            "p",
+            { class: "small muted" },
+            `${i.eligibility} `,
+            h("a", { href: i.source_url, target: "_blank", rel: "noopener" }, "The offer"),
+            ` (checked ${day(i.verified_on)}).`,
+          ),
+        ),
+      ),
+    );
+  return h(
+    "section",
+    { class: "section", id: "bonuses" },
+    sectionHead("Sign-up bonuses"),
+    h(
+      "article",
+      { class: "panel bonus-panel" },
+      h(
+        "p",
+        { class: "hist-headline" },
+        soon.length
+          ? [
+              "About ",
+              h("span", { class: "gain num" }, usd0(sum(soon))),
+              ` after tax from ${soon.length === 1 ? "one bonus" : `${soon.length} bonuses`} that fit your paychecks and spending`,
+              later.length ? `, and ${usd0(sum(later))} more later` : "",
+            ]
+          : later.length
+            ? [
+                "About ",
+                h("span", { class: "gain num" }, usd0(sum(later))),
+                " after tax, starting later",
+              ]
+            : "No bonus fits you right now.",
+      ),
+      fit.length ? h("div", { class: "bonus-rows" }, fit.map(row)) : null,
+      rest.length
+        ? fold(
+            "bonus-not-for-you",
+            `${rest.length} that don't fit you`,
+            h(
+              "ul",
+              { class: "bonus-rest" },
+              rest.map((i) => h("li", null, h("strong", null, i.name), ` · ${i.why}`)),
+            ),
+          )
+        : null,
+    ),
   );
 }
 
