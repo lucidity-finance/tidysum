@@ -159,7 +159,17 @@ export const notifyMode = (env = process.env, platform = process.platform) => {
  * approved that is ready for it (decision 0006), with TIDYSUM_AGENT_PROMPT and TIDYSUM_ACTION_IDS
  * set. Unset: Tidysum only tells the owner, and their agent picks it up when they ask it to.
  */
-export const agentCommand = (env = process.env) => env.TIDYSUM_AGENT_COMMAND?.trim() || undefined;
+export const agentCommand = (env = process.env) => {
+  const command = env.TIDYSUM_AGENT_COMMAND?.trim();
+  return command && !isAgentCommandOff(command) ? command : undefined;
+};
+
+/**
+ * TIDYSUM_AGENT_COMMAND=off: the owner's agent checks in on its own schedule (decision 0031), and
+ * `tidysum agent setup` leaves it that way instead of filling in a command.
+ */
+export const isAgentCommandOff = (value: string | undefined) =>
+  value?.trim().toLowerCase() === "off";
 
 /** Local hours, "from-to", in which Tidysum may start the owner's agent. Default 8-21. */
 export const agentHours = (env = process.env): [number, number] => {

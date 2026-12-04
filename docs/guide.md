@@ -224,6 +224,13 @@ a day. The Actions page shows when the agent last checked in
 and checks in next, what it said last time, and a **Wake agent now** button that starts a
 check-in at once, whatever the hour (`POST /api/agent/wake`; it doesn't use up the three tries).
 
+An agent that runs on a schedule of its own instead (a scheduled task in its own app, which keeps
+the owner's chats with it) sets `TIDYSUM_AGENT_COMMAND=off` and opens each check-in itself with
+the MCP tool `start_check_in`, which returns the same request, then closes it with
+`finish_check_in` and its summary (decision 0031). The Agent page shows those check-ins like the
+ones Tidysum starts and says it checks in on its own schedule; there is no Wake button, since
+Tidysum doesn't run that agent.
+
 The owner talks to their agent in its own app. When they mention a worry, an idea, a plan or a
 fact that matters later ("my rent goes up in March"), the agent saves it to Tidysum with the MCP
 tool `save_owner_note`, because the daily check-in is a fresh session that remembers nothing of

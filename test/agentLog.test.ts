@@ -238,6 +238,43 @@ describe("the agent's activity log", () => {
     expect(log.last_seen).toBe(log.events[0]?.at);
   });
 
+  it("takes a check-in the agent starts on its own schedule, and its summary", async () => {
+    const u = await newUser("Agent log test, own schedule");
+    users.push(u);
+    const agent = await agentOf(u, { name: "claude-ai" });
+    await expect(agent("finish_check_in", { summary: "Nothing to do." })).rejects.toThrow(
+      /start_check_in first/,
+    );
+    const started = await agent("start_check_in");
+    expect(started.action_ids).toEqual([]);
+    expect(started.request).toContain("order_actions");
+    expect(started.request).toContain("finish_check_in");
+    // Another agent can't close it.
+    const other = await agentOf(u, { name: "codex" });
+    await expect(other("finish_check_in", { summary: "Done." })).rejects.toThrow(/start_check_in/);
+    await agent("finish_check_in", {
+      summary: "Put 2 actions in order. Card 1234567890 checked. Question: keep the gym?",
+    });
+    // Finished once: there's nothing open to finish again.
+    await expect(agent("finish_check_in", { summary: "Again." })).rejects.toThrow(/start_check_in/);
+
+    const log = await agentLog(u.agentDb);
+    // Its refused finishes are kept as refusals; the check-in is one start and one end.
+    expect(log.events.filter((e) => e.event === "agent.refused")).toHaveLength(3);
+    const runs = log.events.filter(
+      (e) => e.event === "agent.woken" || e.event === "agent.run_ended",
+    );
+    expect(runs.map((e) => [e.event, e.actor])).toEqual([
+      ["agent.run_ended", "mcp:claude-ai"],
+      ["agent.woken", "mcp:claude-ai"],
+    ]);
+    expect(runs[1]?.data).toMatchObject({ day: started.day, action_ids: [], by: "agent" });
+    expect(runs[0]?.data).toMatchObject({ ok: true, timed_out: false, by: "agent" });
+    expect(String(runs[0]?.data.output)).toBe(
+      "Put 2 actions in order. Card •••• checked. Question: keep the gym?",
+    );
+  });
+
   it("isn't kept by a read-only server, which may not write at all", async () => {
     const before = (await agentLog(me.agentDb)).events.length;
     const reader = await agentOf(me, { name: "reader", proposals: false });

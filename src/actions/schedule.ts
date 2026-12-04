@@ -872,6 +872,12 @@ export function localDay(d: Date): string {
 export interface AgentRunStatus {
   /** Whether the owner set up an agent for Tidysum to start (TIDYSUM_AGENT_COMMAND). */
   set_up: boolean;
+  /**
+   * The owner's agent checks in on its own schedule (start_check_in, decision 0031): Tidysum
+   * doesn't start one, and its last check-in was in the last 30 days (the page says when one is
+   * overdue).
+   */
+  own_schedule: boolean;
   /** A run Tidysum started is still going. */
   running: boolean;
   /** Approved actions ready for the agent now. */
@@ -882,7 +888,7 @@ export interface AgentRunStatus {
    */
   gave_up: number;
   /** The last time Tidysum started the agent, for how many actions, and who woke it. */
-  last: { at: string; actions: number; by: "tidysum" | "owner" } | null;
+  last: { at: string; actions: number; by: "tidysum" | "owner" | "agent" } | null;
   /** How the last run Tidysum started ended, and the end of what the agent printed. */
   last_run: {
     at: string;
@@ -899,6 +905,12 @@ export interface AgentRunStatus {
    */
   next: string | null;
 }
+
+/**
+ * How long after its last check-in an agent on its own schedule still counts as one: past a day or
+ * two the page says it hasn't checked in since, rather than forgetting it checked in at all.
+ */
+const OWN_SCHEDULE_QUIET_MS = 30 * 86_400_000;
 
 export interface AgentRunSettings {
   command: string | undefined;
@@ -992,8 +1004,15 @@ export class AgentRuns {
       // Every day has a check-in; a second one that day only for something newly ready.
       next = nextRun(from, hours, !checkedIn || fresh ? null : day).toISOString();
     }
+    // An agent that opens its own check-ins (decision 0031); one quiet for a month no longer counts.
+    const woken = command ? undefined : await latest(["agent.woken"]);
+    const ownSchedule =
+      !!woken &&
+      (woken.data as { by?: string } | null)?.by === "agent" &&
+      now.getTime() - woken.at.getTime() < OWN_SCHEDULE_QUIET_MS;
     return {
       set_up: !!command,
+      own_schedule: ownSchedule,
       running: this.runner.busy(),
       ready: work.length,
       gave_up: gaveUp,
@@ -1004,7 +1023,7 @@ export class AgentRuns {
               last.event === "agent.woken"
                 ? (lastData.action_ids?.length ?? 0)
                 : (lastData.run ?? 1),
-            by: lastData.by === "owner" ? "owner" : "tidysum",
+            by: lastData.by === "owner" ? "owner" : lastData.by === "agent" ? "agent" : "tidysum",
           }
         : null,
       last_run: ended

@@ -2723,6 +2723,9 @@ function logLine(e, i, entries) {
     case "proposal.approved":
       return { who: "you", text: "You approved it" };
     case "proposal.dispatched": {
+      // Taken up by the agent at a check-in it started itself (decision 0031).
+      if (isAgentActor(e.actor))
+        return { who: "agent", text: `${agent} took it up at its check-in` };
       // A hand-over nothing came back from: no report from the agent and no run on record after.
       const later = entries.slice(i + 1);
       const nextHandOver = later.findIndex((x) => x.event === "proposal.dispatched");
@@ -3007,15 +3010,19 @@ function agentHandoff(going) {
     : going.filter(
         (a) => carriedBy(a) === "agent" && (!a.progress || a.progress.status === "paused"),
       ).length;
-  if (!ready && !st?.set_up) return null;
+  // Tidysum starts it (set_up), or it checks in on its own schedule (decision 0031).
+  const checksIn = st?.set_up || st?.own_schedule;
+  if (!ready && !checksIn) return null;
   const title = !ready
     ? st?.set_up
       ? "Your agent checks in every day"
-      : "Nothing is waiting for your agent"
+      : checksIn
+        ? "Your agent checks in on its own schedule"
+        : "Nothing is waiting for your agent"
     : ready === 1
       ? "1 approved action is ready for your agent"
       : `${ready} approved actions are ready for your agent`;
-  if (!st?.set_up) {
+  if (!checksIn) {
     return h(
       "div",
       { class: "handoff" },
@@ -3039,13 +3046,17 @@ function agentHandoff(going) {
     );
   }
   const last = st.last
-    ? `Last check-in ${dayAndTime(st.last.at)}${st.last.by === "owner" ? ", when you woke it" : ""}.`
+    ? overdueCheckIn(st)
+      ? `It hasn't checked in since ${dayAndTime(st.last.at)}: check its scheduled task.`
+      : `Last check-in ${dayAndTime(st.last.at)}${st.last.by === "owner" ? ", when you woke it" : ""}.`
     : "It hasn't checked in yet.";
   const next = st.running
     ? "It's looking everything over now."
     : st.next
       ? `Next ${dayAndTime(st.next)}.`
-      : "";
+      : !st.set_up && ready
+        ? "It carries these out at its next check-in."
+        : "";
   const gaveUp = st.gave_up
     ? `Tidysum started it on ${st.gave_up === 1 ? "one action" : `${st.gave_up} actions`} 3 times without ${st.gave_up === 1 ? "it" : "them"} getting done, so ${st.gave_up === 1 ? "that one waits" : "those wait"} for you to wake it.`
     : null;
@@ -3061,29 +3072,36 @@ function agentHandoff(going) {
       gaveUp ? h("span", { class: "handoff-note" }, gaveUp) : null,
       lastRun(st.last_run),
     ),
-    h(
-      "button",
-      {
-        class: "btn btn-primary btn-sm",
-        type: "button",
-        disabled: st.running,
-        title: st.running
-          ? "Your agent is still on its last run"
-          : ready
-            ? "Have your agent look everything over and start on these now"
-            : "Have your agent look everything over now",
-        onclick: (ev) =>
-          act(
-            ev.currentTarget,
-            () => api("/api/agent/wake", {}),
-            "Your agent is starting. What it does shows here.",
-            ["agent", "actions", "activity"],
-          ),
-      },
-      "Wake agent now",
-    ),
+    // An agent on its own schedule isn't Tidysum's to start.
+    !st.set_up
+      ? null
+      : h(
+          "button",
+          {
+            class: "btn btn-primary btn-sm",
+            type: "button",
+            disabled: st.running,
+            title: st.running
+              ? "Your agent is still on its last run"
+              : ready
+                ? "Have your agent look everything over and start on these now"
+                : "Have your agent look everything over now",
+            onclick: (ev) =>
+              act(
+                ev.currentTarget,
+                () => api("/api/agent/wake", {}),
+                "Your agent is starting. What it does shows here.",
+                ["agent", "actions", "activity"],
+              ),
+          },
+          "Wake agent now",
+        ),
   );
 }
+
+/** An agent on its own schedule that has missed a day's check-in (decision 0031). */
+const overdueCheckIn = (st) =>
+  !!st?.own_schedule && !!st.last && Date.now() - new Date(st.last.at).getTime() > 36 * 3_600_000;
 
 /** What the agent printed when its last run ended: its own summary, for most agents. */
 function lastRun(run) {
@@ -4473,10 +4491,19 @@ function agentPanel() {
             : "No check-in yet",
         st.next && !st.running ? `Next ${dayAndTime(st.next)}` : null,
       ]
-    : [
-        seen ? `Last used Tidysum ${ago(seen.at)}` : null,
-        seen ? "Tidysum doesn't wake it yet" : null,
-      ];
+    : st?.own_schedule
+      ? [
+          st.last
+            ? overdueCheckIn(st)
+              ? `No check-in since ${dayAndTime(st.last.at)}`
+              : `Last check-in ${dayAndTime(st.last.at)}`
+            : null,
+          "Checks in on its own schedule",
+        ]
+      : [
+          seen ? `Last used Tidysum ${ago(seen.at)}` : null,
+          seen ? "Tidysum doesn't wake it yet" : null,
+        ];
   const can = h(
     "ul",
     { class: "agent-can" },
@@ -4504,7 +4531,7 @@ function agentPanel() {
     h(
       "p",
       { class: "muted small" },
-      "Run it once in your terminal (in a git checkout: pnpm tidysum agent setup). It finds the agents on this computer and connects each one: Claude Code, Codex, Gemini CLI, Antigravity, Claude Desktop and Cursor, and has Tidysum wake one each day. Name one to connect only that one, like tidysum agent setup codex. Each gets Tidysum's MCP server, its skill where the agent reads skills, and permission to use Tidysum's tools without asking. None of it can move money.",
+      `Run it once in your terminal (in a git checkout: pnpm tidysum agent setup). It finds the agents on this computer and connects each one: Claude Code, Codex, Gemini CLI, Antigravity, Claude Desktop and Cursor, and has Tidysum wake one each day${st?.own_schedule ? " (not while TIDYSUM_AGENT_COMMAND=off: yours checks in on its own schedule)" : ""}. Name one to connect only that one, like tidysum agent setup codex. Each gets Tidysum's MCP server, its skill where the agent reads skills, and permission to use Tidysum's tools without asking. None of it can move money.`,
     ),
     commandRow("Any other MCP client", "tidysum agent list"),
     h(
@@ -4553,7 +4580,7 @@ function agentPanel() {
             fold("agent-can", "What it can do", can),
             fold(
               "agent-connect",
-              st?.set_up ? "Connect another agent" : "Connect an agent",
+              st?.set_up || st?.own_schedule ? "Connect another agent" : "Connect an agent",
               connect,
             ),
           )
@@ -7707,7 +7734,9 @@ function runHead(item) {
       : end.ok
         ? `Took ${runLength(end.seconds)}`
         : `Failed after ${runLength(end.seconds)}`;
-  const actor = item.events.find((e) => isAgentActor(e.actor))?.actor;
+  const actor =
+    item.events.find((e) => isAgentActor(e.actor))?.actor ||
+    (isAgentActor(item.start?.actor) ? item.start.actor : null);
   return {
     title: by ? "Check-in you started" : "Daily check-in",
     sub: [clock(item.start?.at || item.end.at), actor ? agentName(actor) : null, how]

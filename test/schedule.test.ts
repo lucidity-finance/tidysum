@@ -25,6 +25,7 @@ import {
   reportStep,
   startAction,
 } from "../src/actions/agentRun.js";
+import { startCheckIn } from "../src/actions/checkIn.js";
 import {
   type AgentRunRecord,
   AgentRuns,
@@ -187,6 +188,8 @@ describe("an action's days", () => {
     expect(notifyMode({}, "linux")).toBe("log");
     expect(notifyMode({ TIDYSUM_NOTIFY: "off" }, "darwin")).toBe("off");
     expect(agentCommand({ TIDYSUM_AGENT_COMMAND: "  " })).toBeUndefined();
+    // The owner's agent checks in on its own schedule (decision 0031).
+    expect(agentCommand({ TIDYSUM_AGENT_COMMAND: " Off " })).toBeUndefined();
     expect(agentHours({})).toEqual([8, 21]);
     expect(agentHours({ TIDYSUM_AGENT_HOURS: "7-23" })).toEqual([7, 23]);
     expect(agentHours({ TIDYSUM_AGENT_HOURS: "23-7" })).toEqual([8, 21]);
@@ -663,6 +666,7 @@ describe("the daily run on the Actions page", () => {
 
       expect(await runs.status(day, now)).toEqual({
         set_up: false,
+        own_schedule: false,
         running: false,
         ready: 1,
         gave_up: 0,
@@ -721,6 +725,88 @@ describe("the daily run on the Actions page", () => {
       });
     } finally {
       await db.end();
+    }
+  });
+});
+
+describe("an agent that checks in on its own schedule", () => {
+  it("counts as the day's check-in, and the page says so without a wake button", async () => {
+    const [u] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Own schedule test" })
+      .returning({ id: appUser.id });
+    if (!u) throw new Error("no user");
+    await activatePolicy(owner.db, u.id, policy);
+    const [pv] = await owner.db
+      .select({ id: policyVersion.id })
+      .from(policyVersion)
+      .where(eq(policyVersion.userId, u.id));
+    if (!pv) throw new Error("no policy");
+    const db = connectAgent(inject("databaseUrl"), u.id);
+    const prop = connectProposer(inject("databaseUrl"), u.id);
+    try {
+      const [row] = await owner.db
+        .insert(proposal)
+        .values({
+          id: crypto.randomUUID(),
+          userId: u.id,
+          policyVersionId: pv.id,
+          source: "tidysum",
+          title: "Open a high-yield savings account",
+          rationale: "Checking pays nothing.",
+          state: "approved",
+          category: "cash",
+          validation: { violations: [], warnings: [], numbers: {} },
+          steps: [{ text: "Open the account on the bank's site", by: "agent" }],
+        })
+        .returning({ id: proposal.id });
+      if (!row) throw new Error("no proposal");
+      const now = new Date(2026, 11, 4, 14, 0);
+      const day = localDay(now);
+      let command: string | undefined;
+      const runner: Runner = { busy: () => false, wake: () => async () => undefined };
+      const runs = new AgentRuns(owner.db, db, u.id, () => ({ command, hours: [8, 21] }), runner);
+      expect((await runs.status(day, now)).own_schedule).toBe(false);
+
+      // Quiet for a month: not checking in any more.
+      const longAgo = new Date(now.getTime() - 31 * 86_400_000);
+      await owner.db.insert(auditEvent).values({
+        userId: u.id,
+        at: longAgo,
+        actor: "mcp:claude-ai",
+        event: "agent.woken",
+        proposalId: null,
+        data: { day: localDay(longAgo), action_ids: [], by: "agent" },
+      });
+      expect((await runs.status(day, now)).own_schedule).toBe(false);
+
+      const started = await startCheckIn(db, prop, "mcp:claude-ai", day, now);
+      expect(started.action_ids).toEqual([row.id]);
+      expect(await runs.status(day, now)).toMatchObject({
+        set_up: false,
+        own_schedule: true,
+        ready: 1,
+        last: { by: "agent", actions: 1 },
+        next: null,
+      });
+      // With a command too, Tidysum starts it, and the agent's own check-in, with the work it
+      // took up, was today's: no second run today.
+      command = "my-agent";
+      expect((await runs.status(day, now)).own_schedule).toBe(false);
+      const woke: string[][] = [];
+      const pass = await checkSchedule(owner.db, db, u.id, day, {
+        wake: async (work) => void woke.push(work.map((a) => a.id)),
+        hour: 14,
+        hours: [8, 21],
+        day,
+        now,
+      });
+      expect(pass.woke).toBe(false);
+      expect(woke).toEqual([]);
+      expect((await runs.status(day, now)).next).toBe(new Date(2026, 11, 5, 8, 1).toISOString());
+    } finally {
+      await db.end();
+      await prop.end();
     }
   });
 });

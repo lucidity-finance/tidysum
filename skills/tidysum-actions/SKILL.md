@@ -87,6 +87,17 @@ stopped sharing transactions, a fact only they know). A data problem you keep se
 problem: Tidysum should handle it. Problems show in the history on the Agent page; code problems go
 to whoever changes Tidysum.
 
+## When you check in on your own schedule
+
+Some agents run on a schedule of their own (a scheduled task in their own app, with the owner's
+chats and memory at hand) instead of being started by Tidysum. Then open each daily check-in with
+`start_check_in`: it returns the same request Tidysum would give you (below) and the approved
+actions ready for you, and Tidysum counts it as the day's check-in (the owner sets
+`TIDYSUM_AGENT_COMMAND=off` so Tidysum doesn't start a second agent). Close it with
+`finish_check_in` and your summary; the owner reads it on the Agent page. When the owner decides
+something about their money in your chat, put it in Tidysum too (their instructions, or
+`save_owner_note`), so Tidysum's pages and any other agent work from the same facts.
+
 ## When Tidysum starts you
 
 If the owner set up their agent (`TIDYSUM_AGENT_COMMAND`, which `tidysum agent setup` sets for

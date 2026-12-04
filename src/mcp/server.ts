@@ -14,6 +14,7 @@ import {
   rewordAction,
   startAction,
 } from "../actions/agentRun.js";
+import { finishCheckIn, SUMMARY_MAX, startCheckIn } from "../actions/checkIn.js";
 import { listNotes, NOTE_MAX, saveNote, updateNote } from "../actions/notes.js";
 import { agentWork, parseSchedule, scheduleActionAsAgent } from "../actions/schedule.js";
 import type { BonusCatalog } from "../bonuses/catalog.js";
@@ -146,7 +147,9 @@ they should decide them (order_actions), most worth it first. Approved actions a
 in_progress; steps with by: agent are for you to carry out when the owner asks, by: you are theirs.
 todays_work lists the approved actions ready for you now, in order; Tidysum starts the owner's
 agent once a day when they set one up (TIDYSUM_AGENT_COMMAND), to look everything over and do
-that work. That run is a fresh session that remembers nothing of your chats with the owner, so
+that work. An agent that runs on its own schedule instead (a scheduled task in its own app) opens
+each daily check-in with start_check_in, which returns the same request, and closes it with
+finish_check_in and its summary. A run Tidysum starts is a fresh session that remembers nothing of your chats with the owner, so
 when they tell you a worry, an idea, a plan or a fact that matters later ("my rent goes up in
 March", "can I afford a car next year?"), save it with save_owner_note in their words. owner_notes
 lists what they told you; record what you found or did about each with update_owner_note. When you do something
@@ -864,6 +867,38 @@ function registerPolicyTools(
         annotations: write,
       },
       async (a) => json(await logWork(p.proposer, a, agent())),
+    );
+
+    server.registerTool(
+      "start_check_in",
+      {
+        title: "Start your daily check-in",
+        description:
+          "For an agent that runs on its own schedule (a scheduled task in its own app) instead " +
+          "of being started by Tidysum: opens the day's check-in, so Tidysum counts it and the " +
+          "Agent page shows it like one Tidysum started. Returns what to do (request), with the " +
+          "approved actions ready for you (action_ids). Do the request, then call " +
+          "finish_check_in with your summary. Not needed when Tidysum started you.",
+        annotations: write,
+      },
+      async () => json(await startCheckIn(db, p.proposer, agent(), now())),
+    );
+
+    server.registerTool(
+      "finish_check_in",
+      {
+        title: "Finish your check-in",
+        description:
+          "Closes the check-in you opened with start_check_in, with your summary for the owner: " +
+          "the order you set and why, what you fixed or reported, what you did on each action " +
+          "and on what they told you, what's left, and any question. They read it on the Agent " +
+          "page. No account numbers or codes.",
+        inputSchema: {
+          summary: z.string().min(1).max(SUMMARY_MAX).describe("your summary, in plain words"),
+        },
+        annotations: write,
+      },
+      async (a) => json(await finishCheckIn(db, p.proposer, a, agent())),
     );
 
     server.registerTool(

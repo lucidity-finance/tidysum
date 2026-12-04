@@ -160,6 +160,14 @@ describe("agent setup", () => {
 
     const again = await setupAgent({ repo, home, run: fakeClaude().run });
     expect(again.at(-1)).toBe(`Daily run: already set (TIDYSUM_AGENT_COMMAND in ${env})`);
+
+    // Off: the owner's agent checks in on its own schedule, and setup leaves it off.
+    await writeFile(env, "PORT=8080\nTIDYSUM_AGENT_COMMAND=off\n");
+    const off = await setupAgent({ repo, home, run: fakeClaude().run });
+    expect(off.at(-1)).toBe(
+      `Daily run: off, your agent checks in on its own schedule (TIDYSUM_AGENT_COMMAND=off in ${env})`,
+    );
+    expect(await readFile(env, "utf8")).toBe("PORT=8080\nTIDYSUM_AGENT_COMMAND=off\n");
     const skipped = await setupAgent({ repo: REPO, home, run: fakeClaude().run, daily: false });
     expect(skipped.some((l) => l.startsWith("Daily run"))).toBe(false);
   });

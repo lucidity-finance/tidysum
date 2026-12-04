@@ -974,6 +974,7 @@ export function createApp(deps: AppDeps) {
         ? await deps.agentRuns.status(today())
         : {
             set_up: false,
+            own_schedule: false,
             running: false,
             ready: 0,
             gave_up: 0,

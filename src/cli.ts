@@ -32,6 +32,7 @@ import {
   bonusesPath,
   cardsPath,
   envFile,
+  isAgentCommandOff,
   isLoopbackHost,
   liveEnv,
   loadConnectionConfig,
@@ -861,7 +862,9 @@ async function runWork(h: DbHandle) {
     console.log(
       agentCommand(env)
         ? `Daily run: on. While Tidysum runs, it starts your agent (TIDYSUM_AGENT_COMMAND) on this once a day, between ${from}:00 and ${to}:00.`
-        : `Daily run: off. Run \`tidysum agent setup\` (it finds your agent), or set TIDYSUM_AGENT_COMMAND in ${envFile()} to your agent's command.`,
+        : isAgentCommandOff(env.TIDYSUM_AGENT_COMMAND)
+          ? "Daily run: your agent checks in on its own schedule (TIDYSUM_AGENT_COMMAND=off); it calls start_check_in."
+          : `Daily run: off. Run \`tidysum agent setup\` (it finds your agent), or set TIDYSUM_AGENT_COMMAND in ${envFile()} to your agent's command.`,
     );
   } finally {
     await agentDb.end();

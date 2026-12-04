@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv, promisify } from "node:util";
 import { agentPath } from "./actions/schedule.js";
+import { isAgentCommandOff } from "./config.js";
 import {
   type AgentServers,
   serversFromClaudeJson,
@@ -527,7 +528,11 @@ async function setupDaily(c: Context, agents: AgentKind[]): Promise<string> {
   } catch {
     return `Daily run: no ${file} yet; once there is one, run this again (or set ${ENV_KEY} in it).`;
   }
-  if (parseEnv(text)[ENV_KEY]?.trim()) {
+  const set = parseEnv(text)[ENV_KEY];
+  if (isAgentCommandOff(set)) {
+    return `Daily run: off, your agent checks in on its own schedule (${ENV_KEY}=off in ${file})`;
+  }
+  if (set?.trim()) {
     return `Daily run: already set (${ENV_KEY} in ${file})`;
   }
   for (const a of agents) {
