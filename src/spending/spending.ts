@@ -138,6 +138,32 @@ export interface Recurring {
   };
   /** A card's payment: the issuer it names ("Gemini"), so the Spending page can put it by its card. */
   issuer?: string | null;
+  /**
+   * Where the Spending page lists it (decision 0026): Autopays; Paid by hand, a bill the owner
+   * pays by hand each time; or cards, a card's payment, shown by its card. Decided here rather
+   * than in the page, so the screen checks and the owner's agent see the lists the owner sees.
+   */
+  list: AutopayList;
+  /**
+   * What one charge shows as on the page, next to `yearly`: the latest for a subscription, and
+   * for one that moves from charge to charge (a bill, a card's payment, a loan) the average its
+   * yearly cost is priced at, so the two always agree.
+   */
+  per_charge: string;
+}
+
+/** The Spending page's lists of repeating payments: see `Recurring.list`. */
+export type AutopayList = "autopays" | "by_hand" | "cards";
+
+/** Kinds that move from charge to charge: a month of them is their average, not the latest. */
+const VARYING: ReadonlySet<AutopayKind> = new Set(["bill", "card_payment", "loan"]);
+
+/** Places a repeating payment on the page once where its next payment comes from is known. */
+export function placeAutopay(r: Recurring): Recurring {
+  r.list = r.next_from.by_hand ? "by_hand" : r.kind === "card_payment" ? "cards" : "autopays";
+  const perYear = CADENCES.find((c) => c.name === r.cadence)?.per_year ?? 12;
+  r.per_charge = VARYING.has(r.kind) ? money(new Big(r.yearly).div(perYear)) : r.amount;
+  return r;
 }
 
 /** An account an autopay can be paid from: a bank account, or a card for what isn't a payment. */
@@ -752,6 +778,8 @@ function repeating(
       increase: r.increase,
       review: null,
       next_from: { account_id: p0Account(shown), by_hand: false, basis: "last_charge" },
+      list: "autopays",
+      per_charge: money(r.latest),
     });
   }
   return all;
@@ -977,6 +1005,7 @@ export function analyzeSpending(
   const stopped = all
     .filter((r) => !r.active && daysBetween(r.last_date, today) <= 120)
     .sort((a, b) => b.last_date.localeCompare(a.last_date));
+  for (const r of [...all, ...payments]) placeAutopay(r);
   const fmt = (b: Big) => formatMoney(money(b), currency);
   return {
     as_of: today,

@@ -6,8 +6,17 @@ import { ActionRefused, checkNote } from "./agentRun.js";
 // every tool the agent called (reads are `agent.looked`, refusals `agent.refused`) and every change
 // it made, with the reason it gave; with `everyone`, Tidysum's own changes and the owner's too.
 
-/** Besides everything an agent wrote: the check-ins Tidysum started and how each ended. */
-const RUN_EVENTS = ["agent.woken", "agent.run_ended"] as const;
+/**
+ * Besides everything an agent wrote: the check-ins Tidysum started and how each ended, and what
+ * the screen checks found a page getting wrong or saw fixed (decision 0026), with problems an
+ * agent reported closed by whoever fixed them.
+ */
+const RUN_EVENTS = [
+  "agent.woken",
+  "agent.run_ended",
+  "screens.checked",
+  "screens.problem_closed",
+] as const;
 
 /** What Tidysum itself and the owner changed, for the full view (not reminders or hand-offs). */
 const OTHER_EVENTS = [
@@ -92,7 +101,8 @@ export async function agentLog(
     `select e.id, e.at, e.actor, e.event, e.proposal_id,
         coalesce(
           p.title, m.summary, e.data->>'card_name', n.data->>'text',
-          a.name, e.data->>'merchant', e.data->>'product_id'
+          a.name, e.data->>'merchant', e.data->>'product_id', pr.data->>'text',
+          case when e.event = 'screens.problem' then e.data->>'text' end
         ) as title,
         coalesce(p.category, m.category) as category,
         case when jsonb_typeof(e.data->'step') = 'number' then (e.data->>'step')::int end as step,
@@ -106,6 +116,9 @@ export async function agentLog(
        left join audit_event n
          on e.event in ('owner.note_update', 'owner.note_closed') and n.event = 'owner.note'
         and n.id::text = e.data->>'id'
+       left join audit_event pr
+         on e.event = 'screens.problem_closed' and pr.event = 'screens.problem'
+        and pr.id::text = e.data->>'id'
        left join account a
          on e.event = 'account.job_set' and a.id::text = e.data->>'account_id'
       where (e.actor like 'mcp:%' or e.event = any($1))

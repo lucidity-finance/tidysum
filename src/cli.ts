@@ -149,6 +149,8 @@ import { httpMinerApi, ResearchScanner, readMinerPassword, scanCatchUp } from ".
 import { importResearch } from "./research/store.js";
 import { setIraYear } from "./retirement/ira.js";
 import { readWorkplacePlans, setWorkplacePlan } from "./retirement/workplace.js";
+import { closeProblem, listProblems } from "./screens/problems.js";
+import { failingChecks, recordScreenChecks } from "./screens/screens.js";
 import { createApp } from "./server/app.js";
 import {
   followLogs,
@@ -292,6 +294,10 @@ const USAGE = `tidysum <command>
                                    work when TIDYSUM_AGENT_COMMAND is set
   work                             what your agent is handed now (approved actions ready for
                                    it), and whether Tidysum starts it by itself once a day
+  screens [--json]                 run the screen checks now (serve does it after every sync
+                                   and hourly): what a page gets wrong, and the problems your
+                                   agent reported that are still open
+  problems close <id> [note]       close a problem your agent reported, once it's fixed
   misallocations                   find and record everything costing you money, ranked by
                                    cost per year, and what acting on past findings gained
   misallocation dismiss|undismiss <id>
@@ -486,6 +492,16 @@ async function runServer(h: DbHandle) {
     await settleAutopaySwitches(h.db, agentDb, userId, today())
       .then((n) => n && console.log(`autopays: ${n} move${n === 1 ? "" : "s"} confirmed`))
       .catch((err) => console.error("autopay pass failed:", err));
+    // Last, with everything above settled: what any page now gets wrong (decision 0026).
+    await recordScreenChecks(h.db, agentDb, userId, products, today())
+      .then((r) => {
+        if (r.found + r.cleared > 0) {
+          console.log(
+            `screens: ${r.found} problem(s) found, ${r.cleared} cleared, ${r.failing} open`,
+          );
+        }
+      })
+      .catch((err) => console.error("screen checks failed:", err));
   };
   const tick = async () => {
     await scheduler.syncAll().catch((err) => console.error("sync pass failed:", err));
@@ -724,6 +740,46 @@ async function runDue(h: DbHandle) {
   } finally {
     await agentDb.end();
   }
+}
+
+/**
+ * `tidysum screens`: runs the screen checks now and records what changed, like serve's hourly
+ * pass (decision 0026), then prints what fails and the problems the agent reported still open.
+ */
+async function runScreens(h: DbHandle, asJson: boolean) {
+  const userId = await resolveUserId(h.db);
+  const agentDb = connectAgent(loadDbConfig().DATABASE_URL, userId);
+  try {
+    await recordScreenChecks(h.db, agentDb, userId, productTools(agentDb), today());
+    const failing = await failingChecks(agentDb);
+    const reported = await listProblems(agentDb, { open: true });
+    if (asJson) {
+      console.log(JSON.stringify({ failing, reported }, null, 2));
+      return;
+    }
+    console.log(`Screen checks: ${failing.length ? `${failing.length} failing` : "all pass"}`);
+    for (const p of failing) console.log(`  [${p.page}] ${p.text}  (${p.check}, fix: ${p.fix})`);
+    console.log(`Reported by your agent, still open: ${reported.length ? "" : "none"}`);
+    for (const p of reported) {
+      console.log(
+        `  ${p.id}  [${p.page}] ${p.text}${p.expected ? `  expected: ${p.expected}` : ""}`,
+      );
+    }
+  } finally {
+    await agentDb.end();
+  }
+}
+
+/** `tidysum problems close <id> [note]`: whoever fixed a reported problem closes it. */
+async function runProblems(h: DbHandle, args: string[]) {
+  const [sub, id, ...note] = args;
+  const n = Number(id);
+  if (sub !== "close" || !Number.isInteger(n) || n <= 0) {
+    throw new Error(`usage: tidysum problems close <id> [note]\n\n${USAGE}`);
+  }
+  const ok = await closeProblem(h.db, await resolveUserId(h.db), n, note.join(" ") || "Fixed.");
+  if (!ok) throw new Error(`no reported problem ${n}`);
+  console.log(`closed problem ${n}`);
 }
 
 /** `tidysum work`: what the owner's agent would be handed now, and whether the daily run is on. */
@@ -1959,6 +2015,12 @@ async function main(argv: string[]) {
       }
       case "due":
         await runDue(h);
+        break;
+      case "screens":
+        await runScreens(h, argv.includes("--json"));
+        break;
+      case "problems":
+        await runProblems(h, argv.slice(1));
         break;
       case "work":
         await runWork(h);

@@ -519,22 +519,30 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     "is paid from an account my instructions say bills shouldn't come from, suggest the move " +
     "with suggest_autopay_switch. If its next_from is wrong because you moved it as part of " +
     "another action, or I told you I pay it by hand, fix it with record_autopay_source. " +
-    "2. Go through what I told you (owner_notes): worries, ideas and plans you saved from our " +
+    "2. Look over my pages with review_screens, the way I would, next to what you know (what I " +
+    "told you, what you did in my browser): anything stale, two pages that disagree, an autopay " +
+    "or account still showing what was true before, an action that no longer makes sense or " +
+    "asks me to do what you could do. Fix what your tools can (record_autopay_source, " +
+    "reword_action, stop_action, set_account_job), report the rest with report_problem (not " +
+    "what checks.failing already lists), and close reported problems that are fixed with " +
+    "close_problem. " +
+    "3. Go through what I told you (owner_notes): worries, ideas and plans you saved from our " +
     "chats. Work on each open one if there's something to do now (look into it, propose an " +
     "action if one is needed), and record what you found or did with update_owner_note, with " +
     "done: true once it's settled. " +
     (work.length
-      ? `3. Carry out the actions I approved that are ready for you (${ids}): call todays_work ` +
+      ? `4. Carry out the actions I approved that are ready for you (${ids}): call todays_work ` +
         "for the list, in order, and carry out each one as the tidysum-actions skill (or the " +
         "carry_out_action prompt) says: start_action, report every step, finish_action. When a " +
         "step needs me (a sign-in, a code, a signature, the Submit button on a trade), report it " +
         "with report_step status your_turn, saying exactly what to do, and go on to the next " +
         "action instead of waiting. If one can't go on, call stop_action with why. "
-      : "3. Nothing I approved is ready for you today, so there's nothing to carry out. ") +
-    "4. Don't guess: if something looks wrong or you're unsure (a number that doesn't match, " +
+      : "4. Nothing I approved is ready for you today, so there's nothing to carry out. ") +
+    "5. Don't guess: if something looks wrong or you're unsure (a number that doesn't match, " +
     "an action that no longer makes sense), stop that action with why, or say it in your " +
     "summary. Do nothing else. End with a short summary: the order you set and why, what you " +
-    "did on each action and on what I told you, what's left, and any question for me. I read it in Tidysum."
+    "fixed or reported on my pages, what you did on each action and on what I told you, " +
+    "what's left, and any question for me. I read it in Tidysum."
   );
 }
 

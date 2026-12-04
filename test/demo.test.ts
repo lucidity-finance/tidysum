@@ -11,6 +11,8 @@ import { PlaidWebhookVerifier } from "../src/plaid/webhookVerifier.js";
 import { loadSecurityCatalogFile } from "../src/portfolio/securityCatalog.js";
 import { loadCardCatalogFile } from "../src/products/cardCatalog.js";
 import { loadCatalogFile } from "../src/products/catalog.js";
+import { runChecks } from "../src/screens/checks.js";
+import { readScreenInputs } from "../src/screens/screens.js";
 import { createApp } from "../src/server/app.js";
 import { SyncScheduler } from "../src/sync/scheduler.js";
 import { createUser } from "../src/users.js";
@@ -100,6 +102,15 @@ describe("tidysum demo", () => {
       expect(detectors, d).toContain(d);
     }
     expect(new Big(must(report.totals).open_annual_cost).gt(1000)).toBe(true);
+  });
+
+  // The gate for every change (decision 0026): the demo household goes through the real sync,
+  // detectors and drafts, and every page must still agree with every other.
+  it("keeps every screen check: no page disagrees with another", async () => {
+    const inputs = await readScreenInputs(agentDb, products, TODAY, new Date(`${TODAY}T18:00:00Z`));
+    expect(inputs.spending.recurring.length).toBeGreaterThan(0);
+    expect(inputs.cash?.accounts.length).toBeGreaterThan(0);
+    expect(runChecks(inputs).problems).toEqual([]);
   });
 
   it("serves the page as a demo that can't link or remove real accounts", async () => {

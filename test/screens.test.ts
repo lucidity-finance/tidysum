@@ -1,0 +1,520 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import type { Action, ActionQueue } from "../src/actions/actions.js";
+import { agentLog } from "../src/actions/agentLog.js";
+import { agentPrompt } from "../src/actions/schedule.js";
+import { connect } from "../src/db/client.js";
+import { appUser, auditEvent, item } from "../src/db/schema.js";
+import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
+import { createTidysumMcpServer } from "../src/mcp/server.js";
+import { parsePolicy } from "../src/policy/policy.js";
+import { activatePolicy } from "../src/policy/store.js";
+import { CHECKS, runChecks, type ScreenInputs } from "../src/screens/checks.js";
+import { closeProblem, listProblems } from "../src/screens/problems.js";
+import { failingChecks, recordScreenChecks } from "../src/screens/screens.js";
+import { createApp } from "../src/server/app.js";
+import type { Recurring, SpendingReport } from "../src/spending/spending.js";
+
+const TODAY = "2026-12-04";
+const NOW = new Date(`${TODAY}T15:00:00Z`);
+
+function recurring(over: Partial<Recurring> = {}): Recurring {
+  return {
+    key: "netflix",
+    payee: "Netflix",
+    kind: "subscription",
+    category: "entertainment",
+    category_label: "Entertainment",
+    cadence: "monthly",
+    amount: "17.99",
+    yearly: "215.88",
+    last_date: "2026-11-20",
+    next_date: "2026-12-20",
+    active: true,
+    accounts: [
+      {
+        id: "chase",
+        name: "Chase Checking",
+        institution_name: "Chase",
+        type: "depository",
+        amount: "17.99",
+        yearly: "215.88",
+      },
+    ],
+    history: [],
+    increase: null,
+    review: null,
+    next_from: { account_id: "chase", by_hand: false, basis: "last_charge" },
+    list: "autopays",
+    per_charge: "17.99",
+    ...over,
+  };
+}
+
+function action(over: Partial<Action> = {}): Action {
+  return {
+    id: "a1",
+    title: "Move your bills to SoFi",
+    rationale: "",
+    state: "approved",
+    category: "cash",
+    expected_annual_value: "100.00",
+    finding_key: null,
+    source: "tidysum",
+    validation: { violations: [], warnings: [] },
+    steps: [{ text: "Change the payment account on each biller's site", by: "agent" }],
+    snoozed_until: null,
+    not_before: null,
+    due_by: null,
+    follow_up_of: null,
+    wait_for: null,
+    market: null,
+    starts_on: null,
+    next_step: null,
+    headline: null,
+    timing: null,
+    position: null,
+    created_at: NOW.toISOString(),
+    decided_at: NOW.toISOString(),
+    actions: [],
+    progress: null,
+    revised_at: null,
+    carried_by: "agent",
+    finding: null,
+    ...over,
+  } as Action;
+}
+
+/** A household whose pages all agree; each test breaks one thing. */
+function inputs(over: Partial<ScreenInputs> = {}): ScreenInputs {
+  const queue: ActionQueue = {
+    queue: [],
+    snoozed: 0,
+    in_progress: [],
+    scheduled: [],
+    finished: [],
+  };
+  return {
+    today: TODAY,
+    now: NOW,
+    actions: queue,
+    unapproved_finished: [],
+    orphaned: [],
+    spending: {
+      recurring: [
+        recurring(),
+        recurring({
+          key: "xcel",
+          payee: "Xcel Energy",
+          kind: "bill",
+          amount: "120.00",
+          yearly: "1081.44",
+          per_charge: "90.12",
+        }),
+      ],
+      payments: [
+        recurring({
+          key: "gemini",
+          payee: "Gemini card payment",
+          kind: "card_payment",
+          amount: "187.00",
+          yearly: "17500.00",
+          per_charge: "1458.33",
+          list: "cards",
+        }),
+        recurring({
+          key: "rent",
+          payee: "Rent",
+          kind: "bill",
+          amount: "2650.00",
+          yearly: "31800.00",
+          per_charge: "2650.00",
+          next_from: { account_id: "sofi", by_hand: true, basis: "recorded" },
+          list: "by_hand",
+        }),
+      ],
+      switches: [],
+      pay_from: [
+        {
+          id: "chase",
+          name: "Chase Checking",
+          institution_name: "Chase",
+          type: "depository",
+          subtype: "checking",
+          mask: null,
+        },
+        {
+          id: "sofi",
+          name: "SoFi Savings",
+          institution_name: "SoFi",
+          type: "depository",
+          subtype: "savings",
+          mask: null,
+        },
+      ],
+    } as unknown as SpendingReport,
+    cash: {
+      accounts: [{ today: "5000.00" }, { today: "7000.25" }],
+    } as unknown as ScreenInputs["cash"],
+    allocation: {
+      state: "ready",
+      buckets: [
+        { current: "54.0", target: "54" },
+        { current: "36.0", target: "36" },
+        { current: "10.0", target: "10" },
+      ],
+      bank_cash: { today: "12000.25" },
+    } as unknown as ScreenInputs["allocation"],
+    banks: [
+      {
+        id: "i1",
+        name: "Chase",
+        source: "plaid",
+        status: "active",
+        last_synced_at: "2026-12-04 09:00:00+00",
+      },
+      { id: "i2", name: "Old export", source: "csv", status: "active", last_synced_at: null },
+    ],
+    last_run: { at: "2026-12-04T14:00:00.000Z", ok: true, timed_out: false },
+    ...over,
+  };
+}
+
+const failing = (i: ScreenInputs) => runChecks(i).problems.map((p) => p.check);
+
+describe("screen checks", () => {
+  it("pass when every page agrees", () => {
+    expect(runChecks(inputs())).toEqual({ checked: CHECKS.length, problems: [] });
+  });
+
+  it("catch a charge that disagrees with its yearly cost", () => {
+    const i = inputs();
+    i.spending.recurring[1] = recurring({ kind: "bill", per_charge: "187.00", yearly: "17500.00" });
+    const [p] = runChecks(i).problems;
+    expect(p).toMatchObject({
+      check: "spending.charge_matches_year",
+      page: "spending",
+      fix: "code",
+    });
+    expect(p?.text).toBe("Netflix shows $187 a charge 12 times a year but $17,500 a year.");
+  });
+
+  it("leave a service paid from two accounts to its own finding", () => {
+    const i = inputs();
+    const r = recurring({ yearly: "431.76" });
+    r.accounts.push({ ...r.accounts[0], id: "card" } as Recurring["accounts"][number]);
+    i.spending.recurring[0] = r;
+    expect(failing(i)).toEqual([]);
+  });
+
+  it("catch a card's payment or a bill paid by hand listed among Autopays", () => {
+    const i = inputs();
+    i.spending.payments = i.spending.payments.map((r) => ({ ...r, list: "autopays" as const }));
+    expect(failing(i)).toEqual(["spending.lists", "spending.lists"]);
+    expect(runChecks(i).problems[0]?.text).toBe(
+      "Gemini card payment is listed under Autopays, but belongs under its card.",
+    );
+  });
+
+  it("catch an autopay that moved but still shows the old account", () => {
+    const i = inputs();
+    i.spending.switches = [
+      {
+        merchant: "netflix",
+        to_account_id: "sofi",
+        action_id: "a1",
+        state: "done",
+        source: "owner",
+      },
+    ];
+    expect(runChecks(i).problems).toMatchObject([
+      { check: "spending.moved_autopay", fix: "agent", key: "spending.moved_autopay:netflix" },
+    ]);
+    i.spending.recurring[0] = recurring({
+      next_from: { account_id: "sofi", by_hand: false, basis: "switch" },
+    });
+    expect(failing(i)).toEqual([]);
+  });
+
+  it("catch Cash and Investments counting different bank cash", () => {
+    const i = inputs();
+    i.allocation = { ...i.allocation, bank_cash: { today: "7250.00" } } as typeof i.allocation;
+    expect(runChecks(i).problems).toMatchObject([
+      {
+        check: "cash.matches_mix",
+        text: "Cash shows $12,000 in bank accounts today, but Investments works from $7,250 of bank cash.",
+      },
+    ]);
+  });
+
+  it("catch a mix that doesn't add up", () => {
+    const i = inputs();
+    (i.allocation as { buckets: { current: string; target: string }[] }).buckets[0] = {
+      current: "50.0",
+      target: "54",
+    };
+    expect(failing(i)).toEqual(["investments.adds_up"]);
+  });
+
+  it("catch Done listing what the owner never approved, and actions whose problem went away", () => {
+    const i = inputs({
+      actions: {
+        queue: [action({ id: "q1", state: "proposed", title: "Get the card" })],
+        snoozed: 0,
+        in_progress: [],
+        scheduled: [],
+        finished: [action({ id: "f1", state: "confirmed", title: "Get the card" })],
+      },
+      unapproved_finished: ["f1"],
+      orphaned: [{ id: "q1", finding_state: "withdrawn", since: "2026-12-02" }],
+    });
+    expect(runChecks(i).problems.map((p) => p.text)).toEqual([
+      '"Get the card" is under Done, but you never approved it.',
+      '"Get the card" is still open, though what it fixes went away over a day ago.',
+    ]);
+  });
+
+  it("catch an action that leaves the owner a look-up their agent can do", () => {
+    const steps = [
+      { text: "Sign in to Robinhood", by: "agent" as const, needs_you: "Two-factor code" },
+      { text: "Check your email for Robinhood's invite", by: "you" as const },
+      { text: "Press Submit on the application", by: "you" as const },
+    ];
+    const i = inputs({
+      actions: {
+        queue: [action({ id: "q1", state: "proposed", title: "Get the Gold Card", steps })],
+        snoozed: 0,
+        in_progress: [action({ id: "p1", source: "mcp:claude-code", steps })],
+        scheduled: [],
+        finished: [],
+      },
+    });
+    expect(runChecks(i).problems).toMatchObject([
+      {
+        check: "actions.no_look_ups_for_you",
+        fix: "code",
+        text: '"Get the Gold Card" asks you to "Check your email for Robinhood\'s invite", which your agent can do.',
+      },
+      { check: "actions.no_look_ups_for_you", fix: "agent" },
+    ]);
+    // Once the step is done, nothing is left to do by hand.
+    const done = inputs({
+      actions: {
+        queue: [],
+        snoozed: 0,
+        in_progress: [
+          action({
+            steps,
+            progress: { done: [2] } as Action["progress"],
+          }),
+        ],
+        scheduled: [],
+        finished: [],
+      },
+    });
+    expect(failing(done)).toEqual([]);
+  });
+
+  it("catch a connection that broke or stopped syncing, not a CSV import", () => {
+    const i = inputs({
+      banks: [
+        {
+          id: "a",
+          name: "Chase",
+          source: "plaid",
+          status: "relink_required",
+          last_synced_at: null,
+        },
+        {
+          id: "b",
+          name: "SoFi",
+          source: "simplefin",
+          status: "active",
+          last_synced_at: "2026-11-28 09:00:00+00",
+        },
+        { id: "c", name: "Export", source: "csv", status: "active", last_synced_at: null },
+      ],
+    });
+    expect(runChecks(i).problems.map((p) => p.text)).toEqual([
+      "Chase needs to be reconnected, so its numbers on every page are old.",
+      "SoFi last synced 6 days ago, so its numbers on every page are old.",
+    ]);
+  });
+
+  it("catch a check-in that failed", () => {
+    const i = inputs({ last_run: { at: "2026-12-04T14:00:00.000Z", ok: false, timed_out: true } });
+    expect(runChecks(i).problems[0]?.text).toBe(
+      "Your agent's check-in on 2026-12-04 ran out of time, so the pages may not reflect its work.",
+    );
+  });
+
+  it("each have a rule and a page", () => {
+    expect(new Set(CHECKS.map((c) => c.id)).size).toBe(CHECKS.length);
+    for (const c of CHECKS) expect(c.rule.length, c.id).toBeGreaterThan(10);
+  });
+});
+
+describe("the daily check-in", () => {
+  it("looks over the pages, fixes what it can and reports the rest", () => {
+    const prompt = agentPrompt([]);
+    expect(prompt).toMatch(/review_screens.*report_problem.*close_problem/s);
+    expect(prompt).toMatch(/fixed or reported on my pages/);
+  });
+});
+
+describe("screen problems", () => {
+  const url = inject("databaseUrl");
+  const owner = connect(url);
+  const policy = parsePolicy({ version: 1, cash: { buffer: { amount: "500" }, tolerance: "100" } });
+  const pools: { end(): Promise<void> }[] = [];
+  const clients: Client[] = [];
+  let userId: string;
+  let agentDb: ReturnType<typeof connectAgent>;
+  let proposer: ReturnType<typeof connectProposer>;
+  const sources = { loadCatalog: async () => ({ version: 1, products: [] }) as never };
+
+  async function agent() {
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await createTidysumMcpServer(
+      agentDb,
+      { proposer, loadPolicy: async () => policy, today: () => TODAY },
+      { ...sources, today: () => TODAY },
+    ).connect(serverSide);
+    const client = new Client({ name: "claude-code", version: "0" });
+    await client.connect(clientSide);
+    clients.push(client);
+    return async (tool: string, args: Record<string, unknown> = {}) => {
+      const res = await client.callTool({ name: tool, arguments: args });
+      const [first] = res.content as { type: string; text: string }[];
+      if (res.isError) throw new Error(first?.text);
+      return JSON.parse(first?.text ?? "null");
+    };
+  }
+
+  beforeAll(async () => {
+    const [u] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Screens test" })
+      .returning({ id: appUser.id });
+    if (!u) throw new Error("no user");
+    userId = u.id;
+    await activatePolicy(owner.db, userId, policy);
+    agentDb = connectAgent(url, userId);
+    proposer = connectProposer(url, userId);
+    pools.push(agentDb, proposer);
+    await owner.db.insert(item).values({
+      userId,
+      source: "plaid",
+      plaidItemId: `screens-${userId}`,
+      institutionName: "Chase",
+      status: "relink_required",
+    });
+  });
+
+  afterAll(async () => {
+    for (const c of clients) await c.close();
+    for (const p of pools) await p.end();
+    await owner.close();
+  });
+
+  it("records what a page gets wrong when it starts, and again only when it changes", async () => {
+    const run = () => recordScreenChecks(owner.db, agentDb, userId, sources, TODAY, NOW);
+    expect(await run()).toEqual({ failing: 1, found: 1, cleared: 0 });
+    expect(await run()).toEqual({ failing: 1, found: 0, cleared: 0 });
+    expect((await failingChecks(agentDb)).map((p) => p.key)[0]).toMatch(/^accounts\.fresh:/);
+
+    const log = await agentLog(agentDb);
+    const checked = log.events.filter((e) => e.event === "screens.checked");
+    expect(checked).toHaveLength(1);
+    expect(checked[0]?.data).toMatchObject({
+      found: [{ text: "Chase needs to be reconnected, so its numbers on every page are old." }],
+    });
+
+    await owner.db.update(item).set({ status: "active", lastSyncedAt: NOW });
+    expect(await run()).toEqual({ failing: 0, found: 0, cleared: 1 });
+    expect(await failingChecks(agentDb)).toEqual([]);
+  });
+
+  it("lets the agent look over the pages, report what it can't fix, and close it", async () => {
+    const call = await agent();
+    const screens = await call("review_screens");
+    expect(screens.checks.failing).toEqual([]);
+    expect(Object.keys(screens.pages)).toEqual([
+      "actions",
+      "cash",
+      "investments",
+      "spending",
+      "accounts",
+      "agent",
+    ]);
+    expect(screens.pages.accounts.connections).toMatchObject([{ name: "Chase", status: "active" }]);
+
+    const report = {
+      page: "spending",
+      text: "Rent shows under Autopays, but you pay it by hand from SoFi.",
+      expected: "Under Paid by hand",
+    };
+    const problem = await call("report_problem", report);
+    expect(problem).toMatchObject({ ...report, open: true, reported_by: "mcp:claude-code" });
+    // The same report twice is one problem.
+    expect((await call("report_problem", report)).id).toBe(problem.id);
+    await expect(
+      call("report_problem", { page: "cash", text: "Account 12345678 is wrong" }),
+    ).rejects.toThrow(/account numbers/);
+
+    expect((await call("review_screens")).reported_problems).toMatchObject([{ id: problem.id }]);
+    const closed = await call("close_problem", { id: problem.id, note: "Recorded it as by hand." });
+    expect(closed).toMatchObject({ open: false, closed: { note: "Recorded it as by hand." } });
+    await expect(call("close_problem", { id: problem.id, note: "again" })).rejects.toThrow(
+      /already closed/,
+    );
+    expect((await call("review_screens")).reported_problems).toEqual([]);
+
+    const log = await agentLog(agentDb);
+    expect(log.events.find((e) => e.event === "screens.problem")).toMatchObject({
+      title: report.text,
+    });
+    expect(log.events.find((e) => e.event === "screens.problem_closed")).toMatchObject({
+      title: report.text,
+      note: "Recorded it as by hand.",
+    });
+  });
+
+  it("lets whoever fixed it close a problem from the command line", async () => {
+    const call = await agent();
+    const problem = await call("report_problem", {
+      page: "actions",
+      text: "An action asks you to check your email yourself.",
+    });
+    expect(await closeProblem(owner.db, userId, problem.id, "The step is the agent's now.")).toBe(
+      true,
+    );
+    expect(await closeProblem(owner.db, userId, 1, "not a problem id")).toBe(false);
+    const [mine] = await listProblems(agentDb);
+    expect(mine).toMatchObject({ id: problem.id, open: false, closed: { by: "admin" } });
+  });
+
+  it("tells open pages when something changed, but not for an agent's reads", async () => {
+    const app = createApp({
+      db: owner.db,
+      userId,
+      agentDb,
+    } as unknown as Parameters<typeof createApp>[0]);
+    const version = async () =>
+      (
+        (await (await app.request("/api/changes", { headers: { host: "127.0.0.1" } })).json()) as {
+          version: string;
+        }
+      ).version;
+    const before = await version();
+    await owner.db
+      .insert(auditEvent)
+      .values({ userId, actor: "mcp:claude-code", event: "agent.looked", data: {} });
+    expect(await version()).toBe(before);
+    await owner.db
+      .insert(auditEvent)
+      .values({ userId, actor: "mcp:claude-code", event: "agent.worked", data: { note: "x" } });
+    expect(await version()).not.toBe(before);
+  });
+});

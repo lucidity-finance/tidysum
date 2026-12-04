@@ -1,0 +1,315 @@
+import Big from "big.js";
+import type { Action, ActionQueue } from "../actions/actions.js";
+import type { AllocationResult } from "../portfolio/allocation.js";
+import type { Comparison } from "../products/compare.js";
+import type { Recurring, SpendingReport } from "../spending/spending.js";
+
+// Screen checks (decision 0026): rules every page must keep, run over the same data the pages are
+// drawn from. Two pages showing the same dollars differently, a row that still says what was true
+// before the agent changed something, an action that asks the owner to do what their agent can:
+// each is a rule here, so a code change that breaks one fails the tests before it is published,
+// and the hourly pass on real data records it on the Agent page and hands it to the owner's agent
+// at its daily check-in. Pure functions: `readScreenInputs` (screens.ts) gathers the data.
+
+export const PAGES = ["actions", "cash", "investments", "spending", "accounts", "agent"] as const;
+export type Page = (typeof PAGES)[number];
+
+export interface ScreenInputs {
+  today: string;
+  now: Date;
+  actions: ActionQueue;
+  /** Finished actions with no approval or done in their audit trail: never the owner's doing. */
+  unapproved_finished: string[];
+  /** Open actions whose finding was dismissed or withdrawn over a day ago. */
+  orphaned: { id: string; finding_state: string; since: string }[];
+  spending: SpendingReport;
+  /** The Cash page's accounts, or null without a product catalog. */
+  cash: Comparison | null;
+  allocation: AllocationResult | null;
+  /** Each linked connection: what the pages' numbers are only as fresh as. */
+  banks: {
+    id: string;
+    name: string;
+    source: string;
+    status: string;
+    last_synced_at: string | null;
+  }[];
+  /** How the latest daily check-in the owner's agent ran ended, if it ran in the last few days. */
+  last_run: { at: string; ok: boolean; timed_out: boolean } | null;
+}
+
+/** One thing a page gets wrong. `key` stays the same while it lasts, whatever its numbers do. */
+export interface ScreenProblem {
+  key: string;
+  check: string;
+  page: Page;
+  /** To the owner, in the page's words. */
+  text: string;
+  /** Who can fix it: the owner's agent with its tools, or a change to Tidysum itself. */
+  fix: "agent" | "code";
+}
+
+export interface ScreenCheck {
+  id: string;
+  page: Page;
+  /** What it makes sure of, in a sentence. */
+  rule: string;
+  run(i: ScreenInputs): ScreenProblem[];
+}
+
+const big = (s: string | null | undefined) => new Big(s ?? 0);
+const usd = (b: Big) =>
+  `$${b
+    .abs()
+    .toFixed(0)
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
+const PER_YEAR: Record<string, number> = { monthly: 12, quarterly: 4, yearly: 1 };
+/** Linked connections that sync; a CSV import is as fresh as its file. */
+const SYNCING = new Set(["plaid", "simplefin", "enable_banking"]);
+/** A connection that hasn't synced in this long shows old numbers everywhere. */
+const STALE_SYNC_HOURS = 72;
+const DAY_MS = 86_400_000;
+
+const repeating = (s: SpendingReport): Recurring[] => [...s.recurring, ...s.payments];
+const open = (q: ActionQueue): Action[] => [...q.queue, ...q.in_progress, ...q.scheduled];
+const titleOf = (a: Action) => a.headline ?? a.title;
+
+/**
+ * Steps left to the owner that only look something up: an agent with a browser does those (the
+ * owner, 2026-12-03, on an action asking him to check his email himself). Signing, codes and the
+ * Submit button stay theirs; those are agent steps with needs_you.
+ */
+const LOOK_UP =
+  /\b(check|look|see|find|search|confirm|verify|watch|make sure)\b[^.]*\b(e-?mail|inbox|mail|statement|website|site|app|portal|balance|paystub|pay stub|account page)\b/i;
+
+export const CHECKS: ScreenCheck[] = [
+  {
+    id: "spending.charge_matches_year",
+    page: "spending",
+    rule: "A repeating payment's charge and its yearly cost agree.",
+    run: (i) =>
+      repeating(i.spending)
+        .filter((r) => r.accounts.length <= 1)
+        .flatMap((r) => {
+          const per = PER_YEAR[r.cadence] ?? 12;
+          const year = big(r.per_charge).times(per);
+          // Each charge is shown to the cent, so the year can be a cent a charge off.
+          if (year.minus(r.yearly).abs().lte(new Big(per).times("0.01").plus("0.01"))) return [];
+          return [
+            {
+              key: `spending.charge_matches_year:${r.key}`,
+              check: "spending.charge_matches_year",
+              page: "spending" as const,
+              text: `${r.payee} shows ${usd(big(r.per_charge))} a charge ${per === 1 ? "once a year" : `${per} times a year`} but ${usd(big(r.yearly))} a year.`,
+              fix: "code" as const,
+            },
+          ];
+        }),
+  },
+  {
+    id: "spending.lists",
+    page: "spending",
+    rule: "Autopays lists only autopays: no card's payment and no bill paid by hand.",
+    run: (i) =>
+      repeating(i.spending).flatMap((r) => {
+        const want = r.next_from.by_hand
+          ? "by_hand"
+          : r.kind === "card_payment"
+            ? "cards"
+            : "autopays";
+        if (r.list === want) return [];
+        const where = { autopays: "Autopays", by_hand: "Paid by hand", cards: "its card" };
+        return [
+          {
+            key: `spending.lists:${r.key}`,
+            check: "spending.lists",
+            page: "spending" as const,
+            text: `${r.payee} is listed under ${where[r.list]}, but belongs under ${where[want]}.`,
+            fix: "code" as const,
+          },
+        ];
+      }),
+  },
+  {
+    id: "spending.moved_autopay",
+    page: "spending",
+    rule: "An autopay the agent moved says its next payment comes from the new account.",
+    run: (i) => {
+      const name = (id: string | null) =>
+        i.spending.pay_from.find((a) => a.id === id)?.name ?? "another account";
+      return i.spending.switches
+        .filter((s) => s.state === "done")
+        .flatMap((s) => {
+          const r = repeating(i.spending).find((x) => x.key === s.merchant);
+          if (!r || r.next_from.by_hand || r.next_from.account_id === s.to_account_id) return [];
+          return [
+            {
+              key: `spending.moved_autopay:${s.merchant}`,
+              check: "spending.moved_autopay",
+              page: "spending" as const,
+              text:
+                `${r.payee} was moved to ${name(s.to_account_id)}, but its next payment shows ` +
+                `from ${name(r.next_from.account_id)}: a newer charge came from there, so the ` +
+                "move may not have taken.",
+              fix: "agent" as const,
+            },
+          ];
+        });
+    },
+  },
+  {
+    id: "cash.matches_mix",
+    page: "cash",
+    rule: "The bank cash on the Cash page is the bank cash the investment mix counts.",
+    run: (i) => {
+      const a = i.allocation;
+      if (!i.cash || a?.state !== "ready") return [];
+      const shown = i.cash.accounts.reduce((s, x) => s.plus(x.today), new Big(0));
+      const counted = big(a.bank_cash.today);
+      if (shown.minus(counted).abs().lte(1)) return [];
+      return [
+        {
+          key: "cash.matches_mix",
+          check: "cash.matches_mix",
+          page: "cash",
+          text: `Cash shows ${usd(shown)} in bank accounts today, but Investments works from ${usd(counted)} of bank cash.`,
+          fix: "code",
+        },
+      ];
+    },
+  },
+  {
+    id: "investments.adds_up",
+    page: "investments",
+    rule: "The mix and its target each add up to 100%.",
+    run: (i) => {
+      const a = i.allocation;
+      if (a?.state !== "ready" || a.buckets.length === 0) return [];
+      const sum = (k: "current" | "target") => a.buckets.reduce((s, b) => s.plus(b[k]), new Big(0));
+      return (["current", "target"] as const).flatMap((k) => {
+        const total = sum(k);
+        if (total.minus(100).abs().lte("0.5")) return [];
+        return [
+          {
+            key: `investments.adds_up:${k}`,
+            check: "investments.adds_up",
+            page: "investments" as const,
+            text: `The ${k === "current" ? "mix" : "target"} adds up to ${total.toFixed(1)}%, not 100%.`,
+            fix: "code" as const,
+          },
+        ];
+      });
+    },
+  },
+  {
+    id: "actions.done_was_approved",
+    page: "actions",
+    rule: "Done lists only what the owner approved or did.",
+    run: (i) =>
+      i.actions.finished
+        .filter((a) => i.unapproved_finished.includes(a.id))
+        .map((a) => ({
+          key: `actions.done_was_approved:${a.id}`,
+          check: "actions.done_was_approved",
+          page: "actions" as const,
+          text: `"${titleOf(a)}" is under Done, but you never approved it.`,
+          fix: "code" as const,
+        })),
+  },
+  {
+    id: "actions.finding_gone",
+    page: "actions",
+    rule: "An action whose problem went away a day ago no longer waits on anyone.",
+    run: (i) =>
+      open(i.actions)
+        .filter((a) => i.orphaned.some((o) => o.id === a.id))
+        .map((a) => ({
+          key: `actions.finding_gone:${a.id}`,
+          check: "actions.finding_gone",
+          page: "actions" as const,
+          text: `"${titleOf(a)}" is still open, though what it fixes went away over a day ago.`,
+          fix: "code" as const,
+        })),
+  },
+  {
+    id: "actions.no_look_ups_for_you",
+    page: "actions",
+    rule: "No action leaves the owner a step that only looks something up: their agent does those.",
+    run: (i) =>
+      open(i.actions).flatMap((a) => {
+        const done = new Set(a.progress?.done ?? []);
+        const step = a.steps.findIndex(
+          (s, n) => s.by === "you" && !done.has(n + 1) && LOOK_UP.test(s.text),
+        );
+        const s = a.steps[step];
+        if (!s) return [];
+        return [
+          {
+            key: `actions.no_look_ups_for_you:${a.id}`,
+            check: "actions.no_look_ups_for_you",
+            page: "actions" as const,
+            text: `"${titleOf(a)}" asks you to "${s.text.slice(0, 120)}", which your agent can do.`,
+            fix: a.source.startsWith("mcp:") ? ("agent" as const) : ("code" as const),
+          },
+        ];
+      }),
+  },
+  {
+    id: "accounts.fresh",
+    page: "accounts",
+    rule: "Every linked connection is working and synced in the last three days.",
+    run: (i) =>
+      i.banks
+        .filter((b) => SYNCING.has(b.source))
+        .flatMap((b) => {
+          const key = `accounts.fresh:${b.id}`;
+          const base = { key, check: "accounts.fresh", page: "accounts" as const };
+          if (b.status !== "active") {
+            return [
+              {
+                ...base,
+                text: `${b.name} needs to be reconnected, so its numbers on every page are old.`,
+                fix: "agent" as const,
+              },
+            ];
+          }
+          const at = b.last_synced_at ? Date.parse(b.last_synced_at) : Number.NaN;
+          if (Number.isFinite(at) && i.now.getTime() - at <= STALE_SYNC_HOURS * 3_600_000)
+            return [];
+          const days = Number.isFinite(at) ? Math.floor((i.now.getTime() - at) / DAY_MS) : null;
+          return [
+            {
+              ...base,
+              text:
+                days === null
+                  ? `${b.name} hasn't synced yet.`
+                  : `${b.name} last synced ${days} days ago, so its numbers on every page are old.`,
+              fix: "agent" as const,
+            },
+          ];
+        }),
+  },
+  {
+    id: "agent.check_in",
+    page: "agent",
+    rule: "The agent's latest daily check-in finished.",
+    run: (i) => {
+      const r = i.last_run;
+      if (!r || (r.ok && !r.timed_out)) return [];
+      return [
+        {
+          key: "agent.check_in",
+          check: "agent.check_in",
+          page: "agent",
+          text: `Your agent's check-in on ${r.at.slice(0, 10)} ${r.timed_out ? "ran out of time" : "ended with an error"}, so the pages may not reflect its work.`,
+          fix: "code",
+        },
+      ];
+    },
+  },
+];
+
+/** Every check over the same data; the problems found, in the order the checks run. */
+export function runChecks(inputs: ScreenInputs): { checked: number; problems: ScreenProblem[] } {
+  return { checked: CHECKS.length, problems: CHECKS.flatMap((c) => c.run(inputs)) };
+}

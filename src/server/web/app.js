@@ -6552,6 +6552,17 @@ async function loadEarlierLog(btn) {
   }
 }
 
+/** Where a reported problem is, for the history. */
+const PROBLEM_PAGE = {
+  actions: "Actions",
+  cash: "Cash",
+  investments: "Investments",
+  spending: "Spending",
+  accounts: "Accounts",
+  agent: "the Agent page",
+  other: "a page",
+};
+
 /** One change in plain words, and the reason or note that goes with it. */
 function logText(e) {
   const d = e.data || {};
@@ -6591,6 +6602,28 @@ function logText(e) {
       };
     case "owner.note_closed":
       return { text: `marked your note ${t} done` };
+    case "screens.checked": {
+      // Tidysum's screen checks (decision 0026): what a page started or stopped getting wrong.
+      const found = Array.isArray(d.found) ? d.found : [];
+      const cleared = Array.isArray(d.cleared) ? d.cleared : [];
+      return {
+        text: found.length
+          ? found.length === 1
+            ? "found a page getting something wrong"
+            : `found ${found.length} things the pages get wrong`
+          : cleared.length === 1
+            ? "saw a page problem fixed"
+            : `saw ${cleared.length} page problems fixed`,
+        why: [...found.map((x) => x.text), ...cleared.map((x) => `Fixed: ${x.text}`)].join(" "),
+      };
+    }
+    case "screens.problem":
+      return {
+        text: `reported a problem on ${PROBLEM_PAGE[d.page] || "a page"}`,
+        why: d.expected ? `${d.text} It should show: ${d.expected}` : d.text,
+      };
+    case "screens.problem_closed":
+      return { text: `closed a reported problem: ${t}`, why: e.note };
     case "account.job_set":
       return d.job
         ? { text: `wrote what ${e.title || "an account"} is for`, why: d.job }
@@ -6874,6 +6907,8 @@ const CHANGES_OF_A_KIND = {
   "card.identified": (n) => `worked out ${n} cards`,
   "action.reworded": (n) => `reworded ${n} actions`,
   "proposal.created": (n) => `suggested ${n} actions`,
+  "screens.problem": (n) => `reported ${n} problems on the pages`,
+  "screens.problem_closed": (n) => `closed ${n} reported problems`,
 };
 
 /**
@@ -7570,7 +7605,6 @@ const SPENDING_DETECTORS = new Set([
 
 /** A charge to the cent under a hundred ("$12.99"), whole above ("$2,650"). */
 const price = (s) => (cents(s) < 10000n ? usd(s) : usd0(s));
-const PER_YEAR = { monthly: 12, quarterly: 4, yearly: 1 };
 const perCharge = (cadence) =>
   cadence === "monthly" ? "a month" : cadence === "quarterly" ? "a quarter" : "a year";
 
@@ -7834,9 +7868,10 @@ function recurringRow(x, findsByKey, r) {
       { class: "rc-charge num" },
       // What moves from charge to charge (a bill, a card's statement) shows its average, the one
       // its yearly cost is priced at, so the two columns agree; the latest charge can be far off.
+      // The server works it out (per_charge), so the screen checks see the same figure.
       x.kind === "bill" || x.kind === "card_payment" || x.kind === "loan"
-        ? `~${usd0(cents(x.yearly) / BigInt(PER_YEAR[x.cadence] || 12))}`
-        : price(x.amount),
+        ? `~${usd0(x.per_charge)}`
+        : price(x.per_charge),
       h("small", null, perCharge(x.cadence)),
     ),
     h("div", { class: "rc-year num" }, usd0(x.yearly), h("small", null, "a year")),
@@ -8057,9 +8092,10 @@ function renderSpending() {
   // leaves a bank account the same way without buying anything.
   const repeating = [...r.recurring, ...(r.payments || [])];
   // Bills the owner pays by hand each time repeat, but aren't autopays: they get their own list.
-  // Paying off a card isn't a bill either: it shows by its card, on the Cards page.
-  const autopays = repeating.filter((x) => !x.next_from?.by_hand && x.kind !== "card_payment");
-  const byHand = repeating.filter((x) => x.next_from?.by_hand);
+  // Paying off a card isn't a bill either: it shows by its card. The server says which list each
+  // is in (list), so the page, the screen checks and the owner's agent agree (decision 0026).
+  const autopays = repeating.filter((x) => x.list === "autopays");
+  const byHand = repeating.filter((x) => x.list === "by_hand");
   const filter = autopayFilter(autopays, r);
   const shown = autopays.filter((x) => !autopaysFrom || nextIds(x).includes(autopaysFrom));
   const of = (...kinds) => shown.filter((x) => kinds.includes(x.kind));
@@ -8327,22 +8363,33 @@ document.addEventListener("visibilitychange", () => {
   else if (reloadIfOld()) return;
   else if (hiddenAt && Date.now() - hiddenAt > 60_000) load(...ALL);
 });
-// While the Agent page is open, its history keeps up with the agent's work (unless the owner is
-// writing instructions or paged back through older history).
-// Nothing changes on screen (open lines stay open) until there is something new.
-setInterval(async () => {
-  if (currentView !== "agent" || document.visibilityState !== "visible") return;
-  if (instructionsDraft !== null || logPagedBack) return;
-  const now = ok("agentLog");
+// Every open page keeps up with changes made anywhere (decision 0026): a sync, the owner's agent,
+// Tidysum's own hourly pass, another tab. The server says whether anything moved; only then does
+// the page fetch its data again. Nothing changes on screen (open folds stay open) until there is
+// something new, and never while the owner is writing or paged back through older history.
+let changesSeen = null;
+let changesBusy = false;
+async function keepUp() {
+  if (document.visibilityState !== "visible" || changesBusy) return;
   try {
-    const url = SOURCES.agentLog();
-    const fresh = await api(url);
-    if (url !== SOURCES.agentLog() || logPagedBack) return;
-    if (now && fresh.events[0]?.id === now.events[0]?.id) return;
-    data.agentLog = fresh;
-    load("agent", "notes");
-  } catch {}
-}, 30_000);
+    changesBusy = true;
+    const { version } = await api("/api/changes");
+    if (changesSeen === null || version === changesSeen) {
+      changesSeen = version;
+      return;
+    }
+    if (instructionsDraft !== null || logPagedBack) return;
+    if (document.activeElement?.closest?.("input, textarea, select, dialog")) return;
+    if (reloadIfOld()) return;
+    changesSeen = version;
+    await load(...ALL);
+  } catch {
+  } finally {
+    changesBusy = false;
+  }
+}
+setInterval(keepUp, 15_000);
 route();
 render();
+void keepUp();
 load(...ALL).then(enter);

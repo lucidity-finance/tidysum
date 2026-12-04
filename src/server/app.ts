@@ -619,6 +619,20 @@ export function createApp(deps: AppDeps) {
     return c.json(await removeItem(deps.db, deps.plaid, deps.cipher, deps.userId, row.id, "admin"));
   });
 
+  // Whether anything a page shows may have changed (decision 0026): a sync landed, or someone wrote
+  // something (the agent, Tidysum's own passes, the owner in another tab). Every open page asks
+  // every few seconds and fetches its data again only when this moves.
+  app.get("/api/changes", async (c) => {
+    const { rows } = await deps.agentDb.query<{ events: string | null; synced: string | null }>(
+      // An agent's reads are logged too (agent.looked) but change nothing a page shows.
+      `select (select id from audit_event where event <> 'agent.looked'
+                order by id desc limit 1)::text as events,
+              (select max(last_synced_at) from item)::text as synced`,
+    );
+    const r = rows[0];
+    return c.json({ version: `${r?.events ?? 0}:${r?.synced ?? ""}` });
+  });
+
   app.get("/api/proposals", async (c) => c.json(await listProposals(deps.agentDb, { limit: 50 })));
   app.get("/api/actions", async (c) => {
     // What the owner's agent finished shows as done at once, not after the next sync.

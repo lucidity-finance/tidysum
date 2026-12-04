@@ -68,6 +68,19 @@ record it with `log_work`: what you did and what you found or changed, in plain 
 site in `where`. It shows in the history on their Agent page; without it, the history can't show
 the work. Steps of an approved action go in `report_step`.
 
+## Keep the pages right
+
+The owner shouldn't have to point out a page that is out of date or disagrees with another.
+`review_screens` shows what each Tidysum page says now, plus what Tidysum's own screen checks
+found wrong (`checks.failing`). After you change something outside Tidysum (moved an autopay,
+emptied an account, did an action's work), and at every daily check-in, read it the way the owner
+would, next to what you know: something stale, two pages that disagree, an autopay or account
+showing what was true before, an action that no longer makes sense or leaves the owner a step you
+could do. Fix what your tools can (`record_autopay_source`, `reword_action`, `stop_action`,
+`set_account_job`); report the rest with `report_problem`, written to the owner in a sentence or
+two, and close one with `close_problem` once the page shows it right. Problems show in the
+history on the Agent page, where whoever changes Tidysum picks them up.
+
 ## When Tidysum starts you
 
 If the owner set up their agent (`TIDYSUM_AGENT_COMMAND`, which `tidysum agent setup` sets for
@@ -90,7 +103,8 @@ one plain sentence of why). A move the owner picked on the Spending page arrives
 action like any other: change the payment method on the payee's own site, stopping for the
 sign-in or card number. When you move autopays as part of another action, or the owner tells you
 they pay one by hand, record where each is paid from now with `record_autopay_source` (some banks
-share no transactions, so Tidysum can't see the move). Then
+share no transactions, so Tidysum can't see the move). Then look over the pages with
+`review_screens` as above: fix what you can, report the rest. Then
 tell Tidysum which other tools you have with `report_tools`: every MCP server you can see besides
 Tidysum, whether one harmless read call to it works, and, for a broker's or card's server, whether
 it makes the owner confirm each order (Robinhood: `get_trade_approval_setting`). The owner sees

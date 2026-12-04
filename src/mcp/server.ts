@@ -43,6 +43,7 @@ import { readCashHistoryReport } from "../products/cashHistory.js";
 import type { Catalog } from "../products/catalog.js";
 import { readAndCompare } from "../products/compare.js";
 import { readResearchReport } from "../research/report.js";
+import { registerScreenTools } from "../screens/mcpTools.js";
 import { registerSpendingTools } from "../spending/mcpTools.js";
 import { registerToolReport } from "../tools/reports.js";
 import { readAgentRegion } from "../users.js";
@@ -139,6 +140,12 @@ March", "can I afford a car next year?"), save it with save_owner_note in their 
 lists what they told you; record what you found or did about each with update_owner_note. When you do something
 for them outside Tidysum's tools (in their browser, at a bank, in another app) that isn't a step of
 an approved action, record it with log_work, so their Agent page shows it.
+
+The owner shouldn't have to point out a page that is out of date or disagrees with another.
+review_screens shows what each page says now, with what Tidysum's own screen checks found wrong.
+After you change something (an autopay moved, an account emptied, an action done outside
+Tidysum), and at each daily check-in, look it over the way the owner would: fix what your tools
+can, and report the rest with report_problem; close_problem once one is fixed.
 
 Some actions have a day (not_before) before which they can't be carried out, and a last day
 (due_by). The owner can approve them early; they wait in list_actions' scheduled until their day,
@@ -441,6 +448,7 @@ export function createTidysumMcpServer(
     registerProductTools(server, db, products, writer);
     registerFactTools(server, db, { ...products, today: products.today ?? today }, writer);
     registerSpendingTools(server, db, products.today ?? today, writer);
+    registerScreenTools(server, db, products, products.today ?? today, writer);
   }
   if (writer) registerToolReport(server, writer);
   return server;
