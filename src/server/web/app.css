@@ -11,12 +11,12 @@
 }
 
 :root {
-  --bg: #f7f6f2;
+  --bg: #f4f3ef;
   --surface: #ffffff;
   --surface-2: #f3f1eb;
   --sunken: #efede6;
-  --line: #e5e1d7;
-  --line-strong: #d4cfc2;
+  --line: #e1ddd2;
+  --line-strong: #cfc9bb;
   --text: #17211c;
   --text-2: #3e4943;
   --muted: #6c746e;
@@ -53,9 +53,15 @@
   --shadow-hover: 0 1px 2px rgb(23 33 28 / 0.05), 0 6px 16px -8px rgb(23 33 28 / 0.12);
   --shadow-lg: 0 16px 36px -14px rgb(23 33 28 / 0.25), 0 3px 8px -4px rgb(23 33 28 / 0.08);
   --hero-glow: none;
-  --radius: 14px;
-  --radius-md: 11px;
-  --radius-sm: 8px;
+  --radius: 8px;
+  --radius-md: 7px;
+  --radius-sm: 5px;
+  /* The top bar: a solid band of the brand green, like a bank's own site. */
+  --bar: #173e31;
+  --bar-line: #0f2c22;
+  --bar-text: rgb(255 255 255 / 0.74);
+  --bar-text-on: #ffffff;
+  --bar-accent: #d6b56d;
   --font:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue",
     sans-serif;
@@ -106,6 +112,11 @@
   --shadow-hover: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 20px -10px rgb(0 0 0 / 0.6);
   --shadow-lg: 0 20px 44px -14px rgb(0 0 0 / 0.7);
   --hero-glow: none;
+  --bar: #0e1412;
+  --bar-line: #26302b;
+  --bar-text: #9aa59f;
+  --bar-text-on: #eef1ee;
+  --bar-accent: #cfb27c;
   color-scheme: dark;
 }
 
@@ -193,10 +204,9 @@ h3 {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: saturate(1.4) blur(14px);
-  -webkit-backdrop-filter: saturate(1.4) blur(14px);
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  background: var(--bar);
+  color: var(--bar-text-on);
+  border-bottom: 1px solid var(--bar-line);
 }
 
 .demo-bar {
@@ -212,15 +222,17 @@ h3 {
 .top-inner {
   max-width: 1000px;
   margin: 0 auto;
-  padding: 12px 24px;
+  padding: 0 24px;
+  height: 60px;
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 36px;
 }
 
 .brand {
   display: flex;
   align-items: center;
+  color: var(--bar-text-on);
   gap: 10px;
   text-decoration: none;
   font: 600 19px / 1 var(--font-display);
@@ -234,13 +246,14 @@ h3 {
   width: 30px;
   height: 30px;
   border-radius: 6px;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.16);
 }
 
 .tabs {
   display: flex;
   flex: 0 1 auto;
   max-width: 100%;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -255,16 +268,25 @@ h3 {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 13px;
-  border-radius: 9px;
-  color: var(--muted);
+  padding: 0 13px;
+  color: var(--bar-text);
   text-decoration: none;
   font-weight: 560;
   font-size: 14.5px;
   white-space: nowrap;
-  transition:
-    background 0.15s,
-    color 0.15s;
+  transition: color 0.15s;
+}
+
+/* The page you're on: white words over a gold rule along the bar's foot. */
+.tabs a::after {
+  content: "";
+  position: absolute;
+  left: 13px;
+  right: 13px;
+  bottom: 0;
+  height: 3px;
+  border-radius: 2px 2px 0 0;
+  background: transparent;
 }
 
 .tabs a > svg {
@@ -274,12 +296,11 @@ h3 {
 }
 
 .tabs a:hover {
-  color: var(--text);
-  background: var(--surface-2);
+  color: var(--bar-text-on);
 }
 
 .tabs a[aria-current="page"] > svg {
-  color: var(--brand);
+  color: var(--bar-accent);
   opacity: 1;
 }
 
@@ -289,7 +310,6 @@ h3 {
   height: 7px;
   border-radius: 50%;
   background: var(--line-strong);
-  box-shadow: 0 0 0 2px var(--bg);
 }
 
 .tab-dot[hidden] {
@@ -297,11 +317,11 @@ h3 {
 }
 
 .tab-dot.is-ok {
-  background: var(--gain);
+  background: #8fc4a7;
 }
 
 .tab-dot.is-warn {
-  background: var(--warn);
+  background: var(--bar-accent);
   animation: pulse 1.8s ease-in-out infinite;
 }
 
@@ -310,6 +330,7 @@ h3 {
   position: relative;
   flex: none;
   margin-left: auto;
+  align-self: center;
 }
 
 .theme-btn {
@@ -320,23 +341,19 @@ h3 {
   height: 34px;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: 6px;
   background: none;
-  color: var(--muted);
+  color: var(--bar-text);
   cursor: pointer;
   transition:
     background 0.15s,
     color 0.15s;
 }
 
-.theme-btn:hover {
-  color: var(--text);
-  background: var(--surface-2);
-}
-
+.theme-btn:hover,
 .theme-btn[aria-expanded="true"] {
-  color: var(--text);
-  background: var(--surface-2);
+  color: var(--bar-text-on);
+  background: rgb(255 255 255 / 0.1);
 }
 
 /* System, Light, Dark: a small menu under the icon. */
@@ -408,11 +425,11 @@ h3 {
 }
 
 .tabs a[aria-current="page"] {
-  color: var(--text);
-  background: var(--surface);
-  box-shadow:
-    0 0 0 1px var(--line),
-    var(--shadow);
+  color: var(--bar-text-on);
+}
+
+.tabs a[aria-current="page"]::after {
+  background: var(--bar-accent);
 }
 
 .badge {
@@ -425,6 +442,11 @@ h3 {
   font: 650 11.5px / 1 var(--font);
   background: var(--brand);
   color: var(--on-brand);
+}
+
+.tabs .badge {
+  background: var(--bar-accent);
+  color: #1d2a22;
 }
 
 .badge-warn {
@@ -463,7 +485,9 @@ h3 {
 }
 
 .page-head {
-  margin-bottom: 26px;
+  margin-bottom: 28px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
 }
 
 .page-head-row {
@@ -475,7 +499,7 @@ h3 {
 }
 
 .page-head h1 {
-  font-size: 34px;
+  font-size: 32px;
   line-height: 1.15;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -502,6 +526,8 @@ h3 {
   gap: 16px;
   flex-wrap: wrap;
   margin-bottom: 14px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--line-strong);
 }
 
 .section-head h2 {
@@ -537,7 +563,7 @@ h3 {
   gap: 7px;
   height: 38px;
   padding: 0 16px;
-  border-radius: 9px;
+  border-radius: 6px;
   border: 1px solid var(--line-strong);
   background: var(--surface);
   color: var(--text);
@@ -639,7 +665,7 @@ h3 {
   min-width: 210px;
   max-width: 100%;
   padding: 0 38px 0 14px;
-  border-radius: 9px;
+  border-radius: 6px;
   border: 1px solid var(--line-strong);
   background:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237b796f' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
@@ -890,6 +916,165 @@ h3 {
   margin-top: 22px;
 }
 
+/* Actions' headline as a statement: label, figure, one line under it, side by side. */
+.hero.hero-statement {
+  padding: 0;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+.stat {
+  padding: 26px 32px 24px;
+}
+
+.stat + .stat {
+  border-left: 1px solid var(--line);
+}
+
+.stat > p {
+  margin: 0;
+}
+
+.stat-label {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.stat > .stat-figure {
+  margin-top: 8px;
+  font: 500 40px / 1.1 var(--font-display);
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.stat.is-lead .stat-figure {
+  color: var(--gain);
+}
+
+.stat.is-quiet .stat-figure {
+  color: var(--muted);
+}
+
+.stat:not(.is-lead) > .stat-figure {
+  font-size: 30px;
+  margin-top: 14px;
+}
+
+.stat-figure small {
+  font: 400 15px / 1 var(--font);
+  color: var(--muted);
+}
+
+.stat > .stat-sub {
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.stat-kinds ul {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.stat-kinds li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+}
+
+.stat-kinds li + li {
+  border-top: 1px solid var(--line);
+}
+
+.stat-kinds .num {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.stat-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin: 0;
+  padding: 12px 32px;
+  list-style: none;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+  border-radius: 0 0 var(--radius) var(--radius);
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.stat-split li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.stat-split .num {
+  font-weight: 600;
+  color: var(--text);
+}
+
+@media (max-width: 560px) {
+  /* Phones: each figure on one line, label and note on the left, the figure on the right. */
+  .stat {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 14px;
+    padding: 14px 20px;
+  }
+
+  .stat > .stat-label {
+    grid-column: 1;
+  }
+
+  .stat > .stat-sub {
+    grid-column: 1;
+    margin-top: 2px;
+    font-size: 13px;
+  }
+
+  .stat > .stat-figure,
+  .stat:not(.is-lead) > .stat-figure {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    margin-top: 0;
+    font-size: 24px;
+    text-align: right;
+  }
+
+  .stat.is-lead > .stat-figure {
+    font-size: 28px;
+  }
+
+  .stat-figure small {
+    display: block;
+    font-size: 12px;
+  }
+
+  .stat + .stat {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .stat-split {
+    padding: 12px 20px;
+  }
+}
+
 .cat-cash {
   --c: var(--cat-cash);
 }
@@ -1061,7 +1246,7 @@ a.task:hover .task-cta svg {
   flex: none;
   width: 40px;
   height: 40px;
-  border-radius: 12px;
+  border-radius: 8px;
   font: 600 14px / 1 var(--font);
   color: hsl(var(--hue) 55% 32%);
   background: hsl(var(--hue) 60% 92%);
@@ -1169,7 +1354,7 @@ a.task:hover .task-cta svg {
   place-items: center;
   width: 42px;
   height: 42px;
-  border-radius: 13px;
+  border-radius: 8px;
   color: var(--c);
   background: color-mix(in srgb, var(--c) 13%, transparent);
 }
@@ -1514,7 +1699,7 @@ a.task:hover .task-cta svg {
   width: 48px;
   height: 48px;
   margin-bottom: 6px;
-  border-radius: 16px;
+  border-radius: 10px;
   color: var(--muted);
   background: var(--surface-2);
 }
@@ -1599,6 +1784,26 @@ a.task:hover .task-cta svg {
 .big-figure small {
   font-size: 12px;
   color: var(--muted);
+}
+
+/* A statement: figures across the top, then a few lines on what to do about them. */
+.statement {
+  padding: 0;
+}
+
+.statement-body {
+  padding: 18px 32px 22px;
+  border-top: 1px solid var(--line);
+}
+
+.statement-body > :first-child {
+  margin-top: 0;
+}
+
+@media (max-width: 560px) {
+  .statement-body {
+    padding: 16px 20px 18px;
+  }
 }
 
 /* Cash ------------------------------------------------------------------------------------- */
@@ -2436,6 +2641,11 @@ a.task:hover .task-cta svg {
   display: grid;
   margin-top: 16px;
   border-top: 1px solid var(--line);
+}
+
+.statement-body > .sp-moves {
+  margin-top: -6px;
+  border-top: 0;
 }
 
 .sp-move,
@@ -3318,7 +3528,7 @@ a.task:hover .task-cta svg {
   flex: 1;
   width: auto;
   min-width: 0;
-  border-radius: 9px;
+  border-radius: 6px;
 }
 
 .accounts-tip {
@@ -3685,7 +3895,7 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   gap: 10px;
   align-items: flex-start;
   padding: 12px 16px;
-  border-radius: 14px;
+  border-radius: 8px;
   background: var(--text);
   color: var(--bg);
   font-size: 14px;
@@ -3732,7 +3942,7 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   width: min(440px, calc(100vw - 32px));
   padding: 24px;
   border: 1px solid var(--line);
-  border-radius: 20px;
+  border-radius: 10px;
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow-lg);
@@ -3780,7 +3990,7 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   }
 
   .tabs a {
-    padding: 8px 10px;
+    padding: 0 10px;
   }
 }
 
@@ -3790,7 +4000,7 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   }
 
   .tabs a {
-    padding: 8px 7px;
+    padding: 0 7px;
     font-size: 14px;
   }
 }
@@ -3798,15 +4008,9 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
 /* Phones: the tabs become a bar along the bottom, in thumb reach; the top keeps the logo and
    the sync chip. */
 @media (max-width: 700px) {
-  /* A backdrop filter would make the header the fixed bar's containing block. */
-  .top {
-    background: var(--bg);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-
   .top-inner {
-    padding: 10px 16px;
+    padding: 0 16px;
+    height: 54px;
   }
 
   .decide-wrap .hint {
@@ -3838,6 +4042,20 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
     border-radius: 12px;
     font-size: 11px;
     font-weight: 600;
+    color: var(--muted);
+  }
+
+  .tabs a::after {
+    display: none;
+  }
+
+  .tabs a[aria-current="page"] > svg {
+    color: var(--brand);
+  }
+
+  .tabs .badge {
+    background: var(--brand);
+    color: var(--on-brand);
   }
 
   .tabs a > svg {
@@ -3887,7 +4105,6 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
 
   .hero {
     padding: 24px 20px 22px;
-    border-radius: 20px;
   }
 
   .hero-sub {
@@ -4448,6 +4665,32 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   background: var(--surface-2);
 }
 
+.plan-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.plan-head .todo-label {
+  margin: 0;
+}
+
+.plan-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.plan-note svg {
+  width: 13px;
+  height: 13px;
+  color: var(--brand);
+}
+
 .action-steps {
   margin: 8px 0 0;
   padding: 0;
@@ -4752,6 +4995,11 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   font-weight: 650;
 }
 
+.queue-value.is-small {
+  color: var(--muted);
+  font-weight: 500;
+}
+
 /* Drag to reorder: a grip shows on hover (always, on touch screens); the dragged row lifts. */
 
 .is-sortable > li,
@@ -4864,7 +5112,7 @@ body.is-sorting * {
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 12px;
+  border-radius: 8px;
   color: var(--on-brand);
   background: var(--brand);
 }
@@ -5020,29 +5268,6 @@ body.is-sorting * {
   }
 }
 
-/* Asking the owner's agent: Tidysum has no chat, so these hand it a ready question. */
-
-.action-ask {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.action-ask > svg {
-  width: 15px;
-  height: 15px;
-  color: var(--brand);
-}
-
-.action-ask > span {
-  flex: 1 1 220px;
-}
-
 .queue-order {
   display: flex;
   gap: 6px;
@@ -5052,6 +5277,27 @@ body.is-sorting * {
   color: var(--muted);
   font-size: 12.5px;
   line-height: 1.45;
+}
+
+.queue-order p {
+  margin: 0;
+}
+
+.queue-order-who {
+  color: var(--text-2);
+  font-weight: 560;
+}
+
+.queue-order-why {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.queue-order-why.is-open {
+  -webkit-line-clamp: unset;
 }
 
 .queue-order svg {
@@ -5095,7 +5341,7 @@ body.is-sorting * {
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 9px;
+  border-radius: 6px;
   background: var(--surface-2);
   color: var(--muted);
 }
@@ -6506,4 +6752,15 @@ body.is-sorting * {
   .agent-folds {
     padding-left: 0;
   }
+}
+
+/* Agent tools that don't touch money: one quiet line at the foot of the list. */
+.tools-other {
+  padding: 4px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.tools-other .list .conn {
+  padding-left: 0;
+  padding-right: 0;
 }

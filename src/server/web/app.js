@@ -1860,7 +1860,7 @@ function actionSteps(a) {
         h(
           "span",
           { class: "step-text" },
-          s.text,
+          prose(s.text),
           waits
             ? h(
                 "span",
@@ -1923,20 +1923,20 @@ function whoDoesIt(a) {
     );
   const by = carriedBy(a);
   if (by === "tidysum") {
-    return line(
-      a.state === "approved"
-        ? "Approved. Tidysum places investing steps itself once its trading connection is set up."
-        : "Investing steps are carried out by Tidysum itself, once its trading connection is set up.",
-      "info",
-      "shield",
-    );
+    return a.state === "approved"
+      ? line(
+          "Approved. Tidysum places investing steps itself once its trading connection is set up.",
+          "info",
+          "shield",
+        )
+      : null;
   }
   if (by === "owner") return line("These steps need you; no agent can do them.", "info", "user");
-  return line(
-    a.state === "approved"
-      ? "Approved. Your agent picks it up next time you ask it to carry out your Tidysum actions."
-      : "Approve it and your AI agent does these steps, stopping only where it needs you.",
-  );
+  return a.state === "approved"
+    ? line(
+        "Approved. Your agent picks it up next time you ask it to carry out your Tidysum actions.",
+      )
+    : null;
 }
 
 function decide(button, a, path, message) {
@@ -2093,36 +2093,28 @@ function actionCard(a, position, count) {
         ? h("p", { class: "action-sub" }, sub)
         : null,
     bankChooser(a),
-    more.length
-      ? fold(
-          `details-${a.id}`,
-          "Details",
-          more.map((x) => h("p", null, x)),
-        )
-      : null,
     checkNotes(v.violations).map((x) => notice("danger", x)),
     checkNotes(v.warnings).map((x) => notice("warn", x)),
     a.steps.length
       ? h(
           "div",
           { class: "action-plan" },
-          h("span", { class: "todo-label" }, "The plan"),
+          h(
+            "div",
+            { class: "plan-head" },
+            h("span", { class: "todo-label" }, "The plan"),
+            planNote(a) ? h("span", { class: "plan-note" }, icon("sparkle"), planNote(a)) : null,
+          ),
           actionSteps(a),
           whoDoesIt(a),
         )
       : null,
-    facts.length || d?.detail
+    // One fold for everything else: the rest of the reasoning, conditions, the numbers, links.
+    more.length || notes.length || facts.length || d?.detail || links.length
       ? fold(
-          `numbers-${a.id}`,
-          "The numbers",
-          facts.length ? h("dl", { class: "facts" }, facts) : null,
-          d?.detail,
-        )
-      : null,
-    notes.length || links.length
-      ? h(
-          "div",
-          { class: "action-foot" },
+          `details-${a.id}`,
+          "Details",
+          more.map((x) => h("p", null, x)),
           notes.length
             ? h(
                 "ul",
@@ -2130,6 +2122,8 @@ function actionCard(a, position, count) {
                 notes.map((n) => h("li", null, n)),
               )
             : null,
+          facts.length ? h("dl", { class: "facts" }, facts) : null,
+          d?.detail,
           links.length
             ? h(
                 "div",
@@ -2164,6 +2158,7 @@ function actionCard(a, position, count) {
         "Not now",
       ),
       h("span", { class: "spacer" }),
+      askButton(a),
       h(
         "button",
         {
@@ -2184,14 +2179,25 @@ function actionCard(a, position, count) {
             : `Suggested by ${agentName(a.source)} · ${dayShort(a.created_at)}`,
         )
       : null,
-    h(
-      "div",
-      { class: "action-ask" },
-      icon("sparkle"),
-      h("span", null, "Not sure? Have your agent check it against your instructions first."),
-      copyButton(askExplain(a), "Copy question"),
-    ),
   );
+}
+
+/** Who carries the plan out, in the plan's own heading, before anything has started. */
+function planNote(a) {
+  if (a.progress || a.state === "approved") return null;
+  const by = carriedBy(a);
+  if (by === "owner") return null;
+  return by === "tidysum"
+    ? "Tidysum does it once you approve"
+    : "Your agent does it once you approve";
+}
+
+/** Not sure? A question for the owner's agent, copied, so it checks the action first. */
+function askButton(a) {
+  const b = copyButton(askExplain(a), "Ask your agent");
+  b.className = "btn btn-quiet btn-sm";
+  b.title = "Copies a question for your agent: does this fit your instructions?";
+  return b;
 }
 
 /** Moves the card to the previous or next waiting action. */
@@ -2239,7 +2245,12 @@ function queueList(queue, current) {
             a.finding_key === "new_money" ? "Invest new money toward your mix" : title,
           ),
           value > 0n
-            ? h("span", { class: "queue-value num" }, `+${usd0(value)}`)
+            ? h(
+                "span",
+                // Small sums stay quiet, so the big ones carry the list.
+                { class: `queue-value num ${value < SMALL_CENTS ? "is-small" : ""}` },
+                `+${usd0(value)}`,
+              )
             : a.timing === "scheduled"
               ? h("span", { class: "queue-value" }, dayShort(a.not_before))
               : a.timing === "waiting"
@@ -2264,19 +2275,35 @@ function queueList(queue, current) {
   );
 }
 
-/** Who put the list in order: the owner's agent on its check-in (decision 0006, item 10). */
+/** Under this, a yearly sum is small: its row reads quieter (5000 cents is $50). */
+const SMALL_CENTS = 5000n;
+
+/**
+ * Who put the list in order: the owner's agent on its check-in (decision 0006, item 10). Its
+ * reasons show two lines at a time; a click shows the rest.
+ */
 function queueOrder() {
   const o = ok("agent")?.ordered;
   if (!o) return null;
   return h(
-    "p",
+    "div",
     { class: "queue-order" },
     icon("sparkle"),
     h(
-      "span",
+      "div",
       null,
-      `In your agent's order, ${dayAndTime(o.at)}`,
-      o.note ? `: ${prose(o.note).replace(/\.$/, "")}.` : ".",
+      h("p", { class: "queue-order-who" }, `In your agent's order, ${dayAndTime(o.at)}`),
+      o.note
+        ? h(
+            "p",
+            {
+              class: "queue-order-why",
+              title: "Show all",
+              onclick: (ev) => ev.currentTarget.classList.toggle("is-open"),
+            },
+            `${prose(o.note).replace(/\.$/, "")}.`,
+          )
+        : null,
     ),
   );
 }
@@ -3073,71 +3100,118 @@ function heroTotals(mis, r) {
   const sum = (xs) => xs.reduce((t, [, c]) => t + (c > 0n ? c : 0n), 0n);
   const byCategory = {};
   for (const [k, c] of waiting) if (c > 0n) byCategory[k] = (byCategory[k] || 0n) + c;
-  return { total: sum(waiting), byCategory, underway: sum(underway) };
+  return {
+    total: sum(waiting),
+    byCategory,
+    underway: sum(underway),
+    waitingCount: waiting.length,
+    underwayCount: underway.length,
+  };
 }
 
-/** One sentence, one number: what the changes waiting for the owner are worth a year. */
+/**
+ * A figure set out like a bank statement: a small label, the figure, one line under it. Tone
+ * "lead" draws it larger and green; "quiet" in grey.
+ */
+function stat({ label, figure, unit = null, sub = null, tone = "" }) {
+  return h(
+    "div",
+    { class: `stat ${tone ? `is-${tone}` : ""}` },
+    h("p", { class: "stat-label" }, label),
+    h(
+      "p",
+      { class: "stat-figure" },
+      h("span", { class: "num" }, figure),
+      unit ? h("small", null, ` ${unit}`) : null,
+    ),
+    sub ? h("p", { class: "stat-sub" }, sub) : null,
+  );
+}
+
+/**
+ * The headline, set out like a statement: what the changes waiting for the owner are worth a
+ * year, beside what the changes they already approved are on their way to.
+ */
 function hero(mis, r) {
-  const { total, byCategory, underway } = heroTotals(mis, r);
+  const { total, byCategory, underway, waitingCount, underwayCount } = heroTotals(mis, r);
   const items = ok("items")?.items || [];
-  const figure = h("span", { class: "hero-figure num" }, usd0(total));
   const segments = Object.keys(CATEGORIES)
     .map((k) => ({ key: k, c: byCategory[k] || 0n }))
     .filter((s) => s.c > 0n);
-  const already =
-    underway > 0n
-      ? ` Changes you approved are already on their way to ${usd0(underway)} more.`
-      : "";
-  return h(
-    "section",
-    { class: `hero ${total > 0n ? "" : "is-clear"}` },
-    total > 0n
-      ? h(
-          "h1",
-          { class: "hero-title" },
-          h("span", null, "You could keep about ", figure),
-          h("span", null, " more each year."),
-        )
-      : items.length
+  if (total <= 0n && underway <= 0n)
+    return h(
+      "section",
+      { class: "hero is-clear" },
+      items.length
         ? h("h1", { class: "hero-title is-good" }, "Everything is in good order.")
         : h("h1", { class: "hero-title" }, "Let's see where your money could do more."),
-    h(
-      "p",
-      { class: "hero-sub" },
-      total > 0n
-        ? `That's about ${usd0(total / 12n)} a month, if you approve the changes below.${already}`
-        : items.length
-          ? underway > 0n
-            ? `Nothing waits for you.${already}`
-            : "Tidysum checks again after every sync and drafts a fix for anything it finds."
+      h(
+        "p",
+        { class: "hero-sub" },
+        items.length
+          ? "Tidysum checks again after every sync and drafts a fix for anything it finds."
           : toConnections("Link your banks and cards to start."),
-    ),
-    segments.length
-      ? h(
-          "div",
-          { class: "mix" },
-          h(
-            "div",
-            { class: "mix-bar", role: "img", "aria-label": "Yearly value by category" },
-            segments.map((s) =>
-              h("span", {
-                class: `cat-${s.key}`,
-                style: { flexGrow: String(Number(s.c)) },
-                title: `${CATEGORIES[s.key].label}: ${usd(s.c)} a year`,
-              }),
-            ),
-          ),
-          h(
-            "ul",
-            { class: "mix-legend" },
-            segments.map((s) =>
+      ),
+    );
+  return h(
+    "section",
+    { class: "hero hero-statement" },
+    h(
+      "div",
+      { class: "stats" },
+      total > 0n
+        ? stat({
+            label: "Waiting for your approval",
+            figure: usd0(total),
+            unit: "a year",
+            sub: `${plural(waitingCount, "change")} · about ${usd0(total / 12n)} a month`,
+            tone: "lead",
+          })
+        : stat({
+            label: "Waiting for your approval",
+            figure: "Nothing",
+            sub: "Every change has your decision",
+            tone: "quiet",
+          }),
+      underway > 0n
+        ? stat({
+            label: "Already on the way",
+            figure: usd0(underway),
+            unit: "a year",
+            sub: `${plural(underwayCount, "change")} you approved`,
+          })
+        : segments.length > 1
+          ? h(
+              "div",
+              { class: "stat stat-kinds" },
+              h("p", { class: "stat-label" }, "By kind"),
               h(
-                "li",
-                { class: `cat-${s.key}` },
-                h("span", { class: "swatch" }),
-                CATEGORIES[s.key].label,
-                h("span", { class: "num" }, usd0(s.c)),
+                "ul",
+                null,
+                segments.map((s) =>
+                  h(
+                    "li",
+                    { class: `cat-${s.key}` },
+                    h("span", { class: "swatch" }),
+                    h("span", null, CATEGORIES[s.key].label),
+                    h("span", { class: "num" }, usd0(s.c)),
+                  ),
+                ),
               ),
+            )
+          : null,
+    ),
+    underway > 0n && segments.length > 1
+      ? h(
+          "ul",
+          { class: "stat-split", "aria-label": "Waiting, by kind" },
+          segments.map((s) =>
+            h(
+              "li",
+              { class: `cat-${s.key}` },
+              h("span", { class: "swatch" }),
+              CATEGORIES[s.key].label,
+              h("span", { class: "num" }, usd0(s.c)),
             ),
           ),
         )
@@ -3959,12 +4033,34 @@ function toolsSection() {
   if (!r) return null;
   // Offer a known tool only where it fits: its institution is linked.
   const offers = r.suggestions.filter((sg) => !sg.institution || toolBank(sg));
+  // Tools that touch money (read an account, trade, pay, browse for it) lead; the rest of what
+  // the agent has (notes apps, code tools) folds into one line, since it doesn't act on money.
+  const money = r.tools.filter(
+    (t) => t.powers.length || t.institution || t.holders.some((hd) => hd.works === false),
+  );
+  const other = r.tools.filter((t) => !money.includes(t));
   return h(
     "section",
     { class: "section tools" },
     sectionHead("Your agent's tools", "From its settings and its last check-in"),
     r.tools.length || offers.length
-      ? h("div", { class: "panel list" }, r.tools.map(toolRow), offers.map(toolSuggestion))
+      ? h(
+          "div",
+          { class: "panel list" },
+          money.map(toolRow),
+          offers.map(toolSuggestion),
+          other.length
+            ? h(
+                "div",
+                { class: "tools-other" },
+                fold(
+                  "tools-other",
+                  `${plural(other.length, "other tool")} that don't touch your money: ${andList(other.map((t) => t.name))}`,
+                  h("div", { class: "list" }, other.map(toolRow)),
+                ),
+              )
+            : null,
+        )
       : h(
           "p",
           { class: "muted small" },
@@ -4762,16 +4858,11 @@ function cashSplit(rows) {
     total += cents(a.today);
     if (st.kind === "move" || st.kind === "spare") idle += cents(a.today);
   }
-  if (total <= 0n) return null;
+  // One part only (all of it earning well, or none) says nothing the rows don't.
+  if (total <= 0n || idle === 0n || idle === total) return null;
   return h(
     "div",
     { class: "cash-split" },
-    h(
-      "div",
-      { class: "cash-split-head" },
-      h("span", { class: "muted small" }, "All your cash"),
-      h("span", { class: "num" }, usd0(total)),
-    ),
     // Two parts, not one per account: a tiny balance would only show as a sliver.
     h(
       "div",
@@ -4997,9 +5088,8 @@ function cashInMix() {
     h(
       "p",
       { class: "cash-move muted" },
-      `Your ${usd0(c.buffer)} buffer${bufferWhy(c.buffer_basis)} stays here${bills ? "" : " for emergencies"}. `,
       c.state === "above"
-        ? `The ${usd0(c.counted)} above it counts in your investment mix as ${label}. `
+        ? `The ${usd0(c.counted)} above your buffer counts in your investment mix as ${label}. `
         : `${bufferStanding(c) ?? ""} `,
       h("a", { class: "inline-link", href: "#investments" }, "See Investments"),
     ),
@@ -5057,25 +5147,48 @@ function renderCash() {
   const empties = rows.filter((x) => x.st.kind === "empty");
   const spare = spareFinding();
   const loss = cents(r.annual_loss) + (spare ? cents(spare.annual_cost) : 0n);
+  const total = shown.reduce((t, { a }) => t + cents(a.today), 0n);
+  const alloc = ok("allocation");
+  const bank = alloc?.state === "ready" ? alloc.bank_cash : null;
+  const basis = bank?.buffer_basis;
   fill(
     root,
     h(
       "section",
-      { class: "summary cash-summary" },
+      { class: "panel statement cash-summary" },
       h(
         "div",
-        null,
-        h(
-          "p",
-          { class: "summary-title" },
-          loss > 0n ? "Your cash could earn " : "Your cash is in good places",
-          loss > 0n ? h("span", { class: "gain num" }, usd0(loss)) : null,
-          loss > 0n ? " more a year" : null,
-        ),
-        cashMove(rows),
-        spareMove(spare),
-        cashInMix(),
+        { class: "stats" },
+        stat({
+          label: "Your cash",
+          figure: usd0(total),
+          sub: `in ${plural(shown.length, "account")}`,
+        }),
+        bank?.buffer
+          ? stat({
+              label: "Kept as a buffer",
+              figure: usd0(bank.buffer),
+              sub: basis?.bills_until
+                ? `Bills ${basis.payday ? `to your ${dayShort(basis.payday)} paycheck` : "for a month"}, plus ${usd0(basis.plus)}`
+                : bufferWhy(basis).replace(/^ \((.*)\)$/, "$1") || "For emergencies",
+            })
+          : null,
+        loss > 0n
+          ? stat({
+              label: "Could earn more",
+              figure: `+${usd0(loss)}`,
+              unit: "a year",
+              sub: `About ${usd0(loss / 12n)} a month`,
+              tone: "lead",
+            })
+          : stat({
+              label: "Could earn more",
+              figure: "Nothing",
+              sub: "It's in good places",
+              tone: "quiet",
+            }),
       ),
+      h("div", { class: "statement-body" }, cashMove(rows), spareMove(spare), cashInMix()),
     ),
     h(
       "section",
@@ -5273,46 +5386,49 @@ function mixStory(r, amounts) {
         h("span", null, "Part of your mix"),
         h("span", null, "Each paycheck"),
       ),
-      r.buckets.map((b) => {
-        const p = pct(b.key);
-        const amount = amounts?.buckets[b.key];
-        return h(
-          "div",
-          { class: "story-row" },
-          h(
+      // A part with nothing now, no target and no share of a paycheck says nothing: left out.
+      r.buckets
+        .filter((b) => Number(b.current) >= 0.5 || Number(b.target) >= 0.5 || pct(b.key) > 0)
+        .map((b) => {
+          const p = pct(b.key);
+          const amount = amounts?.buckets[b.key];
+          return h(
             "div",
-            { class: "story-what" },
+            { class: "story-row" },
             h(
-              "span",
-              { class: "story-name" },
-              h("span", { class: `swatch ${cls[b.key]}` }),
-              b.label,
-              amount != null ? h("span", { class: "alloc-amount num" }, usd0(amount)) : null,
+              "div",
+              { class: "story-what" },
+              h(
+                "span",
+                { class: "story-name" },
+                h("span", { class: `swatch ${cls[b.key]}` }),
+                b.label,
+                amount != null ? h("span", { class: "alloc-amount num" }, usd0(amount)) : null,
+              ),
+              h(
+                "span",
+                { class: "story-now muted" },
+                `${share(b.current)} now, target ${share(b.target)}`,
+              ),
+              h("span", { class: "story-why" }, paycheckReason(b, p, r, mostKey)),
             ),
             h(
-              "span",
-              { class: "story-now muted" },
-              `${share(b.current)} now, target ${share(b.target)}`,
+              "div",
+              { class: "story-pay" },
+              h("span", { class: `story-pct num ${p ? "" : "is-none"}` }, p ? `${p}%` : "None"),
+              p && pay[b.key]?.buy
+                ? h(
+                    "span",
+                    {
+                      class: "story-buy muted",
+                      title: tidyName(pay[b.key].buy.name || ""),
+                    },
+                    pay[b.key].buy.ticker,
+                  )
+                : null,
             ),
-            h("span", { class: "story-why" }, paycheckReason(b, p, r, mostKey)),
-          ),
-          h(
-            "div",
-            { class: "story-pay" },
-            h("span", { class: `story-pct num ${p ? "" : "is-none"}` }, p ? `${p}%` : "None"),
-            p && pay[b.key]?.buy
-              ? h(
-                  "span",
-                  {
-                    class: "story-buy muted",
-                    title: tidyName(pay[b.key].buy.name || ""),
-                  },
-                  pay[b.key].buy.ticker,
-                )
-              : null,
-          ),
-        );
-      }),
+          );
+        }),
       amounts
         ? h(
             "div",
@@ -8329,27 +8445,34 @@ function renderSpending() {
   // What you could save and the moves that get you there; everything else folds below.
   const summary = h(
     "section",
-    { class: "summary spend-summary" },
+    { class: "panel statement spend-summary" },
     h(
       "div",
-      null,
-      h(
-        "p",
-        { class: "summary-title" },
-        save > 0n ? "You could keep about " : "Your spending looks right",
-        save > 0n ? h("span", { class: "gain num" }, usd0(save)) : null,
-        save > 0n ? " more a year" : null,
-      ),
-      h(
-        "p",
-        { class: "muted" },
-        `You spend about ${usd0(r.monthly)} a month.`,
-        c && !c.error && c.held_cards.length
-          ? ` Your cards earn about ${usd0(c.rewards.current)} a year back.`
-          : null,
-      ),
-      all.length ? spendMoves(all) : null,
+      { class: "stats" },
+      stat({ label: "You spend", figure: usd0(r.monthly), unit: "a month" }),
+      c && !c.error && c.held_cards.length
+        ? stat({
+            label: "Your cards earn back",
+            figure: usd0(c.rewards.current),
+            unit: "a year",
+          })
+        : null,
+      save > 0n
+        ? stat({
+            label: "You could keep",
+            figure: `+${usd0(save)}`,
+            unit: "a year",
+            sub: `About ${usd0(save / 12n)} a month`,
+            tone: "lead",
+          })
+        : stat({
+            label: "You could keep",
+            figure: "Nothing more",
+            sub: "Your spending looks right",
+            tone: "quiet",
+          }),
     ),
+    all.length ? h("div", { class: "statement-body" }, spendMoves(all)) : null,
   );
 
   // Every autopay, and the account it's paid from (decision 0021): what keeps charging, and what
