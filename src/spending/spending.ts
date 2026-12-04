@@ -42,6 +42,8 @@ export type Cadence = (typeof CADENCES)[number]["name"];
 const SAME_PRICE = new Big("0.005");
 /** Repeating charges whose amounts move more than this count only when billed like a bill. */
 const STEADY_SPREAD = new Big("1.25");
+/** How far a gap between an autopay's charges may stray from its usual gap (see onSchedule). */
+const SCHEDULE_SLACK_DAYS = 4;
 /** A price increase smaller than this share is rounding or tax, not a new price. */
 const MIN_INCREASE = new Big("0.03");
 /** How far a category's latest months must move from the rest of the year to say so. */
@@ -96,6 +98,8 @@ export interface Recurring {
   kind: AutopayKind;
   category: string;
   category_label: string;
+  /** Plaid's detailed category of its latest charge, as the bank gave it. */
+  category_detailed: string | null;
   cadence: Cadence;
   /** The latest charge. */
   amount: string;
@@ -604,6 +608,55 @@ function median(xs: number[]): number {
   return s.length % 2 ? (s[mid] as number) : ((s[mid - 1] as number) + (s[mid] as number)) / 2;
 }
 
+/**
+ * Purchases made in person, by Plaid's detailed category: a haircut, a meal, groceries, fuel, a
+ * store. Bought again about every month, they still aren't autopays: nobody's card is charged by
+ * itself. (The owner, on a barbershop under Autopays: "who autopays their barbershop??")
+ */
+const IN_PERSON = [
+  "PERSONAL_CARE_HAIR_AND_BEAUTY",
+  "PERSONAL_CARE_LAUNDRY_AND_DRY_CLEANING",
+  "FOOD_AND_DRINK_",
+  "TRANSPORTATION_GAS",
+  "TRANSPORTATION_TAXIS_AND_RIDE_SHARES",
+  "MEDICAL_PHARMACIES_AND_SUPPLEMENTS",
+  "ENTERTAINMENT_CASINOS_AND_GAMBLING",
+  "GENERAL_MERCHANDISE_BOOKSTORES_AND_NEWSSTANDS",
+  "GENERAL_MERCHANDISE_CLOTHING_AND_ACCESSORIES",
+  "GENERAL_MERCHANDISE_CONVENIENCE_STORES",
+  "GENERAL_MERCHANDISE_DEPARTMENT_STORES",
+  "GENERAL_MERCHANDISE_DISCOUNT_STORES",
+  "GENERAL_MERCHANDISE_ELECTRONICS",
+  "GENERAL_MERCHANDISE_GIFTS_AND_NOVELTIES",
+  "GENERAL_MERCHANDISE_OFFICE_SUPPLIES",
+  "GENERAL_MERCHANDISE_PET_SUPPLIES",
+  "GENERAL_MERCHANDISE_SPORTING_GOODS",
+  "GENERAL_MERCHANDISE_SUPERSTORES",
+  "GENERAL_MERCHANDISE_TOBACCO_AND_VAPE",
+  "HOME_IMPROVEMENT_",
+];
+
+/** A purchase made in person (see IN_PERSON): never an autopay, however often it comes. */
+export function boughtInPerson(categoryDetailed: string | null | undefined): boolean {
+  const d = categoryDetailed ?? "";
+  return IN_PERSON.some((c) => (c.endsWith("_") ? d.startsWith(c) : d === c));
+}
+
+/**
+ * Charges on a schedule: every gap between the latest ones within a few days of the usual gap.
+ * An autopay is charged on its billing day (a weekend or a short month moves it a day or three);
+ * someone who comes back about monthly comes after 25 days one time and 36 the next.
+ */
+function onSchedule(dates: string[], cadence: (typeof CADENCES)[number]): boolean {
+  const gaps = dates
+    .slice(1)
+    .map((d, i) => daysBetween(dates[i] as string, d))
+    .slice(-6);
+  const usual = median(gaps);
+  const slack = Math.max(SCHEDULE_SLACK_DAYS, cadence.days * 0.05);
+  return gaps.every((g) => Math.abs(g - usual) <= slack);
+}
+
 /** The cadence a series of charges keeps, if it keeps one. */
 function cadenceOf(dates: string[]): (typeof CADENCES)[number] | null {
   const gaps = dates.slice(1).map((d, i) => daysBetween(dates[i] as string, d));
@@ -665,6 +718,18 @@ function recurringOf(s: Series, today: string) {
   // Spending that merely happens monthly (a restaurant, a store) moves in amount; only a bill
   // does that and still repeats.
   if (!fixed && !bill && hi.gt(lo.times(STEADY_SPREAD))) return null;
+  // What isn't a bill is an autopay only when it's charged by itself: not bought in person, and
+  // on a schedule rather than whenever the owner comes back (a haircut about monthly).
+  if (
+    !bill &&
+    (boughtInPerson(last.category_detailed) ||
+      !onSchedule(
+        days.map((t) => t.date),
+        cadence,
+      ))
+  ) {
+    return null;
+  }
   const latest = amounts[amounts.length - 1] as Big;
   // A fixed price is priced at the latest charge; anything that moves at its recent average.
   const n = Math.min(cadence.per_year, amounts.length);
@@ -767,6 +832,7 @@ function repeating(
       kind,
       category,
       category_label: CATEGORY_LABELS[category] ?? category,
+      category_detailed: r.last.category_detailed,
       cadence: r.cadence.name,
       amount: money(r.latest),
       yearly: money(shown.reduce((x, p) => x.plus(p.r.yearly), new Big(0))),
@@ -1043,7 +1109,7 @@ export function analyzeSpending(
     sources,
     assumptions: [
       "Spending is every purchase on linked cards and bank accounts over the last year, net of refunds. Transfers between your own accounts, card and loan payments, pay and bank fees are left out.",
-      `A charge repeats when the same payee was paid about every month, three months or year, at least three times (twice for yearly). A subscription's price is its latest charge; a bill that moves, like electricity, is priced at its recent average. A category's change compares the last ${RECENT_MONTHS} full months (never the month under way, which is still being spent) with the same months a year earlier, or, without that much history, with the ${BEFORE_MONTHS} full months before them, counting only accounts whose history covers the whole span. Each side is its median month, so one big purchase doesn't move it. It shows once that moved by at least ${fmt(CHANGE_MIN_MONTHLY)} a month and a fifth, and each of the ${RECENT_MONTHS} months was on that side.`,
+      `A charge repeats when the same payee was paid about every month, three months or year, at least three times (twice for yearly). Only a bill, or a charge that comes by itself on a schedule, counts: something bought in person (a haircut, a meal, a store) or whenever you come back is spending, not an autopay. A subscription's price is its latest charge; a bill that moves, like electricity, is priced at its recent average. A category's change compares the last ${RECENT_MONTHS} full months (never the month under way, which is still being spent) with the same months a year earlier, or, without that much history, with the ${BEFORE_MONTHS} full months before them, counting only accounts whose history covers the whole span. Each side is its median month, so one big purchase doesn't move it. It shows once that moved by at least ${fmt(CHANGE_MIN_MONTHLY)} a month and a fifth, and each of the ${RECENT_MONTHS} months was on that side.`,
       "A price rise counts when the new price replaced one that held for at least two charges (one for a yearly charge), within the last year.",
       "Autopays are the charges that repeat, plus what leaves a bank account the same way without buying anything: a card's payment, a loan, a transfer into investing. Each shows the account its last payment came from, and the one the next comes from when it moved since: a move your agent finished, or one it recorded (some banks share no transactions, so a payment from them can't be seen). The next one is due one cadence after the last. Whether a payment is set up as an autopay or paid by hand each time isn't in the data, only that it repeats, unless your agent recorded that you pay it by hand.",
     ],

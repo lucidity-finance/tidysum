@@ -21,6 +21,7 @@ import {
 import { spendingFindings } from "../src/spending/findings.js";
 import {
   analyzeSpending,
+  boughtInPerson,
   cardPaymentName,
   cleanPayee,
   merchantKey,
@@ -184,6 +185,52 @@ describe("spending analysis", () => {
     expect(r.recurring_yearly).toBe(
       r.recurring.reduce((s, x) => s + Number(x.yearly), 0).toFixed(2),
     );
+  });
+
+  it("never calls a purchase made in person, or one made whenever, an autopay", () => {
+    const extra = [
+      // A haircut about monthly, about the same price: bought in person.
+      ...["2026-09-01", "2026-10-02", "2026-11-07", "2026-12-02"].map((d, i) =>
+        tx(
+          card,
+          d,
+          i === 2 ? "41.30" : "42.00",
+          "615 Barbershop - N",
+          "PERSONAL_CARE_HAIR_AND_BEAUTY",
+          "PERSONAL_CARE",
+        ),
+      ),
+      // A service bought online at one price, but whenever: 25 days apart, then 36.
+      ...["2026-08-01", "2026-08-26", "2026-10-01", "2026-10-26", "2026-12-01"].map((d) =>
+        tx(
+          card,
+          d,
+          "20.00",
+          "Some App",
+          "GENERAL_SERVICES_OTHER_GENERAL_SERVICES",
+          "GENERAL_SERVICES",
+        ),
+      ),
+      // Charged every four weeks: on a schedule, so an autopay.
+      ...[0, 28, 56, 84, 112].map((n) =>
+        tx(
+          card,
+          ago(120 - n),
+          "9.99",
+          "Every4",
+          "GENERAL_SERVICES_OTHER_GENERAL_SERVICES",
+          "GENERAL_SERVICES",
+        ),
+      ),
+    ];
+    const r = analyzeSpending([...household(), ...extra], [], TODAY, "USD");
+    const keys = r.recurring.map((x) => x.key);
+    expect(keys).not.toContain("barbershop-n");
+    expect(keys.some((k) => k.includes("barbershop"))).toBe(false);
+    expect(keys).not.toContain("some-app");
+    expect(keys).toContain("every4");
+    expect(boughtInPerson("FOOD_AND_DRINK_COFFEE")).toBe(true);
+    expect(boughtInPerson("PERSONAL_CARE_GYMS_AND_FITNESS_CENTERS")).toBe(false);
   });
 
   it("splits the year into the categories people think in, with what moved lately", () => {

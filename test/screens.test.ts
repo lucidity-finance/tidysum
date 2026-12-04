@@ -26,6 +26,7 @@ function recurring(over: Partial<Recurring> = {}): Recurring {
     kind: "subscription",
     category: "entertainment",
     category_label: "Entertainment",
+    category_detailed: "ENTERTAINMENT_TV_AND_MOVIES",
     cadence: "monthly",
     amount: "17.99",
     yearly: "215.88",
@@ -235,6 +236,25 @@ describe("screen checks", () => {
     expect(failing(i)).toEqual(["spending.lists", "spending.lists"]);
     expect(runChecks(i).problems[0]?.text).toBe(
       "Gemini card payment is listed under Autopays, but belongs under its card.",
+    );
+  });
+
+  it("catch a purchase made in person listed among Autopays", () => {
+    const i = inputs();
+    i.spending.recurring.push(
+      placeAutopay(
+        recurring({
+          key: "barbershop",
+          payee: "X Barbershop",
+          category: "personal_care",
+          category_label: "Personal care",
+          category_detailed: "PERSONAL_CARE_HAIR_AND_BEAUTY",
+        }),
+      ),
+    );
+    expect(failing(i)).toEqual(["spending.autopays_are_autopays"]);
+    expect(runChecks(i).problems[0]?.text).toBe(
+      "X Barbershop is listed under Autopays, but it's bought in person (personal care), not charged by itself.",
     );
   });
 

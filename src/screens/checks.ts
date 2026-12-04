@@ -2,7 +2,7 @@ import Big from "big.js";
 import type { Action, ActionQueue } from "../actions/actions.js";
 import type { AllocationResult } from "../portfolio/allocation.js";
 import type { Comparison } from "../products/compare.js";
-import type { Recurring, SpendingReport } from "../spending/spending.js";
+import { boughtInPerson, type Recurring, type SpendingReport } from "../spending/spending.js";
 
 // Screen checks (decision 0026): rules every page must keep, run over the same data the pages are
 // drawn from. Two pages showing the same dollars differently, a row that still says what was true
@@ -129,6 +129,21 @@ export const CHECKS: ScreenCheck[] = [
           },
         ];
       }),
+  },
+  {
+    id: "spending.autopays_are_autopays",
+    page: "spending",
+    rule: "Autopays lists nothing bought in person: a haircut or a meal is spending, not an autopay.",
+    run: (i) =>
+      repeating(i.spending)
+        .filter((r) => r.list === "autopays" && boughtInPerson(r.category_detailed))
+        .map((r) => ({
+          key: `spending.autopays_are_autopays:${r.key}`,
+          check: "spending.autopays_are_autopays",
+          page: "spending" as const,
+          text: `${r.payee} is listed under Autopays, but it's bought in person (${r.category_label.toLowerCase()}), not charged by itself.`,
+          fix: "code" as const,
+        })),
   },
   {
     id: "spending.moved_autopay",

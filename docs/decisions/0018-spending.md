@@ -29,7 +29,12 @@ owner, should go through them.
   spending. Medians keep one big purchase from reading as a trend.
 - **Repeating charges are found in code** (`src/spending/spending.ts`): the same payee, by its
   lowercased words, paid about monthly, quarterly or yearly, with a fixed price or billed like a
-  bill. Ordinary shopping that happens monthly moves in amount and day, so it isn't one.
+  bill. Ordinary shopping that happens monthly moves in amount and day, so it isn't one. Nor is
+  anything bought in person (Plaid's hair and beauty, food and drink, fuel, rides, stores) or a
+  charge that comes whenever rather than on a schedule (its gaps stray more than four days from
+  the usual one): a barbershop about monthly at about the same price was listed as an autopay
+  (the owner: "who autopays their barbershop??"). The screen check
+  `spending.autopays_are_autopays` catches one that slips through.
 - **Category "spending"**, with four detectors (`src/spending/findings.ts`):
   - `price_increase`: a fixed price that rose in the last year, priced at the rise times charges
     a year. Rent rises are shown, not found: they come with a lease. The action has the agent ask
