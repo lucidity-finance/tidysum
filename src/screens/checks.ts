@@ -4,6 +4,7 @@ import type { Arbitration } from "../plan/arbitrate.js";
 import type { CashPlan } from "../plan/cashPlan.js";
 import type { AllocationResult } from "../portfolio/allocation.js";
 import type { Comparison } from "../products/compare.js";
+import { formatMoney } from "../region.js";
 import { boughtInPerson, type Recurring, type SpendingReport } from "../spending/spending.js";
 
 // Screen checks (decision 0026): rules every page must keep, run over the same data the pages are
@@ -461,6 +462,37 @@ export const CHECKS: ScreenCheck[] = [
         },
       ];
     },
+  },
+  {
+    id: "actions.sale_is_current",
+    page: "actions",
+    rule: "A sale's steps never name a dollar amount the position is no longer worth.",
+    run: (i) =>
+      open(i.actions).flatMap((a) => {
+        const say = (r: (typeof a.actions)[number], s: string) =>
+          formatMoney(s, r.currency ?? "USD");
+        const stale = a.actions.find(
+          (r) =>
+            r.kind === "trade" &&
+            r.side === "sell" &&
+            r.held &&
+            big(r.amount).gt(big(r.held).times("1.05")) &&
+            a.steps.some(
+              (s) => s.text.includes(say(r, r.amount)) && s.text.includes(r.symbol ?? ""),
+            ),
+        );
+        if (!stale?.held) return [];
+        return [
+          {
+            key: `actions.sale_is_current:${a.id}`,
+            check: "actions.sale_is_current",
+            page: "actions" as const,
+            text: `"${titleOf(a)}" says to sell ${say(stale, stale.amount)} of ${stale.symbol}, which is worth about ${say(stale, stale.held)} today.`,
+            // Tidysum writes "all shares" for such a sale; steps that don't are the agent's own.
+            fix: a.source.startsWith("mcp:") ? ("agent" as const) : ("code" as const),
+          },
+        ];
+      }),
   },
   {
     id: "accounts.fresh",

@@ -678,6 +678,11 @@ export const proposalAction = pgTable(
     side: text("side", { enum: tradeSide }),
     symbol: text("symbol"),
     amount: money("amount").notNull(),
+    /**
+     * A sale of the whole position: `amount` is only what it was worth when written, and the
+     * steps say "all shares" at today's value.
+     */
+    sellAll: boolean("sell_all").notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.proposalId, t.seq] }),

@@ -411,6 +411,8 @@ export interface ProposedAction {
   side?: "buy" | "sell" | undefined;
   symbol?: string | undefined;
   amount: string;
+  /** A sale of the whole position; `amount` is about what it is worth now. */
+  sell_all?: boolean | undefined;
 }
 
 export interface Validation {

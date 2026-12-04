@@ -390,6 +390,44 @@ describe("screen checks", () => {
     ]);
   });
 
+  it("catch a sale still naming what the position was worth when it was written", () => {
+    const row = {
+      seq: 1,
+      kind: "trade" as const,
+      from_account_id: "v",
+      from_account: "Brokerage",
+      to_account_id: null,
+      to_account: null,
+      side: "sell" as const,
+      symbol: "XYZ",
+      amount: "3725.00",
+      currency: "USD",
+      held: "2450.00",
+    };
+    const sale = (text: string) =>
+      inputs({
+        actions: {
+          queue: [
+            action({
+              id: "q1",
+              title: "Sell XYZ for the tax loss",
+              source: "mcp:claude-code",
+              actions: [row],
+              steps: [{ text, by: "agent" }],
+            }),
+          ],
+          snoozed: 0,
+          in_progress: [],
+          scheduled: [],
+          finished: [],
+        },
+      });
+    expect(runChecks(sale("Sell $3,725 of XYZ in Brokerage")).problems.map((p) => p.text)).toEqual([
+      '"Sell XYZ for the tax loss" says to sell $3,725 of XYZ, which is worth about $2,450 today.',
+    ]);
+    expect(failing(sale("Sell all shares of XYZ in Brokerage (about $2,450 today)"))).toEqual([]);
+  });
+
   it("catch actions taking more bank cash now than sits above the buffer", () => {
     const finding = (detector: string, inputs: Record<string, unknown>) =>
       ({ detector, inputs }) as unknown as Action["finding"];

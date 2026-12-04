@@ -1619,13 +1619,30 @@ async function recordIraAction(
   });
 }
 
+/** What a sale would leave behind that isn't worth keeping: one leaving less sells it all. */
+const SCRAP = "10";
+
 /** Steps for an agent's proposal, from its structured actions. */
 function stepsFromActions(actions: ActionRow[]): ActionStep[] {
   return actions.map((a) => {
     if (a.kind === "trade") {
       const side = a.side === "sell" ? "Sell" : "Buy";
+      const where = a.from_account ? ` in ${a.from_account}` : "";
+      const money = (s: string) => dollars(s, a.currency ?? undefined);
+      // A sale of the whole position says so, at today's value: prices move after it's written.
+      // One written before sell_all existed counts too when it asks for at least what the
+      // position is worth now, or would leave only a scrap.
+      const held = a.side === "sell" && a.held && new Big(a.held).gt(0) ? new Big(a.held) : null;
+      const all = a.side === "sell" && (a.sell_all || held?.minus(a.amount).lt(SCRAP));
+      if (all) {
+        return {
+          text: `Sell all shares of ${a.symbol}${where}${held ? ` (about ${money(held.toFixed(2))} today)` : ""}`,
+          by: "agent",
+          needs_you: SUBMIT,
+        };
+      }
       return {
-        text: `${side} ${dollars(a.amount, a.currency ?? undefined)} of ${a.symbol}${a.from_account ? ` in ${a.from_account}` : ""}`,
+        text: `${side} ${money(a.amount)} of ${a.symbol}${where}`,
         by: "agent",
         needs_you: SUBMIT,
       };
@@ -1651,6 +1668,10 @@ interface ActionRow {
   amount: string;
   /** The currency of the account the money leaves (or else arrives in). */
   currency: string | null;
+  /** A sale of the whole position (create_proposal sell_all). */
+  sell_all?: boolean;
+  /** A sale: what the position is worth at the latest sync, or null when it isn't held. */
+  held?: string | null;
 }
 
 export interface Action {
@@ -1747,7 +1768,13 @@ const ACTION_SELECT = `
         'seq', a.seq, 'kind', a.kind, 'from_account_id', a.from_account_id,
         'from_account', fa.name, 'to_account_id', a.to_account_id, 'to_account', ta.name,
         'side', a.side, 'symbol', a.symbol, 'amount', a.amount::text,
-        'currency', coalesce(fa.currency, ta.currency)) order by a.seq)
+        'currency', coalesce(fa.currency, ta.currency), 'sell_all', a.sell_all,
+        -- A sale's position as the latest sync values it: its steps say what selling it means now.
+        'held', case when a.kind = 'trade' and a.side = 'sell' then (
+          select sum(h.institution_value)::numeric(19,2)::text from holding h
+            join security s on s.id = h.security_id
+           where h.account_id = coalesce(a.from_account_id, a.to_account_id)
+             and upper(s.ticker_symbol) = upper(a.symbol)) end) order by a.seq)
       from proposal_action a
       left join account fa on fa.id = a.from_account_id
       left join account ta on ta.id = a.to_account_id

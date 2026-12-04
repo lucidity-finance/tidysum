@@ -5,6 +5,7 @@ import Big from "big.js";
 import { eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { listActions } from "../src/actions/actions.js";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
 import { connect } from "../src/db/client.js";
 import {
@@ -695,6 +696,60 @@ describe("policy and proposals", () => {
       ],
     });
     expect(created.validation.warnings).toEqual([]);
+  });
+
+  it("says a sale of the whole position as all shares at today's value", async () => {
+    const sell = (amount: string) =>
+      call("create_proposal", {
+        title: `Sell VTI ${amount}`,
+        rationale: "Book the loss.",
+        actions: [
+          { kind: "trade", from_account_id: ids.brokerage, side: "sell", symbol: "VTI", amount },
+        ],
+      });
+    // Written when VTI was worth more: today it's $3,150, so the sale is all of it.
+    const all = await sell("4000");
+    const part = await sell("1000");
+    // Said outright: all of it, whatever the price does after.
+    const whole = await call("create_proposal", {
+      title: "Drop VTI",
+      rationale: "Book the loss.",
+      actions: [
+        {
+          kind: "trade",
+          from_account_id: ids.brokerage,
+          side: "sell",
+          symbol: "VTI",
+          amount: "2000",
+          sell_all: true,
+        },
+      ],
+    });
+    // A price that rose a little since: the sale still means all of it.
+    const scrap = await sell("3145");
+    const { rows } = await agentDb.query<{ id: string; name: string }>(
+      "select id, name from account where id = $1",
+      [ids.brokerage],
+    );
+    const where = rows[0]?.name;
+    const listed = await listActions(agentDb, "2026-03-01");
+    const steps = (id: string) =>
+      [...listed.queue, ...listed.in_progress, ...listed.scheduled]
+        .find((a) => a.id === id)
+        ?.steps.map((x) => x.text);
+    expect(steps(all.proposal_id)).toEqual([
+      `Sell all shares of VTI in ${where} (about $3,150 today)`,
+    ]);
+    expect(steps(scrap.proposal_id)).toEqual([
+      `Sell all shares of VTI in ${where} (about $3,150 today)`,
+    ]);
+    expect(steps(whole.proposal_id)).toEqual([
+      `Sell all shares of VTI in ${where} (about $3,150 today)`,
+    ]);
+    expect(steps(part.proposal_id)).toEqual([`Sell $1,000 of VTI in ${where}`]);
+    await owner.db.execute(
+      sql`update proposal set state = 'dismissed' where id in (${all.proposal_id}, ${part.proposal_id}, ${scrap.proposal_id}, ${whole.proposal_id})`,
+    );
   });
 
   it("lets the agent reword its own waiting action, and nothing else", async () => {

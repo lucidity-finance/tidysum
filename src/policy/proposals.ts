@@ -70,8 +70,9 @@ export async function createProposal(
     for (const [i, a] of input.actions.entries()) {
       await client.query(
         `insert into proposal_action
-           (user_id, proposal_id, seq, kind, from_account_id, to_account_id, side, symbol, amount)
-         values (tidysum_session_user(), $1, $2, $3, $4, $5, $6, $7, $8::numeric)`,
+           (user_id, proposal_id, seq, kind, from_account_id, to_account_id, side, symbol, amount,
+            sell_all)
+         values (tidysum_session_user(), $1, $2, $3, $4, $5, $6, $7, $8::numeric, $9)`,
         [
           id,
           i + 1,
@@ -81,6 +82,7 @@ export async function createProposal(
           a.side ?? null,
           a.symbol?.toUpperCase() ?? null,
           a.amount,
+          a.kind === "trade" && a.side === "sell" && a.sell_all === true,
         ],
       );
     }

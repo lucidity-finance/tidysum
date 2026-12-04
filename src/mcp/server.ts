@@ -265,8 +265,16 @@ const ProposedAction = z
       .optional()
       .describe("trades only"),
     amount: decimal.refine((s) => !s.startsWith("-"), "must be positive"),
+    sell_all: z
+      .boolean()
+      .optional()
+      .describe(
+        "sells only: sell the whole position (a tax-loss sale, a fund being dropped). amount is " +
+          "about what it is worth now; the steps then say all shares at each sync's value",
+      ),
   })
   .strict()
+  .refine((a) => !a.sell_all || (a.kind === "trade" && a.side === "sell"), "sell_all is for sells")
   .refine(
     (a) =>
       a.kind === "trade"

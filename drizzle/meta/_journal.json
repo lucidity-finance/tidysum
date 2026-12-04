@@ -442,6 +442,13 @@
       "when": 1796409306400,
       "tag": "0062_purchase_region",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796416559541,
+      "tag": "0063_sell_all",
+      "breakpoints": true
     }
   ]
 }
