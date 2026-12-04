@@ -173,3 +173,19 @@ export function formatMoney(
   const sign = b.lt(0) ? "-" : "";
   return `${sign}${currencyPrefix(currency, home)}${groups(b.abs().toFixed(0))}`;
 }
+
+/**
+ * An amount as text reads it: to the cent under 100 ("$9.57", "$12.99"), where whole units would
+ * blur it, in whole units from there ("$1,234"). Text never shows a bare "9.57" without its
+ * currency (screen check actions.money_reads_as_money).
+ */
+export function formatPrice(
+  s: string | number | null | undefined,
+  currency: string,
+  home: string = currency,
+): string {
+  const b = new Big(s ?? 0);
+  if (b.abs().gte(100)) return formatMoney(s, currency, home);
+  const sign = b.lt(0) ? "-" : "";
+  return `${sign}${currencyPrefix(currency, home)}${b.abs().toFixed(2)}`;
+}

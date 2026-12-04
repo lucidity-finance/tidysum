@@ -258,7 +258,7 @@ describe("a bills-until-payday buffer", () => {
     expect(cash.aboveBuffer.toFixed(2)).toBe("8600.00");
     const [check] = evaluatePolicy(policy, snapshot()).filter((f) => f.check === "cash_buffer");
     expect(check).toMatchObject({ status: "action", amount: "8600.00" });
-    expect(check?.summary).toBe("Cash is 8600.00 above the 3400.00 buffer (today 12000.00).");
+    expect(check?.summary).toBe("Cash is $8,600 above the $3,400 buffer (today $12,000).");
   });
 
   it("is short when today's cash won't cover the bills and the margin", () => {

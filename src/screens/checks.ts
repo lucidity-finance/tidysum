@@ -82,6 +82,15 @@ const titleOf = (a: Action) => a.headline ?? a.title;
 const LOOK_UP =
   /\b(check|look|see|find|search|confirm|verify|watch|make sure)\b[^.]*\b(e-?mail|inbox|mail|statement|website|site|app|portal|balance|paystub|pay stub|account page)\b/i;
 
+/**
+ * An amount written bare, "would earn 9.57 a year": to the cent, with no currency in front and no
+ * "%" after. Text an owner reads says "$9.57" (src/region.ts formatPrice).
+ */
+const BARE_MONEY = /(?<![\d$£€.,]|[A-Z]{3} )\b\d{1,3}(?:,?\d{3})*\.\d{2}\b(?!\s*%|\d|\.\d)/;
+
+/** What open actions take from the bank now, by the finding they fix: it comes from above the buffer. */
+const CASH_NOW: Record<string, string> = { spare_cash: "spare", roth_ira: "available_now" };
+
 export const CHECKS: ScreenCheck[] = [
   {
     id: "spending.charge_matches_year",
@@ -291,6 +300,53 @@ export const CHECKS: ScreenCheck[] = [
           },
         ];
       }),
+  },
+  {
+    id: "actions.money_reads_as_money",
+    page: "actions",
+    rule: "Every amount on an action reads as money, with its currency: never a bare 9.57.",
+    run: (i) =>
+      open(i.actions).flatMap((a) => {
+        const texts = [a.title, a.headline, a.rationale, ...a.steps.map((s) => s.text)];
+        const bare = texts.map((t) => t?.match(BARE_MONEY)?.[0]).find((m) => m);
+        if (!bare) return [];
+        return [
+          {
+            key: `actions.money_reads_as_money:${a.id}`,
+            check: "actions.money_reads_as_money",
+            page: "actions" as const,
+            text: `"${titleOf(a)}" shows ${bare} with no currency.`,
+            fix: a.source.startsWith("mcp:") ? ("agent" as const) : ("code" as const),
+          },
+        ];
+      }),
+  },
+  {
+    id: "actions.cash_fits_buffer",
+    page: "actions",
+    rule: "What the open actions take from the bank now fits in the cash above the buffer.",
+    run: (i) => {
+      const a = i.allocation;
+      if (a?.state !== "ready" || a.bank_cash.buffer === null) return [];
+      const takes = open(i.actions).flatMap((x) => {
+        const field = x.finding ? CASH_NOW[x.finding.detector] : undefined;
+        const amount = field ? x.finding?.inputs[field] : undefined;
+        return typeof amount === "string" && big(amount).gt(0) ? [{ x, amount: big(amount) }] : [];
+      });
+      const total = takes.reduce((s, t) => s.plus(t.amount), new Big(0));
+      const above = big(a.bank_cash.counted);
+      // Balances move a little between the hourly passes.
+      if (total.lte(above.times("1.01").plus(5))) return [];
+      return [
+        {
+          key: "actions.cash_fits_buffer",
+          check: "actions.cash_fits_buffer",
+          page: "actions" as const,
+          text: `${takes.map((t) => `"${titleOf(t.x)}" takes ${usd(t.amount)}`).join(" and ")} from the bank now, but only ${usd(above)} is above your buffer.`,
+          fix: "code" as const,
+        },
+      ];
+    },
   },
   {
     id: "accounts.fresh",

@@ -149,6 +149,20 @@ describe("spare_cash", () => {
     });
   });
 
+  it("leaves out the cash a Roth IRA contribution takes first, and says amounts as money", () => {
+    const r = run({ setAside: { amount: new Big("3000"), for: "your Roth IRA" } });
+    expect(r.spare).toBe("2010.00");
+    expect(r.item?.inputs).toMatchObject({
+      spare: "2010.00",
+      set_aside: { amount: "3000.00", for: "your Roth IRA" },
+    });
+    expect(r.item?.summary).toMatch(
+      /^About \$2,010 of cash sits above your \$5,000 buffer, besides the \$3,000 for your Roth IRA, at about 0% in the bank\./,
+    );
+    // All of it set aside: nothing is spare.
+    expect(run({ setAside: { amount: new Big("6000"), for: "your Roth IRA" } }).item).toBeNull();
+  });
+
   it("takes from an everyday account only what is above what it keeps", () => {
     const [chase, ...rest] = OWNER;
     if (!chase) throw new Error("no checking");

@@ -3,7 +3,7 @@ import type { Misallocation } from "../misallocation/detect.js";
 import type { SnapshotAccount } from "../policy/snapshot.js";
 import type { AccountComparison, Comparison } from "../products/compare.js";
 import { productLabel } from "../products/compare.js";
-import type { Region } from "../region.js";
+import { formatPrice, type Region } from "../region.js";
 import { isTaxAdvantaged } from "./allocation.js";
 import type { CashFund } from "./brokerage.js";
 
@@ -64,6 +64,11 @@ export interface SpareCashInput {
   todayOnly?: boolean;
   /** The brokerage account the owner picked for spare cash (policy cash.spare_cash_to). */
   spareTo?: string | null;
+  /**
+   * Cash above the buffer another action already claims, and what for: a Roth IRA contribution
+   * comes out of it first (src/retirement/ira.ts), so the same dollars aren't sent two places.
+   */
+  setAside?: { amount: Big; for: string } | null;
 }
 
 export interface SpareCashResult {
@@ -148,7 +153,9 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
   );
   // The shared amount above the buffer, never a second sum of the balances here: the mix counts
   // the same dollars as cash, so moving them and counting them can't disagree.
-  const spare = input.aboveBuffer.gt(0) ? input.aboveBuffer : ZERO;
+  const claimed = input.setAside?.amount.gt(0) ? input.setAside.amount : ZERO;
+  const free = input.aboveBuffer.minus(claimed);
+  const spare = free.gt(0) ? free : ZERO;
   out.spare = money(spare);
   if (spare.lte(input.tolerance)) return out;
 
@@ -207,13 +214,18 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
   const to = destination(input.brokerages, input.spareTo);
   const keepIn = bufferHome(ranked, from, held);
   const fundName = `${fund.security.name} (${fund.ticker})`;
+  const say = (b: Big) => formatPrice(money(b), region.currency);
 
   out.item = {
     key: "spare_cash",
     category: "securities",
     detector: "spare_cash",
     summary:
-      `About ${money(moved)} of cash sits above your ${money(buffer)} buffer at about ${trim(bankApy.toFixed(2))}% in the bank. ` +
+      `About ${say(moved)} of cash sits above your ${say(buffer)} buffer` +
+      (claimed.gt(0) && input.setAside
+        ? `, besides the ${say(claimed)} for ${input.setAside.for},`
+        : "") +
+      ` at about ${trim(bankApy.toFixed(2))}% in the bank. ` +
       `${fundName} pays about ${fund.yardstick.toFixed(2)}% after its fee, in line with the ${benchmark.name} ` +
       `(${trim(benchmark.yield)}% on ${benchmark.as_of}).`,
     annual_cost: money(gain),
@@ -224,6 +236,9 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
     inputs: {
       spare: money(moved),
       buffer: money(buffer),
+      ...(claimed.gt(0) && input.setAside
+        ? { set_aside: { amount: money(claimed), for: input.setAside.for } }
+        : {}),
       keep_in: keepIn,
       bank_apy: bankApy.toFixed(2),
       from,

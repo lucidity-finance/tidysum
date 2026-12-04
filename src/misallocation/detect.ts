@@ -5,9 +5,10 @@ import { readBonusFacts } from "../bonuses/facts.js";
 import { type BonusPlan, type BonusPlanItem, categoryOf, planBonuses } from "../bonuses/find.js";
 import { readFundFees, readTreasuryBenchmark } from "../facts/read.js";
 import type { AgentDb } from "../mcp/agentDb.js";
+import { cashAccounts, spendable } from "../policy/cash.js";
 import { cashPosition, evaluatePolicy, type KeyedFinding } from "../policy/engine.js";
 import { canonical } from "../policy/policy.js";
-import { readSnapshot } from "../policy/snapshot.js";
+import { readSnapshot, type SnapshotAccount } from "../policy/snapshot.js";
 import { loadActivePolicy, readPreferences } from "../policy/store.js";
 import { brokerageFindings, cashFund, type Fee, pricedAccounts } from "../portfolio/brokerage.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
@@ -32,8 +33,8 @@ import {
   readCashAccounts,
 } from "../products/compare.js";
 import { DISCLOSURE } from "../products/disclosure.js";
-import { features } from "../region.js";
-import { readIraYears, rothIraFindings } from "../retirement/ira.js";
+import { features, formatPrice } from "../region.js";
+import { type RothIraInputs, readIraYears, rothIraFindings } from "../retirement/ira.js";
 import { readWorkplacePlans, workplaceFindings } from "../retirement/workplace.js";
 import { spendingFindings } from "../spending/findings.js";
 import { readSpendingReport } from "../spending/spending.js";
@@ -224,10 +225,21 @@ export async function detectMisallocations(
   let spare: Misallocation | undefined;
 
   items.push(...(await policyFindings(db, today, ran, warnings, region.currency)));
+  // Cash above the buffer a Roth IRA contribution takes first, which spare_cash then leaves out.
+  const claims = { roth_ira: new Big(0) };
   // 401(k), IRA and backdoor Roth rules are US tax law; elsewhere they would be wrong advice.
   if (features(region).usRetirement) {
     items.push(
-      ...(await retirementFindings(db, catalogs.securities, today, ran, warnings, holdings)),
+      ...(await retirementFindings(
+        db,
+        catalogs.securities,
+        today,
+        ran,
+        warnings,
+        holdings,
+        deposits,
+        claims,
+      )),
     );
   }
 
@@ -244,6 +256,7 @@ export async function detectMisallocations(
         ran,
         warnings,
         holdings,
+        claims,
       );
       if (spare) items.push(spare);
     }
@@ -463,6 +476,8 @@ async function retirementFindings(
   ran: Detector[],
   warnings: string[],
   holdings: Detection["holdings"],
+  deposits: Comparison | null,
+  claims: { roth_ira: Big },
 ): Promise<Misallocation[]> {
   const snapshot = await readSnapshot(db, today);
   if (!snapshot.investing_enabled) return [];
@@ -485,12 +500,51 @@ async function retirementFindings(
     holdings: snapshot.holdings,
     plans,
     years: await readIraYears(db, warnings),
+    cash: await rothFunding(db, snapshot, deposits),
   });
+  // An owner who turned the Roth down keeps that cash for the rest.
+  const { rows: dismissed } = await db.query<{ key: string }>(
+    "select key from misallocation where key like 'roth_ira:%' and state = 'dismissed'",
+  );
+  const no = new Set(dismissed.map((r) => r.key));
+  for (const item of ira.items) {
+    const now = (item.inputs as Partial<RothIraInputs>).available_now;
+    if (now && !no.has(item.key)) claims.roth_ira = claims.roth_ira.plus(now);
+  }
   warnings.push(...ira.warnings);
   holdings.ira_recorded = ira.recorded;
   ran.push("roth_ira");
   items.push(...ira.items);
   return items;
+}
+
+/**
+ * Where a Roth IRA contribution comes from, by the shared cash position (src/policy/cash.ts): the
+ * cash account holding the bank the owner picked, else the one holding the most, and how much is
+ * above the buffer now. Nothing is spare while a debt claims it (extra_payment). Null without a
+ * policy, so no buffer to keep.
+ */
+async function rothFunding(
+  db: AgentDb,
+  snapshot: Awaited<ReturnType<typeof readSnapshot>>,
+  deposits: Comparison | null,
+): Promise<{ from: SnapshotAccount | null; above_buffer: Big | null } | null> {
+  const { rows } = await db.query("select 1 from policy_version limit 1");
+  if (rows.length === 0) return null;
+  const policy = (await loadActivePolicy(db)).policy;
+  const accounts = cashAccounts(policy, snapshot);
+  const picked = deposits?.accounts.find(
+    (a) => a.holds_choice && accounts.some((x) => x.id === a.account_id),
+  );
+  const from =
+    accounts.find((a) => a.id === picked?.account_id) ??
+    [...accounts].sort((x, y) => spendable(y).cmp(spendable(x)))[0] ??
+    null;
+  const cash = cashPosition(policy, snapshot);
+  const debtFirst = evaluatePolicy(policy, snapshot).some(
+    (f) => f.check === "extra_payment" && f.status === "action",
+  );
+  return { from, above_buffer: cash.buffer ? (debtFirst ? new Big(0) : cash.aboveBuffer) : null };
 }
 
 /**
@@ -566,6 +620,7 @@ async function spareCashFindings(
   ran: Detector[],
   warnings: string[],
   holdings: Detection["holdings"],
+  claims: { roth_ira: Big },
 ): Promise<Misallocation[]> {
   const snapshot = await readSnapshot(db, today);
   if (!snapshot.investing_enabled) return [];
@@ -603,6 +658,7 @@ async function spareCashFindings(
     investTowardMix: !!policy.allocation,
     todayOnly: cash.todayOnly,
     spareTo: policy.cash.spare_cash_to ?? null,
+    setAside: { amount: claims.roth_ira, for: "your Roth IRA" },
   });
   if (found.ran) ran.push("spare_cash");
   if (found.spare !== null) holdings.spare_cash = found.spare;
@@ -673,6 +729,7 @@ function depositFindings(
   catalog: Catalog,
   currency: string,
 ): Misallocation[] {
+  const say = (amount: string | undefined) => formatPrice(amount, currency);
   const version = catalogVersion(catalog);
   return comparison.accounts.flatMap((a): Misallocation[] => {
     const best = a.alternatives[0];
@@ -688,16 +745,16 @@ function depositFindings(
         category: "cash",
         detector: "deposit_rate",
         summary: a.keep
-          ? `${a.account_name}${where} holds about ${a.balance}, ${a.movable} above the ` +
-            `${a.keep} it keeps, at ${a.current.effective_apy}%; ${label} pays ${best.apy}%${cond}.`
-          : `${a.account_name}${where} earns ${a.current.effective_apy}% on about ${a.balance}; ` +
+          ? `${a.account_name}${where} holds about ${say(a.balance)}, ${say(a.movable)} above the ` +
+            `${say(a.keep)} it keeps, at ${a.current.effective_apy}%; ${label} pays ${best.apy}%${cond}.`
+          : `${a.account_name}${where} earns ${a.current.effective_apy}% on about ${say(a.balance)}; ` +
             `${label} pays ${best.apy}%${cond}.`,
         annual_cost: best.annual_gain,
         currency,
         account_ids: [a.account_id],
         product_id: best.product_id,
         action: a.keep
-          ? `Move what's above the ${a.keep} it keeps to ${label}.`
+          ? `Move what's above the ${say(a.keep)} it keeps to ${label}.`
           : `Move the balance to ${label}.`,
         inputs: {
           catalog: { name: "deposit-products", version },
@@ -730,6 +787,7 @@ function cardFindings(
   catalog: CardCatalog,
   currency: string,
 ): Misallocation[] {
+  const say = (amount: string | undefined) => formatPrice(amount, currency);
   const version = catalogVersion(catalog);
   const held = report.held_cards.map((h) => ({ account_id: h.account_id, card_id: h.card_id }));
   const out: Misallocation[] = [];
@@ -744,7 +802,7 @@ function cardFindings(
       category: "card",
       detector: "card_usage",
       summary:
-        `${report.spending.from_bank_card_payable} a year paid from a bank account to ` +
+        `${say(report.spending.from_bank_card_payable)} a year paid from a bank account to ` +
         `${movable.length === 1 ? "a payee" : `${movable.length} payees`} that take your cards, ` +
         "earning no rewards.",
       annual_cost: money(usage),
@@ -777,10 +835,11 @@ function cardFindings(
       category: "card",
       detector: "card_wallet",
       summary:
-        `Adding ${pick.name} would earn ${pick.annual_gain} a year more on your spending, after its fees` +
+        `Adding ${pick.name} would earn about ${say(pick.annual_gain)} a year more on your spending, after its fees` +
         (rec?.membership_already_paid
-          ? `. It needs ${rec.membership?.replace(/,.*$/, "")}, which you already pay for to get its IRA match.`
-          : "."),
+          ? `. It needs ${rec.membership?.replace(/,.*$/, "")}, which you already pay for to get its IRA match`
+          : "") +
+        ". Applying means a hard credit check, which lowers your credit score a little for a while.",
       annual_cost: pick.annual_gain,
       currency,
       account_ids: [],
@@ -809,13 +868,14 @@ function foreignFeeFindings(
   fees: Awaited<ReturnType<typeof readCardFees>>,
   currency: string,
 ): Misallocation[] {
+  const say = (amount: string | undefined) => formatPrice(amount, currency);
   return fees
     .filter((f) => new Big(f.foreign_fees).gt(0))
     .map((f) => ({
       key: `foreign_fees:${f.account_id}`,
       category: "card" as const,
       detector: "foreign_fees" as const,
-      summary: `${f.account_name} charged ${money(new Big(f.foreign_fees))} in foreign transaction fees in the last year.`,
+      summary: `${f.account_name} charged ${say(f.foreign_fees)} in foreign transaction fees in the last year.`,
       annual_cost: money(new Big(f.foreign_fees)),
       currency,
       account_ids: [f.account_id],

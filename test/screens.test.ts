@@ -358,6 +358,75 @@ describe("screen checks", () => {
     expect(failing(done)).toEqual([]);
   });
 
+  it("catch an amount shown with no currency, but not a rate or a dollar amount", () => {
+    const i = inputs({
+      actions: {
+        queue: [
+          action({
+            id: "q1",
+            title: "Get the Prime Visa",
+            rationale: "Adding Prime Visa would earn 9.57 a year more on your spending.",
+          }),
+          action({
+            id: "q2",
+            title: "Move cash to SoFi",
+            rationale: "Checking earns 0.01% on about $12,400.00; SoFi pays 3.30%, or US$9.57.",
+          }),
+        ],
+        snoozed: 0,
+        in_progress: [],
+        scheduled: [],
+        finished: [],
+      },
+    });
+    expect(runChecks(i).problems).toEqual([
+      {
+        key: "actions.money_reads_as_money:q1",
+        check: "actions.money_reads_as_money",
+        page: "actions",
+        text: '"Get the Prime Visa" shows 9.57 with no currency.',
+        fix: "code",
+      },
+    ]);
+  });
+
+  it("catch actions taking more bank cash now than sits above the buffer", () => {
+    const finding = (detector: string, inputs: Record<string, unknown>) =>
+      ({ detector, inputs }) as unknown as Action["finding"];
+    const i = inputs({
+      actions: {
+        queue: [
+          action({
+            id: "q1",
+            title: "Do a $7,500 backdoor Roth IRA for 2026",
+            finding: finding("roth_ira", { available_now: "7500.00" }),
+          }),
+        ],
+        snoozed: 0,
+        in_progress: [
+          action({
+            id: "p1",
+            title: "Move the cash above your buffer to Robinhood",
+            finding: finding("spare_cash", { spare: "2300.00" }),
+          }),
+        ],
+        scheduled: [],
+        finished: [],
+      },
+    });
+    i.allocation = {
+      ...i.allocation,
+      bank_cash: { today: "12000.25", buffer: "9700.00", counted: "2300.25" },
+    } as typeof i.allocation;
+    expect(runChecks(i).problems.map((p) => p.text)).toEqual([
+      '"Do a $7,500 backdoor Roth IRA for 2026" takes $7,500 and "Move the cash above your buffer to Robinhood" takes $2,300 from the bank now, but only $2,300 is above your buffer.',
+    ]);
+    // Once the Roth takes its share first, the two fit.
+    (i.actions.queue[0] as Action).finding = finding("roth_ira", { available_now: "2300.00" });
+    (i.actions.in_progress[0] as Action).finding = finding("spare_cash", { spare: "0.25" });
+    expect(failing(i)).toEqual([]);
+  });
+
   it("catch a part-done action that leads with work behind it, or one left open when all is done", () => {
     const steps = [
       { text: "Move the card autopays to Savings", by: "agent" as const },

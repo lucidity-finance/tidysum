@@ -7,6 +7,7 @@ import {
   sleeveTickers,
 } from "../portfolio/investable.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
+import { formatPrice } from "../region.js";
 import {
   type CashPosition,
   cashAccounts,
@@ -28,6 +29,9 @@ const LIABILITY_TYPES = new Set(["credit", "loan"]);
 
 const money = (b: Big) => b.toFixed(2);
 const big = (s: string | null | undefined) => new Big(s ?? 0);
+/** An amount as the owner reads it, "$1,234" or "$9.57", in their own currency. */
+const say = (where: { currency?: string | undefined }, b: Big) =>
+  formatPrice(money(b), where.currency ?? "USD");
 const min = (a: Big, b: Big) => (a.lt(b) ? a : b);
 const max = (a: Big, b: Big) => (a.gt(b) ? a : b);
 
@@ -50,7 +54,7 @@ export interface Finding {
 /** Yearly interest on `amount` at an APR given in percent. */
 const yearlyInterest = (amount: Big, aprPercentage: string) => amount.times(aprPercentage).div(100);
 
-function cashBufferFinding(policy: Policy, cash: CashPosition): Finding {
+function cashBufferFinding(policy: Policy, cash: CashPosition, snapshot: Snapshot): Finding {
   const ids = cash.accounts.map((a) => a.id);
   const numbers = {
     cash_accounts: cash.accounts,
@@ -73,13 +77,13 @@ function cashBufferFinding(policy: Policy, cash: CashPosition): Finding {
   // page, the spare-cash finding and the investment mix count.
   const tolerance = big(policy.cash.tolerance);
   const both = cash.todayOnly
-    ? `today ${money(cash.liquid)}`
-    : `today ${money(cash.liquid)}, ${money(cash.steady)} on average over 90 days`;
+    ? `today ${say(snapshot, cash.liquid)}`
+    : `today ${say(snapshot, cash.liquid)}, ${say(snapshot, cash.steady)} on average over 90 days`;
   if (cash.aboveBuffer.gt(tolerance)) {
     return {
       check: "cash_buffer",
       status: "action",
-      summary: `Cash is ${money(cash.aboveBuffer)} above the ${money(cash.buffer)} buffer (${both}).`,
+      summary: `Cash is ${say(snapshot, cash.aboveBuffer)} above the ${say(snapshot, cash.buffer)} buffer (${both}).`,
       amount: money(cash.aboveBuffer),
       account_ids: ids,
       numbers: { ...numbers, excess: money(cash.aboveBuffer) },
@@ -89,7 +93,7 @@ function cashBufferFinding(policy: Policy, cash: CashPosition): Finding {
     return {
       check: "cash_buffer",
       status: "warning",
-      summary: `Cash is ${money(cash.shortOfBuffer)} below the ${money(cash.buffer)} buffer (${both}).`,
+      summary: `Cash is ${say(snapshot, cash.shortOfBuffer)} below the ${say(snapshot, cash.buffer)} buffer (${both}).`,
       amount: money(cash.shortOfBuffer),
       account_ids: ids,
       numbers: { ...numbers, shortfall: money(cash.shortOfBuffer) },
@@ -98,7 +102,7 @@ function cashBufferFinding(policy: Policy, cash: CashPosition): Finding {
   return {
     check: "cash_buffer",
     status: "ok",
-    summary: `Cash is at about the ${money(cash.buffer)} buffer (${both}).`,
+    summary: `Cash is at about the ${say(snapshot, cash.buffer)} buffer (${both}).`,
     account_ids: ids,
     numbers: { ...numbers, excess: money(cash.aboveBuffer) },
   };
@@ -136,7 +140,7 @@ function cardFindings(policy: Policy, snapshot: Snapshot): Finding[] {
       return {
         check: "card_statement",
         status: "action",
-        summary: `${l.name}: pay ${money(due)} by ${l.next_payment_due_date ?? "the due date"} to clear the statement.`,
+        summary: `${l.name}: pay ${say(snapshot, due)} by ${l.next_payment_due_date ?? "the due date"} to clear the statement.`,
         amount: money(due),
         account_ids: [l.account_id],
         ...(cost.gt(0) ? { annual_cost: money(cost) } : {}),
@@ -173,11 +177,11 @@ function extraPaymentFinding(
   const why =
     order === "highest_apr"
       ? `${target.name} has the highest APR (${target.apr_percentage}%).`
-      : `${target.name} is your smallest debt (${money(big(target.current_balance))} left).`;
+      : `${target.name} is your smallest debt (${say(snapshot, big(target.current_balance))} left).`;
   return {
     check: "extra_payment",
     status: "action",
-    summary: `${why} ${money(amount)} of spare cash could go to it.`,
+    summary: `${why} ${say(snapshot, amount)} of spare cash could go to it.`,
     amount: money(amount),
     account_ids: [target.account_id],
     // Unpriced when the lender reports no APR: the interest it saves isn't known.
@@ -379,7 +383,7 @@ export function evaluatePolicy(
     .reduce((sum, f) => sum.plus(f.amount ?? 0), new Big(0));
   const extra = extraPaymentFinding(policy, snapshot, cash, cardsDue);
   const findings = [
-    cashBufferFinding(policy, cash),
+    cashBufferFinding(policy, cash, snapshot),
     ...cards,
     ...(extra ? [extra] : []),
     ...(snapshot.investing_enabled ? allocationFindings(policy, snapshot, securities) : []),

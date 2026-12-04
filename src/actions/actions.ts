@@ -556,6 +556,28 @@ export function bonusSteps(i: Partial<BonusPlanItem>): ActionStep[] {
 }
 
 /** A Roth IRA contribution, straight in or through a traditional IRA (a backdoor Roth). */
+const longDate = (d: string) =>
+  new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+/**
+ * How a Roth contribution fits the cash buffer: what can go in now from the cash above it (the
+ * shared cash position the Cash and Investments pages show), and the rest from paychecks.
+ */
+function fromCash(i: Partial<RothIraInputs>): string {
+  const deadline = i.deadline ? `, by ${longDate(i.deadline)}` : "";
+  if (i.available_now == null) return ", never taking your bank cash below your buffer";
+  const now = new Big(i.available_now);
+  if (now.gte(i.amount ?? "0")) return ", out of the cash above your buffer";
+  if (now.lt(1))
+    return `, from paychecks as they come in${deadline}: no cash is above your buffer now`;
+  return `: about ${dollars(i.available_now)} now from the cash above your buffer, the rest from paychecks as they come in${deadline}`;
+}
+
 export function rothIraSteps(i: Partial<RothIraInputs>): ActionStep[] {
   const year = i.tax_year ?? "the year";
   const amount = dollars(i.amount);
@@ -616,9 +638,7 @@ export function rothIraSteps(i: Partial<RothIraInputs>): ActionStep[] {
       });
     }
     steps.push({
-      text: backdoor
-        ? `Contribute ${amount} to ${traditional} for ${year}${from}, keeping checking above your cash buffer`
-        : `Contribute ${amount} to ${roth} for ${year}${from}, keeping checking above your cash buffer`,
+      text: `Contribute ${amount} to ${backdoor ? traditional : roth} for ${year}${from}${fromCash(i)}`,
       by: "agent",
       needs_you: "Two-factor code",
     });

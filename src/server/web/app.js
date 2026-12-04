@@ -1328,7 +1328,7 @@ function describe(m) {
     return {
       ...base,
       title: `Move the cash above your buffer to ${to}`,
-      sub: `About ${usd0(i.spare)} sits above your ${usd0(i.buffer)} buffer at ${rate(i.bank_apy)}. ${i.alternative.name} (${i.alternative.ticker}) pays about ${rate(i.alternative.yield)} after its fee.`,
+      sub: `About ${usd0(i.spare)} sits above your ${usd0(i.buffer)} buffer${i.set_aside ? `, besides the ${usd0(i.set_aside.amount)} for ${i.set_aside.for}` : ""}, at ${rate(i.bank_apy)}. ${i.alternative.name} (${i.alternative.ticker}) pays about ${rate(i.alternative.yield)} after its fee.`,
       notes: [
         `Your ${usd0(i.buffer)} buffer stays${i.keep_in ? ` in ${i.keep_in}` : " in the bank"}, there the same day.`,
         i.invest_toward_mix

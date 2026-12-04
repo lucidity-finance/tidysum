@@ -34,7 +34,9 @@ have caught the next one. The causes were the same three every time:
   mix counts; the mix and its target each add up to 100%; Done holds only what the owner approved;
   an action whose problem went away over a day ago no longer waits; no action leaves the owner a
   step that only looks something up (an email, a statement, a balance), since their agent does
-  those; every linked connection works and synced in the last three days; the agent's last
+  those; every amount on an action reads as money ("$9.57", never a bare "9.57"); what the open
+  actions take from the bank now fits in the cash above the buffer (a Roth IRA contribution takes
+  it first, spare cash the rest); every linked connection works and synced in the last three days; the agent's last
   check-in finished. Each problem says, to the owner, what is wrong, which page, and who can fix
   it: the agent with its tools, or a change to Tidysum.
 - **They run three ways.** In the tests, on the demo household through the real sync, detectors

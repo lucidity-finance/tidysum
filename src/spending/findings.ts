@@ -1,6 +1,6 @@
 import Big from "big.js";
 import type { Misallocation } from "../misallocation/detect.js";
-import { formatMoney } from "../region.js";
+import { formatMoney, formatPrice } from "../region.js";
 import type { Recurring, SpendingReport } from "./spending.js";
 
 // Decision 0018: repeating charges that cost more than they need to, priced per year. A price
@@ -60,10 +60,7 @@ export function spendingFindings(report: SpendingReport): Misallocation[] {
   const out: Misallocation[] = [];
   const fmt = (s: string) => formatMoney(s, report.currency);
   // A charge's price to the cent ("$12.99"), a yearly sum in whole units.
-  const price = (s: string) =>
-    new Big(s).lt(100)
-      ? `${formatMoney("0", report.currency).replace(/0$/, "")}${new Big(s).toFixed(2)}`
-      : fmt(s);
+  const price = (s: string) => formatPrice(s, report.currency);
   for (const r of report.recurring) {
     const ids = r.accounts.map((a) => a.id);
     const base = { category: "spending" as const, currency: report.currency, product_id: null };

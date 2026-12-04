@@ -1,3 +1,4 @@
+import Big from "big.js";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { carriedBy, draftActions, rothIraSteps, stepsFor } from "../src/actions/actions.js";
@@ -142,7 +143,7 @@ describe("Roth IRA room", () => {
           needs_you: "Sign-in",
         },
         {
-          text: "Contribute $7,500 to Acme traditional IRA for 2026 from TOTAL CHECKING, keeping checking above your cash buffer",
+          text: "Contribute $7,500 to Acme traditional IRA for 2026 from TOTAL CHECKING, never taking your bank cash below your buffer",
           by: "agent",
           needs_you: "Two-factor code",
         },
@@ -163,6 +164,38 @@ describe("Roth IRA room", () => {
     );
   });
 
+  it("funds it from the bank the owner keeps cash in, only out of cash above the buffer", () => {
+    const savings = acct("77777777-7777-4777-8777-777777777777", {
+      name: "SoFi Savings",
+      institution_name: "SoFi",
+      type: "depository",
+      subtype: "savings",
+      current: "11000",
+    });
+    const steps = (above: string) => {
+      const [m] = detect({ cash: { from: savings, above_buffer: new Big(above) } }).items;
+      expect(m?.inputs).toMatchObject({ from_account: { name: "SoFi Savings" } });
+      return rothIraSteps(m?.inputs as Partial<RothIraInputs>).find((s) =>
+        s.text.startsWith("Contribute"),
+      )?.text;
+    };
+    expect(steps("2300")).toBe(
+      "Contribute $7,500 to Acme traditional IRA for 2026 from SoFi Savings: about $2,300 now from the cash above your buffer, the rest from paychecks as they come in, by April 15, 2027",
+    );
+    expect(steps("9000")).toBe(
+      "Contribute $7,500 to Acme traditional IRA for 2026 from SoFi Savings, out of the cash above your buffer",
+    );
+    expect(steps("0")).toBe(
+      "Contribute $7,500 to Acme traditional IRA for 2026 from SoFi Savings, from paychecks as they come in, by April 15, 2027: no cash is above your buffer now",
+    );
+    // Last year's room takes the cash first; this year's gets what's left.
+    const both = detect({
+      today: "2027-02-01",
+      cash: { from: savings, above_buffer: new Big("9000") },
+    }).items.map((m) => (m.inputs as Partial<RothIraInputs>).available_now);
+    expect(both).toEqual(["7500.00", "1500.00"]);
+  });
+
   it("adds the net investment income tax above its threshold", () => {
     const [m] = detect({ plans: [plan("300000")] }).items;
     expect(m?.annual_cost).toBe("98.70");
@@ -175,7 +208,7 @@ describe("Roth IRA room", () => {
     expect(m?.account_ids).toEqual([ROTH]);
     expect(rothIraSteps(m?.inputs as Partial<RothIraInputs>).map((s) => s.text)).toEqual([
       "Check what's already been put in for 2026, and lower the amount to match",
-      "Contribute $7,500 to Acme Roth IRA for 2026 from TOTAL CHECKING, keeping checking above your cash buffer",
+      "Contribute $7,500 to Acme Roth IRA for 2026 from TOTAL CHECKING, never taking your bank cash below your buffer",
     ]);
   });
 
@@ -186,7 +219,7 @@ describe("Roth IRA room", () => {
     expect(rothIraSteps(m?.inputs as Partial<RothIraInputs>).map((s) => s.text)).toEqual([
       "Open a Roth IRA",
       "Open a traditional IRA",
-      "Contribute $7,500 to the traditional IRA for 2026, keeping checking above your cash buffer",
+      "Contribute $7,500 to the traditional IRA for 2026, never taking your bank cash below your buffer",
       "Once it settles, convert all of it to the Roth IRA",
       "Check that no traditional, SEP or SIMPLE IRA will hold pre-tax money on December 31, 2026",
       "Report it on Form 8606 with your taxes (tax software asks about a backdoor Roth)",
@@ -291,7 +324,7 @@ describe("a brokerage's IRA match", () => {
     expect(rothIraSteps(m?.inputs as Partial<RothIraInputs>).map((s) => s.text)).toEqual([
       "Turn on Robinhood Gold ($50 a year) if it isn't on, and keep it at least 12 months, so the contribution earns the 3% match",
       "Check what's already been put in for 2026, and lower the amount to match",
-      "Contribute $7,500 to Acme traditional IRA for 2026 from TOTAL CHECKING, keeping checking above your cash buffer",
+      "Contribute $7,500 to Acme traditional IRA for 2026 from TOTAL CHECKING, never taking your bank cash below your buffer",
       "Once Robinhood's 3% match (about $225) arrives, usually within 7 days, convert everything in Acme traditional IRA to Acme Roth IRA",
       "Check that no traditional, SEP or SIMPLE IRA will hold pre-tax money on December 31, 2026",
       "Report it on Form 8606 with your taxes; the converted match counts as taxable income (tax software asks about a backdoor Roth)",

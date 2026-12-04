@@ -221,6 +221,11 @@ export interface RothIraInputs {
   roth_account: AccountRef | null;
   traditional_account: AccountRef | null;
   from_account: AccountRef | null;
+  /**
+   * What can go in now from the cash above the owner's buffer (the shared cash position,
+   * src/policy/cash.ts), up to `amount`; the rest waits for paychecks. Null when no buffer is set.
+   */
+  available_now?: string | null;
   /** Pre-tax IRA money that would make a conversion partly taxable, and where it sits. */
   pretax_ira_balance: string;
   pretax_accounts: (AccountRef & { balance: string })[];
@@ -255,6 +260,11 @@ export function rothIraFindings(p: {
   holdings: SnapshotHolding[];
   plans: StoredPlan[];
   years: Map<number, IraYear>;
+  /**
+   * Where the money comes from: the bank account the owner keeps their cash in, and how much is
+   * above their buffer now. Without it, the biggest checking account and no amount.
+   */
+  cash?: { from: SnapshotAccount | null; above_buffer: Big | null } | null;
 }): RothIraDetection {
   const out: RothIraDetection = { items: [], warnings: [], recorded: {} };
   for (const [year, r] of p.years) out.recorded[String(year)] = recordedTotal(r).toFixed();
@@ -274,9 +284,13 @@ export function rothIraFindings(p: {
   const traditional =
     pretax.find((a) => a.subtype === "ira" && a.institution_name === roth?.institution_name) ??
     pretax.find((a) => a.subtype === "ira");
-  const checking = p.accounts
-    .filter((a) => a.type === "depository" && a.subtype === "checking")
-    .sort(byBalance)[0];
+  const from =
+    p.cash?.from ??
+    p.accounts
+      .filter((a) => a.type === "depository" && a.subtype === "checking")
+      .sort(byBalance)[0];
+  // Cash above the buffer goes to the earliest open year first; what's left can go to the next.
+  let above = p.cash?.above_buffer ?? null;
   const pretaxBalance = pretax.reduce(
     (s, a) => s.plus(balance(a).gt(0) ? balance(a) : 0),
     new Big(0),
@@ -352,6 +366,9 @@ export function rothIraFindings(p: {
     const matched = match
       ? ` ${match.provider} adds a ${pctOf(match.rate)} match${match.membership ? ` with ${match.membership}` : ""} if the money stays there ${match.hold_years} years.`
       : "";
+    // A conversion moves money already in the IRA: nothing comes from the bank.
+    const now = kind === "contribute" && above ? (above.gt(amount) ? amount : above) : null;
+    if (now && above) above = above.minus(now);
     const inputs: RothIraInputs = {
       kind,
       route,
@@ -371,7 +388,8 @@ export function rothIraFindings(p: {
       gains_tax_rate: rate.toFixed(),
       roth_account: ref(roth),
       traditional_account: route === "backdoor" ? ref(traditional) : null,
-      from_account: ref(checking),
+      from_account: ref(from),
+      available_now: now ? money(now) : null,
       pretax_ira_balance: money(pretaxLeft.gt(0) ? pretaxLeft : new Big(0)),
       pretax_accounts: rollover
         ? pretax

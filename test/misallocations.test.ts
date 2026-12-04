@@ -218,6 +218,15 @@ describe("find_misallocations", () => {
       monthly_cost: "38.33",
       by_category: { cash: "400.00", card: "60.00", debt: "0.00", securities: "0.00" },
     });
+    // Amounts read as money, and a new card says it costs a credit check.
+    expect(r.items.map((m) => m.summary)).toEqual([
+      expect.stringMatching(/earns 0(\.00)?% on about \$10,000;/),
+      expect.stringMatching(/charged \$30\.00 in foreign transaction fees/),
+      expect.stringMatching(/^\$1,000 a year paid from a bank account/),
+      expect.stringMatching(
+        /^Adding Diner Three would earn about \$10\.00 a year more on your spending, after its fees\. Applying means a hard credit check/,
+      ),
+    ]);
     const [deposit] = r.items;
     expect(deposit?.product_id).toBe("hy-savings");
     expect(deposit?.inputs).toMatchObject({
