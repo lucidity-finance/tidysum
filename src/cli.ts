@@ -902,6 +902,7 @@ async function runActions(h: DbHandle) {
       ["To approve", r.queue],
       ["In progress", r.in_progress],
       ["Scheduled", r.scheduled],
+      ["Extras to approve (optional sign-up bonuses)", r.extras],
     ] as const) {
       console.log(`${label}: ${list.length ? "" : "none"}`);
       for (const a of list) console.log(line(a));

@@ -582,12 +582,12 @@ async function load(...keys) {
 const isBonusKey = (key) => !!key?.startsWith("welcome_bonus:");
 
 /**
- * Sign-up bonuses waiting for approval leave the main queue (and so its count, the headline
- * and the tab badge) for their own section on Actions; once approved they show under In
- * progress or Scheduled like any other action.
+ * Sign-up bonuses waiting for approval come in their own list (extras) and never join the main
+ * queue (its count, the headline or the tab badge): they're approved on Extras. Once approved they
+ * show under In progress or Scheduled like any other action.
  */
 function splitBonuses(r) {
-  r.bonus_queue = r.queue.filter((a) => isBonusKey(a.finding_key));
+  r.bonus_queue = [...(r.extras || []), ...r.queue.filter((a) => isBonusKey(a.finding_key))];
   r.queue = r.queue.filter((a) => !isBonusKey(a.finding_key));
 }
 

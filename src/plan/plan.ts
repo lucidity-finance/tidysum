@@ -217,7 +217,7 @@ export async function arbitrateActions(
   today: string,
   catalogs: PlanCatalogs,
 ): Promise<Arbitration> {
-  const { queue, in_progress, scheduled, finished } = await listActions(db, today);
+  const { queue, extras, in_progress, scheduled, finished } = await listActions(db, today);
   const { rows: cards } = await db.query<{ card_id: string }>(
     `select card_id from card_assignment
      union select card_id from added_card`,
@@ -254,6 +254,6 @@ export async function arbitrateActions(
     seen.add(u.key);
     items.push(u);
   }
-  for (const a of queue) add(a, false);
+  for (const a of [...queue, ...extras]) add(a, false);
   return arbitrate(household, items);
 }

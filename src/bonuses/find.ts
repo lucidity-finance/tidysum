@@ -558,16 +558,44 @@ export function planBonuses(catalog: BonusCatalog, f: BonusFacts): BonusPlan {
     items.push(item);
   }
 
-  schedule(items, f, new Map(catalog.offers.map((o) => [o.id, o])));
+  const offerById = new Map(catalog.offers.map((o) => [o.id, o]));
+  schedule(items, f, offerById);
   // Name the paychecks a split goes on: the first ones far enough past the start for the account
-  // to be open and the payroll change to take.
-  for (const i of items) {
-    if (i.kind !== "bank" || i.status === "in_progress" || !i.start_on || !i.paychecks) continue;
-    const from = addDays(i.start_on, PAYROLL_SETUP_DAYS);
-    const dates = (f.pay?.paydays ?? []).filter((d) => d >= from).slice(0, i.paychecks);
-    if (dates.length !== i.paychecks) continue;
+  // to be open and the payroll change to take, one bonus per paycheck, so two bonuses never share
+  // one split. Only when the next free paycheck comes too late for the offer do two share one
+  // (their splits already fit in one paycheck). The account opens by a week before the first of
+  // them, so the offer's window runs from that day and its last paycheck must land inside it.
+  const booked = new Set<string>();
+  const banks = items
+    .filter((i) => i.kind === "bank" && i.status !== "in_progress" && i.start_on && i.paychecks)
+    .sort(
+      (a, b) =>
+        String(a.start_on).localeCompare(String(b.start_on)) ||
+        (a.open_by ?? "9999").localeCompare(b.open_by ?? "9999") ||
+        new Big(b.net).cmp(a.net),
+    );
+  for (const i of banks) {
+    const o = offerById.get(i.offer_id);
+    if (!i.start_on || !i.paychecks || !o) continue;
+    const start = i.start_on;
+    const from = addDays(start, PAYROLL_SETUP_DAYS);
+    const after = (f.pay?.paydays ?? []).filter((d) => d >= from);
+    const free = after.filter((d) => !booked.has(d)).slice(0, i.paychecks);
+    const opens = (ds: string[]) => addDays(ds[0] ?? start, -PAYROLL_SETUP_DAYS);
+    const inTime = (ds: string[]) =>
+      ds.length === i.paychecks &&
+      (!i.open_by || opens(ds) <= i.open_by) &&
+      (ds[ds.length - 1] ?? "") <= addDays(opens(ds), o.requirement.within_days);
+    const dates = inTime(free) ? free : after.slice(0, i.paychecks);
+    if (!inTime(dates)) continue;
+    for (const d of dates) booked.add(d);
     i.pay_dates = dates;
-    i.open_for_pay = addDays(dates[0] ?? i.start_on, -PAYROLL_SETUP_DAYS);
+    i.open_for_pay = opens(dates);
+    // The requirement is met on the last named paycheck; payout and keep-open count from opening.
+    i.meet_by = dates[dates.length - 1] ?? i.meet_by;
+    const d = datesFrom(o, i.open_for_pay);
+    i.paid_by = d.paid_by;
+    i.keep_until = d.keep_until;
     const days = dates.map(monthDay);
     const which =
       days.length === 1 ? days[0] : `${days.slice(0, -1).join(", ")} and ${days[days.length - 1]}`;

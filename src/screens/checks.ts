@@ -88,7 +88,12 @@ const STALE_SYNC_HOURS = 72;
 const DAY_MS = 86_400_000;
 
 const repeating = (s: SpendingReport): Recurring[] => [...s.recurring, ...s.payments];
-const open = (q: ActionQueue): Action[] => [...q.queue, ...q.in_progress, ...q.scheduled];
+const open = (q: ActionQueue): Action[] => [
+  ...q.queue,
+  ...(q.extras ?? []),
+  ...q.in_progress,
+  ...q.scheduled,
+];
 const titleOf = (a: Action) => a.headline ?? a.title;
 
 /**

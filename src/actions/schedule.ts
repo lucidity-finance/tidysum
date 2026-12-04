@@ -640,12 +640,14 @@ export async function checkSchedule(
     woke: false,
   };
   const now = opts.now ?? new Date();
-  const { queue, in_progress, scheduled } = await listActions(agentDb, today);
-  const open = [...queue, ...in_progress].filter(
+  const { queue, extras, in_progress, scheduled } = await listActions(agentDb, today);
+  const open = [...queue, ...extras, ...in_progress].filter(
     (a) => a.timing === "due" || a.timing === "overdue",
   );
   // Waiting for calm markets again after being told they were calm.
-  const held = [...queue, ...scheduled].filter((a) => a.wait_for && a.timing === "waiting");
+  const held = [...queue, ...extras, ...scheduled].filter(
+    (a) => a.wait_for && a.timing === "waiting",
+  );
   const work = opts.wake ? agentWork({ in_progress }, now) : [];
   // The daily check-in (item 10): once a day the agent looks everything over, work or not.
   const day = opts.day ?? today;

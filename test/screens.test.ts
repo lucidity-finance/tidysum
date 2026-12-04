@@ -93,6 +93,7 @@ function inputs(over: Partial<ScreenInputs> = {}): ScreenInputs {
   const queue: ActionQueue = {
     queue: [],
     snoozed: 0,
+    extras: [],
     in_progress: [],
     scheduled: [],
     finished: [],
@@ -303,6 +304,7 @@ describe("screen checks", () => {
       actions: {
         queue: [action({ id: "q1", state: "proposed", title: "Get the card" })],
         snoozed: 0,
+        extras: [],
         in_progress: [],
         scheduled: [],
         finished: [action({ id: "f1", state: "confirmed", title: "Get the card" })],
@@ -326,6 +328,7 @@ describe("screen checks", () => {
       actions: {
         queue: [action({ id: "q1", state: "proposed", title: "Get the Gold Card", steps })],
         snoozed: 0,
+        extras: [],
         in_progress: [action({ id: "p1", source: "mcp:claude-code", steps })],
         scheduled: [],
         finished: [],
@@ -344,6 +347,7 @@ describe("screen checks", () => {
       actions: {
         queue: [],
         snoozed: 0,
+        extras: [],
         in_progress: [
           action({
             steps,
@@ -374,6 +378,7 @@ describe("screen checks", () => {
           }),
         ],
         snoozed: 0,
+        extras: [],
         in_progress: [],
         scheduled: [],
         finished: [],
@@ -417,6 +422,7 @@ describe("screen checks", () => {
             }),
           ],
           snoozed: 0,
+          extras: [],
           in_progress: [],
           scheduled: [],
           finished: [],
@@ -441,6 +447,7 @@ describe("screen checks", () => {
           }),
         ],
         snoozed: 0,
+        extras: [],
         in_progress: [
           action({
             id: "p1",
@@ -525,6 +532,7 @@ describe("screen checks", () => {
         actions: {
           queue: [],
           snoozed: 0,
+          extras: [],
           in_progress: [action(over)],
           scheduled: [],
           finished: [],

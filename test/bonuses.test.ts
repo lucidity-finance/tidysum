@@ -653,6 +653,28 @@ describe("welcome bonuses end to end", () => {
     expect(new Big(m?.realizedAnnualValue ?? 0).toFixed(2)).toBe("234.00");
   });
 
+  it("keeps sign-up bonuses waiting for approval out of the Actions queue", async () => {
+    const policy = await loadPolicyFile("policy.example.json");
+    await owner.db.insert(proposal).values({
+      id: crypto.randomUUID(),
+      userId,
+      policyVersionId: policy.versionId,
+      source: "tidysum",
+      title: "Open Big Checking for its $400 bonus",
+      rationale: "test",
+      state: "proposed",
+      category: "cash",
+      findingKey: "welcome_bonus:big-bank-400",
+      validation: { violations: [], warnings: [], numbers: {} },
+    });
+    const list = await call<{
+      queue: { finding_key: string | null }[];
+      extras: { finding_key: string | null }[];
+    }>("list_actions");
+    expect(list.queue.some((a) => a.finding_key?.startsWith("welcome_bonus:"))).toBe(false);
+    expect(list.extras.map((a) => a.finding_key)).toEqual(["welcome_bonus:big-bank-400"]);
+  });
+
   it("keeps the owner's state from the agent", async () => {
     await setHomeState(ownerBonuses(owner.db, userId), "tn");
     await expect(call("set_home_state", { state: "GA" })).rejects.toThrow(
@@ -698,6 +720,60 @@ describe("pay dates", () => {
       /^Open .* by [A-Z][a-z]{2} \d+, in time for your [A-Z][a-z]{2} \d+ paycheck /,
     );
     expect(steps.map((x) => x.text).join(" ")).not.toMatch(/paycheck to [^,]*, done by/);
+    // Two bank bonuses running at once never split the same paycheck.
+    const named = plan.items.filter((i) => i.pay_dates?.length).flatMap((i) => i.pay_dates ?? []);
+    expect(plan.items.filter((i) => i.kind === "bank" && i.pay_dates).length).toBeGreaterThan(1);
+    expect(new Set(named).size).toBe(named.length);
+  });
+});
+
+describe("paychecks for two bank bonuses at once", () => {
+  const two = (over: Record<string, unknown> = {}) =>
+    parseBonusCatalog({
+      version: 1,
+      offers: [
+        offer({ id: "one-300", provider: "One Bank", institutions: ["one bank"] }),
+        offer({
+          id: "two-250",
+          provider: "Two Bank",
+          institutions: ["two bank"],
+          bonus: [{ needs: "1000", amount: "250" }],
+          ...over,
+        }),
+      ],
+    });
+  const paydays = ["2026-12-15", "2026-12-31", "2027-01-15", "2027-01-29", "2027-02-13"];
+  const pay = { paycheck: "2500.00", every_days: 15, basis: "workplace" as const, paydays };
+
+  it("gives each its own paycheck, and dates the payout from opening", () => {
+    const plan = planBonuses(two(), facts({ pay }));
+    const one = item_(plan, "one-300");
+    const other = item_(plan, "two-250");
+    expect(one.start_on).toBe(other.start_on);
+    // The bigger one takes the first free paycheck; the other the next.
+    expect(one.pay_dates).toEqual(["2026-12-15"]);
+    expect(other.pay_dates).toEqual(["2026-12-31"]);
+    expect(other.open_for_pay).toBe("2026-12-24");
+    expect(other.meet_by).toBe("2026-12-31");
+    expect(other.paid_by).toBe(addDaysIso("2026-12-24", 120));
+  });
+
+  it("shares one paycheck only when the next free one comes after the offer ends", () => {
+    const plan = planBonuses(two({ open_by: "2026-12-10" }), facts({ pay }));
+    // The one that ends first goes first, so neither has to share.
+    expect(item_(plan, "two-250").pay_dates).toEqual(["2026-12-15"]);
+    expect(item_(plan, "one-300").pay_dates).toEqual(["2026-12-31"]);
+    // Both end before the next free paycheck: they share the one that fits.
+    const both = parseBonusCatalog({
+      version: 1,
+      offers: two({ open_by: "2026-12-10" }).offers.map((o) => ({ ...o, open_by: "2026-12-10" })),
+    });
+    const tight = planBonuses(
+      both,
+      facts({ pay: { ...pay, paydays: ["2026-12-15", "2027-03-31"] } }),
+    );
+    const named = tight.items.flatMap((i) => i.pay_dates ?? []);
+    expect(named).toEqual(["2026-12-15", "2026-12-15"]);
   });
 });
 

@@ -68,7 +68,7 @@ export async function capturePreview(
      from misallocation where state = 'open' order by key`,
   );
   const q = await listActions(db, today);
-  const actions = [...q.queue, ...q.in_progress, ...q.scheduled].map((a) => ({
+  const actions = [...q.queue, ...q.extras, ...q.in_progress, ...q.scheduled].map((a) => ({
     id: a.id,
     key: a.finding_key ?? a.id,
     state: a.state,

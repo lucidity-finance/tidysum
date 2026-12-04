@@ -1967,6 +1967,11 @@ export interface ActionQueue {
    * biggest yearly value first.
    */
   queue: Action[];
+  /**
+   * Optional extras waiting for approval, kept out of `queue` (decision 0029): sign-up bonuses,
+   * which the owner finds and approves on the Extras page, soonest start first.
+   */
+  extras: Action[];
   /** How many waiting actions "Not now" is holding back. */
   snoozed: number;
   /** Approved, being carried out, in the owner's order: the order to carry them out in. */
@@ -1979,6 +1984,10 @@ export interface ActionQueue {
   /** Marked done or confirmed by a sync, in the last 90 days, newest first. */
   finished: Action[];
 }
+
+/** An optional extra (decision 0029): a sign-up bonus, approved on the Extras page. */
+export const isExtra = (a: Pick<Action, "finding_key">) =>
+  !!a.finding_key?.startsWith("welcome_bonus:");
 
 /** The owner's actions, as the Actions page and agents see them. Runs as tidysum_agent. */
 export async function listActions(db: AgentDb, today: string): Promise<ActionQueue> {
@@ -1996,13 +2005,20 @@ export async function listActions(db: AgentDb, today: string): Promise<ActionQue
   const awake = waiting.filter((a) => !a.snoozed_until || a.snoozed_until <= today);
   return {
     queue: inOwnerOrder(
-      awake,
+      awake.filter((a) => !isExtra(a)),
       (a, b) =>
         // Blocked ones can't be approved, so they go after everything that can.
         Number(a.state === "blocked") - Number(b.state === "blocked") ||
         value(b).cmp(value(a)) ||
         a.id.localeCompare(b.id),
     ),
+    extras: awake
+      .filter(isExtra)
+      .sort(
+        (a, b) =>
+          String(a.starts_on ?? "").localeCompare(String(b.starts_on ?? "")) ||
+          value(b).cmp(value(a)),
+      ),
     snoozed: waiting.length - awake.length,
     // Rows come newest first, and sort is stable.
     in_progress: inOwnerOrder(

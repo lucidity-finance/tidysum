@@ -47,7 +47,9 @@ once, and never mixed into a card's yearly rewards.
 - **Paced and never in the way.** A bonus under way keeps the paychecks it needs: no new direct
   deposit bonus starts until its requirement is met. At most two bank bonuses run at once and their
   splits must fit one paycheck; cards and brokerage bonuses go one at a time. An offer that can't
-  start before it ends says so.
+  start before it ends says so. When the pay schedule is known, each bank bonus names the paycheck
+  it splits and the day to open the account by (a week before it), and two bonuses never split the
+  same paycheck; only when the next free one comes after an offer ends do two share one.
 - **Every downside, plainly.** Each offer lists the credit or ChexSystems check, the tax in
   dollars, fees, how long to keep it open, early-close fees and clawbacks, who isn't eligible, the
   payroll changes or money moved, rewards given up, and that the provider can deny or end it. The
@@ -83,7 +85,9 @@ once, and never mixed into a card's yearly rewards.
   fold away, and a fold with the ones that don't fit and why. Bonus actions waiting for approval
   stay out of the main queue, its headline total, the tab badge and Spending's total, and
   Actions doesn't mention them at all (a pointer line there still read as noise, the same early
-  user said): the Extras tab is how they're found. Once approved, a bonus's steps show
+  user said): the Extras tab is how they're found. The actions API, `list_actions` and
+  `tidysum actions` keep them in their own `extras` list, never in `queue` or its order. Once
+  approved, a bonus's steps show
   under In progress or Scheduled like any other action. Links to a bonus go to `#extras` (old
   `#bonuses` links too). `list_bonuses` gives agents the same plan; `tidysum bonuses` prints it.
 - **Kept current** by the weekly catalog research job: it checks each offer's page, adds new
