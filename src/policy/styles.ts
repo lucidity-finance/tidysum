@@ -721,6 +721,21 @@ export function glance(p: Policy): Glance {
   };
 }
 
+/**
+ * A style's own rules at a glance. Where the style has no view (All weather on cash and debt,
+ * Safety first on the mix), the owner's rule carries over, so it isn't shown as the style's.
+ */
+function styleGlance(style: MoneyStyle, g: Glance, age: number | undefined): Glance {
+  const p = style.preset({ age: age ?? 40 });
+  return {
+    mix: p.allocation ? g.mix : null,
+    cash: p.cash ? g.cash : "Your cushion stays",
+    while_in_debt: p.cash ? g.while_in_debt : null,
+    debt: p.debt ? g.debt : null,
+    cards: p.cards ? g.cards : null,
+  };
+}
+
 export function listStyles(current: Policy | null, opts: { age?: number; country?: string } = {}) {
   const age = opts.age ?? current?.style?.age;
   const { country } = opts;
@@ -736,13 +751,17 @@ export function listStyles(current: Policy | null, opts: { age?: number; country
         const rules = glance(
           applyStyle(current, s.id, { age: 40, ...(country ? { country } : {}) }),
         );
-        return { ...about, changes: null, result: { ...rules, mix: null } };
+        return { ...about, changes: null, result: { ...styleGlance(s, rules, 40), mix: null } };
       }
       const next = applyStyle(current, s.id, {
         ...(age !== undefined ? { age } : {}),
         ...(country ? { country } : {}),
       });
-      return { ...about, changes: changesBetween(current, next), result: glance(next) };
+      return {
+        ...about,
+        changes: changesBetween(current, next),
+        result: styleGlance(s, glance(next), age),
+      };
     }),
   };
 }

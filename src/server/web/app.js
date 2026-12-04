@@ -6360,6 +6360,23 @@ function ageInput(style) {
   );
 }
 
+/** "Cash buffer  3 months of spending  instead of $5,000", no strikethrough. */
+function changeRows(changes) {
+  return h(
+    "dl",
+    { class: "style-diff" },
+    changes.flatMap((c) => [
+      h("dt", null, c.rule),
+      h(
+        "dd",
+        null,
+        h("strong", null, c.to),
+        h("span", { class: "muted" }, ` instead of ${c.from}`),
+      ),
+    ]),
+  );
+}
+
 function sourcesLine(style) {
   return h(
     "p",
@@ -6376,26 +6393,52 @@ function sourcesLine(style) {
   );
 }
 
-/** Switches to a style the owner previewed: the preview was the confirmation. */
-function switchStyle(button, style) {
+async function useStyle(button, style) {
+  const lines = style.changes.map((c) => `${c.rule}: ${c.to}`).join("\n");
+  const yes = await confirmDialog(
+    `Use ${style.name}?`,
+    `${lines}\n\nYour accounts, limits and research sleeve stay as they are. You can change any rule later.`,
+    "Use this style",
+    "primary",
+  );
+  if (!yes) return;
   act(
     button,
-    async () => {
-      const r = await api("/api/policy/style", {
+    () =>
+      api("/api/policy/style", {
         id: style.id,
         ...(style.needs_age && currentAge() ? { age: currentAge() } : {}),
-      });
-      stylePreview = null;
-      return r;
-    },
+      }),
     `Now using ${style.name}.`,
     ["styles", "actions", "mis", "allocation"],
   );
 }
 
-/** Everything behind a style, in a dialog, so the preview stays short. */
-function openStyleDetails(style) {
+function useButton(style, current, cls = "btn-sm") {
+  const isCurrent = current?.id === style.id;
+  if (!style.changes?.length) return null;
+  return h(
+    "button",
+    {
+      type: "button",
+      class: `btn ${cls} ${isCurrent || cls ? "" : "btn-primary"}`,
+      onclick: (e) => useStyle(e.currentTarget, style),
+    },
+    isCurrent ? "Reset to this style" : "Use this style",
+  );
+}
+
+/** Everything behind a style, in a dialog, so the cards stay short. */
+function openStyleDetails(style, current) {
   const close = () => dialog.close();
+  const pick = useButton(style, current, "");
+  if (pick) {
+    const run = pick.onclick;
+    pick.onclick = (e) => {
+      close();
+      run(e);
+    };
+  }
   const dialog = h(
     "dialog",
     { class: "dialog style-dialog", "aria-label": style.name },
@@ -6405,16 +6448,14 @@ function openStyleDetails(style) {
       h("div", null, h("h2", null, style.name), h("p", { class: "muted small" }, style.advocates)),
       h(
         "button",
-        {
-          type: "button",
-          class: "btn btn-quiet btn-icon",
-          "aria-label": "Close",
-          onclick: close,
-        },
+        { type: "button", class: "btn btn-quiet btn-icon", "aria-label": "Close", onclick: close },
         "✕",
       ),
     ),
     h("p", null, style.summary),
+    style.changes?.length
+      ? h("section", null, h("h3", null, "What changes for you"), changeRows(style.changes))
+      : null,
     h(
       "section",
       null,
@@ -6431,362 +6472,126 @@ function openStyleDetails(style) {
       ? h("section", null, h("h3", null, "Left to you and your AI"), bullets(style.left_to_you))
       : null,
     sourcesLine(style),
+    pick ? h("div", { class: "dialog-actions" }, pick) : null,
   );
   dialog.addEventListener("close", () => dialog.remove());
   document.body.append(dialog);
   dialog.showModal();
 }
 
-// The style being previewed, kept across re-renders (the age box reloads the styles), so
-// looking at a style never jumps the page.
-let stylePreview = null;
-
-function previewStyle(id) {
-  stylePreview = stylePreview === id ? null : id;
-  renderInvestments();
-  if (stylePreview) {
-    $("#investments-body .style-preview")?.scrollIntoView({
-      behavior: "smooth",
-      block: "nearest",
-    });
-  }
-}
-
-const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
-
-// The kinds of holding a mix is made of, so a row can say "90% stocks · 10% bonds" in words.
-const MIX_KIND = {
-  us_stocks: "stocks",
-  intl_stocks: "stocks",
-  bonds_and_cash: "bonds",
-  long_treasuries: "bonds",
-  intermediate_treasuries: "bonds",
-  cash: "cash",
-  gold: "gold, commodities",
-  commodities: "gold, commodities",
-};
-
-function mixInWords(mix) {
-  const kinds = new Map();
-  for (const m of mix ?? []) {
-    const kind = MIX_KIND[m.key] ?? m.label.toLowerCase();
-    kinds.set(kind, (kinds.get(kind) ?? 0) + Number(m.percent));
-  }
-  return [...kinds].map(([kind, pct]) => `${Math.round(pct)}% ${kind}`).join(" · ");
-}
-
-/** A style's mix in its row: a bar with its percents on it, and what it adds up to in words. */
-function rowMix(mix, note) {
-  if (note || !mix?.length) {
-    return h("span", { class: "style-row-mix" }, h("span", { class: "muted" }, note));
-  }
+function styleCard({ name, who, tagline, selected, badge, body, chips, actions }) {
   return h(
-    "span",
-    { class: "style-row-mix" },
+    "article",
+    { class: `panel style-card ${selected ? "is-current" : ""}` },
     h(
-      "span",
-      {
-        class: "story-track style-row-bar",
-        role: "img",
-        "aria-label": mix.map((m) => `${m.percent}% ${m.label}`).join(", "),
-      },
-      mix.map((m) =>
-        h(
-          "span",
-          { class: `story-seg seg-${m.key}`, style: { flexGrow: String(m.percent) } },
-          Number(m.percent) >= 10
-            ? h("span", { class: "story-seg-text" }, `${Math.round(Number(m.percent))}%`)
-            : null,
-        ),
-      ),
+      "header",
+      { class: "style-head" },
+      h("div", null, h("h3", null, name), who ? h("p", { class: "style-who" }, who) : null),
+      selected ? h("span", { class: "pill pill-accent style-badge" }, icon("check"), badge) : null,
     ),
-    h("span", { class: "style-row-sum" }, mixInWords(mix)),
-  );
-}
-
-/** One fact of a row; on a phone, where the column heads are gone, it says what it is. */
-const rowFact = (label, value) =>
-  h(
-    "span",
-    { class: "style-row-fact" },
-    h("span", { class: "style-row-label" }, `${label}: `),
-    value || h("span", { class: "muted" }, "Not set"),
-  );
-
-/** One style in the comparison table. The row opens its preview; Compare does the same. */
-function styleRow({ name, tagline, mix, mixNote, cash, debt, current, picked, onPick }) {
-  return h(
-    "div",
-    {
-      class: `style-row ${current ? "is-current" : ""} ${picked ? "is-picked" : ""}`,
-      onclick: onPick ?? undefined,
-    },
-    h("span", { class: "style-row-name" }, h("strong", null, name), h("span", null, tagline)),
-    rowMix(mix, mixNote),
-    rowFact("Cushion", cash?.replace(/ cushion$/, "")),
-    rowFact("Debt payoff", debt),
-    h(
-      "span",
-      { class: "style-row-act" },
-      current
-        ? h("span", { class: "pill pill-accent style-badge" }, icon("check"), "Now using")
-        : h(
-            "button",
-            {
-              type: "button",
-              class: "btn btn-sm",
-              "aria-expanded": String(picked),
-              onclick: (e) => {
-                e.stopPropagation();
-                onPick();
-              },
-            },
-            picked ? "Close" : "Compare",
-          ),
-    ),
-  );
-}
-
-/** Colors once for both bars of a preview, so the bars themselves stay words-light. */
-function mixLegend(...mixes) {
-  const seen = new Map();
-  for (const m of mixes.flat()) if (m && !seen.has(m.key)) seen.set(m.key, m.label);
-  return h(
-    "ul",
-    { class: "style-legend" },
-    [...seen].map(([key, label]) =>
-      h("li", null, h("span", { class: `swatch seg-${key}` }), label),
-    ),
-  );
-}
-
-const mixParts = (mix) =>
-  (mix ?? []).map((m) => ({
-    percent: Number(m.percent),
-    label: m.label,
-    cls: `seg-${m.key}`,
-  }));
-
-/** "Cash buffer   3 months → 6 months", only the rules that change; the mix has its own bars. */
-function changeRows(changes) {
-  return h(
-    "dl",
-    { class: "style-diff" },
-    changes.flatMap((c) => [
-      h("dt", null, c.rule),
-      h("dd", null, h("span", { class: "muted" }, c.from), icon("arrow"), h("strong", null, c.to)),
-    ]),
+    h("p", { class: "style-tagline" }, tagline),
+    body,
+    chips,
+    actions ? h("footer", { class: "style-foot" }, actions) : null,
   );
 }
 
 /**
- * What picking a style would change for the owner: their target now against the style's, then
- * every other rule that changes. Switching happens here, so nothing else asks again.
+ * What the owner runs on now: their own rules or a style, and its key rules. Its target mix is
+ * the first bar of the story card right under it, so it isn't drawn twice.
  */
-function stylePreviewPanel(style, r) {
-  const now = r.current;
-  const isCurrent = now?.id === style.id;
-  const close = () => previewStyle(style.id);
-  const rules = (style.changes ?? []).filter((c) => c.rule !== "Target mix");
-  const mixChanges = (style.changes ?? []).some((c) => c.rule === "Target mix");
-  const waitingForAge = style.needs_age && !style.result?.mix;
-  const nowName = now?.name ?? "Your own rules";
-  const bars =
-    r.mine && !isCurrent
-      ? h(
-          "div",
-          { class: "style-compare" },
-          h(
-            "div",
-            { class: "story-bars" },
-            storyBar("Your target now", nowName, mixParts(r.mine.mix)),
-            waitingForAge
-              ? h(
-                  "div",
-                  { class: "story-bar" },
-                  h("div", { class: "story-label" }, h("strong", null, `With ${style.name}`)),
-                  ageInput(style),
-                )
-              : style.result?.mix?.length
-                ? storyBar(`With ${style.name}`, null, mixParts(style.result.mix))
-                : storyBar(`With ${style.name}`, "Keeps your mix", mixParts(r.mine.mix)),
-          ),
-          mixLegend(r.mine.mix, style.result?.mix),
-        )
-      : h(
-          "div",
-          { class: "style-compare" },
-          style.result?.mix?.length
-            ? [
-                h(
-                  "div",
-                  { class: "story-bars" },
-                  storyBar("Your target", null, mixParts(style.result.mix)),
-                ),
-                mixLegend(style.result.mix),
-              ]
-            : waitingForAge
-              ? ageInput(style)
-              : styleMix(null),
-        );
-  const sameRules = !rules.length && !mixChanges;
+function styleNow(now, mine, toggle) {
+  const tweaks = now?.tweaks ?? [];
   return h(
     "div",
-    { class: "panel style-preview", "aria-live": "polite" },
+    { class: "panel style-now" },
     h(
-      "header",
-      { class: "style-preview-head" },
-      h(
-        "div",
-        null,
-        h("h3", null, style.name),
-        h("p", { class: "muted small" }, `${capitalize(style.advocates)}.`),
-      ),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "btn btn-quiet btn-icon",
-          "aria-label": "Close the preview",
-          onclick: close,
-        },
-        "✕",
-      ),
+      "div",
+      { class: "style-now-name" },
+      h("span", { class: "style-now-label" }, icon("check"), "Now using"),
+      h("strong", null, now ? now.name : "Your own rules"),
+      tweaks.length
+        ? h(
+            "span",
+            { class: "muted small" },
+            `With your changes: ${tweaks.map((t) => `${t.rule.toLowerCase()} ${t.to}`).join(", ")}`,
+          )
+        : h("span", { class: "muted small" }, now ? now.advocates : "Rules you set yourself"),
     ),
-    h("p", { class: "style-summary" }, style.summary),
-    bars,
-    isCurrent && sameRules
-      ? styleChips(style.result)
-      : rules.length
-        ? h("section", null, h("h4", null, "What else changes"), changeRows(rules))
-        : !isCurrent
-          ? h("p", { class: "muted small" }, "Your cushion, debt and card rules stay the same.")
-          : null,
-    h(
-      "footer",
-      { class: "style-preview-foot" },
-      h(
-        "button",
-        {
-          type: "button",
-          class: "btn btn-sm btn-quiet",
-          onclick: () => openStyleDetails(style),
-        },
-        "Rules and sources",
-      ),
-      h(
-        "span",
-        { class: "style-preview-go" },
-        h(
-          "button",
-          { type: "button", class: "btn", onclick: close },
-          isCurrent && sameRules ? "Close" : "Cancel",
-        ),
-        isCurrent && sameRules
-          ? null
-          : h(
-              "button",
-              {
-                type: "button",
-                class: "btn btn-primary",
-                disabled: waitingForAge,
-                onclick: (e) => switchStyle(e.currentTarget, style),
-              },
-              isCurrent ? `Reset to ${style.name}` : `Switch to ${style.name}`,
-            ),
-      ),
-    ),
-    h(
-      "p",
-      { class: "muted small style-note" },
-      isCurrent ? "" : "Your accounts, limits and research sleeve stay as they are. ",
-      r.note,
-    ),
+    styleChips(mine),
+    toggle,
   );
 }
 
-/** Under the table: a first hint, or the owner's own changes to their style. */
-function styleNow(now, mine) {
-  const tweaks = now?.tweaks ?? [];
-  if (!mine) {
-    return h(
-      "p",
-      { class: "muted small style-pick" },
-      "Pick a money style to see what it would set. You can change any rule later.",
-    );
-  }
-  // The style's own rules are in its preview; only the owner's changes to them show here.
-  if (!tweaks.length) return null;
-  return h(
-    "p",
-    { class: "muted small style-pick" },
-    `With your changes: ${tweaks.map((t) => `${t.rule.toLowerCase()} ${t.to}`).join(", ")}`,
-  );
-}
+// The style gallery opens under the rules card and stays open across re-renders (the age box
+// reloads the styles), so picking a style never jumps the page.
+let stylesOpen = false;
 
 function stylePanel() {
   const r = data.styles;
   if (!r) return skeleton(1);
   if (r.error) return failed("Money styles", r);
   const now = r.current;
-  if (stylePreview && !r.styles.some((s) => s.id === stylePreview)) stylePreview = null;
-  const rows = r.styles.flatMap((s) => {
-    const current = now?.id === s.id;
-    const picked = stylePreview === s.id;
-    // A style with no mix of its own (Safety first) leaves the owner's target alone.
-    const keepsMix =
-      !current && !!r.mine && !(s.changes ?? []).some((c) => c.rule === "Target mix");
-    const row = styleRow({
+  // With no rules yet there is nothing to show but the styles.
+  const open = stylesOpen || !r.mine;
+  const cards = r.styles.map((s) => {
+    const selected = now?.id === s.id;
+    return styleCard({
       name: s.name,
+      who: s.advocates,
       tagline: s.tagline,
-      mix: s.result?.mix,
-      mixNote: keepsMix
-        ? "Keeps your current mix"
-        : s.needs_age && !s.result?.mix
-          ? "Follows your age"
-          : null,
-      cash: s.result?.cash,
-      debt: s.result?.debt,
-      current,
-      picked,
-      onPick: current ? null : () => previewStyle(s.id),
+      selected,
+      badge: "Current",
+      body: s.needs_age && !s.result?.mix ? ageInput(s) : styleMix(s.result?.mix),
+      chips: styleChips(s.result),
+      actions: [
+        selected ? null : useButton(s, now),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "btn btn-sm btn-quiet",
+            onclick: () => openStyleDetails(s, now),
+          },
+          "Details",
+        ),
+      ],
     });
-    return picked
-      ? [row, h("div", { class: "style-row-preview" }, stylePreviewPanel(s, r))]
-      : [row];
   });
-  // Rules set by hand are where the owner is now, so they lead the table.
-  if (r.mine && !now) {
-    rows.unshift(
-      styleRow({
-        name: "Your own rules",
-        tagline: "Rules you set yourself",
-        mix: r.mine.mix,
-        cash: r.mine.cash,
-        debt: r.mine.debt,
-        current: true,
-      }),
-    );
-  }
+  const toggle = r.mine
+    ? h(
+        "button",
+        {
+          type: "button",
+          class: `btn style-toggle ${open ? "is-open" : ""}`,
+          "aria-expanded": String(open),
+          onclick: () => {
+            stylesOpen = !stylesOpen;
+            renderInvestments();
+          },
+        },
+        // A plain button, not a menu: it opens the styles to pick from right below.
+        open ? "Close" : "Change style",
+      )
+    : null;
   return h(
     "section",
     { class: "styles section" },
     sectionHead("Money style", "Sets your target, cash buffer and card rules"),
-    h(
-      "div",
-      { class: "panel style-table", role: "group", "aria-label": "Money styles" },
-      h(
-        "div",
-        { class: "style-row style-row-head", "aria-hidden": "true" },
-        h("span", null, "Style"),
-        h("span", null, "Target mix"),
-        h("span", null, "Cushion"),
-        h("span", null, "Debt payoff"),
-        h("span", null),
-      ),
-      rows,
-    ),
-    styleNow(now, r.mine),
+    r.mine ? styleNow(now, r.mine, toggle) : null,
+    open
+      ? h(
+          "div",
+          { class: "style-gallery" },
+          h(
+            "p",
+            { class: "muted small style-pick" },
+            "Pick a money style to fill in your rules. You can change any rule later.",
+          ),
+          h("div", { class: "style-grid" }, cards),
+          h("p", { class: "muted small style-note" }, r.note),
+        )
+      : null,
   );
 }
 

@@ -183,4 +183,15 @@ describe("money styles", () => {
     expect(r.mine?.mix?.map((m) => m.percent)).toEqual(["60", "30", "10"]);
     expect(listStyles(mine, { age: 40 }).styles.every((s) => Array.isArray(s.changes))).toBe(true);
   });
+
+  it("never shows the owner's own rules as a style's", () => {
+    const own = { ...mine, cash: { buffer: { bills_until_payday: true, plus: "1000.00" } } };
+    const r = listStyles(own as typeof mine, { age: 40 });
+    const style = (id: string) => r.styles.find((s) => s.id === id)?.result;
+    // All weather has no view on cash or debt; Safety first none on the mix.
+    expect(style("all_weather")).toMatchObject({ cash: "Your cushion stays", debt: null });
+    expect(style("all_weather")?.mix?.length).toBeGreaterThan(0);
+    expect(style("safety_first")).toMatchObject({ mix: null, cash: "8-month cushion" });
+    expect(style("adviser_standard")?.cash).toBe("3-month cushion");
+  });
 });
