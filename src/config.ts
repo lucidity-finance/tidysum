@@ -192,6 +192,16 @@ export const agentWake = (env = process.env): { url: string; token?: string } | 
 };
 let warnedWake = false;
 
+/**
+ * A command on this computer that starts an agent on its own schedule on the approved work, a few
+ * minutes after an approval (decision 0032), with the same TIDYSUM_AGENT_PROMPT and
+ * TIDYSUM_ACTION_IDS as the daily run. "off" or empty: none.
+ */
+export const agentWakeCommand = (env = process.env): string | undefined => {
+  const command = env.TIDYSUM_AGENT_WAKE_COMMAND?.trim();
+  return command && !isAgentCommandOff(command) ? command : undefined;
+};
+
 /** Why Tidysum won't POST to a wake address, or null: https, or http only to this computer. */
 export function wakeUrlProblem(raw: string): string | null {
   let url: URL;
@@ -229,6 +239,7 @@ const LIVE = [
   "TIDYSUM_AGENT_HOURS",
   "TIDYSUM_AGENT_WAKE_URL",
   "TIDYSUM_AGENT_WAKE_TOKEN",
+  "TIDYSUM_AGENT_WAKE_COMMAND",
 ] as const;
 
 /**

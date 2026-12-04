@@ -31,6 +31,7 @@ import {
   agentCommand,
   agentHours,
   agentWake,
+  agentWakeCommand,
   bonusesPath,
   cardsPath,
   envFile,
@@ -749,7 +750,12 @@ function scheduleRunner(
 /** The agent settings as .env has them now (see `liveEnv`). */
 function agentSettings() {
   const env = liveEnv();
-  return { command: agentCommand(env), hours: agentHours(env), wake: agentWake(env) };
+  return {
+    command: agentCommand(env),
+    hours: agentHours(env),
+    wake: agentWake(env),
+    wakeCommand: agentWakeCommand(env),
+  };
 }
 
 /** The agents' MCP settings, read at most every 30 seconds: ~/.claude.json can be large. */

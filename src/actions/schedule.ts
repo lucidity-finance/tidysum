@@ -371,10 +371,10 @@ export function agentRunner(timeoutMinutes = 60, ended?: RunEnded) {
   return {
     busy: () => running > 0,
     wake:
-      (command: string): Wake =>
+      (command: string, note?: string): Wake =>
       async (work) => {
         const ids = work.map((a) => a.id);
-        const prompt = agentPrompt(work);
+        const prompt = note ? `${note}\n\n${agentPrompt(work)}` : agentPrompt(work);
         const started = new Date();
         running++;
         const child = execFile(
@@ -923,6 +923,11 @@ export interface AgentRunSettings {
   hours: [number, number];
   /** Where to wake an agent on its own schedule after an approval (decision 0032). */
   wake?: { url: string; token?: string };
+  /**
+   * Or a command on this computer that starts it on the approved work (decision 0032), for an
+   * agent whose scheduler can't be started from an address. It wins over the address.
+   */
+  wakeCommand?: string;
 }
 
 /**
@@ -934,6 +939,11 @@ export type WakeHook = (
   wake: { url: string; token?: string },
   body: { text: string; reason: "approved" | "test"; action_ids: string[] },
 ) => Promise<number>;
+
+/** What an agent Tidysum starts after an approval is told first (decision 0032). */
+export const WAKE_COMMAND_NOTE =
+  "Tidysum started you because the owner just approved something. Tidysum keeps this run in its " +
+  "log itself, so don't call start_check_in or finish_check_in: carry out the work below.";
 
 /** How far back a wake looks for check-ins, hand-overs and earlier wakes. */
 const WAKE_LOOKBACK_MS = 7 * 86_400_000;
@@ -981,7 +991,8 @@ export function wakeText(ids: string[]): string {
 /** Starts one agent run at a time: `agentRunner`, or a stand-in in tests. */
 export interface Runner {
   busy(): boolean;
-  wake(command: string): Wake;
+  /** `note` goes before the request, e.g. why Tidysum started it. */
+  wake(command: string, note?: string): Wake;
 }
 
 /**
@@ -1007,7 +1018,7 @@ export class AgentRuns {
   ) {}
 
   async status(today: string, now = new Date()): Promise<AgentRunStatus> {
-    const { command, hours, wake } = this.settings();
+    const { command, hours, wake, wakeCommand } = this.settings();
     const actions = await listActions(this.agentDb, today);
     const work = agentWork(actions, now);
     const latest = async (events: string[]) =>
@@ -1020,8 +1031,7 @@ export class AgentRuns {
           .limit(1)
       )[0];
     // Starts before the check-in (item 10) left only a hand-over per action.
-    const last = await latest(["agent.woken", "proposal.dispatched"]);
-    const lastData = (last?.data ?? {}) as { run?: number; action_ids?: string[]; by?: string };
+    let last = await latest(["agent.woken", "proposal.dispatched"]);
     const ended = await latest(["agent.run_ended"]);
     const ordered = await latest(["actions.ordered"]);
     const run = ended?.data as Partial<AgentRunRecord> | undefined;
@@ -1067,12 +1077,33 @@ export class AgentRuns {
       next = nextRun(from, hours, !checkedIn || fresh ? null : day).toISOString();
     }
     // An agent that opens its own check-ins (decision 0031); one quiet for a month no longer counts.
-    const woken = command ? undefined : await latest(["agent.woken"]);
+    // Its own check-ins only: a run Tidysum started for it after an approval doesn't count.
+    const woken = command
+      ? undefined
+      : (
+          await this.db
+            .select({ at: auditEvent.at, event: auditEvent.event, data: auditEvent.data })
+            .from(auditEvent)
+            .where(
+              and(
+                eq(auditEvent.userId, this.userId),
+                eq(auditEvent.event, "agent.woken"),
+                sql`${auditEvent.data}->>'by' = 'agent'`,
+              ),
+            )
+            .orderBy(desc(auditEvent.id))
+            .limit(1)
+        )[0];
     const ownSchedule =
       !!woken &&
       (woken.data as { by?: string } | null)?.by === "agent" &&
       now.getTime() - woken.at.getTime() < OWN_SCHEDULE_QUIET_MS;
-    const pinged = !command && wake ? await latest(["agent.pinged"]) : undefined;
+    // Its last check-in is its own, not a run Tidysum started after an approval (so a missed day
+    // still shows).
+    if (woken) last = woken;
+    const lastData = (last?.data ?? {}) as { run?: number; action_ids?: string[]; by?: string };
+    // The address's last try, while the address is what Tidysum uses.
+    const pinged = !command && wake && !wakeCommand ? await latest(["agent.pinged"]) : undefined;
     const ping = (pinged?.data ?? {}) as {
       ok?: boolean;
       status?: number | null;
@@ -1082,7 +1113,7 @@ export class AgentRuns {
     return {
       set_up: !!command,
       own_schedule: ownSchedule,
-      wakes_on_approval: !command && !!wake,
+      wakes_on_approval: !command && (!!wake || !!wakeCommand),
       // A try at another address or token says nothing about this one.
       last_wake:
         pinged && wake && ping.key === wakeKey(wake)
@@ -1132,8 +1163,8 @@ export class AgentRuns {
    * every rule: the agent's hours, one run at a time, three tries per action.
    */
   afterApproval(delayMs = APPROVAL_DELAY_MS, now = new Date()): Date | null {
-    const { command, wake } = this.settings();
-    if (command ? !this.pass : !wake) return null;
+    const { command, wake, wakeCommand } = this.settings();
+    if (command ? !this.pass : !wake && !wakeCommand) return null;
     if (this.soon) clearTimeout(this.soon);
     this.soonAt = new Date(now.getTime() + delayMs);
     this.soon = setTimeout(() => {
@@ -1162,8 +1193,10 @@ export class AgentRuns {
    * is sent. While it's on a check-in (or one it was just woken for hasn't opened yet), `busy`.
    */
   async wakeAgent(now = new Date()): Promise<{ sent: boolean; status?: number; busy?: boolean }> {
-    const { command, wake, hours } = this.settings();
-    if (command || !wake || !inHours(now.getHours(), hours)) return { sent: false };
+    const { command, wake, wakeCommand, hours } = this.settings();
+    if (command || (!wake && !wakeCommand) || !inHours(now.getHours(), hours)) {
+      return { sent: false };
+    }
     // The same day the page and start_check_in use.
     const day = now.toISOString().slice(0, 10);
     const work = agentWork(await listActions(this.agentDb, day), now);
@@ -1205,7 +1238,7 @@ export class AgentRuns {
     const pingEv = seen[ping];
     const coming =
       !!pingEv && now.getTime() - pingEv.at.getTime() < WAKE_ARRIVES_MS && start < ping;
-    if (open || coming) return { sent: false, busy: true };
+    if (open || coming || (wakeCommand && this.runner.busy())) return { sent: false, busy: true };
     // New: not handed to it, and not woken for, since the owner approved it.
     const fresh = work.filter((a) => {
       const from = a.decided_at ? new Date(a.decided_at).getTime() : 0;
@@ -1217,6 +1250,24 @@ export class AgentRuns {
       );
     });
     if (!fresh.length) return { sent: false };
+    if (wakeCommand) {
+      // Started here, like the daily run: handed over, then the run kept as agent.run_ended.
+      const today = localDay(now);
+      for (const a of work) {
+        await this.db.insert(auditEvent).values({
+          userId: this.userId,
+          at: now,
+          actor: "tidysum",
+          event: "proposal.dispatched",
+          proposalId: a.id,
+          data: { day: today, run: work.length, by: "tidysum", reason: "approved" },
+        });
+      }
+      await noteWoken(this.db, this.userId, now, today, work, "tidysum");
+      await this.runner.wake(wakeCommand, WAKE_COMMAND_NOTE)(work);
+      return { sent: true };
+    }
+    if (!wake) return { sent: false };
     let status: number | null = null;
     let error: string | null = null;
     try {

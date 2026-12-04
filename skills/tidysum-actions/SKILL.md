@@ -102,6 +102,9 @@ If your scheduler can be started from an address (a webhook, or a Claude Code sc
 trigger), the owner can give Tidysum that address with `tidysum agent wake <address>`. Tidysum then
 wakes you a few minutes after they approve something, with a request that names the ready actions
 by id. Treat it like any check-in: `start_check_in`, do the work, `finish_check_in`.
+If the owner set `TIDYSUM_AGENT_WAKE_COMMAND` instead, Tidysum starts you on their computer with
+the daily request, saying it started you after an approval. Tidysum keeps that run in its log
+itself, so then don't call `start_check_in` or `finish_check_in`: carry out the work.
 
 ## When Tidysum starts you
 

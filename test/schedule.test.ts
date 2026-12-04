@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import {
   type Action,
@@ -46,6 +46,7 @@ import {
   saveRun,
   scheduleAction,
   sleepWatch,
+  WAKE_COMMAND_NOTE,
   type Wake,
   type WakeHook,
   wakeText,
@@ -973,6 +974,112 @@ describe("an agent that checks in on its own schedule", () => {
     } finally {
       vi.useRealTimers();
       await db.end();
+    }
+  });
+  it("can be started by a command here after an approval, without counting as its own check-in", async () => {
+    const [u] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Wake command test" })
+      .returning({ id: appUser.id });
+    if (!u) throw new Error("no user");
+    await activatePolicy(owner.db, u.id, policy);
+    const [pv] = await owner.db
+      .select({ id: policyVersion.id })
+      .from(policyVersion)
+      .where(eq(policyVersion.userId, u.id));
+    if (!pv) throw new Error("no policy");
+    const db = connectAgent(inject("databaseUrl"), u.id);
+    const prop = connectProposer(inject("databaseUrl"), u.id);
+    try {
+      const [row] = await owner.db
+        .insert(proposal)
+        .values({
+          id: crypto.randomUUID(),
+          userId: u.id,
+          policyVersionId: pv.id,
+          source: "tidysum",
+          title: "Open a high-yield savings account",
+          rationale: "Checking pays nothing.",
+          state: "approved",
+          category: "cash",
+          validation: { violations: [], warnings: [], numbers: {} },
+          steps: [{ text: "Open the account on the bank's site", by: "agent" }],
+        })
+        .returning({ id: proposal.id });
+      if (!row) throw new Error("no proposal");
+      const now = new Date();
+      const day = now.toISOString().slice(0, 10);
+      // It checked in on its own once, so it's on its own schedule.
+      await startCheckIn(db, prop, "mcp:claude-ai", day, new Date(now.getTime() - 3 * 3_600_000));
+      await finishCheckIn(
+        db,
+        prop,
+        { summary: "ok" },
+        "mcp:claude-ai",
+        new Date(now.getTime() - 3 * 3_600_000 + 60_000),
+      );
+      await owner.db.update(proposal).set({ decidedAt: now }).where(eq(proposal.id, row.id));
+
+      const started: { command: string; ids: string[] }[] = [];
+      let busy = false;
+      const runner: Runner = {
+        busy: () => busy,
+        wake: (command, note) => async (work) => {
+          expect(note).toBe(WAKE_COMMAND_NOTE);
+          started.push({ command, ids: work.map((a) => a.id) });
+        },
+      };
+      const posted: unknown[] = [];
+      const runs = new AgentRuns(
+        owner.db,
+        db,
+        u.id,
+        () => ({
+          command: undefined,
+          hours: [0, 24],
+          wake: { url: "https://example.test/fire" },
+          wakeCommand: "my-agent --go",
+        }),
+        runner,
+        async (_w, body) => {
+          posted.push(body);
+          return 200;
+        },
+      );
+      expect((await runs.status(day, now)).wakes_on_approval).toBe(true);
+      // A run already going: wait for it.
+      busy = true;
+      expect(await runs.wakeAgent(now)).toEqual({ sent: false, busy: true });
+      busy = false;
+      expect(await runs.wakeAgent(now)).toEqual({ sent: true });
+      // The command, not the address.
+      expect(started).toEqual([{ command: "my-agent --go", ids: [row.id] }]);
+      expect(posted).toEqual([]);
+      const events = await owner.db
+        .select({ event: auditEvent.event, data: auditEvent.data })
+        .from(auditEvent)
+        .where(
+          and(
+            eq(auditEvent.userId, u.id),
+            inArray(auditEvent.event, ["agent.woken", "proposal.dispatched"]),
+          ),
+        )
+        .orderBy(auditEvent.id);
+      expect(events.slice(-2)).toMatchObject([
+        { event: "proposal.dispatched", data: { by: "tidysum", reason: "approved" } },
+        { event: "agent.woken", data: { by: "tidysum", action_ids: [row.id] } },
+      ]);
+      // Handed over now: the next approval doesn't start it again on the same work.
+      expect(await runs.wakeAgent(new Date(now.getTime() + 60_000))).toEqual({ sent: false });
+      // Still on its own schedule: Tidysum's run isn't its check-in, nor its last one.
+      expect(await runs.status(day, now)).toMatchObject({
+        own_schedule: true,
+        last: { by: "agent" },
+        last_wake: null,
+      });
+    } finally {
+      await db.end();
+      await prop.end();
     }
   });
 });

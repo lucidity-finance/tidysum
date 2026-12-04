@@ -50,5 +50,14 @@ scheduler can offer, not one product's API.
    approval message says when. For an agent on its own schedule, the Agent page's connect help
    has a row for `tidysum agent wake <address>`.
 
+7. `TIDYSUM_AGENT_WAKE_COMMAND` is the other way to wake it: a command on this computer, run
+   like the daily run's (`TIDYSUM_AGENT_PROMPT`, `TIDYSUM_ACTION_IDS`, the actions handed over and
+   the run kept as `agent.run_ended`), under the same rules (delay, hours, only new work, not while
+   a run or check-in is going). It comes before the address. It exists because a Claude Code
+   scheduled task's API trigger starts a fresh cloud session every time: one without the owner's
+   memory or access to their computer, which can't hand the wake to the session that has them. A
+   run Tidysum starts this way is not the agent's own check-in: `own_schedule` still counts only
+   check-ins the agent opened.
+
 Setting it up still takes one step from the owner where the agent app issues the token only in its
 own settings (Claude Code's scheduled tasks do): Tidysum can't create that token for them.

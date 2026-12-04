@@ -1,10 +1,13 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { parseEnv } from "node:util";
 import { postWake, type WakeHook } from "./actions/schedule.js";
-import { agentCommand, agentWake, envFile, wakeUrlProblem } from "./config.js";
+import { agentCommand, agentWake, agentWakeCommand, envFile, wakeUrlProblem } from "./config.js";
 
 const URL_KEY = "TIDYSUM_AGENT_WAKE_URL";
 const TOKEN_KEY = "TIDYSUM_AGENT_WAKE_TOKEN";
+const COMMAND_KEY = "TIDYSUM_AGENT_WAKE_COMMAND";
+const COMMAND_WINS =
+  "TIDYSUM_AGENT_WAKE_COMMAND is set too, and Tidysum uses it instead of the address.";
 
 /**
  * Sets keys in a .env file's text: replaces each key's lines (with a key there twice, the last one
@@ -69,6 +72,12 @@ export async function runAgentWake(args: string[], deps: WakeCliDeps): Promise<v
   }
   const current = agentWake({ ...(parseEnv(text) as Record<string, string>) });
   if (!arg) {
+    if (agentWakeCommand(parseEnv(text) as Record<string, string>)) {
+      log(
+        "Tidysum starts your agent with TIDYSUM_AGENT_WAKE_COMMAND a few minutes after you approve something (it comes before any address).",
+      );
+      return;
+    }
     log(
       current
         ? `Tidysum wakes your agent at ${shown(current.url)} a few minutes after you approve something${current.token ? " (with a token)" : ""}.`
@@ -81,15 +90,19 @@ export async function runAgentWake(args: string[], deps: WakeCliDeps): Promise<v
       file,
       withEnvValues(
         text,
-        { [URL_KEY]: "", [TOKEN_KEY]: "" },
+        { [URL_KEY]: "", [TOKEN_KEY]: "", [COMMAND_KEY]: "" },
         "Tidysum doesn't wake your agent when you approve (tidysum agent wake off).",
       ),
     );
-    log(`Tidysum no longer wakes your agent when you approve something (${URL_KEY} in ${file}).`);
+    log(
+      `Tidysum no longer wakes your agent when you approve something (${URL_KEY} and ${COMMAND_KEY} in ${file}).`,
+    );
     return;
   }
+  const hasCommand = !!agentWakeCommand(parseEnv(text) as Record<string, string>);
   if (arg === "test") {
     if (!current) throw new Error("no wake address yet: tidysum agent wake <address>");
+    if (hasCommand) log(COMMAND_WINS);
     let status: number;
     try {
       status = await (deps.hook ?? postWake)(current, {
@@ -128,6 +141,7 @@ export async function runAgentWake(args: string[], deps: WakeCliDeps): Promise<v
   log(
     `Tidysum wakes your agent at ${shown(url)} a few minutes after you approve something${token ? ", with your token" : ""} (${file}). Try it: tidysum agent wake test`,
   );
+  if (hasCommand) log(COMMAND_WINS);
   if (agentCommand(parseEnv(text) as Record<string, string>)) {
     log(
       "While TIDYSUM_AGENT_COMMAND is set, Tidysum starts your agent itself and doesn't use this address. Set it to off if your agent runs on its own schedule.",
