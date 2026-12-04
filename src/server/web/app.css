@@ -219,14 +219,31 @@ h3 {
   border-bottom: 1px solid color-mix(in srgb, var(--warn) 18%, transparent);
 }
 
+/* Logo, tabs, theme icon: the tabs sit in the middle of the bar, the logo and the icon hold its
+   two ends, lined up with the page's own edges. */
 .top-inner {
   max-width: 1000px;
   margin: 0 auto;
   padding: 0 24px;
   height: 60px;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: stretch;
-  gap: 36px;
+  gap: 24px;
+}
+
+.top-inner > .brand {
+  grid-column: 1;
+  justify-self: start;
+}
+
+.top-inner > .tabs {
+  grid-column: 2;
+}
+
+.top-inner > .theme-menu {
+  grid-column: 3;
+  justify-self: end;
 }
 
 .brand {
@@ -253,7 +270,7 @@ h3 {
   display: flex;
   flex: 0 1 auto;
   max-width: 100%;
-  gap: 4px;
+  gap: 0;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -264,11 +281,12 @@ h3 {
 }
 
 .tabs a {
+  --tab-pad: 15px;
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 13px;
+  gap: 6px;
+  padding: 0 var(--tab-pad);
   color: var(--bar-text);
   text-decoration: none;
   font-weight: 560;
@@ -281,8 +299,8 @@ h3 {
 .tabs a::after {
   content: "";
   position: absolute;
-  left: 13px;
-  right: 13px;
+  left: var(--tab-pad);
+  right: var(--tab-pad);
   bottom: 0;
   height: 3px;
   border-radius: 2px 2px 0 0;
@@ -445,8 +463,19 @@ h3 {
 }
 
 .tabs .badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 11px;
   background: var(--bar-accent);
   color: #1d2a22;
+}
+
+/* The Accounts light hangs at the word's top right corner, so it adds no width of its own. */
+.tabs a .tab-dot {
+  position: absolute;
+  top: calc(50% - 11px);
+  right: calc(var(--tab-pad) - 9px);
 }
 
 .badge-warn {
@@ -4022,17 +4051,13 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   display: none;
 }
 
-@media (max-width: 840px) {
+@media (max-width: 900px) {
   .top-inner {
-    gap: 20px;
-  }
-
-  .tabs {
-    gap: 2px;
+    gap: 16px;
   }
 
   .tabs a {
-    padding: 0 10px;
+    --tab-pad: 11px;
   }
 }
 
@@ -4042,7 +4067,7 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   }
 
   .tabs a {
-    padding: 0 7px;
+    --tab-pad: 8px;
     font-size: 14px;
   }
 }
@@ -4116,6 +4141,7 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
     position: absolute;
     top: 5px;
     left: calc(50% + 9px);
+    right: auto;
     box-shadow: 0 0 0 2px var(--surface);
   }
 
