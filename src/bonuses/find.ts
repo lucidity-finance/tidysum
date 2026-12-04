@@ -15,6 +15,12 @@ const whole = (b: Big | string) => {
   const n = new Big(b).round(0, Big.roundHalfUp);
   return `$${n.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
 };
+const monthDay = (d: string) =>
+  new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
 const longDate = (d: string) =>
   new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", {
     month: "short",
@@ -27,6 +33,8 @@ const longDate = (d: string) =>
 export const ASSUMED_TAX_RATE = "0.22";
 /** At most this many bank bonuses run at once: each is a new account and a ChexSystems check. */
 export const MAX_BANK_AT_ONCE = 2;
+/** Days from opening an account until a payroll split to it can take effect. */
+const PAYROLL_SETUP_DAYS = 7;
 /** An offer that can start within this many days is the next one to do; later ones wait. */
 const NEXT_WITHIN_DAYS = 30;
 /** A split paycheck amount is rounded up to this, so payroll forms take it as is. */
@@ -58,6 +66,8 @@ export interface PayFacts {
   every_days: number;
   /** observed: from deposits; workplace: estimated from the recorded salary. */
   basis: "observed" | "workplace";
+  /** The coming paydays, when the schedule is known (workplace pay dates, or the deposits). */
+  paydays?: string[];
 }
 
 export interface BonusFacts {
@@ -118,6 +128,10 @@ export interface BonusPlanItem {
   /** Deposits and card spend: how much has to go in. */
   needs: string | null;
   start_on: string | null;
+  /** The paychecks a direct deposit split goes on, by payday, when the pay schedule is known. */
+  pay_dates: string[] | null;
+  /** Open the account by this day for the split to catch the first of `pay_dates`. */
+  open_for_pay: string | null;
   /** The requirement is met by about this day, and the bonus paid by this one. */
   meet_by: string | null;
   paid_by: string | null;
@@ -451,6 +465,8 @@ export function planBonuses(catalog: BonusCatalog, f: BonusFacts): BonusPlan {
       paychecks: null,
       needs: null,
       start_on: null,
+      pay_dates: null,
+      open_for_pay: null,
       meet_by: null,
       paid_by: null,
       keep_until: null,
@@ -543,6 +559,24 @@ export function planBonuses(catalog: BonusCatalog, f: BonusFacts): BonusPlan {
   }
 
   schedule(items, f, new Map(catalog.offers.map((o) => [o.id, o])));
+  // Name the paychecks a split goes on: the first ones far enough past the start for the account
+  // to be open and the payroll change to take.
+  for (const i of items) {
+    if (i.kind !== "bank" || i.status === "in_progress" || !i.start_on || !i.paychecks) continue;
+    const from = addDays(i.start_on, PAYROLL_SETUP_DAYS);
+    const dates = (f.pay?.paydays ?? []).filter((d) => d >= from).slice(0, i.paychecks);
+    if (dates.length !== i.paychecks) continue;
+    i.pay_dates = dates;
+    i.open_for_pay = addDays(dates[0] ?? i.start_on, -PAYROLL_SETUP_DAYS);
+    const days = dates.map(monthDay);
+    const which =
+      days.length === 1 ? days[0] : `${days.slice(0, -1).join(", ")} and ${days[days.length - 1]}`;
+    if (i.plan)
+      i.plan = i.plan.replace(
+        /\.$/,
+        ` (your ${which} ${days.length === 1 ? "paycheck" : "paychecks"}).`,
+      );
+  }
   for (const i of items) delete (i as BonusPlanItem & { _days?: number })._days;
 
   const order: Record<PlanStatus, number> = { in_progress: 0, next: 1, later: 2, not_for_you: 3 };

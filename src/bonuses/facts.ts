@@ -1,5 +1,6 @@
 import Big from "big.js";
 import type { AgentDb } from "../mcp/agentDb.js";
+import { depositPaydays, workplacePaydays } from "../policy/bills.js";
 import { readWorkplacePlans } from "../retirement/workplace.js";
 import { merchantKey } from "../spending/spending.js";
 import { readAgentRegion } from "../users.js";
@@ -189,6 +190,12 @@ export async function readBonusFacts(db: AgentDb, today: string): Promise<BonusD
       basis: "workplace",
     };
   }
+  // The coming paydays: the recorded workplace schedule first, else the deposits' rhythm.
+  const schedule = plans.find((p) => p.facts.pay?.paychecks_per_year);
+  const upcoming =
+    (schedule ? workplacePaydays(schedule.facts.pay, today, 12) : null) ??
+    depositPaydays(deposits, today, 12);
+  if (pay && upcoming?.length) pay = { ...pay, paydays: upcoming };
   const rates = plans.map((p) => new Big(p.facts.marginal_tax_rate));
   const rate = rates.reduce<Big | null>((a, b) => (a?.gte(b) ? a : b), null);
 

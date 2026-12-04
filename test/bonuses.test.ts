@@ -664,6 +664,43 @@ describe("welcome bonuses end to end", () => {
   });
 });
 
+const addDaysIso = (d: string, n: number) =>
+  new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+describe("pay dates", () => {
+  it("names the paychecks a split goes on once the pay schedule is known", () => {
+    const plan = planBonuses(
+      catalog,
+      facts({
+        pay: {
+          paycheck: "2500.00",
+          every_days: 15,
+          basis: "workplace",
+          paydays: ["12-15", "12-31"]
+            .map((d) => `2026-${d}`)
+            .concat(
+              ["01", "02", "03", "04", "05"].flatMap((m) => [`2027-${m}-15`, `2027-${m}-28`]),
+            ),
+        },
+      }),
+    );
+    const t = plan.items.find((i) => i.offer_id === "test-bank-300");
+    if (!t?.start_on) throw new Error("no start");
+    // Opening takes a week before the payroll split can land.
+    expect((t.pay_dates?.[0] ?? "") >= t.start_on).toBe(true);
+    expect(t.pay_dates).toHaveLength(1);
+    expect(t.plan).toMatch(/\(your [A-Z][a-z]{2} \d+ paycheck\)\.$/);
+    const steps = bonusSteps(t);
+    expect(steps.map((x) => x.text).join(" ")).toMatch(/of your [A-Z][a-z]{2} \d+ paycheck to/);
+    // Open a week before that paycheck; the split names its paycheck instead of a "done by" day.
+    expect(t.open_for_pay).toBe(addDaysIso(t.pay_dates?.[0] ?? "", -7));
+    expect(steps[0]?.text).toMatch(
+      /^Open .* by [A-Z][a-z]{2} \d+, in time for your [A-Z][a-z]{2} \d+ paycheck /,
+    );
+    expect(steps.map((x) => x.text).join(" ")).not.toMatch(/paycheck to [^,]*, done by/);
+  });
+});
+
 describe("homeStateFrom", () => {
   it("takes the state most purchase days happened in, and only when it stands out", () => {
     expect(

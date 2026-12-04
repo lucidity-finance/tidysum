@@ -501,6 +501,15 @@ const shortDate = (d: string | null | undefined) =>
       })
     : null;
 
+/** "your Jan 15 paycheck", "each of your Jan 15 and Jan 30 paychecks", or the next n when unknown. */
+function payWhich(dates: string[] | null | undefined, n: number): string {
+  const days = (dates ?? []).map((d) => shortDate(d)).filter((d): d is string => !!d);
+  if (days.length !== n || !n)
+    return n === 1 ? "the next paycheck" : `each of the next ${n} paychecks`;
+  if (n === 1) return `your ${days[0]} paycheck`;
+  return `each of your ${days.slice(0, -1).join(", ")} and ${days[days.length - 1]} paychecks`;
+}
+
 /**
  * A welcome bonus (decision 0029), from opening the account to winding it down. The owner signs
  * every application and does every identity check; the agent does the rest and checks the payout.
@@ -513,6 +522,9 @@ export function bonusSteps(i: Partial<BonusPlanItem>): ActionStep[] {
   const paidBy = shortDate(i.paid_by);
   const keep = shortDate(i.keep_until);
   const started = i.status === "in_progress";
+  // With named paydays the split's own date is the paycheck, and the account must be open in time.
+  const named = i.kind === "bank" && !!i.pay_dates?.length;
+  const openBy = named ? shortDate(i.open_for_pay) : null;
   const steps: ActionStep[] = [];
   if (!started) {
     steps.push(
@@ -523,7 +535,7 @@ export function bonusSteps(i: Partial<BonusPlanItem>): ActionStep[] {
             needs_you: "Credit check consent, and you press submit",
           }
         : {
-            text: `Open ${name}${code} (${i.how ?? "on its offer page"})`,
+            text: `Open ${name}${code}${openBy ? ` by ${openBy}, in time for your ${shortDate(i.pay_dates?.[0])} paycheck` : ""} (${i.how ?? "on its offer page"})`,
             by: "agent",
             needs_you: "Identity check, and you press submit",
           },
@@ -536,7 +548,7 @@ export function bonusSteps(i: Partial<BonusPlanItem>): ActionStep[] {
     steps.push(
       {
         text: per
-          ? `Split your paycheck's direct deposit: send ${per} of ${n === 1 ? "the next paycheck" : `each of the next ${n} paychecks`} to ${name}${by ? `, done by ${by}` : ""}`
+          ? `Split your paycheck's direct deposit: send ${per} of ${payWhich(i.pay_dates, n)} to ${name}${by && !named ? `, done by ${by}` : ""}`
           : `Send your direct deposits to ${name} until its requirement is met${by ? ` (by ${by})` : ""}`,
         by: "agent",
         needs_you: "Payroll sign-in",
