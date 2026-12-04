@@ -5347,134 +5347,240 @@ body.is-sorting * {
   margin-bottom: 32px;
 }
 
-.style-now {
+/* The picker: every style as a small tile with its mix, the one in use marked. */
+.style-picker {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(200px, 1.5fr) auto;
-  align-items: center;
-  gap: 18px 28px;
+  grid-auto-columns: minmax(120px, 1fr);
+  grid-auto-flow: column;
+  gap: 10px;
   margin-bottom: 14px;
-  padding: 16px 20px;
-  border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
-  background: color-mix(in srgb, var(--brand-soft) 40%, var(--surface));
+  padding: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.style-now-name {
+.style-tile {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-}
-
-.style-now-name strong {
-  font-size: 17px;
-  font-weight: 680;
-  letter-spacing: -0.01em;
-}
-
-.style-now-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--brand);
-}
-
-.style-now-label svg {
-  width: 13px;
-  height: 13px;
-}
-
-.style-now .style-mix {
-  min-height: 0;
-}
-
-.style-toggle svg {
-  width: 15px;
-  height: 15px;
-  transition: transform 0.15s var(--ease);
-}
-
-.style-toggle.is-open svg {
-  transform: rotate(180deg);
-}
-
-.style-gallery {
-  margin-top: 18px;
-}
-
-.style-pick {
-  margin: 0 0 12px;
-}
-
-@media (max-width: 860px) {
-  .style-now {
-    grid-template-columns: 1fr;
-  }
-
-  .style-toggle {
-    justify-self: start;
-  }
-}
-
-.style-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-  gap: 14px;
-  margin-bottom: 12px;
-}
-
-.style-card {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 18px 20px 16px;
+  align-items: stretch;
+  gap: 10px;
+  min-width: 0;
+  padding: 13px 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
   transition:
     border-color 0.15s var(--ease),
-    box-shadow 0.15s var(--ease);
+    box-shadow 0.15s var(--ease),
+    background-color 0.15s var(--ease);
 }
 
-.style-card:hover {
+.style-tile:hover {
+  border-color: var(--line-strong);
   box-shadow: var(--shadow-hover);
 }
 
-.style-card.is-current {
+.style-tile:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.style-tile.is-current {
+  border-color: color-mix(in srgb, var(--brand) 55%, var(--line));
+  background: color-mix(in srgb, var(--brand-soft) 40%, var(--surface));
+}
+
+.style-tile.is-picked {
   border-color: var(--brand);
   box-shadow:
     0 0 0 1px var(--brand),
     var(--shadow);
-  background: color-mix(in srgb, var(--brand-soft) 40%, var(--surface));
 }
 
-.style-head {
+.style-tile-name {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
+  min-height: 2.5em;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 560;
+  line-height: 1.25;
 }
 
-.style-head h3 {
-  font-size: 16.5px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--text);
+.style-tile-name svg {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  margin-top: 1px;
+  color: var(--brand);
 }
 
-.style-card .style-who {
-  margin: 2px 0 0;
+.style-tile .style-bar {
+  height: 6px;
+  gap: 2px;
+}
+
+.style-tile .style-bar .seg {
+  min-width: 3px;
+}
+
+.style-bar.is-empty {
+  border: 1px dashed var(--line-strong);
+  border-radius: 999px;
+}
+
+.style-tile-sub {
   font-size: 12.5px;
+  line-height: 1.3;
   color: var(--muted);
 }
 
-.style-badge {
-  flex-shrink: 0;
+.style-tile.is-current .style-tile-sub {
+  font-weight: 600;
+  color: var(--brand);
 }
 
-.style-card .style-tagline {
-  margin: -4px 0 0;
-  font-size: 14.5px;
+.style-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 22px;
+}
+
+.style-now .style-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  padding: 0;
+  border: 0;
+}
+
+.style-pick {
+  margin: 0;
+}
+
+/* The preview of one style: its target against the owner's, what else changes, then switch. */
+.style-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 22px 16px;
+}
+
+.style-preview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.style-preview-head h3 {
+  font-size: 19px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
+}
+
+.style-preview-head p {
+  margin: 3px 0 0;
+}
+
+.style-preview .style-summary {
+  max-width: 68ch;
+  margin: -6px 0 0;
   color: var(--text-2);
+}
+
+.style-compare .style-legend {
+  margin-top: 10px;
+  padding-left: calc(9.5rem + 16px);
+}
+
+.style-preview h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.style-preview .style-chips {
+  padding-top: 0;
+  border: 0;
+}
+
+.style-preview-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.style-preview-go {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.style-preview .style-note {
+  margin: -8px 0 0;
+}
+
+.style-preview .style-age-row {
+  min-height: 26px;
+  padding: 3px 12px;
+}
+
+@media (max-width: 640px) {
+  /* Phones: the tiles scroll sideways instead of stacking into a tall wall. */
+  .style-picker {
+    display: flex;
+    margin: 0 -16px 14px;
+    padding: 2px 16px 6px;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 16px;
+    scrollbar-width: none;
+  }
+
+  .style-tile {
+    flex: 0 0 138px;
+    scroll-snap-align: start;
+  }
+
+  .style-compare .style-legend {
+    padding-left: 0;
+  }
+
+  .style-diff {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .style-diff dd + dt {
+    margin-top: 8px;
+  }
+
+  .style-preview {
+    padding: 16px 16px 14px;
+  }
+
+  .style-preview-go {
+    width: 100%;
+  }
+
+  .style-preview-go .btn {
+    flex: 1 1 auto;
+  }
 }
 
 .style-mix {
@@ -5582,21 +5688,8 @@ body.is-sorting * {
   color: var(--brand);
 }
 
-.style-now .style-chips {
-  padding: 0;
-  border: 0;
-}
-
 .style-mix.is-empty {
   min-height: 52px;
-}
-
-.style-foot {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: auto;
-  padding-top: 2px;
 }
 
 .style-age-field {
@@ -5662,7 +5755,18 @@ body.is-sorting * {
 }
 
 .style-diff dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   margin: 0;
+}
+
+.style-diff dd svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
 }
 
 .style-rules {
@@ -5685,10 +5789,6 @@ body.is-sorting * {
 .style-rules strong {
   color: var(--text);
   font-weight: 600;
-}
-
-.style-card .style-who::first-letter {
-  text-transform: uppercase;
 }
 
 /* The bank picker for UK and EU banks (Enable Banking). */
