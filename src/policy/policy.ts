@@ -101,10 +101,16 @@ export const PolicySchema = z
     ),
     cash: z
       .object({
-        /** Keep this much across the cash accounts: a fixed amount or months of average spending. */
+        /**
+         * Keep this much across the cash accounts: a fixed amount, months of average spending, or
+         * the bills due before the next paycheck plus a margin (decision 0028): the autopays and
+         * bills paid by hand from the cash accounts, and card statements falling due, through the
+         * next payday, plus `plus`. Everything above it is spare and can be invested.
+         */
         buffer: z.union([
           z.object({ amount }).strict(),
           z.object({ months_of_spending: z.number().int().min(1).max(24) }).strict(),
+          z.object({ bills_until_payday: z.literal(true), plus: amount }).strict(),
         ]),
         /** Ignore excess or shortfall smaller than this. */
         tolerance: amount.default("500"),

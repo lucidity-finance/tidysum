@@ -1,0 +1,243 @@
+import Big from "big.js";
+import { type Pay, paydays } from "../retirement/workplace.js";
+import { cardIssuer, merchantKey, type SpendingReport } from "../spending/spending.js";
+
+// The bills a "bills until payday" cash buffer covers (decision 0028): what leaves the cash
+// accounts by itself before the next paycheck lands, so the bank holds that plus a margin and
+// everything above it can be invested.
+//
+// Three kinds of money leave before a payday: the autopays and the bills paid by hand (the
+// Spending page's lists, with the account each is paid from next), and card statements falling
+// due, read from the card's own statement where it's linked, since a card's payment changes with
+// what was spent on it. The next payday comes from the owner's recorded workplace pay schedule, or
+// else from the paychecks seen landing in a bank account, or else isn't known and the buffer
+// covers a month of bills.
+
+const DAY_MS = 86_400_000;
+const ZERO = new Big(0);
+const money = (b: Big) => b.toFixed(2);
+const addDays = (day: string, n: number) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + Math.round(n) * DAY_MS).toISOString().slice(0, 10);
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY_MS);
+
+/** How far ahead the snapshot lists bills: past any pay period, and the month used without one. */
+export const BILLS_HORIZON_DAYS = 62;
+/**
+ * Some banks pay a paycheck up to two days before payday. Within that many days of a payday the
+ * paycheck may already be in the account, so the buffer covers the bills after it too.
+ */
+export const EARLY_PAY_DAYS = 2;
+/** Without a known payday, the buffer covers this many days of bills. */
+const NO_PAYDAY_DAYS = 31;
+
+const CADENCE_DAYS = { monthly: 30.44, quarterly: 91.3, yearly: 365.25 } as const;
+const PER_YEAR = { monthly: 12, quarterly: 4, yearly: 1 } as const;
+
+/** One payment expected to leave an account by itself (or by the owner's hand) soon. */
+export interface UpcomingBill {
+  /** The autopay's key (`Recurring.key`). */
+  key: string;
+  payee: string;
+  kind: string;
+  /** When it's due: the next date its cadence gives, or today when that's already passed. */
+  date: string;
+  /** Its latest charge, or its recent average when that's higher (a bill that moves). */
+  amount: string;
+  /** Where it's paid from next; null when that's unknown (paid by hand from no recorded account). */
+  account_id: string | null;
+  by_hand: boolean;
+  /** A card's payment: the issuer it names, so it isn't counted twice with the card's statement. */
+  issuer?: string | null;
+}
+
+/** The owner's next paydays, ascending, and where they were worked out from. */
+export interface PayCycle {
+  paydays: string[];
+  basis: "workplace" | "deposits";
+}
+
+/**
+ * The autopays and bills paid by hand due from today through the horizon, every time each comes
+ * due. One already past its date but still going is due now: it hasn't left yet.
+ */
+export function upcomingBills(
+  report: Pick<SpendingReport, "recurring" | "payments">,
+  today: string,
+  horizonDays = BILLS_HORIZON_DAYS,
+): UpcomingBill[] {
+  const until = addDays(today, horizonDays);
+  const out: UpcomingBill[] = [];
+  for (const r of [...report.recurring, ...report.payments]) {
+    if (!r.active) continue;
+    const step = CADENCE_DAYS[r.cadence];
+    const perCharge = new Big(r.yearly).div(PER_YEAR[r.cadence]);
+    const latest = new Big(r.amount);
+    const amount = money(latest.gt(perCharge) ? latest : perCharge);
+    if (new Big(amount).lte(0)) continue;
+    const by_hand = r.next_from.by_hand;
+    const account_id = r.next_from.account_id ?? (by_hand ? null : (r.accounts[0]?.id ?? null));
+    let k = 0;
+    let date = r.next_date;
+    while (date <= until && k < 60) {
+      out.push({
+        key: r.key,
+        payee: r.payee,
+        kind: r.kind,
+        date: date < today ? today : date,
+        amount,
+        account_id,
+        by_hand,
+        ...(r.kind === "card_payment" ? { issuer: r.issuer ?? cardIssuer(r.payee) } : {}),
+      });
+      k++;
+      date = addDays(r.next_date, step * k);
+      // An overdue one counts once, today, then follows its cadence from where it should be.
+      while (date < today && k < 60) date = addDays(r.next_date, step * ++k);
+    }
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.key.localeCompare(b.key));
+}
+
+/** The paydays after today, from a recorded workplace pay schedule. */
+export function workplacePaydays(pay: Pay, today: string, count = 4): string[] {
+  const year = Number(today.slice(0, 4));
+  const days = [...(paydays(year, pay) ?? []), ...(paydays(year + 1, pay) ?? [])];
+  return days.filter((d) => d > today).slice(0, count);
+}
+
+/** A paycheck seen landing in a bank account. */
+export interface Deposit {
+  date: string;
+  payee: string;
+}
+
+/**
+ * The paydays after today, from paychecks seen landing: the payer seen most often over the last
+ * few months, three times or more, at a steady gap (weekly to monthly). Null when there's no
+ * such pattern.
+ */
+export function depositPaydays(deposits: Deposit[], today: string, count = 4): string[] | null {
+  const byPayer = new Map<string, Set<string>>();
+  for (const d of deposits) {
+    if (d.date > today) continue;
+    const key = merchantKey(d.payee);
+    const dates = byPayer.get(key) ?? new Set<string>();
+    dates.add(d.date);
+    byPayer.set(key, dates);
+  }
+  const best = [...byPayer.values()]
+    .map((s) => [...s].sort())
+    .filter((s) => s.length >= 3)
+    .sort((a, b) => b.length - a.length)[0];
+  if (!best) return null;
+  const gaps = best.slice(1).map((d, i) => daysBetween(best[i] as string, d));
+  // Two deposits a day or two apart are one paycheck split, not a pay period.
+  const periods = gaps.filter((g) => g > 3).sort((a, b) => a - b);
+  if (periods.length < 2) return null;
+  const gap = periods[Math.floor(periods.length / 2)] as number;
+  if (gap < 6 || gap > 35) return null;
+  const last = best[best.length - 1] as string;
+  // A pattern that stopped (no paycheck in two of its periods) says nothing about the next one.
+  if (daysBetween(last, today) > gap * 2 + 3) return null;
+  const out: string[] = [];
+  for (let k = 1; out.length < count && k < 200; k++) {
+    const d = addDays(last, gap * k);
+    if (d > today) out.push(d);
+  }
+  return out;
+}
+
+export interface BillsUntilPayday {
+  /** The last day covered: the next payday, or a month out when no payday is known. */
+  until: string;
+  /** workplace or deposits: where the payday came from; month: none was known. */
+  basis: PayCycle["basis"] | "month";
+  bills: { payee: string; kind: string; date: string; amount: string }[];
+  total: Big;
+}
+
+type Liability = {
+  account_id: string;
+  name: string;
+  kind: string;
+  last_statement_balance: string | null;
+  minimum_payment: string | null;
+  next_payment_due_date: string | null;
+  current_balance: string | null;
+  institution_name?: string | null;
+};
+
+const lower = (s: string | null | undefined) => (s ?? "").toLowerCase();
+
+/** The next payday the buffer has to last until, and where it came from. */
+export function coverUntil(pay: PayCycle | null | undefined, today: string) {
+  const from = addDays(today, EARLY_PAY_DAYS);
+  const next = pay?.paydays.find((d) => d > from);
+  return next && pay
+    ? { until: next, basis: pay.basis }
+    : { until: addDays(today, NO_PAYDAY_DAYS), basis: "month" as const };
+}
+
+/** A card statement falling due by `until`, and what's still owed on it. */
+function statementDue(l: Liability, today: string, until: string, inFull: boolean) {
+  if (l.kind !== "credit" || !l.next_payment_due_date) return null;
+  let due = l.next_payment_due_date;
+  const current = new Big(l.current_balance ?? 0);
+  let owed: Big;
+  if (due >= today) {
+    const statement = new Big((inFull ? l.last_statement_balance : l.minimum_payment) ?? 0);
+    // A payment already made since the statement shows as a lower balance.
+    owed = current.lt(statement) ? current : statement;
+  } else {
+    // That statement's date passed: the next one is due about a month later, on what's on the
+    // card now.
+    while (due < today) due = addDays(due, CADENCE_DAYS.monthly);
+    owed = current;
+  }
+  if (due > until || owed.lte(0)) return null;
+  return { payee: `${l.name} statement`, kind: "card_statement", date: due, amount: money(owed) };
+}
+
+/**
+ * The bills paid from the cash accounts (or by hand) from today through the next payday: autopays,
+ * bills paid by hand, and card statements falling due. A card's payment the bank shows is left out
+ * when the card itself is linked, since its statement says what's due.
+ */
+export function billsUntilPayday(input: {
+  today: string;
+  bills: UpcomingBill[];
+  liabilities: Liability[];
+  pay: PayCycle | null | undefined;
+  cashAccountIds: Set<string>;
+  payStatementInFull: boolean;
+}): BillsUntilPayday {
+  const { today } = input;
+  const { until, basis } = coverUntil(input.pay, today);
+  const cards = input.liabilities.filter((l) => l.kind === "credit" && l.next_payment_due_date);
+  const statements = cards.flatMap((l) => {
+    const s = statementDue(l, today, until, input.payStatementInFull);
+    return s ? [s] : [];
+  });
+  const linkedCard = (issuer: string | null | undefined) =>
+    !!issuer &&
+    cards.some(
+      (l) =>
+        lower(l.institution_name).includes(lower(issuer)) || lower(l.name).includes(lower(issuer)),
+    );
+  // Paid by hand from no recorded account counts too: it most likely comes from the bank.
+  const paidFromCash = (b: UpcomingBill) =>
+    b.account_id === null ? b.by_hand : input.cashAccountIds.has(b.account_id);
+  const fromCash = input.bills.filter(
+    (b) =>
+      b.date >= today &&
+      b.date <= until &&
+      paidFromCash(b) &&
+      !(b.kind === "card_payment" && linkedCard(b.issuer)),
+  );
+  const bills = [
+    ...fromCash.map((b) => ({ payee: b.payee, kind: b.kind, date: b.date, amount: b.amount })),
+    ...statements,
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.payee.localeCompare(b.payee));
+  const total = bills.reduce((s, b) => s.plus(b.amount), ZERO);
+  return { until, basis, bills, total };
+}

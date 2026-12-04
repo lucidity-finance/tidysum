@@ -1,0 +1,275 @@
+import { describe, expect, it } from "vitest";
+import {
+  billsUntilPayday,
+  depositPaydays,
+  type UpcomingBill,
+  upcomingBills,
+  workplacePaydays,
+} from "../src/policy/bills.js";
+import { cashPosition } from "../src/policy/cash.js";
+import { evaluatePolicy } from "../src/policy/engine.js";
+import { parsePolicy } from "../src/policy/policy.js";
+import type { Snapshot } from "../src/policy/snapshot.js";
+import { describeBuffer, glance } from "../src/policy/styles.js";
+import type { Recurring } from "../src/spending/spending.js";
+
+const CHECKING = "00000000-0000-4000-8000-000000000001";
+const SAVINGS = "00000000-0000-4000-8000-000000000002";
+const CARD = "00000000-0000-4000-8000-000000000003";
+
+function recurring(over: Partial<Recurring>): Recurring {
+  return {
+    key: "x",
+    payee: "X",
+    kind: "bill",
+    category: "bills",
+    category_label: "Bills",
+    category_detailed: null,
+    cadence: "monthly",
+    amount: "100.00",
+    yearly: "1200.00",
+    last_date: "2026-11-10",
+    next_date: "2026-12-10",
+    active: true,
+    accounts: [
+      {
+        id: CHECKING,
+        name: "Checking",
+        institution_name: "Bank",
+        type: "depository",
+        amount: "100.00",
+        yearly: "1200.00",
+      },
+    ],
+    history: [],
+    increase: null,
+    review: null,
+    next_from: { account_id: CHECKING, by_hand: false, basis: "last_charge" },
+    list: "autopays",
+    per_charge: "100.00",
+    varies: false,
+    ...over,
+  };
+}
+
+describe("upcoming bills", () => {
+  it("lists each time a bill comes due, with an overdue one due today", () => {
+    const bills = upcomingBills(
+      {
+        recurring: [
+          recurring({ key: "rent", payee: "Rent", amount: "1500.00", yearly: "18000.00" }),
+          recurring({ key: "gone", active: false }),
+        ],
+        payments: [
+          recurring({
+            key: "loan",
+            payee: "Loan",
+            kind: "loan",
+            next_date: "2026-12-01",
+            amount: "300.00",
+            yearly: "3600.00",
+          }),
+        ],
+      },
+      "2026-12-04",
+      30,
+    );
+    expect(bills.map((b) => [b.key, b.date, b.amount])).toEqual([
+      ["loan", "2026-12-04", "300.00"],
+      ["rent", "2026-12-10", "1500.00"],
+      ["loan", "2026-12-31", "300.00"],
+    ]);
+  });
+
+  it("prices a bill that moves at its average when that's above the latest charge", () => {
+    const [nes] = upcomingBills(
+      { recurring: [recurring({ amount: "80.00", yearly: "1440.00" })], payments: [] },
+      "2026-12-04",
+      20,
+    );
+    expect(nes?.amount).toBe("120.00");
+  });
+
+  it("follows a move to an account that shares no transactions, and a bill paid by hand", () => {
+    const bills = upcomingBills(
+      {
+        recurring: [
+          recurring({
+            key: "nes",
+            next_from: { account_id: SAVINGS, by_hand: false, basis: "switch" },
+          }),
+          recurring({
+            key: "rent",
+            next_from: { account_id: null, by_hand: true, basis: "recorded" },
+          }),
+        ],
+        payments: [],
+      },
+      "2026-12-04",
+      20,
+    );
+    expect(bills.map((b) => [b.key, b.account_id, b.by_hand])).toEqual([
+      ["nes", SAVINGS, false],
+      ["rent", null, true],
+    ]);
+  });
+});
+
+describe("paydays", () => {
+  it("reads a workplace schedule, twice a month by default", () => {
+    expect(workplacePaydays({ paychecks_per_year: 24 }, "2026-12-04", 3)).toEqual([
+      "2026-12-15",
+      "2026-12-31",
+      "2027-01-15",
+    ]);
+  });
+
+  it("works out paydays from paychecks seen landing, or says it can't", () => {
+    const deposits = ["2026-10-16", "2026-10-30", "2026-11-13", "2026-11-27"].map((date) => ({
+      date,
+      payee: "ACME PAYROLL",
+    }));
+    expect(depositPaydays(deposits, "2026-12-04", 2)).toEqual(["2026-12-11", "2026-12-25"]);
+    expect(depositPaydays(deposits.slice(0, 2), "2026-12-04")).toBeNull();
+    // Stopped two months ago: a new job, or paid elsewhere now.
+    expect(depositPaydays(deposits, "2027-02-01")).toBeNull();
+  });
+});
+
+const bill = (over: Partial<UpcomingBill>): UpcomingBill => ({
+  key: "x",
+  payee: "X",
+  kind: "bill",
+  date: "2026-12-10",
+  amount: "100.00",
+  account_id: CHECKING,
+  by_hand: false,
+  ...over,
+});
+
+const card = {
+  account_id: CARD,
+  name: "Savor",
+  kind: "credit",
+  last_statement_balance: "900.00",
+  minimum_payment: "40.00",
+  next_payment_due_date: "2026-12-12",
+  current_balance: "1200.00",
+  institution_name: "Capital One",
+};
+
+describe("bills until payday", () => {
+  const base = {
+    today: "2026-12-04",
+    liabilities: [card],
+    pay: { paydays: ["2026-12-15", "2026-12-31"], basis: "workplace" as const },
+    cashAccountIds: new Set([CHECKING, SAVINGS]),
+    payStatementInFull: true,
+  };
+
+  it("adds the cash accounts' bills and the card statements due by the next payday", () => {
+    const due = billsUntilPayday({
+      ...base,
+      bills: [
+        bill({ key: "nes", payee: "NES", date: "2026-12-08" }),
+        bill({ key: "rent", payee: "Rent", by_hand: true, account_id: null, amount: "1500.00" }),
+        bill({ key: "phone", payee: "Phone", account_id: CARD }),
+        bill({ key: "late", payee: "Later", date: "2026-12-20" }),
+        bill({ key: "c1", payee: "CAPITAL ONE", kind: "card_payment", issuer: "Capital One" }),
+        bill({ key: "g", payee: "Gemini", kind: "card_payment", issuer: "Gemini", amount: "250" }),
+      ],
+    });
+    expect(due.until).toBe("2026-12-15");
+    expect(due.basis).toBe("workplace");
+    // The phone is on a card (its statement pays it), Later is after payday, and Capital One's
+    // payment is its statement, counted once.
+    expect(due.bills.map((b) => b.payee)).toEqual(["NES", "Gemini", "Rent", "Savor statement"]);
+    expect(due.total.toFixed(2)).toBe("2750.00");
+  });
+
+  it("covers the period after a payday when the paycheck may already be in", () => {
+    const due = billsUntilPayday({ ...base, today: "2026-12-13", bills: [] });
+    expect(due.until).toBe("2026-12-31");
+  });
+
+  it("covers a month without a known payday, and a statement already due rolls to the next", () => {
+    const due = billsUntilPayday({
+      ...base,
+      today: "2026-12-20",
+      pay: null,
+      bills: [],
+    });
+    expect(due).toMatchObject({ until: "2027-01-20", basis: "month" });
+    expect(due.bills).toEqual([
+      { payee: "Savor statement", kind: "card_statement", date: "2027-01-11", amount: "1200.00" },
+    ]);
+  });
+});
+
+function snapshot(over: Partial<Snapshot> = {}): Snapshot {
+  const acct = (id: string, name: string, type: string, subtype: string, current: string) => ({
+    id,
+    name,
+    type,
+    subtype,
+    currency: "USD",
+    current,
+    available: null,
+    balance_as_of: "2026-12-04 12:00:00+00",
+  });
+  return {
+    today: "2026-12-04",
+    investing_enabled: true,
+    accounts: [
+      {
+        ...acct(CHECKING, "Checking", "depository", "checking", "3000.00"),
+        average_balance: "900",
+      },
+      { ...acct(SAVINGS, "Savings", "depository", "savings", "9000.00"), average_balance: "2000" },
+      acct(CARD, "Savor", "credit", "credit card", "1200.00"),
+    ],
+    liabilities: [{ ...card, apr_percentage: "29.99", interest_charged_365d: "0" }],
+    holdings: [],
+    spending: [{ month: "2026-11", outflow: "4000.00" }],
+    bills: [bill({ key: "rent", payee: "Rent", amount: "1500.00" })],
+    pay: { paydays: ["2026-12-15"], basis: "workplace" },
+    ...over,
+  };
+}
+
+const policy = parsePolicy({
+  version: 1,
+  cash: { buffer: { bills_until_payday: true, plus: "1000.00" } },
+}).policy;
+
+describe("a bills-until-payday buffer", () => {
+  it("is the bills before payday plus the margin, measured against today alone", () => {
+    const cash = cashPosition(policy, snapshot());
+    // Rent 1,500 + Savor's statement 900 + 1,000.
+    expect(cash.buffer?.toFixed(2)).toBe("3400.00");
+    expect(cash.todayOnly).toBe(true);
+    // 12,000 today; the 2,900 average doesn't hold the paycheck's leftover back.
+    expect(cash.aboveBuffer.toFixed(2)).toBe("8600.00");
+    const [check] = evaluatePolicy(policy, snapshot()).filter((f) => f.check === "cash_buffer");
+    expect(check).toMatchObject({ status: "action", amount: "8600.00" });
+    expect(check?.summary).toBe("Cash is 8600.00 above the 3400.00 buffer (today 12000.00).");
+  });
+
+  it("is short when today's cash won't cover the bills and the margin", () => {
+    const s = snapshot();
+    for (const a of s.accounts) if (a.type === "depository") a.current = "1000.00";
+    const cash = cashPosition(policy, s);
+    expect(cash.shortOfBuffer.toFixed(2)).toBe("1400.00");
+  });
+
+  it("reads as the owner's own buffer wherever the rules are listed", () => {
+    expect(describeBuffer(policy.cash.buffer)).toBe("bills until payday + $1,000");
+    expect(glance(policy).cash).toBe("Bills until payday + $1,000");
+  });
+
+  it("needs a margin written as money", () => {
+    expect(() =>
+      parsePolicy({ version: 1, cash: { buffer: { bills_until_payday: true, plus: 1000 } } }),
+    ).toThrow();
+  });
+});

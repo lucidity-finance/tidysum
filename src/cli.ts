@@ -116,6 +116,7 @@ import {
   activatePolicy,
   loadActivePolicy,
   readOwnerPolicy,
+  setBuffer,
   setPreferences,
   setStyle,
 } from "./policy/store.js";
@@ -228,6 +229,10 @@ const USAGE = `tidysum <command>
                                    the research sleeve stay. Tweak it afterwards with policy set
   policy prefer no-crypto on|off   leave crypto out of every suggestion (crypto-reward cards earn
                                    nothing, no coins or crypto funds), whatever the style
+  policy buffer bills [--plus <amount>] | months <n> | amount <amount>
+                                   how much cash stays in the bank: the bills due before your
+                                   next paycheck plus a margin (default 1000), months of
+                                   spending, or a fixed amount; the rest of your rules stay
   instructions set [file] [--if-configured] [--if-missing]
                                    store your instructions for your agent (Markdown, like an
                                    AGENTS.md: goals, where each dollar goes, rules), the same text
@@ -1543,6 +1548,7 @@ async function runPolicy(h: DbHandle, args: string[]) {
       "if-missing": { type: "boolean", default: false },
       age: { type: "string" },
       "dry-run": { type: "boolean", default: false },
+      plus: { type: "string" },
     },
   });
   const [sub, file, rest] = positionals;
@@ -1577,6 +1583,33 @@ async function runPolicy(h: DbHandle, args: string[]) {
     if (style.left_to_you.length) {
       console.log("Left to you:");
       for (const t of style.left_to_you) console.log(`  - ${t}`);
+    }
+    return;
+  }
+  if (
+    sub === "buffer" &&
+    (file === "bills" || ((file === "months" || file === "amount") && rest))
+  ) {
+    const buffer =
+      file === "bills"
+        ? { bills_until_payday: true as const, plus: values.plus ?? "1000.00" }
+        : file === "months"
+          ? { months_of_spending: Number(rest) }
+          : { amount: rest as string };
+    const r = await setBuffer(h.db, userId, buffer);
+    console.log(
+      r.changed ? `Cash buffer set; active policy ${r.versionId.slice(0, 12)}.` : "Already so.",
+    );
+    for (const c of r.changes) console.log(`  ${c.rule}: ${c.from} -> ${c.to}`);
+    if (r.changed) {
+      const agentDb = connectAgent(loadDbConfig().DATABASE_URL, userId);
+      try {
+        const catalogs = await loadCatalogs(productTools(agentDb));
+        await refreshMisallocations(h.db, agentDb, userId, catalogs, today());
+        await draftActions(h.db, userId);
+      } finally {
+        await agentDb.end();
+      }
     }
     return;
   }
@@ -1629,7 +1662,7 @@ async function runPolicy(h: DbHandle, args: string[]) {
     return;
   }
   throw new Error(
-    `usage: tidysum policy set <file> [--if-missing] | policy show | policy styles [--age <n>] | policy style <id> [--age <n>] [--dry-run] | policy prefer no-crypto on|off\n\n${USAGE}`,
+    `usage: tidysum policy set <file> [--if-missing] | policy show | policy styles [--age <n>] | policy style <id> [--age <n>] [--dry-run] | policy prefer no-crypto on|off | policy buffer bills [--plus <amount>] | months <n> | amount <amount>\n\n${USAGE}`,
   );
 }
 

@@ -103,10 +103,13 @@ export async function readCashHistory(db: AgentDb, today: string): Promise<CashH
     ids = position.accounts.map((a) => a.id);
     if (position.buffer) {
       buffer = position.buffer;
+      const rule = policy.cash.buffer;
       bufferBasis =
-        "amount" in policy.cash.buffer
+        "amount" in rule
           ? "your policy's cash buffer"
-          : `${policy.cash.buffer.months_of_spending} months of your recent spending, from your policy`;
+          : "bills_until_payday" in rule
+            ? `the bills due before your next paycheck plus $${rule.plus}, from your policy`
+            : `${rule.months_of_spending} months of your recent spending, from your policy`;
     } else {
       bufferBasis = "your policy's buffer can't be computed yet, so all cash counts as idle";
     }

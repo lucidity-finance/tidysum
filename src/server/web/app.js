@@ -4924,6 +4924,11 @@ function bufferStanding(c) {
   const avg = cents(c.average);
   const buffer = cents(c.buffer);
   if (c.state === "above") return null;
+  // A bills-until-payday buffer already holds what the next bills take, so only today counts.
+  if (c.today_only)
+    return c.state === "short"
+      ? `You have ${usd0(c.today)} today, about ${usd0(c.short)} short of it.`
+      : "Your bank cash is all buffer right now, so none of it counts as invested cash.";
   if (c.state === "short")
     return `You have ${usd0(c.today)} today and ${usd0(c.average)} on average over 90 days, about ${usd0(c.short)} short of it.`;
   if (today > buffer)
@@ -4939,14 +4944,41 @@ function cashInMix() {
   const c = r?.state === "ready" ? r.bank_cash : null;
   if (!c?.bucket || !c.buffer) return null;
   const label = (r.buckets.find((b) => b.key === c.bucket)?.label ?? "cash").toLowerCase();
+  const bills = c.buffer_basis?.bills_until ? c.buffer_basis : null;
   return h(
-    "p",
-    { class: "cash-move muted" },
-    `Your ${usd0(c.buffer)} buffer${bufferWhy(c.buffer_basis)} stays here for emergencies. `,
-    c.state === "above"
-      ? `The ${usd0(c.counted)} above it counts in your investment mix as ${label}. `
-      : `${bufferStanding(c) ?? ""} `,
-    h("a", { class: "inline-link", href: "#investments" }, "See Investments"),
+    "div",
+    null,
+    h(
+      "p",
+      { class: "cash-move muted" },
+      `Your ${usd0(c.buffer)} buffer${bufferWhy(c.buffer_basis)} stays here${bills ? "" : " for emergencies"}. `,
+      c.state === "above"
+        ? `The ${usd0(c.counted)} above it counts in your investment mix as ${label}. `
+        : `${bufferStanding(c) ?? ""} `,
+      h("a", { class: "inline-link", href: "#investments" }, "See Investments"),
+    ),
+    bills ? billsFold(bills) : null,
+  );
+}
+
+/** The bills a bills-until-payday buffer holds, one line each (decision 0028). */
+function billsFold(b) {
+  const n = b.bills.length;
+  return fold(
+    "cash-buffer-bills",
+    n ? `What it covers: ${plural(n, "bill")}, ${usd0(b.bills_total)}` : "No bills due before then",
+    n
+      ? h(
+          "ul",
+          { class: "bullets" },
+          b.bills.map((x) => h("li", null, `${dayShort(x.date)}: ${x.payee}, ${usd0(x.amount)}`)),
+        )
+      : null,
+    h(
+      "p",
+      { class: "muted small" },
+      `Plus ${usd0(b.plus)} for anything else. Autopays and bills you pay by hand from the bank, and card statements due by then.`,
+    ),
   );
 }
 
@@ -5558,6 +5590,10 @@ function amountsSwitch(on) {
 
 /** Why the buffer is what it is, as a short aside: " (3 months of your spending)". */
 function bufferWhy(basis) {
+  if (basis?.bills_until)
+    return basis.payday_basis === "month"
+      ? ` (the bills due over the next month, plus ${usd0(basis.plus)})`
+      : ` (the bills due by your ${dayShort(basis.bills_until)} paycheck, plus ${usd0(basis.plus)})`;
   if (basis?.months_of_spending)
     return ` (${basis.months_of_spending} month${basis.months_of_spending === 1 ? "" : "s"} of your spending)`;
   if (basis?.while_in_debt) return " (kept small while you pay off debt)";

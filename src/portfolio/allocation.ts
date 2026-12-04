@@ -561,7 +561,20 @@ export interface BankCash {
   /** The policy's buffer, or null when it can't be worked out yet. */
   buffer: string | null;
   /** How the buffer is set: a fixed amount or months of spending. */
-  buffer_basis: { fixed: string } | { months_of_spending: number } | { while_in_debt: string };
+  buffer_basis:
+    | { fixed: string }
+    | { months_of_spending: number }
+    | { while_in_debt: string }
+    | {
+        /** The bills due through this day (the next payday) are in the buffer, plus `plus`. */
+        bills_until: string;
+        payday_basis: "workplace" | "deposits" | "month";
+        plus: string;
+        bills_total: string;
+        bills: { payee: string; kind: string; date: string; amount: string }[];
+      };
+  /** Measured against today's balance alone (decision 0028), not its 90-day average too. */
+  today_only: boolean;
   /** Bank cash, spendable today and on average over 90 days. */
   today: string;
   average: string;
@@ -589,15 +602,35 @@ function bankCash(policy: Policy, snapshot: Snapshot, mix: Mix, catalog?: Securi
     : null;
   const basis = cash.bufferBasis;
   const rule = policy.cash.buffer;
+  const bills = basis.bills_until_payday as
+    | {
+        until: string;
+        payday_basis: "workplace" | "deposits" | "month";
+        plus: string;
+        bills_total: string;
+        bills: { payee: string; kind: string; date: string; amount: string }[];
+      }
+    | undefined;
   return {
     bucket: hasCashBucket(policy) ? bucket : null,
     buffer: cash.buffer ? cash.buffer.toFixed(2) : null,
     buffer_basis:
       typeof basis.while_in_debt === "string"
         ? { while_in_debt: basis.while_in_debt }
-        : "amount" in rule
-          ? { fixed: rule.amount }
-          : { months_of_spending: rule.months_of_spending },
+        : bills
+          ? {
+              bills_until: bills.until,
+              payday_basis: bills.payday_basis,
+              plus: bills.plus,
+              bills_total: bills.bills_total,
+              bills: bills.bills,
+            }
+          : "amount" in rule
+            ? { fixed: rule.amount }
+            : "months_of_spending" in rule
+              ? { months_of_spending: rule.months_of_spending }
+              : { fixed: cash.buffer ? cash.buffer.toFixed(2) : "0.00" },
+    today_only: cash.todayOnly,
     today: cash.liquid.toFixed(2),
     average: cash.steady.toFixed(2),
     counted: new Big(counted).toFixed(2),

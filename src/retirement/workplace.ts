@@ -521,7 +521,7 @@ export const describeSplit = (split: { fund: string; percent: number }[]) =>
 
 const DAY_MS = 86_400_000;
 
-type Pay = Pick<WorkplaceFacts["pay"], "paychecks_per_year"> &
+export type Pay = Pick<WorkplaceFacts["pay"], "paychecks_per_year"> &
   Partial<Pick<WorkplaceFacts["pay"], "pay_dates" | "last_pay_date" | "cutoff_days">>;
 
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);

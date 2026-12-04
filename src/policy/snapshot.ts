@@ -1,8 +1,20 @@
 import type { AgentDb } from "../mcp/agentDb.js";
 import { regionOf } from "../region.js";
-import { asPlanFund, findFund, readWorkplacePlans } from "../retirement/workplace.js";
-import { readMonthlySpending, type SpendingMonth } from "../spending/spending.js";
+import { asPlanFund, findFund, type Pay, readWorkplacePlans } from "../retirement/workplace.js";
+import {
+  readMonthlySpending,
+  readSpendingReport,
+  type SpendingMonth,
+} from "../spending/spending.js";
 import { readAverageBalances } from "./balances.js";
+import {
+  type Deposit,
+  depositPaydays,
+  type PayCycle,
+  type UpcomingBill,
+  upcomingBills,
+  workplacePaydays,
+} from "./bills.js";
 
 // The numbers the policy engine works from, read in one go so every finding and every
 // validation in a call uses the same data. All money is decimal strings.
@@ -36,6 +48,8 @@ export interface SnapshotLiability {
   current_balance: string | null;
   /** Interest actually charged on this account in the 365 days before `today`. */
   interest_charged_365d: string;
+  /** The card's bank, so its payment from a bank account can be told apart from its statement. */
+  institution_name?: string | null;
 }
 
 export interface SnapshotHolding {
@@ -89,6 +103,14 @@ export interface Snapshot {
    */
   spending: ({ month: string; outflow: string } & Partial<SpendingMonth>)[];
   /**
+   * The autopays and bills paid by hand due over the next two months (src/policy/bills.ts), each
+   * time each comes due, with the account it's paid from: a "bills until payday" buffer covers
+   * the ones before the next paycheck.
+   */
+  bills?: UpcomingBill[];
+  /** The owner's next paydays, when a pay schedule is recorded or paychecks are seen landing. */
+  pay?: PayCycle | null;
+  /**
    * investment-miner's newest completed run per list and the tickers it ranks: research
    * evidence for the research sleeve, shared by every user (not personal data).
    */
@@ -120,7 +142,8 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
   const liabilities = await db.query<SnapshotLiability>(
     `
     select l.account_id, a.name, l.kind, l.apr_percentage, l.last_statement_balance,
-      l.minimum_payment, l.next_payment_due_date, b.current as current_balance,
+      l.minimum_payment, l.next_payment_due_date::text as next_payment_due_date,
+      b.current as current_balance, i.institution_name,
       coalesce((
         select sum(t.amount) from transaction t
         where t.account_id = l.account_id and t.removed_at is null and not t.pending
@@ -129,6 +152,7 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
       ), 0)::text as interest_charged_365d
     from liability l
     join account a on a.id = l.account_id
+    join item i on i.id = a.item_id
     left join lateral (
       select s.current from balance_snapshot s
       where s.account_id = a.id order by s.as_of desc limit 1
@@ -156,6 +180,9 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
   // The buffer's months: the spending the Spending page counts, plus loan payments
   // (src/spending/spending.ts), so the two pages never disagree about what was spent.
   const spending = await readMonthlySpending(db, today, currency);
+  // What leaves the bank before the next paycheck, for a "bills until payday" buffer.
+  const bills = upcomingBills(await readSpendingReport(db, today, currency), today);
+  const pay = await readPayCycle(db, today, [...plans.values()]);
   const runs = await db.query<ResearchSnapshot["runs"][number]>(
     `select distinct on (product, watchlist) run_id, product, watchlist,
        to_char(as_of at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as as_of
@@ -198,6 +225,42 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
     holdings: home(holdings.rows),
     manual_holdings: manual.rows,
     spending,
+    bills,
+    pay,
     research: { runs: runs.rows, tickers: ranked.rows.map((r) => r.ticker) },
   };
+}
+
+/** Paychecks into bank accounts over the last four months, as Plaid categorises them. */
+async function readDeposits(db: AgentDb, today: string): Promise<Deposit[]> {
+  const { rows } = await db.query<Deposit>(
+    `select to_char(t.date, 'YYYY-MM-DD') as date,
+       coalesce(nullif(t.merchant_name, ''), t.name, 'Paycheck') as payee
+     from transaction t join account a on a.id = t.account_id
+     where t.removed_at is null and not t.pending and t.amount < 0
+       and a.type = 'depository'
+       and t.category_detailed = 'INCOME_WAGES'
+       and t.date > $1::date - 120 and t.date <= $1::date
+     order by t.date`,
+    [today],
+  );
+  return rows;
+}
+
+/**
+ * The next paydays: from a workplace plan's recorded pay schedule, else from paychecks seen
+ * landing in a bank account, else unknown.
+ */
+async function readPayCycle(
+  db: AgentDb,
+  today: string,
+  plans: { pay?: Pay }[],
+): Promise<PayCycle | null> {
+  for (const p of plans) {
+    if (!p.pay) continue;
+    const days = workplacePaydays(p.pay, today);
+    if (days.length) return { paydays: days, basis: "workplace" };
+  }
+  const seen = depositPaydays(await readDeposits(db, today), today);
+  return seen ? { paydays: seen, basis: "deposits" } : null;
 }

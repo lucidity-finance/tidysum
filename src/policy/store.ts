@@ -105,3 +105,26 @@ export async function setPreferences(
   if (changed) await activatePolicy(db, userId, next);
   return { versionId: next.versionId, policy: next.policy, changed };
 }
+
+/**
+ * Changes how big the owner's cash buffer is (only the owner: the command line), keeping every
+ * other rule. A policy filled from a money style keeps its style, so it shows as that style with
+ * the owner's own buffer.
+ */
+export async function setBuffer(
+  db: Db,
+  userId: string,
+  buffer: Policy["cash"]["buffer"],
+): Promise<{ versionId: string; policy: Policy; changes: Change[]; changed: boolean }> {
+  const current = await readOwnerPolicy(db, userId);
+  if (!current) throw new Error("pick a money style or set a policy first");
+  const next = parsePolicy({ ...current.policy, cash: { ...current.policy.cash, buffer } });
+  const changed = next.versionId !== current.versionId;
+  if (changed) await activatePolicy(db, userId, next);
+  return {
+    versionId: next.versionId,
+    policy: next.policy,
+    changes: changesBetween(current.policy, next.policy),
+    changed,
+  };
+}

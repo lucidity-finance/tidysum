@@ -1,4 +1,5 @@
 import Big from "big.js";
+import { billsUntilPayday } from "./bills.js";
 import type { Policy } from "./policy.js";
 import type { Snapshot, SnapshotAccount, SnapshotLiability } from "./snapshot.js";
 
@@ -11,6 +12,10 @@ import type { Snapshot, SnapshotAccount, SnapshotLiability } from "./snapshot.js
 // average over the last 90 days. A paycheck that landed yesterday is about to pay bills, and a
 // balance that averaged high but was just spent isn't there to move. Money short of the buffer is
 // counted the same way round: short both today and on average.
+//
+// A "bills until payday" buffer (decision 0028) already holds the bills a fresh paycheck is about
+// to pay, dated, so it is measured against today's balance alone: the average would hold back a
+// paycheck's leftover for months, which is what that buffer is chosen to avoid.
 
 export const CASH_SUBTYPES = new Set(["checking", "savings", "money market", "cash management"]);
 
@@ -59,6 +64,8 @@ export interface CashPosition {
   /** null when months_of_spending is set but there is no spending history to average. */
   buffer: Big | null;
   bufferBasis: Record<string, unknown>;
+  /** Measured against today's balance alone (a bills-until-payday buffer), not the average too. */
+  todayOnly: boolean;
   /** Above the buffer both today and on average; zero without a buffer. */
   aboveBuffer: Big;
   /** Short of the buffer both today and on average; zero without a buffer. */
@@ -99,6 +106,28 @@ function theBuffer(
   }
   const rule = policy.cash.buffer;
   if ("amount" in rule) return { buffer: big(rule.amount), bufferBasis: { fixed: rule.amount } };
+  if ("bills_until_payday" in rule) {
+    const due = billsUntilPayday({
+      today: snapshot.today,
+      bills: snapshot.bills ?? [],
+      liabilities: snapshot.liabilities,
+      pay: snapshot.pay,
+      cashAccountIds: new Set(cashAccounts(policy, snapshot).map((a) => a.id)),
+      payStatementInFull: policy.cards.pay_statement_in_full,
+    });
+    return {
+      buffer: due.total.plus(rule.plus),
+      bufferBasis: {
+        bills_until_payday: {
+          until: due.until,
+          payday_basis: due.basis,
+          plus: money(big(rule.plus)),
+          bills_total: money(due.total),
+          bills: due.bills,
+        },
+      },
+    };
+  }
   const months = snapshot.spending;
   if (months.length === 0) {
     return {
@@ -122,8 +151,9 @@ export function cashPosition(policy: Policy, snapshot: Snapshot): CashPosition {
   const liquid = accounts.reduce((sum, a) => sum.plus(spendable(a)), ZERO);
   const steady = accounts.reduce((sum, a) => sum.plus(usual(a)), ZERO);
   const { buffer, bufferBasis } = theBuffer(policy, snapshot);
-  const above = buffer ? min(liquid, steady).minus(buffer) : ZERO;
-  const short = buffer ? buffer.minus(max(liquid, steady)) : ZERO;
+  const todayOnly = "bills_until_payday" in bufferBasis;
+  const above = buffer ? (todayOnly ? liquid : min(liquid, steady)).minus(buffer) : ZERO;
+  const short = buffer ? buffer.minus(todayOnly ? liquid : max(liquid, steady)) : ZERO;
   return {
     accounts: accounts.map((a) => ({
       id: a.id,
@@ -136,6 +166,7 @@ export function cashPosition(policy: Policy, snapshot: Snapshot): CashPosition {
     steady,
     buffer,
     bufferBasis,
+    todayOnly,
     aboveBuffer: above.gt(0) ? above : ZERO,
     shortOfBuffer: short.gt(0) ? short : ZERO,
   };

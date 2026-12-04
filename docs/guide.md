@@ -431,6 +431,14 @@ pnpm tidysum check        # deterministic checks: cash vs buffer, card statement
 pnpm tidysum proposals    # what agents have proposed
 ```
 
+The cash buffer is a fixed amount, months of spending, or the bills due before your next paycheck
+plus a margin (decision 0028), and you can change it alone, keeping the rest of your rules:
+
+```sh
+pnpm tidysum policy buffer bills --plus 1000  # bills until payday, plus $1,000
+pnpm tidysum policy buffer months 3           # three months of spending
+```
+
 ### Money styles
 
 A money style fills the policy from a well-known way of running money (decision 0009): its cash

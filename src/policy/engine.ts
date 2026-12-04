@@ -72,7 +72,9 @@ function cashBufferFinding(policy: Policy, cash: CashPosition): Finding {
   // Above or short both today and on average (src/policy/cash.ts): the same dollars the Cash
   // page, the spare-cash finding and the investment mix count.
   const tolerance = big(policy.cash.tolerance);
-  const both = `today ${money(cash.liquid)}, ${money(cash.steady)} on average over 90 days`;
+  const both = cash.todayOnly
+    ? `today ${money(cash.liquid)}`
+    : `today ${money(cash.liquid)}, ${money(cash.steady)} on average over 90 days`;
   if (cash.aboveBuffer.gt(tolerance)) {
     return {
       check: "cash_buffer",
@@ -151,7 +153,9 @@ function extraPaymentFinding(
 ): Finding | undefined {
   const order = policy.debt.extra_payments;
   if (order === "none" || !cash.buffer) return undefined;
-  const spare = cash.aboveBuffer.minus(cardsDue);
+  // A bills-until-payday buffer already holds the statements due before the next paycheck; the
+  // ones after it are the paycheck's to pay.
+  const spare = cash.todayOnly ? cash.aboveBuffer : cash.aboveBuffer.minus(cardsDue);
   if (spare.lte(policy.cash.tolerance)) return undefined;
   const target =
     order === "highest_apr"

@@ -584,6 +584,7 @@ const dollars = (amount: string) =>
 
 export function describeBuffer(b: Buffer): string {
   if ("amount" in b) return dollars(b.amount);
+  if ("bills_until_payday" in b) return `bills until payday + ${dollars(b.plus)}`;
   return `${b.months_of_spending} month${b.months_of_spending === 1 ? "" : "s"} of spending`;
 }
 
@@ -704,7 +705,9 @@ export function glance(p: Policy): Glance {
     cash:
       "amount" in buffer
         ? `${dollars(buffer.amount)} cushion`
-        : `${buffer.months_of_spending}-month cushion`,
+        : "bills_until_payday" in buffer
+          ? `Bills until payday + ${dollars(buffer.plus)}`
+          : `${buffer.months_of_spending}-month cushion`,
     while_in_debt: p.cash.buffer_while_in_debt
       ? `${dollars(p.cash.buffer_while_in_debt.amount)} until debt-free`
       : null,
