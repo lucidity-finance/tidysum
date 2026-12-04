@@ -1783,7 +1783,8 @@ a.task:hover .task-cta svg {
   color: var(--gain);
 }
 
-.cash-row.is-move .cash-rate .num {
+.cash-row.is-move .cash-rate .num,
+.cash-row.is-spare .cash-rate .num {
   color: var(--cost);
 }
 

@@ -5,7 +5,7 @@ import { actedOn } from "../src/misallocation/ledger.js";
 import type { SnapshotAccount } from "../src/policy/snapshot.js";
 import { cashFund } from "../src/portfolio/brokerage.js";
 import { loadSecurityCatalogFile, type SecurityCatalog } from "../src/portfolio/securityCatalog.js";
-import { type SpareCashInput, spareCash } from "../src/portfolio/spareCash.js";
+import { type SpareCashInput, spareCash, withSpareCash } from "../src/portfolio/spareCash.js";
 import type { AccountComparison, Alternative, Comparison } from "../src/products/compare.js";
 import { regionOf } from "../src/region.js";
 
@@ -34,6 +34,7 @@ function alt(product_id: string, provider: string, name: string, apy: string, ga
     name,
     apy,
     annual_gain: gain,
+    annual_gain_without_conditions: gain,
   } as Alternative;
 }
 
@@ -133,14 +134,15 @@ describe("spare_cash", () => {
       action: "Move the cash above your buffer to Robinhood individual",
       account_ids: [CHASE, ROBINHOOD],
     });
-    // 5,010 × (4.31 − 0.09 − 3.30)% = 46.09: the step after the move to SoFi, not on top of 0%.
-    expect(f?.annual_cost).toBe("46.09");
+    // 5,010 × (4.31 − 0.09 − 0)% = 211.42: it goes straight from checking to the fund, and the
+    // move to SoFi no longer counts it (withSpareCash), so nothing is counted twice.
+    expect(f?.annual_cost).toBe("211.42");
     expect(f?.inputs).toMatchObject({
       spare: "5010.00",
       buffer: "5000.00",
       keep_in: "SoFi Savings",
-      bank_apy: "3.30",
-      from: [{ account_id: CHASE, amount: "5010.00", apy_after_move: "3.30" }],
+      bank_apy: "0.00",
+      from: [{ account_id: CHASE, amount: "5010.00", apy_now: "0.00", apy_after_move: "3.30" }],
       to: { id: ROBINHOOD, name: "Robinhood individual" },
       alternative: { ticker: "SGOV", yield: "4.22" },
       invest_toward_mix: true,
@@ -202,6 +204,34 @@ describe("spare_cash", () => {
       spareTo: ROBINHOOD,
     });
     expect(picked.item?.inputs).toMatchObject({ to: { id: ROBINHOOD } });
+  });
+
+  it("leaves a bank move only for the cash that stays behind", () => {
+    const chase = acct(CHASE, "Everyday Checking", "First Bank", "8000.00", "0.00", {
+      chosen_product_id: "sofi-savings",
+      alternatives: [alt("sofi-savings", "SoFi Bank, N.A.", "SoFi Savings", "3.30", "264.00")],
+    });
+    const comparison = {
+      accounts: [chase, OWNER[1]],
+      annual_loss: "264.00",
+      monthly_loss: "22.00",
+      annual_loss_without_conditions: "264.00",
+    } as Comparison;
+    const to = { name: "Robinhood individual" };
+    const part = withSpareCash(comparison, {
+      from: [{ account_id: CHASE, amount: "6000.00" }],
+      to,
+    });
+    expect(part.accounts[0]?.alternatives[0]?.annual_gain).toBe("66.00");
+    expect(part.accounts[0]?.to_brokerage).toEqual({
+      amount: "6000.00",
+      to: "Robinhood individual",
+    });
+    expect(part.annual_loss).toBe("66.00");
+    const all = withSpareCash(comparison, { from: [{ account_id: CHASE, amount: "9000.00" }], to });
+    expect(all.accounts[0]?.alternatives).toEqual([]);
+    expect(all.annual_loss).toBe("0.00");
+    expect(withSpareCash(comparison, null)).toBe(comparison);
   });
 
   it("says nothing while the cash above the buffer is within the tolerance", () => {

@@ -8,7 +8,7 @@ import { readSnapshot } from "../policy/snapshot.js";
 import { loadActivePolicy, readPreferences } from "../policy/store.js";
 import { brokerageFindings, cashFund, type Fee, pricedAccounts } from "../portfolio/brokerage.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
-import { spareCash } from "../portfolio/spareCash.js";
+import { spareCash, withSpareCash } from "../portfolio/spareCash.js";
 import { type CardCatalog, withoutCryptoRewards } from "../products/cardCatalog.js";
 import {
   compareCards,
@@ -25,6 +25,7 @@ import {
   type Comparison,
   compareProducts,
   productLabel,
+  readAndCompare,
   readCashAccounts,
 } from "../products/compare.js";
 import { DISCLOSURE } from "../products/disclosure.js";
@@ -201,9 +202,11 @@ export async function detectMisallocations(
       ),
     ];
     deposits = compareProducts(catalogs.deposits, facts, today);
-    items.push(...depositFindings(deposits, catalogs.deposits, region.currency));
     ran.push("deposit_rate");
   }
+  // deposit_rate's findings wait for spare_cash: cash leaving for the brokerage isn't moved to a
+  // bank as well (withSpareCash).
+  let spare: Misallocation | undefined;
 
   items.push(...(await policyFindings(db, today, ran, warnings, region.currency)));
   // 401(k), IRA and backdoor Roth rules are US tax law; elsewhere they would be wrong advice.
@@ -218,18 +221,21 @@ export async function detectMisallocations(
       ...(await investmentFindings(db, catalogs.securities, today, ran, warnings, holdings)),
     );
     if (deposits) {
-      items.push(
-        ...(await spareCashFindings(
-          db,
-          catalogs.securities,
-          deposits,
-          today,
-          ran,
-          warnings,
-          holdings,
-        )),
+      [spare] = await spareCashFindings(
+        db,
+        catalogs.securities,
+        deposits,
+        today,
+        ran,
+        warnings,
+        holdings,
       );
+      if (spare) items.push(spare);
     }
+  }
+  if (deposits && catalogs.deposits) {
+    const after = (await spareDismissed(db)) ? deposits : withSpareCash(deposits, spareFrom(spare));
+    items.push(...depositFindings(after, catalogs.deposits, region.currency));
   }
 
   const fees = await readCardFees(db, today);
@@ -767,4 +773,35 @@ export async function misallocationReport(
     warnings: detection.warnings,
     disclosure: DISCLOSURE,
   };
+}
+
+/** Whether the owner dismissed the spare-cash move: then their bank moves stand on their own. */
+export async function spareDismissed(db: AgentDb): Promise<boolean> {
+  const { rows } = await db.query(
+    "select 1 from misallocation where key = 'spare_cash' and state = 'dismissed'",
+  );
+  return rows.length > 0;
+}
+
+/** Where a spare-cash finding takes the money from, and where it goes. */
+export function spareFrom(m: Pick<Misallocation, "inputs"> | null | undefined) {
+  const i = m?.inputs as
+    | { from?: { account_id: string; amount: string }[]; to?: { name: string } | null }
+    | undefined;
+  return i ? { from: i.from ?? [], to: i.to ?? null } : null;
+}
+
+/**
+ * The deposit comparison as the Cash page shows it: less the cash the open spare-cash finding
+ * sends to the brokerage, the same way deposit_rate's findings are worked out.
+ */
+export async function compareWithSpare(db: AgentDb, catalog: Catalog, today: string) {
+  const comparison = await readAndCompare(db, catalog, today);
+  const { rows } = await db.query<{ inputs: unknown }>(
+    "select inputs from misallocation where key = 'spare_cash' and state = 'open'",
+  );
+  const row = rows[0];
+  return row
+    ? withSpareCash(comparison, spareFrom({ inputs: row.inputs as Record<string, unknown> }))
+    : comparison;
 }

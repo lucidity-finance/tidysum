@@ -88,7 +88,7 @@ import {
 import { refreshVix } from "./market/calm.js";
 import { type AgentDb, connectAgent, connectProposer } from "./mcp/agentDb.js";
 import { createTidysumMcpServer, type PolicyTools, type ProductTools } from "./mcp/server.js";
-import { loadCatalogs, misallocationReport } from "./misallocation/detect.js";
+import { compareWithSpare, loadCatalogs, misallocationReport } from "./misallocation/detect.js";
 import {
   listMisallocations,
   refreshMisallocations,
@@ -143,7 +143,6 @@ import {
 import { addCard, ownerCards, removeCard, setCardAssignment } from "./products/cardWallet.js";
 import { readCashHistoryReport } from "./products/cashHistory.js";
 import { loadCatalogFile } from "./products/catalog.js";
-import { readAndCompare } from "./products/compare.js";
 import { COUNTRIES } from "./region.js";
 import { cliMinerSource } from "./research/miner.js";
 import { readResearchReport } from "./research/report.js";
@@ -1105,7 +1104,7 @@ async function runProducts() {
   const db = connectAgent(url, await currentUser(url));
   try {
     const catalog = await productTools(db).loadCatalog();
-    const r = await readAndCompare(db, catalog, today());
+    const r = await compareWithSpare(db, catalog, today());
     if (r.accounts.length === 0) console.log("no checking, savings or cash management accounts");
     for (const a of r.accounts) {
       const where = a.institution_name ? ` at ${a.institution_name}` : "";

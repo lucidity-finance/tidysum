@@ -3,10 +3,10 @@ import { type Action, listActions } from "../actions/actions.js";
 import type { Db } from "../db/client.js";
 import { auditEvent } from "../db/schema.js";
 import type { AgentDb } from "../mcp/agentDb.js";
+import { compareWithSpare } from "../misallocation/detect.js";
 import { readAllocation } from "../portfolio/allocation.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
 import type { Catalog } from "../products/catalog.js";
-import { readAndCompare } from "../products/compare.js";
 import { readSpendingReport } from "../spending/spending.js";
 import { readAgentRegion } from "../users.js";
 import { runChecks, type ScreenInputs, type ScreenProblem } from "./checks.js";
@@ -39,7 +39,7 @@ export async function readScreenInputs(
       readSpendingReport(db, today, currency),
       sources
         .loadCatalog()
-        .then((c) => readAndCompare(db, c, today))
+        .then((c) => compareWithSpare(db, c, today))
         .catch(() => null),
       (async () => readAllocation(db, await sources.loadSecurityCatalog?.(), today))().catch(
         () => null,

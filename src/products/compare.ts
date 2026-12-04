@@ -198,6 +198,11 @@ export interface AccountComparison {
    * at: it isn't counted as money lost, and no finding or action comes from it.
    */
   worth_a_look?: WorthALook;
+  /**
+   * Cash above the owner's buffer leaving this account for a brokerage (spare_cash,
+   * src/portfolio/spareCash.ts withSpareCash): alternatives cover only what stays behind.
+   */
+  to_brokerage?: { amount: string; to: string | null };
   skipped?: string;
 }
 

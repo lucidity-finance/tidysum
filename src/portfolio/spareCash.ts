@@ -167,6 +167,8 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
     name: string;
     institution: string | null;
     amount: string;
+    /** What it earns where it sits now: the money goes straight to the fund from here. */
+    apy_now: string;
     apy_after_move: string;
     moves_to: string | null;
   }[] = [];
@@ -182,7 +184,10 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
     const room = input.todayOnly ? held(a).minus(keep) : new Big(a.movable ?? a.balance);
     if (room.lte(0)) continue;
     const take = left.lt(room) ? left : room;
-    gain = gain.plus(take.times(fund.yardstick.minus(after.apy)).div(100));
+    // It goes straight from this account to the fund, so it's priced from what it earns here
+    // now, and deposit_rate no longer counts it (withSpareCash): never the same dollars twice.
+    const now = new Big(a.current.effective_apy);
+    gain = gain.plus(take.times(fund.yardstick.minus(now)).div(100));
     moved = moved.plus(take);
     left = left.minus(take);
     from.push({
@@ -190,13 +195,14 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
       name: accountName(a),
       institution: a.institution_name,
       amount: money(take),
+      apy_now: now.toFixed(2),
       apy_after_move: after.apy.toFixed(2),
       moves_to: after.product,
     });
   }
   if (gain.lt(MIN_GAIN) || moved.lte(input.tolerance)) return out;
 
-  const bankRate = from.reduce((s, f) => s.plus(new Big(f.amount).times(f.apy_after_move)), ZERO);
+  const bankRate = from.reduce((s, f) => s.plus(new Big(f.amount).times(f.apy_now)), ZERO);
   const bankApy = bankRate.div(moved);
   const to = destination(input.brokerages, input.spareTo);
   const keepIn = bufferHome(ranked, from, held);
@@ -234,4 +240,62 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
     },
   };
   return out;
+}
+
+/**
+ * The deposit comparison once the spare cash leaves for the brokerage: each account it comes from
+ * keeps a bank move only for what stays behind, and says where the rest is going. The Cash page
+ * and deposit_rate read this, so the same dollars never head to a savings account and a fund at
+ * once, and the yearly gains add up.
+ */
+export function withSpareCash(
+  comparison: Comparison,
+  spare: { from?: { account_id: string; amount: string }[]; to?: { name: string } | null } | null,
+): Comparison {
+  const from = spare?.from ?? [];
+  if (!from.length) return comparison;
+  let loss = ZERO;
+  let lossNoConditions = ZERO;
+  const accounts = comparison.accounts.map((a): AccountComparison => {
+    const taken = from.find((f) => f.account_id === a.account_id);
+    let alternatives = a.alternatives;
+    let out = a;
+    if (taken) {
+      const base = new Big(a.movable ?? a.balance);
+      const left = base.minus(taken.amount);
+      const share = base.gt(0) && left.gt(0) ? left.div(base) : ZERO;
+      const scale = (s: string) => money(new Big(s).times(share));
+      alternatives = share.gt(0)
+        ? alternatives.map((alt) => ({
+            ...alt,
+            annual_gain: scale(alt.annual_gain),
+            monthly_gain: money(new Big(alt.annual_gain).times(share).div(12)),
+            annual_gain_without_conditions: scale(alt.annual_gain_without_conditions),
+          }))
+        : [];
+      out = {
+        ...a,
+        alternatives,
+        to_brokerage: { amount: money(new Big(taken.amount)), to: spare?.to?.name ?? null },
+      };
+    }
+    const best = alternatives[0];
+    if (best) loss = loss.plus(best.annual_gain);
+    const noCond = alternatives.reduce(
+      (m, alt) =>
+        new Big(alt.annual_gain_without_conditions).gt(m)
+          ? new Big(alt.annual_gain_without_conditions)
+          : m,
+      ZERO,
+    );
+    lossNoConditions = lossNoConditions.plus(noCond);
+    return out;
+  });
+  return {
+    ...comparison,
+    accounts,
+    annual_loss: money(loss),
+    monthly_loss: money(loss.div(12)),
+    annual_loss_without_conditions: money(lossNoConditions),
+  };
 }

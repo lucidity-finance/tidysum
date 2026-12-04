@@ -17,7 +17,7 @@ import { listNotes, NOTE_MAX, saveNote, updateNote } from "../actions/notes.js";
 import { agentWork, parseSchedule, scheduleActionAsAgent } from "../actions/schedule.js";
 import { registerFactTools } from "../facts/mcpTools.js";
 import { readInstructions } from "../instructions/instructions.js";
-import { loadCatalogs, misallocationReport } from "../misallocation/detect.js";
+import { compareWithSpare, loadCatalogs, misallocationReport } from "../misallocation/detect.js";
 import { listMisallocations } from "../misallocation/ledger.js";
 import { evaluatePolicy } from "../policy/engine.js";
 import type { LoadedPolicy } from "../policy/policy.js";
@@ -41,7 +41,6 @@ import {
 import { addCard, agentCards, identifyCard, removeCard } from "../products/cardWallet.js";
 import { readCashHistoryReport } from "../products/cashHistory.js";
 import type { Catalog } from "../products/catalog.js";
-import { readAndCompare } from "../products/compare.js";
 import { readResearchReport } from "../research/report.js";
 import { registerScreenTools } from "../screens/mcpTools.js";
 import { registerSpendingTools } from "../spending/mcpTools.js";
@@ -1088,7 +1087,7 @@ function registerProductTools(
         UNTRUSTED,
       annotations: readOnly,
     },
-    async () => json(await readAndCompare(db, await p.loadCatalog(), now())),
+    async () => json(await compareWithSpare(db, await p.loadCatalog(), now())),
   );
 
   server.registerTool(

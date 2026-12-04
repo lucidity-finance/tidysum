@@ -38,7 +38,7 @@ import {
 } from "../instructions/instructions.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { createTidysumMcpServer, type PolicyTools, type ProductTools } from "../mcp/server.js";
-import { loadCatalogs, misallocationReport } from "../misallocation/detect.js";
+import { compareWithSpare, loadCatalogs, misallocationReport } from "../misallocation/detect.js";
 import {
   listMisallocations,
   refreshMisallocations,
@@ -63,7 +63,6 @@ import {
 } from "../products/cards.js";
 import { addCard, ownerCards, removeCard } from "../products/cardWallet.js";
 import { readCashHistoryReport } from "../products/cashHistory.js";
-import { readAndCompare } from "../products/compare.js";
 import { setDepositChoice } from "../products/depositChoices.js";
 import { plaidCountries } from "../region.js";
 import { readResearchReport, researchForPage } from "../research/report.js";
@@ -702,7 +701,7 @@ export function createApp(deps: AppDeps) {
     if (!products) return c.json({ error: "no product catalog configured" }, 404);
     const today = (products.today ?? (() => new Date().toISOString().slice(0, 10)))();
     return c.json({
-      ...(await readAndCompare(deps.agentDb, await products.loadCatalog(), today)),
+      ...(await compareWithSpare(deps.agentDb, await products.loadCatalog(), today)),
       benchmark: await readTreasuryBenchmark(deps.agentDb),
     });
   });

@@ -36,6 +36,11 @@ still to come. With a small buffer that rule held a paycheck's leftover back for
   `today - buffer`; short is `buffer - today`. The Cash page, the investment mix, `spare_cash`
   and `check_policy` all read it from `cashPosition`, so they agree. `spare_cash` takes from what
   each account holds today too (less any floor its job keeps), not its 90-day average.
+- **One move per dollar.** Spare cash goes straight from the account it sits in to the fund, so
+  it is priced from what it earns there now, and the bank move deposit_rate would suggest covers
+  only what stays behind (`withSpareCash`, used by deposit_rate, the Cash page, `compare_products`
+  and the screen checks). Before, the same Chase dollars were headed to SoFi and to the brokerage
+  at once. If the owner dismisses the spare-cash move, the bank moves stand on their own again.
 - **Where spare cash goes**: the brokerage account the owner picked (`cash.spare_cash_to`, set
   with `tidysum policy spare-to <account_id>`), else the biggest taxable one, as before.
 - **The owner sets it**: `tidysum policy buffer bills [--plus <amount>]` (or `months <n>`,

@@ -4646,6 +4646,9 @@ function cashState(a) {
   if (a.skipped) return { kind: "skipped" };
   if (a.holds_choice) return { kind: "pick" };
   const best = a.alternatives[0];
+  // Cash above the buffer leaving for the brokerage (spare cash): any bank move is for the rest.
+  if (a.to_brokerage && (!best || cents(best.annual_gain) < 100n))
+    return { kind: "spare", spare: a.to_brokerage };
   // Under a dollar a year isn't worth a new account.
   if (!best || cents(best.annual_gain) < 100n) return { kind: "good" };
   return { kind: "move", best, picked: best.product_id === a.chosen_product_id };
@@ -4680,6 +4683,8 @@ function cashMove(rows) {
     .filter((x) => x.st.kind === "move")
     .sort((x, y) => (cents(y.st.best.annual_gain) > cents(x.st.best.annual_gain) ? 1 : -1));
   const top = moves[0];
+  // The cash that could earn more is heading to the brokerage: spareMove tells that story.
+  if (!top && rows.some((x) => x.st.kind === "spare")) return null;
   if (!top) {
     return h(
       "p",
@@ -4755,7 +4760,7 @@ function cashSplit(rows) {
   let idle = 0n;
   for (const { a, st } of held) {
     total += cents(a.today);
-    if (st.kind === "move") idle += cents(a.today);
+    if (st.kind === "move" || st.kind === "spare") idle += cents(a.today);
   }
   if (total <= 0n) return null;
   return h(
@@ -4776,8 +4781,12 @@ function cashSplit(rows) {
         "aria-label": `${usd0(total - idle)} earning a good rate, ${usd0(idle)} could earn more`,
       },
       [
-        ["is-good", total - idle, held.filter(({ st }) => st.kind !== "move")],
-        ["is-move", idle, held.filter(({ st }) => st.kind === "move")],
+        [
+          "is-good",
+          total - idle,
+          held.filter(({ st }) => st.kind !== "move" && st.kind !== "spare"),
+        ],
+        ["is-move", idle, held.filter(({ st }) => st.kind === "move" || st.kind === "spare")],
       ].map(([cls, amount, part]) =>
         amount > 0n
           ? h("i", {
@@ -4921,6 +4930,15 @@ function cashRow({ a, st }) {
         )
       : null,
     a.worth_a_look ? worthALook(a.worth_a_look) : null,
+    st.kind === "spare"
+      ? h(
+          "div",
+          { class: "cash-note" },
+          `About ${usd0(st.spare.amount)} above your buffer goes to ${st.spare.to || "your brokerage"}, to be invested`,
+          a.keep ? `; ${usd0(a.keep)} stays here` : "",
+          ".",
+        )
+      : null,
     st.kind === "skipped"
       ? h("div", { class: "cash-note muted" }, `Not compared: ${prose(a.skipped)}.`)
       : null,
