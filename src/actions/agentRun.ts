@@ -10,7 +10,8 @@ import type { ActionProgress, AgentEvent } from "./progress.js";
 // can be started or reported on, an order to buy or sell is only ever prepared by the agent and
 // placed by the owner (the rules say so; Tidysum can't see the button), and a later sync checks
 // the result against the accounts. Reports are audit events (append-only, written as
-// tidysum_proposer); the owner side marks a finished action done (`markAgentFinished`).
+// tidysum_proposer); the owner side marks a finished action done (`markAgentFinished`), and one
+// the owner said they did themselves (`ownerDidAction`).
 
 /** The rules every agent works an action by, returned with start_action and in the skill. */
 export const AGENT_RULES = [
@@ -208,6 +209,40 @@ export async function endAction(
       input.outcome === "finished"
         ? "Done. Tidysum's next sync checks that it worked and confirms it."
         : "Stopped. The owner sees why on the Actions page and can finish it themselves or ask you to start again.",
+  };
+}
+
+/** What an action can be in while the owner might still do it themselves. */
+const OPEN_STATES = ["proposed", "blocked", "approved"];
+
+/**
+ * The owner did an action themselves, outside Tidysum, and told their agent so ("I switched it
+ * myself"). The agent records that with what they said; the owner side marks it done like a
+ * finished one (`markAgentFinished`), and the next sync checks it worked. It moves no money and
+ * only records what the owner already did, so an action still waiting for approval can be closed
+ * this way too. Only on the owner's word: an action that just looks unneeded is Tidysum's to
+ * withdraw when its finding goes away.
+ */
+export async function ownerDidAction(
+  db: AgentDb,
+  proposer: AgentDb,
+  input: { id: string; note: string },
+  actor: string,
+) {
+  const action = await getAction(db, input.id);
+  if (!action) throw new ActionRefused(`No action with id ${input.id}.`);
+  if (!OPEN_STATES.includes(action.state)) {
+    throw new ActionRefused(`This action is ${action.state}, so there is nothing to close.`);
+  }
+  if (action.progress?.status === "finished") {
+    throw new ActionRefused("This action is already finished; the next sync will confirm it.");
+  }
+  const note = checkNote(input.note);
+  if (!note) throw new ActionRefused("Say what the owner told you they did, in a line.");
+  await record(proposer, actor, "action.owner_did", input.id, { note });
+  return {
+    ...brief(await getActionOrThrow(db, input.id)),
+    next: "Recorded. Tidysum marks it done at once, and its next sync checks that it worked.",
   };
 }
 

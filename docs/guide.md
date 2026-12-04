@@ -139,7 +139,9 @@ in the order on the broker's or plan's site up to the final review screen and ha
 contribution elections are the agent's to do. An investing action with no steps for an agent is
 refused; it waits for Tidysum's own trading (Phase 4). Reports are append-only audit events
 written as `tidysum_proposer`, and the Actions page shows where the agent is and what it needs.
-A finished action is marked done on the next tick, and a later sync confirms it.
+A finished action is marked done on the next tick, and a later sync confirms it. When the owner
+says they already did an action themselves, approved or not, the agent closes it with
+`owner_did_action` and a line on what they did; it is marked done the same way.
 
 The workflow and rules ship as a skill, [skills/tidysum-actions](../skills/tidysum-actions/SKILL.md),
 and as the MCP prompt `carry_out_action` for agents without skills. `pnpm tidysum agent setup`

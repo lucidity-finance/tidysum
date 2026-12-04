@@ -30,6 +30,7 @@ import type { DuplicateInputs, PriceIncreaseInputs, ReviewInputs } from "../spen
 import {
   type ActionProgress,
   AGENT_EVENTS,
+  OWNER_DID,
   type ProgressEvent,
   progressFrom,
   RUN_RESET,
@@ -1387,6 +1388,7 @@ export async function draftActions(
 /**
  * An approved action the owner's agent reported finished is done, as if the owner had said so:
  * the agent can only report (it has no write on proposals), so the owner side moves the state.
+ * So is one the agent says the owner did themselves (`OWNER_DID`), approved or not.
  */
 async function markAgentFinished(
   tx: Tx,
@@ -1394,11 +1396,21 @@ async function markAgentFinished(
   now: Date,
   proposals: { id: string; state: string }[],
 ) {
-  const approved = await tx
-    .select({ id: proposal.id, findingKey: proposal.findingKey, followUpOf: proposal.followUpOf })
+  const open = await tx
+    .select({
+      id: proposal.id,
+      state: proposal.state,
+      findingKey: proposal.findingKey,
+      followUpOf: proposal.followUpOf,
+    })
     .from(proposal)
-    .where(and(eq(proposal.userId, userId), eq(proposal.state, "approved")));
-  const ids = approved.map((p) => p.id);
+    .where(
+      and(
+        eq(proposal.userId, userId),
+        inArray(proposal.state, ["proposed", "blocked", "approved"]),
+      ),
+    );
+  const ids = open.map((p) => p.id);
   if (!ids.length) return;
   const events = await tx
     .select({
@@ -1418,37 +1430,49 @@ async function markAgentFinished(
       ),
     )
     .orderBy(auditEvent.id);
-  for (const id of ids) {
-    const progress = progressFrom(
-      events
-        .filter((e) => e.proposalId === id)
-        .map((e) => ({
-          at: e.at.toISOString(),
-          actor: e.actor,
-          event: e.event as ProgressEvent["event"],
-          data: e.data as ProgressEvent["data"],
-        })),
-    );
-    if (progress?.status !== "finished") continue;
+  for (const row of open) {
+    const mine = events.filter((e) => e.proposalId === row.id);
+    const ownerDid = mine.find((e) => e.event === OWNER_DID);
+    const progress =
+      row.state === "approved"
+        ? progressFrom(
+            mine.map((e) => ({
+              at: e.at.toISOString(),
+              actor: e.actor,
+              event: e.event as ProgressEvent["event"],
+              data: e.data as ProgressEvent["data"],
+            })),
+          )
+        : null;
+    let done: { actor: string; note: string | null; data: object };
+    if (ownerDid) {
+      const note = (ownerDid.data as ProgressEvent["data"]).note ?? null;
+      done = { actor: ownerDid.actor, note, data: { by_owner: true, note } };
+    } else if (progress?.status === "finished") {
+      done = {
+        actor: progress.agent,
+        note: progress.note,
+        data: { by_agent: true, note: progress.note },
+      };
+    } else continue;
     // Another pass may have got here first (the page settles on load, the loop after a sync).
     const moved = await tx
       .update(proposal)
       .set({ state: "done", decidedAt: now })
-      .where(and(eq(proposal.id, id), eq(proposal.state, "approved")))
+      .where(and(eq(proposal.id, row.id), eq(proposal.state, row.state)))
       .returning({ id: proposal.id });
     if (!moved.length) continue;
     await tx.insert(auditEvent).values({
       userId,
       at: now,
-      actor: progress.agent,
+      actor: done.actor,
       event: "proposal.done",
-      proposalId: id,
-      data: { by_agent: true, note: progress.note },
+      proposalId: row.id,
+      data: done.data,
     });
-    for (const p of proposals) if (p.id === id) p.state = "done";
-    const row = approved.find((p) => p.id === id);
-    await recordIraAction(tx, userId, id, row?.findingKey, now);
-    if (row?.followUpOf) await confirmFollowed(tx, userId, row.followUpOf, id, progress.note, now);
+    for (const p of proposals) if (p.id === row.id) p.state = "done";
+    await recordIraAction(tx, userId, row.id, row.findingKey, now);
+    if (row.followUpOf) await confirmFollowed(tx, userId, row.followUpOf, row.id, done.note, now);
   }
 }
 

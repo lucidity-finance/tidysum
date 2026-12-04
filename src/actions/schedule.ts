@@ -530,7 +530,8 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     "3. Go through what I told you (owner_notes): worries, ideas and plans you saved from our " +
     "chats. Work on each open one if there's something to do now (look into it, propose an " +
     "action if one is needed), and record what you found or did with update_owner_note, with " +
-    "done: true once it's settled. " +
+    "done: true once it's settled. If I said I already did an action myself, close it with " +
+    "owner_did_action. " +
     (work.length
       ? `4. Carry out the actions I approved that are ready for you (${ids}): call todays_work ` +
         "for the list, in order, and carry out each one as the tidysum-actions skill (or the " +

@@ -35,6 +35,8 @@ next sync. You need the Tidysum MCP server connected, and browser or computer-us
    marks it done and its next sync confirms it worked.
 6. If you can't go on, call `stop_action` with why. The action stays approved and the owner
    sees your reason.
+   If the owner tells you they already did an action themselves (approved or not), close it
+   with `owner_did_action` and a line on what they did; Tidysum marks it done.
 7. If a step is under way but can only go on later (a card waitlist whose invite hasn't come, a
    paycheck that has to land before the bills move), call `pause_action` with the step, the day
    to look again (`until`) and what happens then in a few words (`next`, like "Check for a

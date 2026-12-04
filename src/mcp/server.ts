@@ -8,6 +8,7 @@ import {
   AGENT_RULES,
   endAction,
   orderActions,
+  ownerDidAction,
   pauseAction,
   reportStep,
   rewordAction,
@@ -196,7 +197,7 @@ const CARRY_OUT = `Carry out my approved Tidysum actions.
    the next action instead of waiting, and end with a short summary of what you did on each
    action and what's left (I read it in Tidysum).
 4. When every by: agent step is done, call finish_action. If you can't go on, call stop_action
-   with why. If a step is under way but can only go on later (a waitlist invite, a paycheck that
+   with why. If I tell you I already did an action myself, close it with owner_did_action. If a step is under way but can only go on later (a waitlist invite, a paycheck that
    has to land first), call pause_action with the day to look again and what happens then.
 
 Rules:
@@ -677,6 +678,25 @@ function registerPolicyTools(
         json(
           await endAction(db, p.proposer, { id: a.id, outcome: "finished", note: a.note }, agent()),
         ),
+    );
+
+    server.registerTool(
+      "owner_did_action",
+      {
+        title: "Close an action the owner did themselves",
+        description:
+          "Closes an action the owner told you they already did themselves, outside Tidysum " +
+          "(they switched the bank, made the payment, changed the setting): one waiting for " +
+          "their approval, or approved and not finished. note: what they did, in a line. " +
+          "Tidysum marks it done and its next sync checks that it worked. Only on the owner's " +
+          "word, never because an action looks unneeded: Tidysum withdraws those itself.",
+        inputSchema: {
+          id: z.uuid().describe("the action's id from list_actions"),
+          note: note.min(3).describe("what the owner did, in a line"),
+        },
+        annotations: write,
+      },
+      async (a) => json(await ownerDidAction(db, p.proposer, a, agent())),
     );
 
     server.registerTool(

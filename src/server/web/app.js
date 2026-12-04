@@ -2725,6 +2725,8 @@ function logLine(e, i, entries) {
       return { who: "agent", text: `${agent} stopped${note}` };
     case "action.finished":
       return { who: "agent", text: `${agent} finished${note}` };
+    case "action.owner_did":
+      return { who: "agent", text: `${agent} closed it: you did it yourself${note}` };
     case "action.paused":
       return {
         who: "agent",
@@ -3459,7 +3461,8 @@ function activityText(e, count) {
     case "proposal.approval_refused":
       return `couldn't approve ${t}: the numbers or rules changed`;
     case "proposal.done":
-      return who.kind === "agent" ? `finished ${t}` : `marked ${t} done`;
+      if (who.kind !== "agent") return `marked ${t} done`;
+      return e.data?.by_owner ? `closed ${t}: you did it yourself` : `finished ${t}`;
     case "proposal.confirmed":
       return `confirmed ${t} worked, from a sync`;
     case "proposal.dismissed":
@@ -3496,6 +3499,8 @@ function activityText(e, count) {
       return `stopped ${t}${e.note ? `: ${e.note}` : ""}`;
     case "action.finished":
       return `finished ${t}`;
+    case "action.owner_did":
+      return `heard you did ${t} yourself${e.note ? `: ${e.note}` : ""}`;
     case "action.paused":
       return `paused ${t}${e.until ? ` until ${dayShort(e.until)}` : ""}${e.note ? `: ${e.note}` : ""}`;
     case "misallocation.found":

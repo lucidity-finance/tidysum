@@ -11,6 +11,7 @@ import {
   headlineOf,
   isoToday,
   listActions,
+  settleFinished,
   stepHeadline,
 } from "../src/actions/actions.js";
 import { AGENT_RULES, checkNote, sitesFor } from "../src/actions/agentRun.js";
@@ -178,6 +179,51 @@ describe("an agent carrying out an approved action", () => {
       "mcp:claude-code action.finished",
       "mcp:claude-code proposal.done",
     ]);
+  });
+
+  it("closes an action the owner did themselves, approved or not, on their word", async () => {
+    const call = await agent("claude-code");
+    const waiting = await action({ state: "proposed" });
+    await expect(call("owner_did_action", { id: waiting, note: "  " })).rejects.toThrow();
+    await expect(
+      call("owner_did_action", { id: waiting, note: "Moved it, account 12345678" }),
+    ).rejects.toThrow(/account numbers/);
+    const closed = await call("owner_did_action", {
+      id: waiting,
+      note: "You verified the new bank in the app yourself",
+    });
+    expect(closed.next).toMatch(/marks it done/);
+    // The agent only reports; the owner side marks it done at once.
+    await settleFinished(owner.db, userId);
+    expect((await getAction(agentDb, waiting))?.state).toBe("done");
+    expect(await events(waiting)).toEqual([
+      "mcp:claude-code action.owner_did",
+      "mcp:claude-code proposal.done",
+    ]);
+    const [row] = await owner.db
+      .select({ data: auditEvent.data })
+      .from(auditEvent)
+      .where(eq(auditEvent.proposalId, waiting))
+      .orderBy(auditEvent.id)
+      .offset(1);
+    expect(row?.data).toEqual({
+      by_owner: true,
+      note: "You verified the new bank in the app yourself",
+    });
+
+    const started = await action();
+    await call("start_action", { id: started });
+    await call("owner_did_action", { id: started, note: "You did it before I got there" });
+    await settleFinished(owner.db, userId);
+    expect((await getAction(agentDb, started))?.state).toBe("done");
+
+    for (const state of ["done", "dismissed"] as const) {
+      const over = await action({ state });
+      await expect(call("owner_did_action", { id: over, note: "Did it" })).rejects.toThrow(
+        /nothing to close/,
+      );
+      expect(await events(over)).toEqual([]);
+    }
   });
 
   it("refuses an action the owner hasn't approved, and investing with no steps for it", async () => {

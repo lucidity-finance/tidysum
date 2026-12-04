@@ -9,8 +9,15 @@ export const AGENT_EVENTS = [
   "action.stopped",
   "action.finished",
   "action.paused",
+  "action.owner_did",
 ] as const;
 export type AgentEvent = (typeof AGENT_EVENTS)[number];
+
+/**
+ * The owner did the action themselves, outside Tidysum, and said so to their agent: the owner side
+ * marks it done (`markAgentFinished`), whether or not it was approved or started.
+ */
+export const OWNER_DID = "action.owner_did";
 
 /**
  * Written by Tidysum, not an agent: the action's numbers changed before any step was done, and it
