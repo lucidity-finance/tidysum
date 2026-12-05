@@ -5,6 +5,7 @@ import { carriedBy, draftActions, rothIraSteps, stepsFor } from "../src/actions/
 import { connect } from "../src/db/client.js";
 import { appUser, auditEvent, misallocation, policyVersion, proposal } from "../src/db/schema.js";
 import { connectAgent } from "../src/mcp/agentDb.js";
+import { withoutBackdoorCash } from "../src/misallocation/detect.js";
 import { parsePolicy } from "../src/policy/policy.js";
 import type { SnapshotAccount } from "../src/policy/snapshot.js";
 import { activatePolicy } from "../src/policy/store.js";
@@ -279,6 +280,33 @@ describe("Roth IRA room", () => {
     expect(rothIraSteps(m?.inputs as Partial<RothIraInputs>)[0]?.text).toBe(
       "Convert all $7,500 in Acme traditional IRA to Acme Roth IRA",
     );
+  });
+
+  it("keeps the uninvested-cash finding off the traditional IRA it converts", () => {
+    const half = new Map([
+      [
+        2026,
+        parseIraYear({ tax_year: 2026, as_of: "2026-11-20", traditional_contributed: "7500" }),
+      ],
+    ]);
+    const traditional = accounts.map((a) => (a.id === TRAD ? { ...a, current: "7500" } : a));
+    const ira = detect({ years: half, accounts: traditional }).items;
+    const cash = (id: string) => ({
+      key: `brokerage_cash:${id}`,
+      category: "securities" as const,
+      detector: "brokerage_cash" as const,
+      summary: "Uninvested cash earns nothing.",
+      annual_cost: "10.00",
+      currency: "USD",
+      account_ids: [id],
+      product_id: null,
+      action: "Put the uninvested cash to work",
+      inputs: {},
+    });
+    const kept = withoutBackdoorCash([cash(TRAD), cash(ROTH)], ira);
+    expect(kept.map((m) => m.key)).toEqual([`brokerage_cash:${ROTH}`]);
+    // Without a backdoor Roth, cash in a traditional IRA is priced like any other.
+    expect(withoutBackdoorCash([cash(TRAD)], [])).toHaveLength(1);
   });
 
   it("is carried out by the owner's agent", () => {

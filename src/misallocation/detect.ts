@@ -258,9 +258,15 @@ export async function detectMisallocations(
   }
 
   if (catalogs.securities) {
-    items.push(
-      ...(await investmentFindings(db, catalogs.securities, today, ran, warnings, holdings)),
+    const invest = await investmentFindings(
+      db,
+      catalogs.securities,
+      today,
+      ran,
+      warnings,
+      holdings,
     );
+    items.push(...withoutBackdoorCash(invest, items));
     if (deposits) {
       [spare] = await spareCashFindings(
         db,
@@ -609,6 +615,29 @@ async function rothFunding(
     (f) => f.check === "extra_payment" && f.status === "action",
   );
   return { from, above_buffer: cash.buffer ? (debtFirst ? new Big(0) : cash.aboveBuffer) : null };
+}
+
+/**
+ * Cash in the traditional IRA of a backdoor Roth is on its way to the Roth: it's converted as
+ * cash, and investing it first leaves taxable gains to convert and pre-tax money behind on
+ * December 31. So the uninvested-cash finding leaves that account alone while the backdoor Roth
+ * (contribute or convert) names it.
+ */
+export function withoutBackdoorCash(
+  found: Misallocation[],
+  others: Pick<Misallocation, "detector" | "inputs">[],
+): Misallocation[] {
+  const backdoor = new Set(
+    others.flatMap((m) => {
+      if (m.detector !== "roth_ira") return [];
+      const id = (m.inputs as Partial<RothIraInputs>).traditional_account?.id;
+      return id ? [id] : [];
+    }),
+  );
+  if (!backdoor.size) return found;
+  return found.filter(
+    (m) => m.detector !== "brokerage_cash" || !m.account_ids.some((id) => backdoor.has(id)),
+  );
 }
 
 /**
