@@ -6,6 +6,7 @@ import { auditEvent } from "../db/schema.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { compareWithSpare } from "../misallocation/detect.js";
 import { arbitrateActions } from "../plan/plan.js";
+import { readOnItsWay } from "../policy/onItsWay.js";
 import { readAllocation } from "../portfolio/allocation.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
 import type { CardCatalog } from "../products/cardCatalog.js";
@@ -92,10 +93,15 @@ export async function readScreenInputs(
     console.warn(`Couldn't weigh the open actions together: ${String(err)}`);
     return null;
   });
+  const onItsWay = await readOnItsWay(db, now).catch((err) => {
+    console.warn(`Couldn't read the money on its way out: ${String(err)}`);
+    return [];
+  });
   return {
     fit,
     today,
     now,
+    on_its_way: onItsWay.map(({ account_id, amount, to }) => ({ account_id, amount, to })),
     actions,
     unapproved_finished: unapproved.rows.map((r) => r.id),
     orphaned: orphaned.rows,

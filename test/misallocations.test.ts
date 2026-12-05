@@ -246,6 +246,13 @@ describe("find_misallocations", () => {
 
 describe("misallocation ledger", () => {
   it("records each finding once and audits it", async () => {
+    // Audit events can't be deleted, and other files may have audited findings for this user.
+    const foundEvents = () =>
+      owner.db
+        .select()
+        .from(auditEvent)
+        .where(and(eq(auditEvent.userId, userId), eq(auditEvent.event, "misallocation.found")));
+    const before = (await foundEvents()).length;
     expect(await record("2026-10-30T12:00:00Z")).toEqual({
       found: 4,
       changed: 0,
@@ -258,11 +265,7 @@ describe("misallocation ledger", () => {
     expect(r.deposit_rate).toMatchObject({ state: "open", annualCost: "400.0000" });
     expect(r.deposit_rate?.lastSeenAt).toEqual(at("2026-10-30T13:00:00Z"));
     expect(r.deposit_rate?.firstSeenAt).toEqual(at("2026-10-30T12:00:00Z"));
-    const found = await owner.db
-      .select()
-      .from(auditEvent)
-      .where(and(eq(auditEvent.userId, userId), eq(auditEvent.event, "misallocation.found")));
-    expect(found).toHaveLength(4);
+    expect((await foundEvents()).length - before).toBe(4);
 
     const report = await call<MisallocationReport>("find_misallocations");
     expect(report.items.every((m) => m.state === "open" && m.id)).toBe(true);

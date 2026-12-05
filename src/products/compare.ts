@@ -1,6 +1,7 @@
 import Big from "big.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { AVERAGE_BALANCE_DAYS, readAverageBalances } from "../policy/balances.js";
+import { lessOnItsWay, readOnItsWay, totalsByAccount } from "../policy/onItsWay.js";
 import { regionOf } from "../region.js";
 import { apyFor, atInstitution, type Catalog, type Product } from "./catalog.js";
 import { DISCLOSURE } from "./disclosure.js";
@@ -48,6 +49,11 @@ export interface CashAccountFacts {
   subtype: string;
   currency: string | null;
   latest_balance: string | null;
+  /**
+   * What an approved action already sent from here that the bank doesn't show yet
+   * (src/policy/onItsWay.ts); latest_balance and today_balance are already net of it.
+   */
+  on_its_way?: string;
   /**
    * What the account holds today, the lower of current and available (src/policy/cash.ts): the
    * balance the page shows, the same one the cash position adds up.
@@ -111,7 +117,23 @@ export async function readCashAccounts(db: AgentDb, today: string): Promise<Cash
     today,
     rows.map((r) => r.id),
   );
-  return rows.map(({ latest_balance_on: _, ...f }): CashAccountFacts => {
+  // The same money on its way out that the shared cash position leaves out (readSnapshot).
+  const away = totalsByAccount(
+    await readOnItsWay(db).catch((err) => {
+      console.warn(`Couldn't read the money on its way out: ${String(err)}`);
+      return [];
+    }),
+  );
+  return rows.map(({ latest_balance_on: _, ...row }): CashAccountFacts => {
+    const out = away.get(row.id);
+    const f = out
+      ? {
+          ...row,
+          latest_balance: lessOnItsWay(row.latest_balance, out),
+          today_balance: lessOnItsWay(row.today_balance ?? null, out),
+          on_its_way: out.toFixed(2),
+        }
+      : row;
     const a = averages.get(f.id);
     return a
       ? {
@@ -164,6 +186,8 @@ export interface AccountComparison {
   balance_basis: string;
   /** What the account holds today (the lower of current and available): what the page shows. */
   today: string;
+  /** Sent by an approved action, not shown by the bank yet; `today` is already net of it. */
+  on_its_way?: string;
   current: {
     annual_interest: string;
     annual_fees: string;
@@ -386,6 +410,7 @@ export function compareProducts(
       balance: money(balance),
       balance_basis: balanceBasis,
       today: money(new Big(f.today_balance ?? f.latest_balance ?? 0)),
+      ...(f.on_its_way ? { on_its_way: f.on_its_way } : {}),
       current,
       ...(holdsChoice ? { holds_choice: true } : {}),
       ...(keep ? { keep: money(keep), movable: money(movable) } : {}),

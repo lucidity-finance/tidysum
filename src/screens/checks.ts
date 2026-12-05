@@ -51,6 +51,11 @@ export interface ScreenInputs {
    * couldn't be worked out.
    */
   fit?: Arbitration | null;
+  /**
+   * Money approved actions reported sent that the bank doesn't show leaving yet
+   * (src/policy/onItsWay.ts): gone from the account it left, on every page.
+   */
+  on_its_way?: { account_id: string; amount: string; to: string | null }[];
   /** How the latest daily check-in the owner's agent ran ended, if it ran in the last few days. */
   last_run: { at: string; ok: boolean; timed_out: boolean } | null;
 }
@@ -222,6 +227,35 @@ export const CHECKS: ScreenCheck[] = [
           fix: "code",
         },
       ];
+    },
+  },
+  {
+    id: "cash.sent_counted_once",
+    page: "cash",
+    rule: "Money an approved action already sent isn't shown as still in the bank it left.",
+    run: (i) => {
+      if (!i.cash || !i.on_its_way?.length) return [];
+      const away = new Map<string, { total: Big; to: Set<string> }>();
+      for (const m of i.on_its_way) {
+        const e = away.get(m.account_id) ?? { total: new Big(0), to: new Set<string>() };
+        e.total = e.total.plus(m.amount);
+        if (m.to) e.to.add(m.to);
+        away.set(m.account_id, e);
+      }
+      return i.cash.accounts.flatMap((a) => {
+        const e = away.get(a.account_id);
+        if (!e || big(a.on_its_way).minus(e.total).abs().lte(1)) return [];
+        const to = e.to.size ? ` to ${[...e.to].join(" and ")}` : "";
+        return [
+          {
+            key: `cash.sent_counted_once:${a.account_id}`,
+            check: "cash.sent_counted_once",
+            page: "cash" as const,
+            text: `${a.account_name} still counts ${usd(e.total)} that an approved action already sent${to}.`,
+            fix: "code" as const,
+          },
+        ];
+      });
     },
   },
   {

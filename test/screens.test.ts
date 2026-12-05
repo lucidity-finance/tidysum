@@ -290,6 +290,31 @@ describe("screen checks", () => {
     ]);
   });
 
+  it("catch money an approved action already sent still counted in the bank it left", () => {
+    const sent = [{ account_id: "chase", amount: "4000.00", to: "Brokerage" }];
+    const i = inputs({
+      on_its_way: sent,
+      cash: {
+        accounts: [
+          { account_id: "chase", account_name: "Chase Checking", today: "5000.00" },
+          { account_id: "sofi", account_name: "SoFi Savings", today: "7000.25" },
+        ],
+      } as unknown as ScreenInputs["cash"],
+    });
+    expect(runChecks(i).problems).toMatchObject([
+      {
+        check: "cash.sent_counted_once",
+        key: "cash.sent_counted_once:chase",
+        text: "Chase Checking still counts $4,000 that an approved action already sent to Brokerage.",
+        fix: "code",
+      },
+    ]);
+    // Taken off, with the page saying so: fine.
+    const shown = i.cash?.accounts[0] as unknown as Record<string, string>;
+    shown.on_its_way = "4000.00";
+    expect(failing(i)).toEqual([]);
+  });
+
   it("catch a mix that doesn't add up", () => {
     const i = inputs();
     (i.allocation as { buckets: { current: string; target: string }[] }).buckets[0] = {

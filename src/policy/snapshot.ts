@@ -15,6 +15,7 @@ import {
   upcomingBills,
   workplacePaydays,
 } from "./bills.js";
+import { lessOnItsWay, readOnItsWay, totalsByAccount } from "./onItsWay.js";
 
 // The numbers the policy engine works from, read in one go so every finding and every
 // validation in a call uses the same data. All money is decimal strings.
@@ -35,6 +36,11 @@ export interface SnapshotAccount {
    * Cash page shows. Undefined or null when unknown; today's balance stands in.
    */
   average_balance?: string | null;
+  /**
+   * Bank accounts only: what an approved action already sent from here that the bank doesn't show
+   * yet (src/policy/onItsWay.ts). `current` and `available` are already net of it.
+   */
+  on_its_way?: string;
 }
 
 export interface SnapshotLiability {
@@ -201,6 +207,21 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
     depository.map((a) => a.id),
   );
   for (const a of depository) a.average_balance = averages.get(a.id)?.average_balance ?? null;
+  // Money an approved move already took out, which the bank doesn't show yet, is gone: counted
+  // here too, it would be counted again where it landed.
+  const away = totalsByAccount(
+    await readOnItsWay(db).catch((err) => {
+      console.warn(`Couldn't read the money on its way out: ${String(err)}`);
+      return [];
+    }),
+  );
+  for (const a of depository) {
+    const out = away.get(a.id);
+    if (!out) continue;
+    a.current = lessOnItsWay(a.current, out);
+    a.available = lessOnItsWay(a.available, out);
+    a.on_its_way = out.toFixed(2);
+  }
   // An account with no currency is taken as the home one, as Plaid leaves it off rarely.
   const other = accounts.rows.filter((a) => a.currency !== null && a.currency !== currency);
   const otherIds = new Set(other.map((a) => a.id));
