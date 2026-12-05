@@ -5471,11 +5471,11 @@ function bufferStanding(c) {
       ? `You have ${usd0(c.today)} today, about ${usd0(c.short)} short of it.`
       : "Your bank cash is all buffer right now, so none of it counts as invested cash.";
   if (c.state === "short")
-    return `You have ${usd0(c.today)} today and ${usd0(c.average)} on average over 90 days, about ${usd0(c.short)} short of it.`;
+    return `You have ${usd0(c.today)} today and ${usd0(c.average)} on a usual day, about ${usd0(c.short)} short of it.`;
   if (today > buffer)
-    return `You have ${usd0(c.today)} today, but over the last 90 days it averaged ${usd0(c.average)}, below the buffer. It counts as invested cash once it stays above the buffer, not just after a paycheck.`;
+    return `You have ${usd0(c.today)} today, but on a usual day it holds ${usd0(c.average)}, below the buffer. It counts as invested cash once it stays above the buffer, not just after a paycheck.`;
   if (avg > buffer)
-    return `It averaged ${usd0(c.average)} over 90 days, but today you have ${usd0(c.today)}, so none counts as invested cash.`;
+    return `On a usual day it holds ${usd0(c.average)}, but today you have ${usd0(c.today)}, so none counts as invested cash.`;
   return "Your bank cash is all buffer right now, so none of it counts as invested cash.";
 }
 

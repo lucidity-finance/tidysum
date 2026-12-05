@@ -78,7 +78,7 @@ function cashBufferFinding(policy: Policy, cash: CashPosition, snapshot: Snapsho
   const tolerance = big(policy.cash.tolerance);
   const both = cash.todayOnly
     ? `today ${say(snapshot, cash.liquid)}`
-    : `today ${say(snapshot, cash.liquid)}, ${say(snapshot, cash.steady)} on average over 90 days`;
+    : `today ${say(snapshot, cash.liquid)}, ${say(snapshot, cash.steady)} on a usual day`;
   if (cash.aboveBuffer.gt(tolerance)) {
     return {
       check: "cash_buffer",

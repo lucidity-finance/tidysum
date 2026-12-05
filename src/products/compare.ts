@@ -1,7 +1,12 @@
 import Big from "big.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { AVERAGE_BALANCE_DAYS, readAverageBalances } from "../policy/balances.js";
-import { lessOnItsWay, readOnItsWay, totalsByAccount } from "../policy/onItsWay.js";
+import {
+  lessOnItsWay,
+  readOnItsWay,
+  restartsAverage,
+  totalsByAccount,
+} from "../policy/onItsWay.js";
 import { regionOf } from "../region.js";
 import { apyFor, atInstitution, type Catalog, type Product } from "./catalog.js";
 import { DISCLOSURE } from "./disclosure.js";
@@ -65,6 +70,8 @@ export interface CashAccountFacts {
    */
   average_balance: string | null;
   balance_days: number;
+  /** The day most of the balance moved out, when average_balance starts there. */
+  balance_since?: string;
   /** Whether average_balance was rebuilt from transactions rather than snapshots. */
   balance_rebuilt?: boolean;
   /** Earliest transaction date on the account, or null with no history. */
@@ -135,12 +142,21 @@ export async function readCashAccounts(db: AgentDb, today: string): Promise<Cash
         }
       : row;
     const a = averages.get(f.id);
+    // Most of it is on its way out: the usual balance starts again from what's left today.
+    if (restartsAverage(row.latest_balance, out))
+      return {
+        ...f,
+        average_balance: f.latest_balance,
+        balance_days: 1,
+        balance_since: today,
+      };
     return a
       ? {
           ...f,
           average_balance: a.average_balance,
           balance_days: a.balance_days,
           ...(a.balance_rebuilt ? { balance_rebuilt: true } : {}),
+          ...(a.balance_since ? { balance_since: a.balance_since } : {}),
         }
       : { ...f, average_balance: null, balance_days: 0 };
   });
@@ -351,13 +367,15 @@ export function compareProducts(
     // An everyday account kept open on purpose: only what is above its floor can move.
     const keep = f.keep != null ? new Big(f.keep) : null;
     const movable = keep ? (balance.gt(keep) ? balance.minus(keep) : new Big(0)) : balance;
-    const balanceBasis = f.balance_rebuilt
-      ? `average of the last ${f.balance_days} days' balances, rebuilt from transactions`
-      : avg
-        ? `average of ${f.balance_days} daily balance${f.balance_days === 1 ? "" : "s"} in the last ${AVERAGE_BALANCE_DAYS} days`
-        : f.latest_balance
-          ? "latest balance"
-          : "no balance synced";
+    const balanceBasis = f.balance_since
+      ? `average since most of it moved out on ${f.balance_since}, over ${f.balance_days} day${f.balance_days === 1 ? "" : "s"}`
+      : f.balance_rebuilt
+        ? `average of the last ${f.balance_days} days' balances, rebuilt from transactions`
+        : avg
+          ? `average of ${f.balance_days} daily balance${f.balance_days === 1 ? "" : "s"} in the last ${AVERAGE_BALANCE_DAYS} days`
+          : f.latest_balance
+            ? "latest balance"
+            : "no balance synced";
 
     const observedDays = f.first_transaction
       ? Math.min(WINDOW_DAYS, daysBetween(f.first_transaction, today) + 1)

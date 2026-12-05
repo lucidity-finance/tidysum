@@ -259,6 +259,36 @@ export const CHECKS: ScreenCheck[] = [
     },
   },
   {
+    id: "cash.priced_on_whats_there",
+    page: "cash",
+    rule: "A yearly gain the Cash page offers is priced on money the account still holds.",
+    run: (i) =>
+      (i.cash?.accounts ?? []).flatMap((a) => {
+        const gain = a.alternatives?.[0]?.annual_gain;
+        const today = big(a.today);
+        const priced = big(a.balance);
+        // A checking account dips before payday; one priced on fifty times what it holds, and
+        // thousands more, is pricing money that left. An overdrawn account is another matter.
+        if (
+          !gain ||
+          big(gain).lte(0) ||
+          today.lte(0) ||
+          priced.minus(today).lte(2000) ||
+          today.times(50).gt(priced)
+        )
+          return [];
+        return [
+          {
+            key: `cash.priced_on_whats_there:${a.account_id}`,
+            check: "cash.priced_on_whats_there",
+            page: "cash" as const,
+            text: `${a.account_name} offers +${usd(big(gain))} a year, priced on ${usd(priced)} it no longer holds (${usd(today)} today).`,
+            fix: "code" as const,
+          },
+        ];
+      }),
+  },
+  {
     id: "cash.plan_adds_up",
     page: "cash",
     rule: "The Cash page's plan never moves more out of an account than it holds above what it keeps.",

@@ -1,5 +1,6 @@
 import Big from "big.js";
 import type { AgentDb } from "../mcp/agentDb.js";
+import { RESTART_SHARE } from "./balances.js";
 
 // Money an approved action already sent from a bank account that the bank doesn't show yet.
 //
@@ -280,6 +281,16 @@ export function totalsByAccount(moves: OnItsWay[]): Map<string, Big> {
   for (const m of moves)
     out.set(m.account_id, (out.get(m.account_id) ?? new Big(0)).plus(m.amount));
   return out;
+}
+
+/**
+ * Whether what's on its way out is most of the balance: then the usual balance starts again from
+ * what's left, as after a transfer the bank already shows (src/policy/balances.ts).
+ */
+export function restartsAverage(balance: string | null, away: Big | undefined): boolean {
+  if (balance === null || !away) return false;
+  const b = new Big(balance);
+  return b.gt(0) && away.gte(b.times(RESTART_SHARE));
 }
 
 /** A balance less what is on its way out, never below zero; null stays null. */

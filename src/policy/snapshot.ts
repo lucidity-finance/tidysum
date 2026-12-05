@@ -16,7 +16,7 @@ import {
   upcomingBills,
   workplacePaydays,
 } from "./bills.js";
-import { lessOnItsWay, readOnItsWay, totalsByAccount } from "./onItsWay.js";
+import { lessOnItsWay, readOnItsWay, restartsAverage, totalsByAccount } from "./onItsWay.js";
 
 // The numbers the policy engine works from, read in one go so every finding and every
 // validation in a call uses the same data. All money is decimal strings.
@@ -219,7 +219,9 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
   for (const a of depository) {
     const out = away.get(a.id);
     if (!out) continue;
+    const restart = restartsAverage(a.current, out);
     a.current = lessOnItsWay(a.current, out);
+    if (restart) a.average_balance = a.current;
     a.available = lessOnItsWay(a.available, out);
     a.on_its_way = out.toFixed(2);
   }

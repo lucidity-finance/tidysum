@@ -315,6 +315,34 @@ describe("screen checks", () => {
     expect(failing(i)).toEqual([]);
   });
 
+  it("catch a yearly gain priced on money the account no longer holds", () => {
+    const row = (today: string, balance: string) => ({
+      account_id: "chase",
+      account_name: "Chase Checking",
+      today,
+      balance,
+      alternatives: [{ annual_gain: "180.00" }],
+    });
+    const i = inputs({
+      cash: { accounts: [row("5000.00", "5000.00")] } as unknown as ScreenInputs["cash"],
+    });
+    i.allocation = { ...i.allocation, bank_cash: { today: "5000.00" } } as typeof i.allocation;
+    expect(failing(i)).toEqual([]);
+    // Before payday a checking account holds much less than usual: fine.
+    (i.cash as unknown as { accounts: unknown[] }).accounts = [row("700.00", "5000.00")];
+    i.allocation = { ...i.allocation, bank_cash: { today: "700.00" } } as typeof i.allocation;
+    expect(failing(i)).toEqual([]);
+    (i.cash as unknown as { accounts: unknown[] }).accounts = [row("0.40", "6400.00")];
+    i.allocation = { ...i.allocation, bank_cash: { today: "0.40" } } as typeof i.allocation;
+    expect(runChecks(i).problems).toMatchObject([
+      {
+        check: "cash.priced_on_whats_there",
+        text: "Chase Checking offers +$180 a year, priced on $6,400 it no longer holds ($0 today).",
+        fix: "code",
+      },
+    ]);
+  });
+
   it("catch a mix that doesn't add up", () => {
     const i = inputs();
     (i.allocation as { buckets: { current: string; target: string }[] }).buckets[0] = {
