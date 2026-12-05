@@ -72,7 +72,11 @@ the work. Steps of an approved action go in `report_step`.
 
 ## Keep the pages right
 
-The owner shouldn't have to point out a page that is out of date or disagrees with another.
+The owner shouldn't have to point out a page that is out of date or disagrees with another. What
+you write onto a page about how things stand now (an account's job, what a paused action waits
+for, what you found about an owner's note) carries no dollar amounts or percents: they go out of
+date in a sentence, so name the fact ("keeps what the bank needs to waive its fee") and the page
+shows today's figure. Tidysum refuses them there. Records of what you did on a day keep theirs.
 `review_screens` shows what each Tidysum page says now, plus what Tidysum's own screen checks
 found wrong (`checks.failing`). After you change something outside Tidysum (moved an autopay,
 emptied an account, did an action's work), and at every daily check-in, read it the way the owner

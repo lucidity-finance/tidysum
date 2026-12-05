@@ -91,7 +91,7 @@ export async function resetDemoDatabase(databaseUrl: string): Promise<void> {
 
 /** What each of the made-up person's accounts is for, as they'd write it on the Accounts page. */
 const DEMO_JOBS: Record<string, string> = {
-  "demo-checking": "Paycheck lands here. Pays the bills and both cards, keeps $3,000 on top",
+  "demo-checking": "Paycheck lands here. Pays the bills and both cards, and keeps a cushion on top",
   "demo-savings": "Emergency reserve, about 3 months of spending",
   "demo-chase": "Everyday spending, paid in full",
   "demo-citi": "Everything the Chase card doesn't earn extra on, paid in full",

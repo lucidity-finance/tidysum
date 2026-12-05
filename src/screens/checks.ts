@@ -1,5 +1,6 @@
 import Big from "big.js";
 import type { Action, ActionQueue } from "../actions/actions.js";
+import { hasFigures } from "../agentText.js";
 import type { Arbitration } from "../plan/arbitrate.js";
 import type { CashPlan } from "../plan/cashPlan.js";
 import type { AllocationResult } from "../portfolio/allocation.js";
@@ -56,6 +57,11 @@ export interface ScreenInputs {
    * (src/policy/onItsWay.ts): gone from the account it left, on every page.
    */
   on_its_way?: { account_id: string; amount: string; to: string | null }[];
+  /**
+   * What the owner's agent wrote that a page shows as how things stand now: each account's job,
+   * when the agent wrote it.
+   */
+  agent_text?: { key: string; page: Page; where: string; text: string }[];
   /** How the latest daily check-in the owner's agent ran ended, if it ran in the last few days. */
   last_run: { at: string; ok: boolean; timed_out: boolean } | null;
 }
@@ -287,6 +293,21 @@ export const CHECKS: ScreenCheck[] = [
           },
         ];
       }),
+  },
+  {
+    id: "agent.no_figures",
+    page: "accounts",
+    rule: "What the owner's agent writes onto a page names facts; the page shows the figures.",
+    run: (i) =>
+      (i.agent_text ?? [])
+        .filter((t) => hasFigures(t.text))
+        .map((t) => ({
+          key: `agent.no_figures:${t.key}`,
+          check: "agent.no_figures",
+          page: t.page,
+          text: `${t.where} says “${t.text}”: a figure written into it goes out of date. Your agent rewrites it without the number; the page shows it.`,
+          fix: "agent" as const,
+        })),
   },
   {
     id: "cash.plan_adds_up",

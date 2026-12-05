@@ -93,15 +93,19 @@ describe("what the owner told their agent", () => {
     // An update keeps it open; done settles it.
     const looked = await checkIn("update_owner_note", {
       id: car.id,
-      text: "A $30k used car fits if you keep $1,200 a month aside from now. I'll check again in a month.",
+      text: "A used car fits if you keep part of each paycheck aside from now. I'll check again in a month.",
     });
     expect(looked).toMatchObject({ id: car.id, open: true, done: false });
     const settled = await checkIn("update_owner_note", {
       id: rent.id,
-      text: "Your buffer covers it. I proposed raising the monthly savings transfer by $150 from March.",
+      text: "Your buffer covers it. I proposed raising the monthly savings transfer from March.",
       done: true,
     });
     expect(settled).toMatchObject({ open: false, done: true });
+    // How things stand goes out of date in a sentence: the pages show the figures.
+    await expect(
+      checkIn("update_owner_note", { id: car.id, text: "It costs about $400 a month." }),
+    ).rejects.toThrow(/Leave out dollar amounts and percents/);
     await expect(checkIn("update_owner_note", { id: rent.id, text: "More." })).rejects.toThrow(
       /That note is done/,
     );

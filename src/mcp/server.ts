@@ -17,6 +17,7 @@ import {
 import { finishCheckIn, SUMMARY_MAX, startCheckIn } from "../actions/checkIn.js";
 import { listNotes, NOTE_MAX, saveNote, updateNote } from "../actions/notes.js";
 import { agentWork, parseSchedule, scheduleActionAsAgent } from "../actions/schedule.js";
+import { hasFigures, NO_FIGURES } from "../agentText.js";
 import type { BonusCatalog } from "../bonuses/catalog.js";
 import { bonusFollowUps } from "../bonuses/claims.js";
 import { readBonusProgress } from "../bonuses/facts.js";
@@ -649,6 +650,8 @@ function registerPolicyTools(
     } as const;
     const actionId = z.uuid().describe("the action's id from list_actions (in_progress)");
     const note = z.string().max(500);
+    /** Text that says how things stand now, shown on a page: no figures (src/agentText.ts). */
+    const plain = <T extends z.ZodString>(t: T) => t.refine((v) => !hasFigures(v), NO_FIGURES);
 
     server.registerTool(
       "start_action",
@@ -756,8 +759,8 @@ function registerPolicyTools(
           id: actionId,
           step: z.number().int().min(1).max(50).describe("the step that waits, from 1"),
           until: isoDate.describe("the day to pick it up again, YYYY-MM-DD, after today"),
-          next: z.string().max(120).describe("what happens that day, in a few words"),
-          note: note.optional().describe("where things stand, in a line"),
+          next: plain(z.string().max(120)).describe("what happens that day, in a few words"),
+          note: plain(note).optional().describe("where things stand, in a line"),
         },
         annotations: write,
       },
@@ -776,7 +779,7 @@ function registerPolicyTools(
           "why, in a line; the owner sees it.",
         inputSchema: {
           ids: z.array(z.uuid()).min(1).max(100).describe("queue ids, first to decide first"),
-          note: note.optional().describe("why this order, in a line"),
+          note: plain(note).optional().describe("why this order, in a line"),
         },
         annotations: { ...write, idempotentHint: true },
       },
@@ -847,12 +850,12 @@ function registerPolicyTools(
         title: "Record what you did about a note",
         description:
           "Records what you found or did about a note from owner_notes (an action you proposed, " +
-          "what the numbers say, what you're waiting for), in plain words; the owner reads it " +
+          "what the facts say, what you're waiting for), in plain words; the owner reads it " +
           "in the history on the Agent page. done: true settles it, and it leaves your list. No " +
-          "account numbers or codes.",
+          `account numbers or codes. ${NO_FIGURES}`,
         inputSchema: {
           id: z.number().int().positive().describe("the note's id from owner_notes"),
-          text: z.string().min(1).max(NOTE_MAX).describe("what you found or did"),
+          text: plain(z.string().min(1).max(NOTE_MAX)).describe("what you found or did"),
           done: z.boolean().optional().describe("true once nothing is left to do about it"),
         },
         annotations: write,
@@ -1008,12 +1011,12 @@ function registerPolicyTools(
           "on purpose: what its bank needs to waive the monthly fee (read the bank's own fee page " +
           "and the account's waiver status; a minimum daily balance, or what the card payments and " +
           "bills drawn from it need when deposits waive it) or what those bills need. Say why in " +
-          'the job ("Everyday account: card autopays; keeps $1,500 so Chase charges no fee"). ' +
-          "Tidysum then suggests moving only what is above it, and never the whole account. " +
-          "Leave keep out to keep the current one; null removes it.",
+          'the job ("Everyday account: card autopays; keeps what Chase needs to waive its fee"): ' +
+          "the page shows the amount from keep. Tidysum then suggests moving only what is above " +
+          `it, and never the whole account. Leave keep out to keep the current one; null removes it. ${NO_FIGURES}`,
         inputSchema: {
           account_id: z.uuid().describe("the account's id from list_accounts"),
-          job: z.string().min(1).max(200).nullable(),
+          job: plain(z.string().min(1).max(200)).nullable(),
           keep: z
             .string()
             .regex(/^\d{1,15}(\.\d{1,4})?$/, "a decimal string like 1500.00")

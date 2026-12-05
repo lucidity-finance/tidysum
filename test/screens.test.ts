@@ -343,6 +343,33 @@ describe("screen checks", () => {
     ]);
   });
 
+  it("catch a figure the agent wrote into an account's job", () => {
+    const job = (text: string) => ({
+      key: "job:a1",
+      page: "accounts" as const,
+      where: "The job of Checking",
+      text,
+    });
+    expect(
+      failing(
+        inputs({
+          agent_text: [job("Everyday account: keeps what the bank needs to waive its fee")],
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      failing(inputs({ agent_text: [job("Paycheck lands here on the 15th and the 30th")] })),
+    ).toEqual([]);
+    expect(
+      runChecks(inputs({ agent_text: [job("Keeps $1,500 so the bank charges no fee")] })).problems,
+    ).toMatchObject([
+      { check: "agent.no_figures", key: "agent.no_figures:job:a1", page: "accounts", fix: "agent" },
+    ]);
+    expect(failing(inputs({ agent_text: [job("Earns 3.3% on the buffer")] }))).toEqual([
+      "agent.no_figures",
+    ]);
+  });
+
   it("catch a mix that doesn't add up", () => {
     const i = inputs();
     (i.allocation as { buckets: { current: string; target: string }[] }).buckets[0] = {

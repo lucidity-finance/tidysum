@@ -93,6 +93,9 @@ export async function readScreenInputs(
     console.warn(`Couldn't weigh the open actions together: ${String(err)}`);
     return null;
   });
+  const { rows: jobs } = await db.query<{ id: string; name: string; job: string }>(
+    "select id, name, job from account where job_by = 'agent' and job is not null order by name",
+  );
   const onItsWay = await readOnItsWay(db, now).catch((err) => {
     console.warn(`Couldn't read the money on its way out: ${String(err)}`);
     return [];
@@ -101,6 +104,12 @@ export async function readScreenInputs(
     fit,
     today,
     now,
+    agent_text: jobs.map((j) => ({
+      key: `job:${j.id}`,
+      page: "accounts" as const,
+      where: `The job of ${j.name}`,
+      text: j.job,
+    })),
     on_its_way: onItsWay.map(({ account_id, amount, to }) => ({ account_id, amount, to })),
     actions,
     unapproved_finished: unapproved.rows.map((r) => r.id),

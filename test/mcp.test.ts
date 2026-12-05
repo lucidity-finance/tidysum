@@ -331,13 +331,17 @@ describe("MCP tools", () => {
     expect(
       await call("set_account_job", {
         account_id: checking.id,
-        job: "Bills and paycheck; keeps $1,500 so the bank charges no fee",
+        job: "Bills and paycheck; keeps what the bank needs to charge no fee",
         keep: "1500",
       }),
     ).toMatchObject({ saved: true, keep: "1500.00" });
     expect(
       await call("set_account_job", { account_id: checking.id, job: "Bills and paycheck" }),
     ).toMatchObject({ saved: true, keep: "1500.00" });
+    // A figure in the job would go out of date: the page shows keep itself.
+    await expect(
+      call("set_account_job", { account_id: checking.id, job: "Keeps $1,500 for the fee" }),
+    ).rejects.toThrow(/Leave out dollar amounts and percents/);
     const mine = (await call("list_accounts")).accounts.find(
       (a: { id: string }) => a.id === checking.id,
     );
