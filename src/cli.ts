@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { and, desc, eq, inArray } from "drizzle-orm";
+import { z } from "zod";
 import { setAccountJob } from "./accounts.js";
 import { decideAction, draftActions, listActions } from "./actions/actions.js";
 import { workReport } from "./actions/agentLog.js";
@@ -50,6 +51,8 @@ import {
   productsPath,
   securitiesPath,
 } from "./config.js";
+import { ownerCredit, readCreditPicture, recordCreditReport } from "./credit/credit.js";
+import { reportShape } from "./credit/mcpTools.js";
 import { TokenCipher } from "./crypto/tokenCipher.js";
 import { connect, type DbHandle, runMigrations } from "./db/client.js";
 import {
@@ -342,6 +345,10 @@ const USAGE = `tidysum <command>
                                    record a bonus as it goes: started, met, paid, forfeited,
                                    closed, or had_before (an account you had)
   bonus state <XX>                 the US state you live in, for offers only some states get
+  credit                           how much of your card limits you use, what closing each card
+                                   would do to that, and what your newest credit report shows
+  credit record <file|->           record a credit report you read yourself (JSON, the shape
+                                   your agent's record_credit_report takes); "-" reads stdin
   card-add <card_id>               add a catalog card you have that no linked account shows
   card-remove <id>                 remove one of your cards (the id \`cards\` prints): a card
                                    added by hand is deleted, a linked one stops counting as a
@@ -2097,6 +2104,31 @@ async function main(argv: string[]) {
         );
         console.log(
           ok ? `${arg}ed` : `no ${arg === "dismiss" ? "open" : "dismissed"} finding ${id}`,
+        );
+        break;
+      }
+      case "credit": {
+        const userId = await resolveUserId(h.db);
+        if (arg === "record") {
+          const file = argv[2];
+          if (!file) throw new Error(`credit record needs a JSON file or -\n\n${USAGE}`);
+          let text: string;
+          if (file === "-") {
+            const chunks: Buffer[] = [];
+            for await (const c of process.stdin) chunks.push(c as Buffer);
+            text = Buffer.concat(chunks).toString();
+          } else {
+            text = await readFile(file, "utf8");
+          }
+          const report = z.object(reportShape).strict().parse(JSON.parse(text));
+          const r = await recordCreditReport(ownerCredit(h.db, userId), report, today());
+          console.log(JSON.stringify(r, null, 2));
+          break;
+        }
+        if (arg) throw new Error(`unknown credit command ${arg}\n\n${USAGE}`);
+        const catalog = await loadCardCatalogFile(cardsPath()).catch(() => undefined);
+        console.log(
+          JSON.stringify(await readCreditPicture(h.db.$client, today(), catalog, userId), null, 2),
         );
         break;
       }

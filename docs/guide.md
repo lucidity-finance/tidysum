@@ -76,7 +76,8 @@ money out, so pass `--flip-sign` for exports where purchases are negative (most 
 Tidysum's MCP server gives agents read-only tools: `list_accounts`, `query_transactions`,
 `get_holdings`, `get_liabilities`, `cash_flow_summary`, `net_worth_history`,
 `compare_products`, `compare_cards`, `best_card_for_purchase`, `get_allocation`,
-`get_research_candidates`, `fund_fees`, `card_terms`, `benchmark_rates` and `list_stale_facts`
+`get_research_candidates`, `fund_fees`, `card_terms`, `benchmark_rates`, `get_credit` and
+`list_stale_facts`
 (see [Where the numbers come from](#where-the-numbers-come-from)). Every query
 runs as the `tidysum_agent` role in a read-only session, so agents never see Plaid tokens or
 cursors and cannot write. Money comes back as decimal strings.
@@ -587,6 +588,22 @@ past purchases at that merchant, or pass `--category`.
 
 Every product and card answer carries the same disclosure: Tidysum takes no referral or affiliate
 money, and rankings use only what a product would gain you.
+
+### Your credit
+
+`pnpm tidysum credit` (`get_credit` over MCP, **Your credit** on the Spending page) shows how much
+of your card limits you use, each card's share and what closing it would do to the total
+([decision 0034](decisions/0034-credit-report.md)). Limits come from linked cards (Plaid's
+balances.limit), balances from each card's last statement where the bank reports one, since that
+is what the bureaus see. Tidysum never pulls credit itself: your agent reads your own free report
+from a site you're signed in to (a bureau's free account, annualcreditreport.com, a card issuer's
+credit page) and records it with `record_credit_report`, or you record one with
+`pnpm tidysum credit record report.json` (the same JSON). The report adds what Plaid can't see:
+when each account was opened, open cards at banks you haven't linked, cards opened in the last 24
+months, hard inquiries, late payments and the score. `todays_work` asks the agent for a new one
+every 90 days; when it needs you to sign in, it says so with `credit_report_waiting` and the
+Actions page shows it under Your turn. Only the score, dates, limits, balances and the last digits
+of each account are kept: never an SSN, an address or a full account number.
 
 ## Spending
 

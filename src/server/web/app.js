@@ -147,10 +147,11 @@ const VIEW_ALIASES = {
   plan: "agent",
   connections: "accounts",
   cards: "spending",
+  credit: "spending",
   bonuses: "extras",
 };
-/** Set by a #cards link: the Spending page scrolls to its cards once it's drawn. */
-let jumpToCards = false;
+/** Set by a #cards or #credit link: the section the Spending page scrolls to once it's drawn. */
+let jumpToCards = null;
 /** Set by an #actions/<id> link: the Actions page opens on that action once it's drawn. */
 let jumpToAction = null;
 
@@ -1690,6 +1691,19 @@ function stuckRows() {
       );
     }),
   ];
+  const waiting = ok("cards")?.credit?.waiting;
+  if (waiting) {
+    rows.push(
+      needsYouRow(
+        "#credit",
+        h("span", { class: "avatar avatar-icon" }, icon("card")),
+        "Your agent needs you for your credit report",
+        waiting.needs,
+        "Open",
+        true,
+      ),
+    );
+  }
   for (const a of ok("actions")?.in_progress || []) {
     if (a.progress?.status !== "your_turn") continue;
     rows.push(
@@ -3686,6 +3700,14 @@ function activityText(e, count) {
       return e.title
         ? `worked out a linked card is ${e.title}`
         : "cleared which card a linked card is";
+    case "credit.report_recorded": {
+      const bureau = BUREAUS[e.data?.bureau] || "a";
+      return who.kind === "agent"
+        ? `read your ${bureau} credit report${e.data?.source ? ` on ${e.data.source}` : ""}`
+        : `recorded your ${bureau} credit report`;
+    }
+    case "credit.report_waiting":
+      return `needs you to read your credit report${e.data?.needs ? `: ${e.data.needs}` : ""}`;
     default:
       return e.event;
   }
@@ -8324,7 +8346,11 @@ function spendFold(key, title, headline, needsYou, ...content) {
   const open = spendOpen.get(key) ?? needsYou;
   const d = h(
     "details",
-    { class: "sp-fold", open, id: key === "cards" ? "pay-cards" : `sp-${key}` },
+    {
+      class: "sp-fold",
+      open,
+      id: key === "cards" ? "pay-cards" : key === "credit" ? "pay-credit" : `sp-${key}`,
+    },
     h(
       "summary",
       { class: "sp-fold-head" },
@@ -8392,7 +8418,123 @@ function cardSection(c) {
           "No card Tidysum knows would pay for itself on your spending.",
         ),
   );
-  return [yours, news];
+  return [yours, creditSection(c.credit), news].filter(Boolean);
+}
+
+const BUREAUS = { equifax: "Equifax", experian: "Experian", transunion: "TransUnion" };
+
+/** "9 years", "8 months": how long ago a card was opened. */
+function openedFor(day) {
+  const months = Math.floor((Date.now() - Date.parse(day)) / (30.44 * 86_400_000));
+  return months >= 24
+    ? plural(Math.floor(months / 12), "year")
+    : plural(Math.max(months, 0), "month");
+}
+
+/** One open card: what it lets you borrow, how much of that you use, and how old it is. */
+function creditRow(card) {
+  const name =
+    card.source === "report" ? card.name : accountLabel(card.name, card.institution_name);
+  const bits = [
+    card.credit_limit ? `${usd0(card.credit_limit)} limit` : "No limit reported",
+    card.opened_on ? `open ${openedFor(card.opened_on)}` : null,
+    card.source === "report" ? "on your report, not linked" : null,
+  ].filter(Boolean);
+  return h(
+    "div",
+    { class: "credit-row" },
+    h(
+      "div",
+      { class: "credit-id" },
+      h("div", { class: "held-name" }, name),
+      h("div", { class: "held-sub" }, bits.join(" · ")),
+    ),
+    h(
+      "div",
+      {
+        class: "credit-use num",
+        title: card.if_closed_percent
+          ? `Closing it would take you to ${share(card.if_closed_percent)} of your limits used`
+          : null,
+      },
+      card.used_percent != null ? `${share(card.used_percent)} used` : "",
+      card.if_closed_percent
+        ? h("small", null, `${share(card.if_closed_percent)} total if closed`)
+        : null,
+    ),
+  );
+}
+
+/**
+ * Your credit (decision 0034): how much of your card limits you use, each card's age and what
+ * closing it would do, and the newest report's score. Your agent reads the report.
+ */
+function creditSection(cr) {
+  if (!cr || (!cr.cards.length && !cr.report)) return null;
+  const u = cr.utilization;
+  const r = cr.report;
+  const score = r?.score
+    ? `${r.score} ${r.score_model || ""} from ${BUREAUS[r.bureau]}, ${dayShort(r.pulled_on)}`.replace(
+        /\s+/g,
+        " ",
+      )
+    : null;
+  const missing = cr.limits_missing || [];
+  const headline = [
+    u
+      ? `${share(u.percent)} of your card limits used`
+      : missing.length
+        ? `No limit yet for ${plural(missing.length, "card")}`
+        : null,
+    score,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const hist = cr.history;
+  const facts = hist
+    ? [
+        hist.oldest_opened_on ? `Oldest account ${openedFor(hist.oldest_opened_on)}` : null,
+        hist.average_age_years ? `average ${hist.average_age_years} years` : null,
+        `${plural(hist.cards_opened_last_24_months, "new card")} in 2 years`,
+        `${plural(hist.inquiries_last_12_months, "hard inquiry", "hard inquiries")} in 12 months`,
+        hist.late_payments ? plural(hist.late_payments, "late payment") : null,
+      ].filter(Boolean)
+    : [];
+  const sameReport = r && hist && r.bureau === hist.bureau && r.pulled_on === hist.pulled_on;
+  const source = sameReport
+    ? `From your ${BUREAUS[r.bureau]} report of ${dayShort(r.pulled_on)}, read on ${r.source}.`
+    : hist
+      ? `Accounts from your ${BUREAUS[hist.bureau]} report of ${dayShort(hist.pulled_on)}${r?.score ? `; score from ${r.source}, ${dayShort(r.pulled_on)}` : ""}.`
+      : r
+        ? `Score from ${r.source}, ${dayShort(r.pulled_on)}. Card ages and cards at banks you haven't linked come with a full report.`
+        : cr.waiting
+          ? `Your agent needs you first: ${cr.waiting.needs}`
+          : "Card ages, cards at banks you haven't linked and your score come from your credit report. Your agent can read your free report and keep it current.";
+  const high = u && Number(u.percent) > 30;
+  return spendFold(
+    "credit",
+    "Your credit",
+    headline || "Limits not reported yet",
+    !!high || !!cr.waiting,
+    high
+      ? notice(
+          "warn",
+          `You're using ${share(u.percent)} of your card limits. Under 30% (better, under 10%) helps your score once the next statements report.`,
+        )
+      : null,
+    cr.cards.length ? h("div", { class: "panel list" }, cr.cards.map(creditRow)) : null,
+    missing.length
+      ? h(
+          "p",
+          { class: "muted small" },
+          r
+            ? `${missing.join(" and ")} ${missing.length === 1 ? "has" : "have"} no limit from the bank or on your report, so the total waits for one.`
+            : `${missing.join(" and ")} ${missing.length === 1 ? "has" : "have"} no limit in what the bank sends, so the total waits for your credit report.`,
+        )
+      : null,
+    facts.length ? h("p", { class: "muted small" }, `${facts.join(" · ")}.`) : null,
+    h("p", { class: "muted small" }, source),
+  );
 }
 
 /** Where a finding's action stands, in a few words, for the moves at the top of Spending. */
@@ -9047,8 +9189,9 @@ function renderSpending() {
     fineprint({ notes: cardNotes, assumptions: [...r.assumptions, ...(c?.assumptions || [])] }),
   );
   if (jumpToCards && c) {
-    jumpToCards = false;
-    requestAnimationFrame(() => $("#pay-cards")?.scrollIntoView({ block: "start" }));
+    const target = jumpToCards;
+    jumpToCards = null;
+    requestAnimationFrame(() => $(target)?.scrollIntoView({ block: "start" }));
   }
 }
 
@@ -9154,17 +9297,18 @@ function route() {
   }
   const asked = location.hash.slice(1);
   const hash = VIEW_ALIASES[asked] ?? asked;
-  if (asked === "cards") {
-    // The address says where the page is; the cards are a section of it.
+  if (asked === "cards" || asked === "credit") {
+    // The address says where the page is; the cards and the credit are sections of it.
     history.replaceState(null, "", "#spending");
-    // The cards' section opens, folded or not.
-    spendOpen.set("cards", true);
+    // The section opens, folded or not.
+    spendOpen.set(asked, true);
+    const target = asked === "cards" ? "#pay-cards" : "#pay-credit";
     if (currentView === "spending") {
       renderSpending();
-      $("#pay-cards")?.scrollIntoView({ block: "start", behavior: "smooth" });
+      $(target)?.scrollIntoView({ block: "start", behavior: "smooth" });
       return;
     }
-    jumpToCards = true;
+    jumpToCards = target;
   }
   // In-page anchors (like #in-progress) stay on Actions, the home page; so do old #overview links.
   const view = VIEWS.includes(hash) ? hash : "actions";

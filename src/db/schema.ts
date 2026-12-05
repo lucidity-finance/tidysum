@@ -959,3 +959,72 @@ export const bonusProfile = pgTable("bonus_profile", {
   setBy: text("set_by", { enum: cardSetBy }).notNull(),
   setAt: tstz("set_at").notNull().defaultNow(),
 });
+
+export const creditBureau = ["equifax", "experian", "transunion"] as const;
+export const tradelineKind = ["card", "loan", "mortgage", "other"] as const;
+export const tradelineStatus = ["open", "closed"] as const;
+
+/**
+ * One credit report as a bureau showed it to the owner (decision 0034): read by their agent from
+ * a site they're signed in to (the bureau's own free account, annualcreditreport.com, a card
+ * issuer's free score page), or recorded by the owner. Tidysum never pulls credit itself. Only
+ * what card and debt advice needs is kept: the score, each account's dates, limit and balance,
+ * and the hard inquiries; never an SSN, an address or a full account number. A report recorded
+ * again for the same bureau and day replaces the earlier one.
+ */
+export const creditReport = pgTable(
+  "credit_report",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: userId(),
+    bureau: text("bureau", { enum: creditBureau }).notNull(),
+    pulledOn: date("pulled_on", { mode: "string" }).notNull(),
+    /** Where it was read: the site, in a few words ("experian.com free account"). */
+    source: text("source").notNull(),
+    score: integer("score"),
+    /** "FICO 8", "VantageScore 3.0": scores from different models aren't comparable. */
+    scoreModel: text("score_model"),
+    /** Hard inquiries on the report: [{ creditor, on }]. */
+    inquiries: jsonb("inquiries").notNull().default([]),
+    recordedBy: text("recorded_by", { enum: cardSetBy }).notNull(),
+    recordedAt: tstz("recorded_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("credit_report_user_bureau_day").on(t.userId, t.bureau, t.pulledOn),
+    unique("credit_report_id_user_unique").on(t.id, t.userId),
+  ],
+);
+
+/** One account on a credit report, matched to a linked account when Tidysum can tell which. */
+export const creditTradeline = pgTable(
+  "credit_tradeline",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: userId(),
+    reportId: uuid("report_id").notNull(),
+    /** The lender's name as the report gives it. */
+    creditor: text("creditor").notNull(),
+    kind: text("kind", { enum: tradelineKind }).notNull(),
+    status: text("status", { enum: tradelineStatus }).notNull(),
+    openedOn: date("opened_on", { mode: "string" }),
+    closedOn: date("closed_on", { mode: "string" }),
+    creditLimit: money("credit_limit"),
+    balance: money("balance"),
+    /** The last digits the report shows, at most four. */
+    accountMask: text("account_mask"),
+    accountId: uuid("account_id").references(() => account.id, { onDelete: "set null" }),
+    /** Payments the report shows as 30 or more days late. */
+    latePayments: integer("late_payments").notNull().default(0),
+    /** A charge card: the report shows no limit because it has none. */
+    noLimit: boolean("no_limit").notNull().default(false),
+    /** The agent said this open card isn't any of the linked cards. */
+    notLinked: boolean("not_linked").notNull().default(false),
+  },
+  (t) => [
+    foreignKey({
+      name: "credit_tradeline_report_fk",
+      columns: [t.reportId, t.userId],
+      foreignColumns: [creditReport.id, creditReport.userId],
+    }).onDelete("cascade"),
+  ],
+);

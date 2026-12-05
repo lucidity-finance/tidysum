@@ -449,6 +449,13 @@
       "when": 1796416559541,
       "tag": "0063_sell_all",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796481951756,
+      "tag": "0064_credit_report",
+      "breakpoints": true
     }
   ]
 }

@@ -22,6 +22,7 @@ import { agentLog } from "../actions/agentLog.js";
 import { closeNote, listNotes } from "../actions/notes.js";
 import { type AgentRuns, ScheduleRefused } from "../actions/schedule.js";
 import { isLoopbackHost } from "../config.js";
+import { readCreditPicture } from "../credit/credit.js";
 import type { TokenCipher } from "../crypto/tokenCipher.js";
 import type { Db } from "../db/client.js";
 import { item } from "../db/schema.js";
@@ -776,6 +777,8 @@ export function createApp(deps: AppDeps) {
         issuer: k.issuer,
         kind: k.kind,
       })),
+      // How much of their limits the owner uses, and their credit report (decision 0034).
+      credit: await readCreditPicture(deps.agentDb, today, catalog).catch(() => null),
     });
   });
 

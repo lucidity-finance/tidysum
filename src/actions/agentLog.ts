@@ -40,6 +40,7 @@ const OTHER_EVENTS = [
   "card.restored",
   "card.removed",
   "card.identified",
+  "credit.report_recorded",
   "owner.note_closed",
   "account.job_set",
   "recurring.reviewed",

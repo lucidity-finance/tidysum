@@ -21,6 +21,8 @@ import type { BonusCatalog } from "../bonuses/catalog.js";
 import { bonusFollowUps } from "../bonuses/claims.js";
 import { readBonusProgress } from "../bonuses/facts.js";
 import { registerBonusTools } from "../bonuses/mcpTools.js";
+import { readCreditPicture } from "../credit/credit.js";
+import { HOW_TO_READ, registerCreditTools } from "../credit/mcpTools.js";
 import { registerFactTools } from "../facts/mcpTools.js";
 import { readInstructions } from "../instructions/instructions.js";
 import { compareWithSpare, loadCatalogs, misallocationReport } from "../misallocation/detect.js";
@@ -114,6 +116,13 @@ ones plus any added by hand. When the owner tells you about a card they have or 
 remove_card; when a linked card's name doesn't say which card it is, identify_card. Cite each product's
 source_url and verified_on date, mention any condition it needs (requires), and say when a rate
 is stale.
+
+For the owner's credit, get_credit has how much of their card limits they use (each card and in
+all), what closing any one card would do to that, and what their credit report shows: when each
+account was opened, cards at banks that aren't linked, recent new cards and hard inquiries, and
+their score. Look at it before advising on opening or closing a card. Tidysum never pulls credit:
+you read the owner's own free report from a site they're signed in to and record it with
+record_credit_report, about every three months (todays_work says when).
 
 For spending, get_spending has the last year by category and every charge that repeats
 (subscriptions and bills) with its yearly cost. Tidysum itself finds price rises and services paid
@@ -476,6 +485,7 @@ export function createTidysumMcpServer(
     registerFactTools(server, db, { ...products, today: products.today ?? today }, writer);
     registerSpendingTools(server, db, products.today ?? today, writer);
     registerScreenTools(server, db, products, products.today ?? today, writer);
+    registerCreditTools(server, db, products.today ?? today, products.loadCardCatalog, writer);
     const loadBonuses = products.loadBonusCatalog;
     if (loadBonuses) {
       registerBonusTools(
@@ -1108,6 +1118,12 @@ function registerPolicyTools(
                 institution_name: h.institution_name,
               }))
           : [];
+      // A credit report to read: none yet, or the newest is three months old.
+      const picture = proposals
+        ? await readCreditPicture(db, now(), await loadCards?.()).catch(() => null)
+        : null;
+      const credit =
+        picture?.due && !(picture.waiting && picture.waiting.retry_on > now()) ? picture.due : null;
       const loadBonuses = products?.loadBonusCatalog;
       const bonuses =
         proposals && loadBonuses
@@ -1137,6 +1153,12 @@ function registerPolicyTools(
               bonuses_to_follow: bonuses,
               bonuses_to_follow_next:
                 "Welcome bonuses under way that need you today: do what each says, and record what you find with record_bonus.",
+            }
+          : {}),
+        ...(credit
+          ? {
+              credit_report: credit,
+              credit_report_next: `Read the owner's credit report and record it with record_credit_report. ${HOW_TO_READ}`,
             }
           : {}),
         ...(unknownCards.length
