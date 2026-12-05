@@ -2000,10 +2000,14 @@ async function approveAction(button, a) {
       : a.timing === "waiting"
         ? "Approved. It waits under Scheduled until markets are calm."
         : carriedBy(a) === "agent"
-          ? (r) =>
-              r?.agent_at
-                ? `Approved. Tidysum wakes your agent on it ${dayAndTime(r.agent_at).replace(/^today at /, "at ")}.`
-                : "Approved. Your agent can carry it out now."
+          ? (r) => {
+              if (r?.agent_at) {
+                return `Approved. Tidysum wakes your agent on it ${dayAndTime(r.agent_at).replace(/^today at /, "at ")}.`;
+              }
+              // The notice in the bottom right says what to tell the agent.
+              rememberForAgent([a.id]);
+              return "Approved.";
+            }
           : "Approved.",
     ["actions", "proposals", "mis", "agent"],
   );
@@ -2942,6 +2946,113 @@ function scheduledRow(a) {
 
 /** What to tell the owner's agent, copied with one click. Matches the skill's trigger. */
 const AGENT_ASK = "Carry out my approved Tidysum actions.";
+
+/**
+ * Actions the owner approved in this browser for their agent when nothing starts the agent on
+ * its own right after (decision 0033). Kept here, not on the server: the notice is a reminder for
+ * the person who just approved, and goes away once the agent starts on them or they hide it.
+ */
+const FOR_AGENT_KEY = "tidysum.approvedForAgent";
+/** The same list while storage refuses (private windows): the notice lasts until a reload. */
+let forAgentHere = [];
+
+function approvedForAgent() {
+  try {
+    const raw = localStorage.getItem(FOR_AGENT_KEY);
+    if (raw === null) return forAgentHere;
+    const ids = JSON.parse(raw);
+    return Array.isArray(ids) ? ids.filter((x) => typeof x === "string") : forAgentHere;
+  } catch {
+    return forAgentHere;
+  }
+}
+
+function saveForAgent(ids) {
+  forAgentHere = ids;
+  try {
+    if (ids.length) localStorage.setItem(FOR_AGENT_KEY, JSON.stringify(ids));
+    else localStorage.removeItem(FOR_AGENT_KEY);
+  } catch {
+    // Kept in forAgentHere instead.
+  }
+}
+
+/**
+ * Notes approved actions for the notice, unless Tidysum starts the agent on them itself: its
+ * daily run (TIDYSUM_AGENT_COMMAND) gets to them at the next pass even outside its hours, so
+ * telling the agent too would start the same work twice.
+ */
+function rememberForAgent(ids) {
+  if (ok("agent")?.set_up) return;
+  saveForAgent([...new Set([...approvedForAgent(), ...ids])]);
+}
+
+/**
+ * The notice in the bottom right after an approval (decision 0033): what the owner approved is
+ * waiting for their agent, with the message to paste into it. It stays until the agent starts on
+ * every one of them (or they're stopped or done), or the owner hides it.
+ */
+function renderAgentNudge() {
+  const old = $("#agent-nudge");
+  const actions = ok("actions");
+  if (!actions) return;
+  const going = new Map((actions.in_progress || []).map((a) => [a.id, a]));
+  // Still waiting for approval in the page's data: data loaded just before the approval landed.
+  const asked = new Set(
+    [...(actions.queue || []), ...(actions.bonus_queue || [])].map((a) => a.id),
+  );
+  const ids = approvedForAgent();
+  const kept = ids.filter((id) => {
+    const a = going.get(id);
+    return a ? carriedBy(a) === "agent" && !a.progress : asked.has(id);
+  });
+  if (kept.length !== ids.length) saveForAgent(kept);
+  const waiting = kept.filter((id) => going.has(id)).length;
+  document.body.classList.toggle("has-nudge", waiting > 0);
+  if (!waiting) {
+    old?.remove();
+    return;
+  }
+  const title =
+    waiting === 1
+      ? "Your agent has 1 approved action to carry out"
+      : `Your agent has ${waiting} approved actions to carry out`;
+  // Already showing: only the count changes, so it doesn't slide in again or lose focus.
+  if (old) {
+    const head = old.querySelector("strong");
+    if (head && head.textContent !== title) head.textContent = title;
+    return;
+  }
+  $("#toasts").append(
+    h(
+      "div",
+      { class: "agent-nudge", id: "agent-nudge", role: "region", "aria-label": "For your agent" },
+      h("span", { class: "handoff-icon" }, icon("sparkle")),
+      h(
+        "div",
+        { class: "agent-nudge-text" },
+        h("strong", null, title),
+        h("span", null, "Tell it: ", h("q", null, AGENT_ASK)),
+        h("span", { class: "agent-nudge-actions" }, copyButton(AGENT_ASK, "Copy message")),
+      ),
+      h(
+        "button",
+        {
+          class: "btn btn-quiet btn-icon agent-nudge-close",
+          type: "button",
+          "aria-label": "Hide this",
+          title: "Hide this",
+          onclick: () => {
+            saveForAgent([]);
+            document.body.classList.remove("has-nudge");
+            $("#agent-nudge")?.remove();
+          },
+        },
+        "✕",
+      ),
+    ),
+  );
+}
 
 /**
  * Tidysum has no chat (decision 0002): weighing an action up happens with the owner's own agent.
@@ -5096,7 +5207,16 @@ async function approvePlan(button, waiting) {
   await act(
     button,
     async () => {
-      for (const a of waiting) await api(`/api/proposals/${a.id}/approve`, {});
+      try {
+        for (const a of waiting) {
+          const r = await api(`/api/proposals/${a.id}/approve`, {});
+          if (carriedBy(a) === "agent" && !r?.agent_at) rememberForAgent([a.id]);
+        }
+      } catch (e) {
+        // The ones approved before it stopped show at once, not at the next look.
+        await load("actions", "proposals", "mis", "agent", "products");
+        throw e;
+      }
     },
     waiting.length === 1 ? "Approved." : `Approved all ${waiting.length}.`,
     ["actions", "proposals", "mis", "agent", "products"],
@@ -8552,6 +8672,7 @@ function autopayDialog(x) {
             ev.currentTarget.disabled = true;
             try {
               const res = await api("/api/autopays/switch", { merchant: x.key, to: a.id });
+              if (res.action_id && !res.agent_at) rememberForAgent([res.action_id]);
               dialog.close();
               toast(res.next, "ok");
               await load("spending", "actions");
@@ -9010,6 +9131,7 @@ function render() {
   renderExtras();
   renderAgent();
   renderBadges();
+  renderAgentNudge();
 }
 
 /** Lets entrance animations play for a moment, so re-renders after a click don't replay them. */

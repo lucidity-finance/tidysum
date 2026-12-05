@@ -234,6 +234,10 @@ give Tidysum an address that starts it (`tidysum agent wake <address>`, decision
 minutes after the owner approves something ready for it, within its hours, Tidysum POSTs the
 request and the actions' ids there (a Claude Code scheduled task's API trigger takes it as is) and
 keeps each try in the log as `agent.pinged`. The agent then opens a check-in as usual.
+With no daily run that Tidysum starts and no wake address or command, approving an action for the
+agent brings up a notice in the bottom right of
+the page (decision 0033): how many approved actions wait for the agent and the message to tell it,
+with a button that copies it. It stays until the agent starts on them or the owner hides it.
 
 The owner talks to their agent in its own app. When they mention a worry, an idea, a plan or a
 fact that matters later ("my rent goes up in March"), the agent saves it to Tidysum with the MCP

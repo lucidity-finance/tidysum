@@ -4008,6 +4008,46 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   color: #fff;
 }
 
+/* The reminder after an approval (decision 0033): it stays below the toasts until it's done. */
+.agent-nudge {
+  order: 1;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px 10px 14px 14px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--brand) 30%, var(--line));
+  box-shadow: var(--shadow-lg);
+  animation: toast-in 0.3s var(--ease);
+}
+
+.agent-nudge-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.agent-nudge-text strong {
+  font-size: 14.5px;
+  color: var(--text);
+}
+
+.agent-nudge-actions {
+  margin-top: 8px;
+}
+
+.agent-nudge-close {
+  flex: none;
+  margin: -6px 0 0;
+  font-size: 20px;
+  line-height: 1;
+}
+
 .toast.is-leaving {
   opacity: 0;
   transform: translateY(6px);
@@ -5329,10 +5369,19 @@ body.is-sorting * {
   }
 }
 
+/* Room under the page for the notice after an approval, so it covers no button. */
+.has-nudge .main {
+  padding-bottom: 200px;
+}
+
 /* Phones: room under everything for the bottom tab bar. */
 @media (max-width: 700px) {
   .main {
     padding-bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+
+  .has-nudge .main {
+    padding-bottom: calc(260px + env(safe-area-inset-bottom));
   }
 
   .site-foot {
