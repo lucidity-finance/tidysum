@@ -1,6 +1,7 @@
 import Big from "big.js";
 import { type Pay, paydays } from "../retirement/workplace.js";
-import { cardIssuer, merchantKey, type SpendingReport } from "../spending/spending.js";
+import { payerKey } from "../spending/paychecks.js";
+import { cardIssuer, type SpendingReport } from "../spending/spending.js";
 
 // The bills a "bills until payday" cash buffer covers (decision 0028): what leaves the cash
 // accounts by itself before the next paycheck lands, so the bank holds that plus a margin and
@@ -128,7 +129,7 @@ export function depositPaydays(deposits: Deposit[], today: string, count = 4): s
   const byPayer = new Map<string, Set<string>>();
   for (const d of deposits) {
     if (d.date > today) continue;
-    const key = merchantKey(d.payee);
+    const key = payerKey(d.payee);
     const dates = byPayer.get(key) ?? new Set<string>();
     dates.add(d.date);
     byPayer.set(key, dates);

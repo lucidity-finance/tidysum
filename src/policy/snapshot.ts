@@ -1,6 +1,7 @@
 import type { AgentDb } from "../mcp/agentDb.js";
 import { regionOf } from "../region.js";
 import { asPlanFund, findFund, type Pay, readWorkplacePlans } from "../retirement/workplace.js";
+import { PAYCHECK_SQL } from "../spending/paychecks.js";
 import {
   readMonthlySpending,
   readSpendingReport,
@@ -260,7 +261,7 @@ async function readDeposits(db: AgentDb, today: string): Promise<Deposit[]> {
      from transaction t join account a on a.id = t.account_id
      where t.removed_at is null and not t.pending and t.amount < 0
        and a.type = 'depository'
-       and t.category_detailed = 'INCOME_WAGES'
+       and ${PAYCHECK_SQL}
        and t.date > $1::date - 120 and t.date <= $1::date
      order by t.date`,
     [today],

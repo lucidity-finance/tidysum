@@ -2,7 +2,7 @@ import Big from "big.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { depositPaydays, workplacePaydays } from "../policy/bills.js";
 import { readWorkplacePlans } from "../retirement/workplace.js";
-import { merchantKey } from "../spending/spending.js";
+import { PAYCHECK_SQL, payerKey } from "../spending/paychecks.js";
 import { readAgentRegion } from "../users.js";
 import { ASSUMED_TAX_RATE, type BonusClaim, type BonusFacts, type PayFacts } from "./find.js";
 
@@ -80,10 +80,16 @@ export function payFrom(
 ): PayFacts | null {
   const byPayer = new Map<string, Map<string, Big>>();
   for (const d of deposits) {
-    const key = merchantKey(d.payee);
+    const key = payerKey(d.payee);
     const days = byPayer.get(key) ?? new Map<string, Big>();
-    // A paycheck split between two accounts lands as two deposits the same day.
-    days.set(d.date, (days.get(d.date) ?? new Big(0)).plus(d.amount));
+    // A paycheck split between two accounts lands as two deposits within a few days (one bank
+    // often posts it early): they add up to one paycheck, on the first day. Deposits come in date
+    // order.
+    const near = [...days.keys()].find(
+      (day) => day <= d.date && (Date.parse(d.date) - Date.parse(day)) / 86_400_000 <= 3,
+    );
+    const day = near ?? d.date;
+    days.set(day, (days.get(day) ?? new Big(0)).plus(d.amount));
     byPayer.set(key, days);
   }
   const best = [...byPayer.values()].filter((m) => m.size >= 2).sort((a, b) => b.size - a.size)[0];
@@ -116,9 +122,9 @@ async function readProgress(db: AgentDb, claims: BonusClaim[]) {
   for (const c of claims) {
     if (!c.account_id || !c.started_on) continue;
     const { rows } = await db.query<{ deposited: string; deposits: number; paid: string | null }>(
-      `select coalesce(sum(-t.amount) filter (where t.category_detailed = 'INCOME_WAGES'), 0)::numeric(19,2)::text
+      `select coalesce(sum(-t.amount) filter (where ${PAYCHECK_SQL}), 0)::numeric(19,2)::text
            as deposited,
-         (count(*) filter (where t.category_detailed = 'INCOME_WAGES'))::int as deposits,
+         (count(*) filter (where ${PAYCHECK_SQL}))::int as deposits,
          (max(-t.amount) filter (where t.name ~* $3 or t.merchant_name ~* $3))::numeric(19,2)::text
            as paid
        from transaction t
@@ -160,7 +166,7 @@ export async function readBonusFacts(db: AgentDb, today: string): Promise<BonusD
        exists (
          select 1 from transaction t
          where t.account_id = a.id and t.removed_at is null and t.amount < 0
-           and t.category_detailed = 'INCOME_WAGES' and t.date > $1::date - ${PAY_WINDOW_DAYS}
+           and ${PAYCHECK_SQL} and t.date > $1::date - ${PAY_WINDOW_DAYS}
        ) as paychecks
      from account a join item i on i.id = a.item_id
      where i.status <> 'disconnected'`,
@@ -172,7 +178,7 @@ export async function readBonusFacts(db: AgentDb, today: string): Promise<BonusD
        (-t.amount)::text as amount
      from transaction t join account a on a.id = t.account_id
      where t.removed_at is null and not t.pending and t.amount < 0 and a.type = 'depository'
-       and t.category_detailed = 'INCOME_WAGES'
+       and ${PAYCHECK_SQL}
        and t.date > $1::date - ${PAY_WINDOW_DAYS} and t.date <= $1::date
      order by t.date`,
     [today],

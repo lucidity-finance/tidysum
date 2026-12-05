@@ -5,6 +5,7 @@ import { cashAccounts, cashPosition, spendable } from "../policy/cash.js";
 import type { Policy } from "../policy/policy.js";
 import { readSnapshot, type Snapshot } from "../policy/snapshot.js";
 import { loadActivePolicy } from "../policy/store.js";
+import { PAYCHECK_SQL } from "../spending/paychecks.js";
 import { addDays, type PlanHousehold, type PlanItem } from "./arbitrate.js";
 
 // The household, read once for the planner (decision 0030): every institution the owner banks
@@ -118,7 +119,7 @@ export async function readHousehold(
        (-t.amount)::text as amount
      from transaction t join account a on a.id = t.account_id
      where t.removed_at is null and not t.pending and t.amount < 0 and a.type = 'depository'
-       and t.category_detailed = 'INCOME_WAGES'
+       and ${PAYCHECK_SQL}
        and t.date > $1::date - 120 and t.date <= $1::date
      order by t.date`,
     [today],

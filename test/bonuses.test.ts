@@ -25,6 +25,7 @@ import { refreshMisallocations } from "../src/misallocation/ledger.js";
 import { loadPolicyFile } from "../src/policy/policy.js";
 import { activatePolicy } from "../src/policy/store.js";
 import { parseCatalog } from "../src/products/catalog.js";
+import { payerKey } from "../src/spending/paychecks.js";
 import { ownerUserId } from "./users.js";
 
 const offer = (over: Record<string, unknown>) => ({
@@ -414,6 +415,27 @@ describe("planBonuses", () => {
     ).toEqual({ paycheck: "2000.00", every_days: 14, basis: "observed" });
   });
 
+  it("reads one employer's paychecks as one, whichever bank names them", () => {
+    expect(payerKey("Initech PAYROLL PPD ID: 4455667788")).toBe(payerKey("Initech"));
+    expect(payerKey("ACME DIR DEP")).toBe(payerKey("Acme"));
+    expect(payerKey("ACME DES:PAYROLL ID:12345 INDN:DOE JANE CO ID:678 PPD")).toBe(
+      payerKey("Acme"),
+    );
+    expect(payerKey("ACH CREDIT ACME")).toBe(payerKey("Acme"));
+    expect(payerKey("Deposit from ACME")).toBe(payerKey("Acme"));
+    expect(payerKey("Acme")).not.toBe(payerKey("Globex Payroll"));
+    expect(
+      payFrom([
+        { date: "2026-10-15", payee: "ACME PAYROLL PPD ID: 99", amount: "2000.00" },
+        { date: "2026-10-30", payee: "ACME PAYROLL PPD ID: 99", amount: "2000.00" },
+        { date: "2026-11-13", payee: "Acme", amount: "2100.00" },
+        // Split between two banks, one posting a day early: one paycheck.
+        { date: "2026-11-26", payee: "Acme", amount: "1000.00" },
+        { date: "2026-11-27", payee: "ACME PAYROLL", amount: "1000.00" },
+      ]),
+    ).toEqual({ paycheck: "2000.00", every_days: 14, basis: "observed" });
+  });
+
   it("writes steps that leave every application and identity check to the owner", () => {
     const plan = planBonuses(catalog, facts());
     const steps = bonusSteps(item_(plan, "test-bank-300"));
@@ -535,9 +557,11 @@ describe("welcome bonuses end to end", () => {
         plaidTransactionId: `bonus-${n}`,
         date,
         amount: "-2400.00",
-        name: "ACME PAYROLL",
+        // Plaid's newer categories call a paycheck INCOME_SALARY, and another bank names the
+        // same employer without "PAYROLL": still the same paychecks.
+        name: n < 4 ? "ACME PAYROLL PPD ID: 123456" : "Acme",
         categoryPrimary: "INCOME",
-        categoryDetailed: "INCOME_WAGES",
+        categoryDetailed: n < 4 ? "INCOME_WAGES" : "INCOME_SALARY",
         pending: false,
       })),
     );
