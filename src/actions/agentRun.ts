@@ -64,7 +64,7 @@ async function approved(db: AgentDb, id: string): Promise<Loaded> {
   if (action.timing === "scheduled") {
     throw new ActionRefused(
       action.progress?.status === "paused"
-        ? `This action is paused until ${action.starts_on}: ${action.progress.paused?.next}. Tidysum puts it back in in_progress that day; start it again then.`
+        ? `This action is paused until ${action.starts_on}: ${action.progress.paused?.next}. Tidysum puts it back in in_progress that day; start it again then, or call pause_action again to move that day.`
         : `This action is scheduled: it can't be carried out before ${action.starts_on}. Tidysum puts it in in_progress that day.`,
     );
   }
@@ -88,6 +88,18 @@ function running(action: Loaded, actor: string): ActionProgress {
   if (progress.agent !== actor) {
     throw new ActionRefused(
       `Another agent (${progress.agent.replace(/^mcp:/, "")}) is carrying out this action. Call start_action to take it over if the owner wants you to.`,
+    );
+  }
+  return progress;
+}
+
+/** The progress of an action this agent paused, which it may pause again to move its day. */
+function pausedBy(action: Loaded, actor: string): ActionProgress {
+  const progress = action.progress;
+  if (!progress) throw new ActionRefused("Call start_action first.");
+  if (progress.agent !== actor) {
+    throw new ActionRefused(
+      `Another agent (${progress.agent.replace(/^mcp:/, "")}) paused this action. Call start_action on its day to take it over if the owner wants you to.`,
     );
   }
   return progress;
@@ -267,8 +279,12 @@ export async function pauseAction(
   actor: string,
   today = isoToday(),
 ) {
-  const action = await approved(db, input.id);
-  const progress = running(action, actor);
+  // Still paused from the last look: pausing again moves its day (a weekly check for a card
+  // invite that hasn't come), without starting it in between.
+  const current = await getAction(db, input.id);
+  const repause = current?.state === "approved" && current.progress?.status === "paused";
+  const action = repause ? current : await approved(db, input.id);
+  const progress = repause ? pausedBy(current, actor) : running(action, actor);
   if (input.step < 1 || input.step > action.steps.length) {
     throw new ActionRefused(`This action has steps 1 to ${action.steps.length}.`);
   }

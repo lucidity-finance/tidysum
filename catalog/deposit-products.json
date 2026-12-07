@@ -62,8 +62,8 @@
       "overdraft_fees": false,
       "notes": "Interest checking. The tier rate applies to the whole balance.",
       "source_url": "https://www.ally.com/bank/interest-checking-account/",
-      "rates_as_of": "2026-11-18",
-      "verified_on": "2026-11-20"
+      "rates_as_of": "2026-11-30",
+      "verified_on": "2026-12-07"
     },
     {
       "id": "wealthfront-cash",

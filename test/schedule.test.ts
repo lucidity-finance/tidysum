@@ -326,6 +326,31 @@ describe("a scheduled action", () => {
       { id: r.id, step: 1, until, next: "Check for a Gold Card invite" },
       "mcp:claude-code",
     );
+    // A look while it's still paused moves its day, with what happens then.
+    const early = plusDays(today, 7);
+    await pauseAction(
+      agentDb,
+      proposer,
+      { id: r.id, step: 1, until: early, next: "Look for the invite again" },
+      "mcp:claude-code",
+    );
+    await expect(
+      pauseAction(
+        agentDb,
+        proposer,
+        { id: r.id, step: 1, until, next: "Check for a Gold Card invite" },
+        "mcp:other-agent",
+      ),
+    ).rejects.toThrow(/Another agent/);
+    await pauseAction(
+      agentDb,
+      proposer,
+      { id: r.id, step: 1, until, next: "Check for a Gold Card invite" },
+      "mcp:claude-code",
+    );
+    expect((await listActions(agentDb, today)).scheduled.find((a) => a.id === r.id)).toMatchObject({
+      starts_on: until,
+    });
     // Waiting: nothing to say or start.
     const quiet = await checkSchedule(owner.db, agentDb, userId, plusDays(today, 3), opts);
     expect(quiet.due).not.toContain(r.id);

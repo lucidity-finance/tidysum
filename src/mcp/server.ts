@@ -754,7 +754,8 @@ function registerPolicyTools(
           "“Check for a card invite”): the Actions page shows it as the action's " +
           "headline under Scheduled. That day Tidysum puts it back in in_progress and tells the " +
           "owner; start_action resumes with the done steps kept. For a wait of unknown length, " +
-          "look again every week or two and pause again.",
+          "look again every week or two and pause again: while it is still paused, calling pause_action " +
+          "again moves its day.",
         inputSchema: {
           id: actionId,
           step: z.number().int().min(1).max(50).describe("the step that waits, from 1"),

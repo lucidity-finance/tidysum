@@ -31,7 +31,7 @@
         }
       ],
       "source_url": "https://www.chase.com/personal/offers/chase-total-checking-account-offer",
-      "verified_on": "2026-12-04"
+      "verified_on": "2026-12-07"
     },
     {
       "id": "bofa-advantage-500",
@@ -60,7 +60,7 @@
       "how": "Open Advantage Plus Banking online from the offer page by January 31, 2027.",
       "open_by": "2027-01-31",
       "source_url": "https://resources.bankofamerica.com/private/render-resource/740f727744834ebc9afc113707a31ed2",
-      "verified_on": "2026-12-04"
+      "verified_on": "2026-12-07"
     },
     {
       "id": "wells-fargo-everyday-325",
@@ -86,7 +86,7 @@
       "how": "Open online with the offer page's code by January 13, 2027.",
       "open_by": "2027-01-13",
       "source_url": "https://accountoffers.wellsfargo.com/checkingoffer/",
-      "verified_on": "2026-12-04"
+      "verified_on": "2026-12-07"
     },
     {
       "id": "huntington-perks-400",
@@ -144,7 +144,7 @@
         }
       ],
       "source_url": "https://www.huntington.com/checking-account-promotions-bonuses-offers",
-      "verified_on": "2026-12-04"
+      "verified_on": "2026-12-07"
     },
     {
       "id": "capital-one-360-250",
@@ -177,7 +177,7 @@
         }
       ],
       "source_url": "https://www.capitalone.com/bank/checking250/",
-      "verified_on": "2026-12-04"
+      "verified_on": "2026-12-07"
     },
     {
       "id": "sofi-direct-deposit-400",
@@ -202,7 +202,7 @@
       "how": "Open SoFi Checking and Savings and send your paycheck there before December 31, 2026.",
       "open_by": "2026-12-31",
       "source_url": "https://www.sofi.com/banking/checking-offer/",
-      "verified_on": "2026-12-04"
+      "verified_on": "2026-12-07"
     },
     {
       "id": "etrade-brokerage-2027",
@@ -215,14 +215,20 @@
         { "needs": "5000", "amount": "150" },
         { "needs": "20000", "amount": "300" },
         { "needs": "100000", "amount": "600" },
-        { "needs": "200000", "amount": "1000" }
+        { "needs": "200000", "amount": "1000" },
+        { "needs": "500000", "amount": "1500" },
+        { "needs": "1000000", "amount": "3000" },
+        { "needs": "1500000", "amount": "5000" },
+        { "needs": "2000000", "amount": "6000" },
+        { "needs": "5000000", "amount": "10000" }
       ],
       "requirement": {
         "type": "deposit",
         "within_days": 60,
-        "text": "Deposit new money or securities from outside accounts within 60 days of opening: $1,000 ($50), $5,000 ($150), $20,000 ($300), $100,000 ($600), $200,000 ($1,000), more at higher tiers"
+        "text": "Deposit new money or securities from outside accounts within 60 days of opening: $1,000 ($50), $5,000 ($150), $20,000 ($300), $100,000 ($600), $200,000 ($1,000), $500,000 ($1,500), $1,000,000 ($3,000), $1,500,000 ($5,000), $2,000,000 ($6,000), $5,000,000 or more ($10,000)"
       },
       "paid_by_day": 70,
+      "keep_open_days": 425,
       "monthly_fee": "0.00",
       "taxed": true,
       "new_to": "provider",
@@ -232,10 +238,10 @@
       "promo_code": "OFFER26",
       "open_by": "2027-02-28",
       "downsides": [
-        "The offer page doesn't say how long the money must stay; read the full terms before moving it out."
+        "The deposits have to stay in the account (less any trading losses) for 12 months after the 60-day funding window, about 14 months from opening, or the credit can be taken back."
       ],
       "source_url": "https://us.etrade.com/promo/brokerage",
-      "verified_on": "2026-12-04"
+      "verified_on": "2026-12-07"
     },
     {
       "id": "chase-freedom-unlimited-200",
@@ -265,7 +271,7 @@
         }
       ],
       "source_url": "https://creditcards.chase.com/cash-back-credit-cards/freedom/unlimited",
-      "verified_on": "2026-12-04"
+      "verified_on": "2026-12-07"
     },
     {
       "id": "chase-sapphire-preferred-75k",
@@ -299,7 +305,7 @@
         }
       ],
       "source_url": "https://creditcards.chase.com/rewards-credit-cards/sapphire/preferred",
-      "verified_on": "2026-12-04"
+      "verified_on": "2026-12-07"
     }
   ]
 }
