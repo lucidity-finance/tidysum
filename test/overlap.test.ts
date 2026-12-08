@@ -152,6 +152,60 @@ describe("overlapping accounts", () => {
     expect(findOverlaps(plain.accounts, plain.holdings)).toEqual([]);
   });
 
+  it("takes a plan's own fund for a fund, even beside a brokerage account named like a window", () => {
+    const BROKER = "00000000-0000-4000-8000-000000000024";
+    const s = planWithWindow("2950");
+    const withFund: Snapshot = {
+      ...s,
+      accounts: [...s.accounts, account(BROKER, "Self-Directed", "Big Bank", "brokerage", "1990")],
+      holdings: [
+        ...s.holdings,
+        position(PLAN, "The Diversified Bond Index Fund", null, "mutual fund", "2000"),
+        position(BROKER, "Abrdn Palladium ETF", "PALL", "etf", "1990"),
+      ],
+    };
+    // Only the plan's window line is the lump; its bond fund stays a bond fund.
+    expect(findOverlaps(withFund.accounts, withFund.holdings).map((o) => o.security_name)).toEqual([
+      "Self-Directed Brokerage Account",
+    ]);
+    // Without a named window line, a fund the plan's lineup knows still isn't one.
+    const noWindow: Snapshot = {
+      ...withFund,
+      holdings: withFund.holdings
+        .filter((h) => h.security_name !== "Self-Directed Brokerage Account")
+        .map((h) =>
+          h.security_name === "The Diversified Bond Index Fund"
+            ? { ...h, plan_mix: { bonds: "1" } }
+            : h,
+        ),
+    };
+    expect(findOverlaps(noWindow.accounts, noWindow.holdings)).toEqual([]);
+  });
+
+  it("still finds an unnamed window lump, even beside a small window line that matches nothing", () => {
+    const s = planWithWindow("2950");
+    const lump = position(PLAN, "Schwab", null, "mutual fund", "2950");
+    // No line names the window: the ticker-less lump matching "PCRA Trust" is it.
+    const unnamed = s.holdings.filter((h) => h.security_name !== "Self-Directed Brokerage Account");
+    expect(findOverlaps(s.accounts, [...unnamed, lump]).map((o) => o.security_name)).toEqual([
+      "Schwab",
+    ]);
+    // A lineup fund with no recorded mix (a target-date trust, say) isn't the window either.
+    const trust = { ...lump, security_name: "Target Retirement 2050 Trust", plan_fund: true };
+    expect(findOverlaps(s.accounts, [...unnamed, trust])).toEqual([]);
+    // A named line matching an ordinary account doesn't hide the real lump.
+    const roth = account(OTHER, "Roth IRA", "Robinhood", "roth", "505");
+    const odd = position(PLAN, "SDBA Cash", null, "cash", "500");
+    expect(
+      findOverlaps([...s.accounts, roth], [...unnamed, odd, lump]).map((o) => o.security_name),
+    ).toContain("Schwab");
+    // A cash line named like the window but matching no account doesn't hide the real lump.
+    const cash = position(PLAN, "SDBA Cash", null, "cash", "12");
+    expect(findOverlaps(s.accounts, [...unnamed, cash, lump]).map((o) => o.security_name)).toEqual([
+      "Schwab",
+    ]);
+  });
+
   it("counts the window once in the allocation and says so on the page", () => {
     const r = buildAllocationReport(policy, planWithWindow(), catalog);
     if ("empty" in r) throw new Error("expected a report");

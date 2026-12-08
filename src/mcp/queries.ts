@@ -1,5 +1,6 @@
 import type { SnapshotAccount, SnapshotHolding } from "../policy/snapshot.js";
 import { findOverlaps, type Overlap } from "../portfolio/overlap.js";
+import { readWorkplacePlans, withPlanFunds } from "../retirement/workplace.js";
 import type { AgentDb } from "./agentDb.js";
 
 // Read-only reporting queries behind the MCP tools. They run as tidysum_agent, so they can only
@@ -128,7 +129,8 @@ export async function readOverlaps(db: AgentDb): Promise<Overlap[]> {
     select h.account_id, h.security_id, s.ticker_symbol, s.name as security_name,
       s.is_cash_equivalent, s.type as security_type, h.institution_value
     from holding h join security s on s.id = h.security_id`);
-  return findOverlaps(accounts, holdings);
+  // The same plan funds the allocation sees, so a plan's own fund is never taken for a window.
+  return findOverlaps(accounts, withPlanFunds(await readWorkplacePlans(db), holdings));
 }
 
 export async function getHoldings(db: AgentDb, accountIds?: string[]) {

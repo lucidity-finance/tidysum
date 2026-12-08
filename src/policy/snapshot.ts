@@ -1,6 +1,6 @@
 import type { AgentDb } from "../mcp/agentDb.js";
 import { regionOf } from "../region.js";
-import { asPlanFund, findFund, type Pay, readWorkplacePlans } from "../retirement/workplace.js";
+import { type Pay, readWorkplacePlans, withPlanFunds } from "../retirement/workplace.js";
 import { PAYCHECK_SQL } from "../spending/paychecks.js";
 import {
   readMonthlySpending,
@@ -75,6 +75,8 @@ export interface SnapshotHolding {
    * ticker ("The International Equity Index Fund"): asset classes or sleeves adding up to 1.
    */
   plan_mix?: Record<string, string>;
+  /** A fund in the workplace plan's recorded lineup (not its brokerage window), mix known or not. */
+  plan_fund?: boolean;
 }
 
 /** A holding no data source reaches (Treasuries at TreasuryDirect), entered by the owner. */
@@ -172,14 +174,8 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
       s.type as security_type,
       h.institution_value, h.cost_basis
     from holding h join security s on s.id = h.security_id`);
-  const plans = new Map((await readWorkplacePlans(db)).map((p) => [p.account_id, p.facts]));
-  holdings.rows = holdings.rows.map((row) => {
-    const plan = plans.get(row.account_id);
-    if (!plan) return row;
-    const h = asPlanFund(plan, row);
-    const mix = !h.ticker_symbol ? findFund(plan.lineup, h.security_name)?.mix : undefined;
-    return mix ? { ...h, plan_mix: mix } : h;
-  });
+  const plans = await readWorkplacePlans(db);
+  holdings.rows = withPlanFunds(plans, holdings.rows);
   const manual = await db.query<ManualHolding>(
     `select id, name, asset_class, value::text as value, as_of::text as as_of
      from manual_holding order by name`,
@@ -189,7 +185,11 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
   const spending = await readMonthlySpending(db, today, currency);
   // What leaves the bank before the next paycheck, for a "bills until payday" buffer.
   const bills = upcomingBills(await readSpendingReport(db, today, currency), today);
-  const pay = await readPayCycle(db, today, [...plans.values()]);
+  const pay = await readPayCycle(
+    db,
+    today,
+    plans.map((p) => p.facts),
+  );
   const runs = await db.query<ResearchSnapshot["runs"][number]>(
     `select distinct on (product, watchlist) run_id, product, watchlist,
        to_char(as_of at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as as_of

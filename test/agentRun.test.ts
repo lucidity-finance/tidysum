@@ -21,6 +21,7 @@ import {
   type ActionStep,
   appUser,
   auditEvent,
+  financialPlan,
   misallocation,
   policyVersion,
   proposal,
@@ -366,6 +367,40 @@ describe("an agent carrying out an approved action", () => {
 
 const plus = (n: number) =>
   new Date(Date.parse(`${isoToday()}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+describe("what the owner decided after approving", () => {
+  it("comes with the action when it starts, so a step it changes isn't done as written", async () => {
+    await owner.db.insert(financialPlan).values({
+      userId,
+      markdown: [
+        "# My money",
+        "",
+        "## What I decided",
+        "",
+        "- 2026-11-01: Keep the brokerage for long-term money only.",
+        "- 2026-11-20: Close the old checking account and keep nothing there.",
+      ].join("\n"),
+    });
+    try {
+      const id = await action({ decidedAt: new Date("2026-11-10T15:00:00Z") });
+      const call = await agent("decided-since");
+      const started = await call("start_action", { id });
+      expect(started.decided_since).toEqual([
+        { on: "2026-11-20", text: "Close the old checking account and keep nothing there." },
+      ]);
+      expect(started.rules).toContain(AGENT_RULES.find((r) => r.startsWith("decided_since")));
+      // Approved late in the owner's evening, already the next day in UTC: what they decided
+      // that evening, dated their own day, still comes with the action.
+      const late = await action({ decidedAt: new Date("2026-11-21T01:00:00Z") });
+      const lateStart = await call("start_action", { id: late });
+      expect(lateStart.decided_since).toEqual([
+        { on: "2026-11-20", text: "Close the old checking account and keep nothing there." },
+      ]);
+    } finally {
+      await owner.db.delete(financialPlan).where(eq(financialPlan.userId, userId));
+    }
+  });
+});
 
 describe("an action paused part way", () => {
   const CARD: ActionStep[] = [

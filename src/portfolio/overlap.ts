@@ -48,20 +48,32 @@ export function findOverlaps(accounts: SnapshotAccount[], holdings: SnapshotHold
   const values = new Map(investment.map((a) => [a.id, accountValue(a, holdings)]));
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const candidates: { h: SnapshotHolding; other: SnapshotAccount; off: Big }[] = [];
-  for (const h of holdings) {
+  const pair = (h: SnapshotHolding, windowsOnly: boolean) => {
     const value = new Big(h.institution_value);
-    if (value.lte(0)) continue;
-    const holder = byId.get(h.account_id);
-    if (!holder) continue;
-    const named = WINDOW.test(h.security_name ?? "");
+    if (value.lte(0) || !byId.has(h.account_id)) return;
     for (const other of investment) {
       if (other.id === h.account_id) continue;
       const otherValue = values.get(other.id);
       if (!otherValue || otherValue.lte(0)) continue;
-      if (!named && !(h.ticker_symbol === null && WINDOW.test(label(other)))) continue;
+      if (windowsOnly && !WINDOW.test(label(other))) continue;
       const off = value.div(otherValue).minus(1).abs();
       if (off.lte(TOLERANCE)) candidates.push({ h, other, off });
     }
+  };
+  // A line named as the window is the lump wherever it matches an account.
+  for (const h of holdings) if (WINDOW.test(h.security_name ?? "")) pair(h, false);
+  // An account whose named window line matched an account named like a window holds no other
+  // lump: a fund beside it (a 401(k)'s bond index fund, say) is just a fund, however close its
+  // value is to an account.
+  const namesWindow = new Set(
+    candidates.filter((c) => WINDOW.test(label(c.other))).map((c) => c.h.account_id),
+  );
+  // Otherwise a ticker-less line can be an unnamed window, when it matches an account named like
+  // one. A fund the plan's lineup knows (`plan_fund`) is one of its funds, not a window.
+  for (const h of holdings) {
+    if (WINDOW.test(h.security_name ?? "") || h.ticker_symbol !== null) continue;
+    if (h.plan_fund || h.plan_mix) continue;
+    if (!namesWindow.has(h.account_id)) pair(h, true);
   }
   candidates.sort((a, b) => a.off.cmp(b.off));
   const usedHoldings = new Set<SnapshotHolding>();

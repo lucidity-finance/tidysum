@@ -266,6 +266,29 @@ export function asPlanFund<
   return fund ? { ...h, security_name: fund.name, ticker_symbol: null } : h;
 }
 
+/**
+ * Holdings with each plan account's funds under their lineup names, and a ticker-less fund the
+ * lineup knows marked as one (`plan_fund`), with its mix where recorded (`plan_mix`). The
+ * brokerage window is no fund: its lump stays unmarked, so it's still found as the window
+ * (src/portfolio/overlap.ts).
+ */
+export function withPlanFunds<
+  H extends { account_id: string; ticker_symbol: string | null; security_name: string | null },
+>(
+  plans: StoredPlan[],
+  holdings: H[],
+): (H & { plan_mix?: Record<string, string>; plan_fund?: boolean })[] {
+  const byAccount = new Map(plans.map((p) => [p.account_id, p.facts]));
+  return holdings.map((row) => {
+    const plan = byAccount.get(row.account_id);
+    if (!plan) return row;
+    const h = asPlanFund(plan, row);
+    const fund = !h.ticker_symbol ? findFund(plan.lineup, h.security_name) : undefined;
+    if (!fund || fund.kind === "brokerage_window") return h;
+    return fund.mix ? { ...h, plan_fund: true, plan_mix: fund.mix } : { ...h, plan_fund: true };
+  });
+}
+
 // The plan's funds ----------------------------------------------------------------------------
 
 const normal = (s: string) =>

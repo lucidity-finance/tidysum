@@ -228,6 +228,21 @@ export function screensDigest(
                 current: b.current,
                 target: b.target,
                 status: b.status,
+                // What it counts, biggest first: where a fund went, for the agent (never shown).
+                holds: b.holdings.map((h) => h.ticker ?? h.name),
+              })),
+              // Counted apart from the mix: its funds are in no bucket above.
+              research_sleeve: a.sleeve
+                ? {
+                    cap: a.sleeve.cap,
+                    current: a.sleeve.current,
+                    holds: a.sleeve.holdings.map((h) => h.ticker ?? h.name),
+                  }
+                : null,
+              counted_once: a.counted_once.map((o) => ({
+                lump: o.security_name,
+                in: o.account_name,
+                same_as: o.same_as_account_name,
               })),
               bank_cash: a.bank_cash,
               new_money: a.new_money,

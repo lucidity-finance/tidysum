@@ -97,6 +97,19 @@ export async function addDecision(
   return true;
 }
 
+/** The dated decisions under "What I decided", oldest first, as `addDecision` writes them. */
+export function decisionsOf(markdown: string): { on: string; text: string }[] {
+  const lines = markdown.split("\n");
+  const at = lines.findIndex((l) => l.trim().toLowerCase() === DECISIONS_HEADING.toLowerCase());
+  if (at < 0) return [];
+  let end = lines.findIndex((l, i) => i > at && /^#{1,2} /.test(l));
+  if (end < 0) end = lines.length;
+  return lines.slice(at + 1, end).flatMap((l) => {
+    const m = /^- (\d{4}-\d{2}-\d{2}): (.+)$/.exec(l.trim());
+    return m?.[1] && m[2] ? [{ on: m[1], text: m[2].trim() }] : [];
+  });
+}
+
 /** Clearing them leaves the agent with Tidysum's rules alone. */
 export async function clearInstructions(db: Db, userId: string): Promise<void> {
   await db.delete(financialPlan).where(eq(financialPlan.userId, userId));

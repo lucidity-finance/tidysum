@@ -21,6 +21,7 @@ import {
   roundedPercents,
   setWorkplacePlan,
   type WorkplaceFacts,
+  withPlanFunds,
   workplaceFindings,
 } from "../src/retirement/workplace.js";
 
@@ -129,6 +130,41 @@ describe("plan funds reported under another name", () => {
     // An alias naming no lineup fund changes nothing.
     const typo = facts({}, { holding_names: [{ reported: "AMLI", fund: "No Such Fund" }] });
     expect(asPlanFund(typo, h)).toBe(h);
+  });
+});
+
+describe("plan funds with their mix", () => {
+  it("gives a lineup fund its mix, and never the brokerage window", () => {
+    const f = parseWorkplaceFacts({
+      ...JSON.parse(JSON.stringify(facts())),
+      lineup: [
+        ...facts().lineup.filter((x) => x.kind !== "brokerage_window"),
+        {
+          name: "Self-Directed Brokerage Account",
+          expense_ratio: "0",
+          kind: "brokerage_window",
+          mix: { "us_stocks.large": "1" },
+        },
+      ],
+    });
+    const line = (security_name: string) => ({
+      account_id: "plan",
+      ticker_symbol: null,
+      security_name,
+      institution_value: "1000",
+    });
+    const [window, fund, elsewhere] = withPlanFunds(
+      [{ account_id: "plan", facts: f }],
+      [
+        line("Self-Directed Brokerage Account"),
+        line(f.lineup.find((x) => x.kind === "index")?.name ?? ""),
+        { ...line("Self-Directed Brokerage Account"), account_id: "other" },
+      ],
+    );
+    expect(window).not.toHaveProperty("plan_fund");
+    expect(window?.plan_mix).toBeUndefined();
+    expect(fund).toMatchObject({ plan_fund: true, plan_mix: { "us_stocks.large": "1" } });
+    expect(elsewhere).not.toHaveProperty("plan_fund");
   });
 });
 
