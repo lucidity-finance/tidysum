@@ -1021,4 +1021,138 @@ describe("approved actions follow fresh numbers", () => {
     const done = await getAction(agentDb, action, TODAY);
     expect(done?.finding?.inputs).toEqual({ new_percent: "28" });
   });
+  it("doesn't confirm an action its agent paused with steps left, until it finishes", async () => {
+    const { finding, action } = await approvedPayment("$1,000");
+    await agentReport(action, "action.started");
+    await agentReport(action, "action.step_done", { step: 1 });
+    await agentReport(action, "action.paused", {
+      step: 2,
+      until: "2026-12-11",
+      next: "Check the deposit landed, then invest it",
+    });
+    await owner.db
+      .update(misallocation)
+      .set({ state: "resolved", decidedAt: new Date(Date.now() - 2 * 86_400_000) })
+      .where(eq(misallocation.id, finding));
+    // The money left the bank, but the agent has the rest to do: not "took effect" yet.
+    expect(await draftActions(owner.db, userId)).toMatchObject({ confirmed: 0, withdrawn: 0 });
+    expect(await getAction(agentDb, action, TODAY)).toMatchObject({
+      state: "approved",
+      confirm: null,
+    });
+    await agentReport(action, "action.started");
+    await agentReport(action, "action.step_done", { step: 2 });
+    await agentReport(action, "action.finished", { note: "Invested it" });
+    expect(await draftActions(owner.db, userId)).toMatchObject({ confirmed: 1 });
+    expect(await getAction(agentDb, action, TODAY)).toMatchObject({
+      state: "confirmed",
+      confirm: { kind: "seen" },
+      done_note: "Invested it",
+      done_by: "agent",
+    });
+  });
+
+  it("confirms a spare-cash move once the cash left, though its agent paused to invest it", async () => {
+    const policy = await loadPolicyFile("policy.example.json");
+    await owner.db.insert(misallocation).values({
+      userId,
+      key: "spare_cash",
+      category: "securities",
+      detector: "spare_cash",
+      summary: "Cash above the buffer.",
+      annualCost: "100.00",
+      accountIds: [ids.checking],
+      action: "Move the cash above your buffer to Broker individual",
+      inputs: {},
+      state: "resolved",
+      decidedAt: new Date(Date.now() - 2 * 86_400_000),
+    });
+    const id = crypto.randomUUID();
+    await owner.db.insert(proposal).values({
+      id,
+      userId,
+      policyVersionId: policy.versionId,
+      source: "tidysum",
+      title: "Move the cash above your buffer to Broker individual",
+      rationale: "Cash above the buffer.",
+      state: "approved",
+      category: "securities",
+      findingKey: "spare_cash",
+      validation: { violations: [], warnings: [], numbers: {} },
+      steps: [
+        { text: "Move about $5,000 to Broker individual", by: "agent" },
+        { text: "In Broker individual, buy SGOV with it", by: "agent" },
+      ],
+      decidedAt: new Date(),
+    });
+    await agentReport(id, "action.started");
+    await agentReport(id, "action.step_done", { step: 1 });
+    await agentReport(id, "action.paused", { step: 2, until: "2026-12-11", next: "Invest it" });
+    // Approved before the move stopped investing it: it must not go on to buy anything.
+    await draftActions(owner.db, userId);
+    expect((await getAction(agentDb, id, TODAY))?.state).toBe("confirmed");
+  });
+
+  it("says how each finished action stands: seen, checking, or nothing left to wait for", async () => {
+    const { finding, action } = await approvedPayment("$1,000");
+    const policy = await loadPolicyFile("policy.example.json");
+    const make = async (title: string, over: Partial<typeof proposal.$inferInsert> = {}) => {
+      const id = crypto.randomUUID();
+      await owner.db.insert(proposal).values({
+        id,
+        userId,
+        policyVersionId: policy.versionId,
+        source: "owner",
+        title,
+        rationale: title,
+        state: "done",
+        category: "cash",
+        validation: { violations: [], warnings: [], numbers: {} },
+        decidedAt: new Date(),
+        ...over,
+      });
+      return id;
+    };
+    // Done at a site no sync sees (Venmo): nothing will ever confirm it, so it isn't waiting.
+    const venmo = await make("Verify the bank in Venmo");
+    await owner.db.insert(auditEvent).values({
+      userId,
+      actor: "mcp:test",
+      event: "proposal.done",
+      proposalId: venmo,
+      data: { by_owner: true, note: "You verified it" },
+    });
+    // A 401(k) election done, with its check still to come on a day; the check, once done, is final.
+    const election = await make("Raise the 401(k)", { category: "securities" });
+    const check = await make("Check the paycheck took it", {
+      state: "approved",
+      followUpOf: election,
+      notBefore: "2026-12-15",
+    });
+    // Its finding is still found: the next syncs show whether it took effect.
+    await owner.db.update(proposal).set({ state: "done" }).where(eq(proposal.id, action));
+    const confirmOfId = async (id: string) => (await getAction(agentDb, id, TODAY))?.confirm;
+    expect(await confirmOfId(venmo)).toEqual({ kind: "final" });
+    expect(await confirmOfId(election)).toEqual({ kind: "check", on: "2026-12-15" });
+    expect(await confirmOfId(action)).toEqual({ kind: "sync" });
+    expect(await getAction(agentDb, venmo, TODAY)).toMatchObject({
+      done_note: "You verified it",
+      done_by: "owner",
+    });
+    // The owner marks the check done on the page: it confirms what it checked.
+    expect(await decideAction(owner.db, userId, check, "done", "admin", TODAY)).toBe(true);
+    expect(await confirmOfId(check)).toEqual({ kind: "final" });
+    expect(await getAction(agentDb, election, TODAY)).toMatchObject({
+      state: "confirmed",
+      confirm: { kind: "checked" },
+    });
+    // Its finding withdrawn for another reason: nothing will show it now either.
+    await owner.db
+      .update(misallocation)
+      .set({ state: "withdrawn", decidedAt: new Date() })
+      .where(eq(misallocation.id, finding));
+    expect(await confirmOfId(action)).toEqual({ kind: "final" });
+    const finished = (await listActions(agentDb, TODAY)).finished;
+    expect(finished.find((a) => a.id === venmo)?.confirm).toEqual({ kind: "final" });
+  });
 });

@@ -1,6 +1,6 @@
 import Big from "big.js";
 import { beforeAll, describe, expect, it } from "vitest";
-import { SUBMIT, stepsFor } from "../src/actions/actions.js";
+import { stepsFor } from "../src/actions/actions.js";
 import { actedOn } from "../src/misallocation/ledger.js";
 import type { SnapshotAccount } from "../src/policy/snapshot.js";
 import { cashFund } from "../src/portfolio/brokerage.js";
@@ -318,7 +318,7 @@ describe("spare_cash", () => {
     expect(actedOn(row, holdings)).toBe(false);
   });
 
-  it("drafts steps that keep the buffer in the bank and invest the rest toward the mix", () => {
+  it("drafts a move that keeps the buffer in the bank and leaves investing to its own action", () => {
     const f = run().item;
     const steps = stepsFor(
       { detector: "spare_cash", inputs: f?.inputs, accountIds: f?.account_ids } as Parameters<
@@ -328,14 +328,9 @@ describe("spare_cash", () => {
     );
     expect(steps).toEqual([
       {
-        text: "Move about $5,010 from Everyday Checking to Robinhood individual. What stays covers your $5,000 buffer: $2,990 in Everyday Checking and $2,000 in SoFi Savings",
+        text: "Move about $5,010 from Everyday Checking to Robinhood individual. What stays covers your $5,000 buffer: $2,990 in Everyday Checking and $2,000 in SoFi Savings. Don't invest it: once it lands, investing it is its own action for you to approve",
         by: "agent",
         needs_you: "Two-factor code",
-      },
-      {
-        text: "In Robinhood individual, invest it the way the new-money action splits each paycheck, and buy SGOV with any part you want to keep as cash",
-        by: "agent",
-        needs_you: SUBMIT,
       },
     ]);
   });

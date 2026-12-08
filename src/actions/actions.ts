@@ -27,6 +27,7 @@ import {
   type StoredPlan,
 } from "../retirement/workplace.js";
 import type { DuplicateInputs, PriceIncreaseInputs, ReviewInputs } from "../spending/findings.js";
+import { SWITCH_PREFIX } from "../spending/spending.js";
 import {
   type ActionProgress,
   AGENT_EVENTS,
@@ -391,7 +392,6 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
     case "spare_cash": {
       const i = f.inputs as SpareCashInputs;
       const to = i.to?.name;
-      const fund = i.alternative?.ticker ?? "a Treasury bill fund";
       const from = i.from ?? [];
       // From more than one account, each says how much, so the owner can tell what leaves where.
       const fromText =
@@ -435,16 +435,12 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
               { text: "Link it on the Accounts page", by: "you" } satisfies ActionStep,
             ]),
         {
-          text: `Move about ${dollars(i.spare)}${fromText} to ${to ?? "the brokerage account"}${where}`,
+          // Investing it is never part of the move (owner, 2026-12-08: "the investing stuff
+          // should be an action ... it shouldn't be automatic"): once the cash lands, the broker's
+          // uninvested cash is its own action (brokerage_cash), for the owner to approve.
+          text: `Move about ${dollars(i.spare)}${fromText} to ${to ?? "the brokerage account"}${where}. Don't invest it: once it lands, investing it is its own action for you to approve`,
           by: "agent",
           needs_you: "Two-factor code",
-        },
-        {
-          text: i.invest_toward_mix
-            ? `In ${to ?? "the brokerage account"}, invest it the way the new-money action splits each paycheck, and buy ${fund} with any part you want to keep as cash`
-            : `In ${to ?? "the brokerage account"}, buy ${fund} with it`,
-          by: "agent",
-          needs_you: SUBMIT,
         },
       ];
     }
@@ -919,13 +915,15 @@ function amountsMoved(before: unknown, after: unknown): boolean {
 }
 
 /**
- * Of these approved actions, the ones an agent is part way through (`inHand`), and the ones whose
- * last run an agent stopped before doing any step (`stopped`), from the agents' reports.
+ * Of these approved actions, the ones an agent is part way through (`inHand`), the ones whose
+ * last run an agent stopped before doing any step (`stopped`), and those of `inHand` it is still
+ * working on or paused to go on with later (`underWay`), from the agents' reports.
  */
 async function runsOf(tx: Tx, userId: string, ids: string[]) {
   const inHand = new Set<string>();
   const stopped = new Set<string>();
-  if (!ids.length) return { inHand, stopped };
+  const underWay = new Set<string>();
+  if (!ids.length) return { inHand, stopped, underWay };
   const events = await tx
     .select({
       proposalId: auditEvent.proposalId,
@@ -957,8 +955,9 @@ async function runsOf(tx: Tx, userId: string, ids: string[]) {
     if (!progress) continue;
     if (progress.status === "stopped" && progress.done.length === 0) stopped.add(id);
     else inHand.add(id);
+    if (progress.status === "working" || progress.status === "paused") underWay.add(id);
   }
-  return { inHand, stopped };
+  return { inHand, stopped, underWay };
 }
 
 /**
@@ -1013,7 +1012,7 @@ export async function draftActions(
     // Which approved actions an agent is part way through: those keep what was approved. A run
     // stopped before any step was done doesn't count (an agent that saw different numbers on the
     // site stops there, so Tidysum can redo the action).
-    const { inHand, stopped } = await runsOf(
+    const { inHand, stopped, underWay } = await runsOf(
       tx,
       userId,
       proposals.filter((p) => p.state === "approved").map((p) => p.id),
@@ -1077,8 +1076,19 @@ export async function draftActions(
         // Only what the owner approved was acted on. One still waiting for a decision didn't fix
         // anything (they already had the card, say, or did it some other way): it goes, like any
         // action whose problem went away, rather than showing as done.
+        // Nor is one confirmed while its agent is still on it or paused to go on later (owner,
+        // 2026-12-08: cash moved to the broker read "Confirmed" while investing it, the next step,
+        // waited for the deposits to land). It finishes its steps first, then this confirms it.
         const done = live
-          .filter((p) => (p.state === "approved" && !stillWaiting(p)) || p.state === "done")
+          .filter(
+            (p) =>
+              (p.state === "approved" &&
+                !stillWaiting(p) &&
+                // A spare-cash move is done once the cash left: one approved before its steps
+                // stopped investing it must not go on to invest it (decision 0035).
+                (!underWay.has(p.id) || f.key === "spare_cash")) ||
+              p.state === "done",
+          )
           .map((p) => p.id);
         await close(done, "confirmed", "confirmed", {
           ...ref,
@@ -1735,6 +1745,21 @@ export interface Action {
   carried_by: CarriedBy;
   /** The agent's reports, as stored; `progress` is what they add up to. */
   agent_events?: ProgressEvent[] | null;
+  /**
+   * For a finished action: how the owner knows it took effect, or what will tell them and when.
+   * Null while it isn't finished. See `confirmOf`.
+   */
+  confirm: Confirm | null;
+  /** For a finished action: what was said when it was marked done, and by whom. */
+  done_note?: string | null;
+  done_by?: "agent" | "owner" | null;
+  /** Both as stored: `shape` spreads them into the two above. */
+  done?: { note: string | null; by: "agent" | "owner" } | null;
+  /** A pending follow-up check of this action: the day it is due, or null for no set day. */
+  check_on?: string | null;
+  has_check?: boolean;
+  /** It was confirmed by its follow-up check rather than by a sync. */
+  checked?: boolean;
   /** The ledger row this action fixes, when it fixes one. */
   finding: {
     id: string;
@@ -1802,7 +1827,23 @@ const ACTION_SELECT = `
     (select json_agg(json_build_object(
         'at', e.at, 'actor', e.actor, 'event', e.event, 'data', e.data) order by e.id)
       from audit_event e
-      where e.proposal_id = p.id and e.event like 'action.%') as agent_events
+      where e.proposal_id = p.id and e.event like 'action.%') as agent_events,
+    -- A finished action: what was said when it was marked done, and whether a check confirmed it.
+    (select json_build_object('note', e.data ->> 'note',
+        'by', case when e.data ? 'by_agent' then 'agent' else 'owner' end)
+      from audit_event e
+      where p.state in ('done', 'confirmed') and e.proposal_id = p.id
+        and e.event = 'proposal.done'
+      order by e.id desc limit 1) as done,
+    exists (select 1 from audit_event e
+      where p.state = 'confirmed' and e.proposal_id = p.id
+        and e.event = 'proposal.confirmed' and e.data ? 'by_follow_up') as checked,
+    exists (select 1 from proposal c
+      where p.state = 'done' and c.user_id = p.user_id and c.follow_up_of = p.id
+        and c.state in ('proposed', 'blocked', 'approved')) as has_check,
+    (select min(c.not_before)::text from proposal c
+      where p.state = 'done' and c.user_id = p.user_id and c.follow_up_of = p.id
+        and c.state in ('proposed', 'blocked', 'approved')) as check_on
   from proposal p`;
 
 export type CarriedBy = "agent" | "tidysum" | "owner";
@@ -1929,9 +1970,53 @@ export function nextStep(
   return step ? stepHeadline(step.text) : null;
 }
 
+/**
+ * How a finished action stands (owner, 2026-12-08: "are we still waiting for a sync to confirm
+ * it? is it done? why is it in done?"). Every finished action is done; this says how the owner
+ * knows it took effect, or what will tell them and when:
+ * - `seen`: their accounts showed it (its finding went away, the charge came from the new
+ *   account, the mix reached its target).
+ * - `checked`: its follow-up check found it done (a 401(k) election no sync can see).
+ * - `check`: done, and a follow-up check is coming, on `on` when it has a day.
+ * - `sync`: done, and the data that shows it hasn't come in yet: the next syncs confirm it.
+ * - `final`: done, and nothing in the data can show it (a step at a site that isn't linked, or
+ *   the action was itself a check), so there is nothing more to wait for.
+ */
+export type Confirm =
+  | { kind: "seen" | "checked" | "sync" | "final" }
+  | { kind: "check"; on: string | null };
+
+/** A done action's finding_key that a sync can still confirm, though no ledger row backs it. */
+const CONFIRMED_BY_DATA = [NEW_MONEY_KEY, `${SWITCH_PREFIX}:`];
+
+export function confirmOf(
+  a: Pick<
+    Action,
+    "state" | "follow_up_of" | "finding_key" | "has_check" | "check_on" | "checked"
+  > & {
+    finding: { state: string } | null;
+  },
+): Confirm | null {
+  if (a.state === "confirmed") return { kind: a.checked ? "checked" : "seen" };
+  if (a.state !== "done") return null;
+  // A check is finished once it's done: nothing checks the check.
+  if (a.follow_up_of) return { kind: "final" };
+  if (a.has_check) return { kind: "check", on: a.check_on ?? null };
+  const key = a.finding_key ?? "";
+  // While its finding is still found (or just went away, for the next pass to confirm), the data
+  // will show the change. A finding withdrawn or dismissed since, or none, never confirms it.
+  if (a.finding && (a.finding.state === "open" || a.finding.state === "resolved")) {
+    return { kind: "sync" };
+  }
+  if (CONFIRMED_BY_DATA.some((k) => key === k || (k.endsWith(":") && key.startsWith(k)))) {
+    return { kind: "sync" };
+  }
+  return { kind: "final" };
+}
+
 function shape(row: Action, today: string, calm: Calm | null = null): Action {
   const steps = row.steps?.length ? row.steps : stepsFromActions(row.actions);
-  const { agent_events, ...rest } = row;
+  const { agent_events, done, ...rest } = row;
   const progress = progressFrom(agent_events);
   const starts_on = startsOn(row.not_before, progress);
   const shaped = {
@@ -1942,6 +2027,9 @@ function shape(row: Action, today: string, calm: Calm | null = null): Action {
     next_step: nextStep(steps, progress),
     market: row.wait_for === "calm_markets" ? calm : null,
     timing: timingOf({ ...row, starts_on }, today, calm),
+    confirm: confirmOf(row),
+    done_note: done?.note ?? null,
+    done_by: done?.by ?? null,
   };
   return { ...shaped, headline: headlineOf(shaped), carried_by: carriedBy(shaped) };
 }
@@ -2322,7 +2410,11 @@ export async function decideAction(
       .update(proposal)
       .set({ state: decision === "done" ? "done" : "dismissed", decidedAt: now })
       .where(where)
-      .returning({ id: proposal.id, findingKey: proposal.findingKey });
+      .returning({
+        id: proposal.id,
+        findingKey: proposal.findingKey,
+        followUpOf: proposal.followUpOf,
+      });
     const [row] = updated;
     if (!row) return false;
     await logDecision(
@@ -2334,6 +2426,10 @@ export async function decideAction(
       {},
       now,
     );
+    // A follow-up check the owner marks done confirms what it checked, as an agent's does.
+    if (decision === "done" && row.followUpOf) {
+      await confirmFollowed(tx, userId, row.followUpOf, row.id, null, now);
+    }
     if (decision === "dismiss" && row.findingKey) {
       const dismissed = await tx
         .update(misallocation)

@@ -1352,9 +1352,7 @@ function describe(m) {
       sub: `About ${usd0(i.spare)} sits above your ${usd0(i.buffer)} buffer${i.set_aside ? `, besides the ${usd0(i.set_aside.amount)} for ${i.set_aside.for}` : ""}, at ${rate(i.bank_apy)}. ${i.alternative.name} (${i.alternative.ticker}) pays about ${rate(i.alternative.yield)} after its fee.`,
       notes: [
         `Your ${usd0(i.buffer)} buffer stays${i.keep_in ? ` in ${i.keep_in}` : " in the bank"}, there the same day.`,
-        i.invest_toward_mix
-          ? `Invest it like the new-money action splits each paycheck; keep in ${i.alternative.ticker} only what should stay cash.`
-          : null,
+        "Only the money moves. Once it lands, investing it is its own action for you to approve.",
         m.currency === "USD"
           ? `The trade-off: ${i.alternative.ticker} sells in market hours and the money reaches your bank a business day or two later. It holds US Treasury bills, so its price barely moves, but it isn't FDIC insured.`
           : `The trade-off: ${i.alternative.ticker} sells in market hours and the money reaches your bank a business day or two later. Its price barely moves, but deposit insurance doesn't cover it.`,
@@ -1973,7 +1971,7 @@ function whoDoesIt(a) {
   }
   if (p?.status === "finished")
     return line(
-      `${who} finished it. ${followUpOf(a) ? confirmWhen(a) : "The next sync confirms it worked."}`,
+      `${who} finished it. ${confirmWhen(a) || "Nothing left to wait for."}`,
       "info",
       "check",
     );
@@ -2568,7 +2566,8 @@ async function saveOrder(section, ids, focusId) {
 /** An approved action being carried out, or a finished one, as a compact row. */
 function actionRow(a, finished, movable = false) {
   const title = actionTitle(a);
-  const confirmed = a.state === "confirmed";
+  // Finished but still to be shown by the data or a check (owner, 2026-12-08): "Checking".
+  const checking = finished && ["sync", "check"].includes(confirmOf(a).kind);
   const realized = a.finding?.realized_annual_value;
   const value = cents(realized ?? a.expected_annual_value ?? "0");
   const p = a.progress;
@@ -2580,8 +2579,8 @@ function actionRow(a, finished, movable = false) {
     tag: finished
       ? h(
           "span",
-          { class: `tag-new ${confirmed ? "tag-done" : ""}` },
-          confirmed ? "Confirmed" : "Done",
+          { class: `tag-new ${checking ? "tag-done" : ""}` },
+          checking ? "Checking" : "Done",
         )
       : live
         ? h("span", { class: "tag-new tag-live" }, h("i"), "Working")
@@ -2595,22 +2594,9 @@ function actionRow(a, finished, movable = false) {
     sub: withAbout(
       !finished && a.headline ? title : null,
       finished
-        ? confirmed
-          ? // What the agent says it did comes first: two raises a month apart read alike.
-            `${p?.status === "finished" ? `${didIt(p)} ` : ""}${
-              realized
-                ? "Measured from your accounts since."
-                : a.finding_key === "new_money"
-                  ? "Your mix is back on target."
-                  : a.category === "securities"
-                    ? "Checked: it took effect."
-                    : "A sync showed it's fixed."
-            }`
-          : p?.status === "finished"
-            ? `${didIt(p)} ${confirmWhen(a)}`
-            : confirmWhen(a)
+        ? finishedLine(a)
         : p?.status === "finished"
-          ? `${didIt(p)} ${confirmWhen(a)}`
+          ? `${didIt(p)} ${confirmWhen(a) || "Nothing left to wait for."}`
           : p?.status === "your_turn"
             ? `${agentName(p.agent)} needs you: ${p.your_turn.note}`
             : live
@@ -2644,8 +2630,7 @@ function actionRow(a, finished, movable = false) {
                   {
                     class: "btn btn-sm",
                     type: "button",
-                    onclick: (ev) =>
-                      decide(ev.currentTarget, a, "done", "Nice. The next sync will confirm it."),
+                    onclick: (ev) => decide(ev.currentTarget, a, "done", "Marked done."),
                   },
                   icon("tick"),
                   "It's done",
@@ -2697,15 +2682,76 @@ function followUpOf(a) {
   );
 }
 
-/** How a done action gets confirmed: by its follow-up check on a day, or by a sync. */
-function confirmWhen(a) {
+/**
+ * How a finished action stands (owner, 2026-12-08: "are we still waiting for a sync to confirm
+ * it? is it done? why is it in done?"): `seen` and `checked` showed it took effect, `final` has
+ * nothing left to wait for, and `sync` and `check` say what will show it. The server works it
+ * out for done actions; one an agent just finished, not yet marked done, follows the same rules.
+ */
+function confirmOf(a) {
+  if (a.confirm) return a.confirm;
+  if (a.state === "confirmed") return { kind: "seen" };
+  if (a.follow_up_of) return { kind: "final" };
   const fu = followUpOf(a);
-  if (fu) {
-    return fu.not_before && fu.timing === "scheduled"
-      ? `Tidysum checks it on ${dayShort(fu.not_before)}.`
-      : "Your agent's check confirms it.";
+  if (fu) return { kind: "check", on: fu.not_before };
+  const key = a.finding_key || "";
+  const data =
+    ["open", "resolved"].includes(a.finding?.state) ||
+    key === "new_money" ||
+    key.startsWith("autopay_switch:");
+  return { kind: data ? "sync" : "final" };
+}
+
+/** What will show a finished action took effect, and when; empty when nothing will. */
+function confirmWhen(a) {
+  const c = confirmOf(a);
+  if (c.kind === "check") {
+    return c.on && toDate(c.on) > new Date()
+      ? `Tidysum checks it took effect on ${dayShort(c.on)}.`
+      : "Your agent checks it took effect next.";
   }
-  return "Waiting for a sync to confirm it.";
+  if (c.kind !== "sync") return "";
+  return String(a.finding_key || "").startsWith("autopay_switch:")
+    ? "Tidysum confirms it when the next charge comes from the new account."
+    : "Tidysum confirms it once your accounts show the change.";
+}
+
+/**
+ * A finished action in one line: what was done, then how the owner knows it worked, or what
+ * will tell them and when. What the agent says it did comes first: two raises a month apart
+ * read alike.
+ */
+function finishedLine(a) {
+  const p = a.progress;
+  const c = confirmOf(a);
+  const done =
+    p?.status === "finished"
+      ? didIt(p)
+      : a.done_note
+        ? shortNote(a.done_note)
+        : a.state === "done" && a.decided_at
+          ? `${a.done_by === "agent" ? "Your agent" : "You"} marked it done ${dayShort(a.decided_at)}.`
+          : "";
+  const how =
+    c.kind === "seen"
+      ? a.finding?.realized_annual_value
+        ? "Measured from your accounts since."
+        : a.finding_key === "new_money"
+          ? "Your mix is back on target."
+          : "Your accounts show it took effect."
+      : c.kind === "checked"
+        ? "Its follow-up check found it took effect."
+        : c.kind === "final"
+          ? "Nothing left to wait for."
+          : confirmWhen(a);
+  return [done, how].filter(Boolean).join(" ");
+}
+
+/** A note cut short for one line, as `didIt` does. Agent text. */
+function shortNote(text) {
+  const note = prose(text).replace(/\.$/, "");
+  if (note.length <= 70) return `${note}.`;
+  return `${note.slice(0, 70).replace(/[\s,;:]+\S*$/, "")}…`;
 }
 
 /** What the agent reported when it finished, in full. Agent text: set as text only. */
@@ -3646,7 +3692,9 @@ function activityText(e, count) {
       if (who.kind !== "agent") return `marked ${t} done`;
       return e.data?.by_owner ? `closed ${t}: you did it yourself` : `finished ${t}`;
     case "proposal.confirmed":
-      return `confirmed ${t} worked, from a sync`;
+      return e.data?.by_follow_up
+        ? `confirmed ${t} worked: its follow-up check found it done`
+        : `confirmed ${t} worked, from a sync`;
     case "proposal.dismissed":
       return who.kind === "tidysum" ? `withdrew ${t}` : `turned down ${t}`;
     case "proposal.snoozed":

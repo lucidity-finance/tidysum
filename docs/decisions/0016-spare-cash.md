@@ -37,6 +37,10 @@ nothing priced idle cash in the bank above the buffer the same way, and `not_cov
    new-money action splits each paycheck, keeping in the fund only what should stay cash, like
    `brokerage_cash`. It is still priced at the fund's yield, never at a forecast of stocks. With
    no taxable brokerage linked, the first step is opening one.
+   Since 2026-12-08 (owner: "the investing stuff should be an action ... it shouldn't be
+   automatic") the action only moves the money and says not to invest it. Once the cash lands,
+   the broker's uninvested cash is a `brokerage_cash` finding with its own action, invested only
+   after the owner approves that one.
 6. **Debt comes first.** When an `extra_payment` finding claims the spare cash, `spare_cash`
    doesn't run.
 7. **The trade-offs are stated where the owner decides**: the fund sells in market hours and the

@@ -695,8 +695,8 @@ function registerPolicyTools(
       {
         title: "Finish an action",
         description:
-          "Says every step you were to carry out is done. Tidysum marks the action done and its " +
-          "next sync checks the accounts to confirm it worked.",
+          "Says every step you were to carry out is done. Tidysum marks the action done and, where " +
+          "a sync can see the change, its next sync checks the accounts to confirm it worked.",
         inputSchema: { id: actionId, note: note.optional().describe("what you did, in a line") },
         annotations: write,
       },
@@ -714,7 +714,7 @@ function registerPolicyTools(
           "Closes an action the owner told you they already did themselves, outside Tidysum " +
           "(they switched the bank, made the payment, changed the setting): one waiting for " +
           "their approval, or approved and not finished. note: what they did, in a line. " +
-          "Tidysum marks it done and its next sync checks that it worked. Only on the owner's " +
+          "Tidysum marks it done; where a sync can see the change, it checks that it worked. Only on the owner's " +
           "word, never because an action looks unneeded: Tidysum withdraws those itself.",
         inputSchema: {
           id: z.uuid().describe("the action's id from list_actions"),
