@@ -1,6 +1,7 @@
 import { listActions } from "../actions/actions.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import type { Comparison } from "../products/compare.js";
+import type { Watching } from "../products/watching.js";
 import { runChecks, type ScreenProblem } from "../screens/checks.js";
 import { readScreenInputs, type ScreenSources } from "../screens/screens.js";
 import type { CashPlan } from "./cashPlan.js";
@@ -26,10 +27,12 @@ export interface PreviewState {
   cash?: string[];
 }
 
+/** "+$26" or "-$31": the sign read from the decimal string itself. */
+const signed = (v: string) => (v.startsWith("-") ? `-${usd(v.slice(1))}` : `+${usd(v)}`);
 const usd = (v: string) => `$${Number(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 
 /** The Cash page's plan and notes as a reviewer reads them. */
-function cashLines(cash: (Comparison & { plan?: CashPlan }) | null): string[] {
+function cashLines(cash: (Comparison & { plan?: CashPlan; watching?: Watching }) | null): string[] {
   if (!cash) return [];
   const plan = cash.plan;
   return [
@@ -39,15 +42,10 @@ function cashLines(cash: (Comparison & { plan?: CashPlan }) | null): string[] {
     ),
     ...cash.accounts.flatMap((a) => {
       const best = a.alternatives[0];
-      const w = a.worth_a_look;
       const lines: string[] = [];
       if (best && Number(best.annual_gain) >= 1)
         lines.push(
           `${a.account_name}: could earn ${best.apy}% at ${best.provider} ${best.name}, +${usd(best.annual_gain)} a year`,
-        );
-      if (w)
-        lines.push(
-          `${a.account_name}: worth a look, ${w.provider} ${w.name} ${w.apy}% on ${usd(w.on_balance)}, +${usd(w.annual_gain)} a year`,
         );
       if (a.to_brokerage)
         lines.push(
@@ -55,6 +53,16 @@ function cashLines(cash: (Comparison & { plan?: CashPlan }) | null): string[] {
         );
       return lines;
     }),
+    ...(cash.watching
+      ? [
+          `watching on ${usd(cash.watching.on_balance)} at ${cash.watching.current_apy}% now (${usd(cash.watching.current_interest)} a year)`,
+          ...(cash.watching.catches ?? []).map((c) => `watching catch: ${c}`),
+          ...cash.watching.products.map(
+            (p) =>
+              `watching ${p.provider} ${p.name}: ${p.apy}%${p.requires ? ` (${p.base_apy}% without conditions)` : ""}, ${signed(p.annual_gain_without_conditions)} a year${p.requires ? ` (${signed(p.annual_gain)} with conditions)` : ""}${p.catches.length ? `; catches: ${p.catches.join(" ")}` : ""}`,
+          ),
+        ]
+      : []),
   ];
 }
 
@@ -82,7 +90,7 @@ export async function capturePreview(
     findings: rows,
     actions: actions.sort((a, b) => a.key.localeCompare(b.key)),
     problems,
-    cash: cashLines(inputs.cash as (Comparison & { plan?: CashPlan }) | null),
+    cash: cashLines(inputs.cash as (Comparison & { plan?: CashPlan; watching?: Watching }) | null),
   };
 }
 

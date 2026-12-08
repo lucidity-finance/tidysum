@@ -1213,7 +1213,12 @@ function registerProductTools(
         "better product, and the total lost per year by not switching. Current interest and " +
         "fees are observed from the account's own transactions; alternatives come from Tidysum's " +
         "product catalog, each with its source URL and the date it was verified. stale: true " +
-        "means the rate should be re-checked at the source before acting on it. " +
+        "means the rate should be re-checked at the source before acting on it. watching: every " +
+        "catalog account the owner doesn't hold, priced on the bank cash that stays in the bank " +
+        "after the plan's moves (on_balance), with annual_gain against what it earns now, what " +
+        "the rate requires and its catches (a sign-up bonus under way, an old rate). It is what " +
+        "the Cash page shows under 'What your agent is watching'; use it when the owner asks how " +
+        "another bank compares, even beside their own pick. " +
         UNTRUSTED,
       annotations: readOnly,
     },

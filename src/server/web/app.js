@@ -4748,101 +4748,6 @@ function agentPanel() {
 
 // Cash --------------------------------------------------------------------------------------
 
-function apyLadder(a) {
-  const rows = [
-    { you: true, name: "Now", sub: tidyName(a.institution_name), apy: a.current.effective_apy },
-    ...a.alternatives.slice(0, 4).map((alt) => ({
-      name: alt.name,
-      sub: tidyName(alt.provider),
-      apy: alt.apy,
-      gain: alt.annual_gain,
-      alt,
-      picked: alt.product_id === a.chosen_product_id,
-    })),
-  ];
-  let maxBp = 1n;
-  for (const r of rows) if (cents(r.apy) > maxBp) maxBp = cents(r.apy);
-  return h(
-    "div",
-    { class: "ladder" },
-    rows.map((r, i) =>
-      h(
-        "div",
-        {
-          class: `rung ${r.you ? "is-you" : ""} ${i === 1 ? "is-best" : ""} ${r.picked ? "is-picked" : ""}`,
-        },
-        h(
-          "div",
-          { class: "rung-name" },
-          h(
-            "div",
-            { class: "rung-title" },
-            r.alt?.source_url
-              ? h(
-                  "a",
-                  {
-                    href: r.alt.source_url,
-                    target: "_blank",
-                    rel: "noreferrer",
-                    title: `${r.alt.name} rates, as of ${day(r.alt.rates_as_of)}`,
-                  },
-                  r.name,
-                )
-              : r.name,
-          ),
-          h(
-            "div",
-            { class: "rung-sub" },
-            r.sub,
-            r.picked
-              ? h(
-                  "span",
-                  { class: "tag-pick", title: "The bank you picked for this account" },
-                  "Your pick",
-                )
-              : null,
-            r.alt?.requires
-              ? h(
-                  "span",
-                  {
-                    class: "tag-cond",
-                    title: `Needs: ${r.alt.requires}. Without that, +${usd(r.alt.annual_gain_without_conditions)} a year.`,
-                  },
-                  "conditions",
-                )
-              : null,
-            r.alt?.stale
-              ? h(
-                  "span",
-                  {
-                    class: "tag-cond",
-                    title: `Last checked ${day(r.alt.verified_on)}. Confirm before you move money.`,
-                  },
-                  "rate may be old",
-                )
-              : null,
-          ),
-        ),
-        h(
-          "div",
-          { class: "rung-bar" },
-          h("i", {
-            style: { width: `${Math.max(2, (Number(cents(r.apy)) / Number(maxBp)) * 100)}%` },
-          }),
-        ),
-        h("div", { class: "rung-apy num" }, pct(r.apy)),
-        h(
-          "div",
-          { class: "rung-gain num" },
-          r.you
-            ? h("span", { class: "muted" }, `${usd0(a.current.annual_interest)}/yr`)
-            : `+${usd0(r.gain)}/yr`,
-        ),
-      ),
-    ),
-  );
-}
-
 const monthLabel = (m, withYear) =>
   toDate(`${m}-01`).toLocaleDateString(undefined, {
     month: "short",
@@ -5313,37 +5218,9 @@ function cashSplit(rows) {
   );
 }
 
-/**
- * A product that pays clearly more than the owner's pick, in one calm line: theirs to look at,
- * never counted as money lost.
- */
-function worthALook(w) {
-  const pick = productName(w.pick_provider, w.pick_name);
-  const more = (Number(w.apy) - Number(w.pick_apy)).toFixed(2);
-  const facts = [
-    w.requires ? `${pct(w.apy)} needs ${w.requires}; without it, ${pct(w.base_apy)}.` : null,
-    w.insurance ? `${w.insurance}.` : null,
-    w.notes,
-    `Checked ${day(w.verified_on)}: ${w.source_url}`,
-  ].filter(Boolean);
-  return h(
-    "div",
-    { class: "cash-note cash-look" },
-    `Worth a look: ${productName(w.provider, w.name)} pays ${pct(w.apy)}, ${more} points more than ${pick}, `,
-    h("b", null, `about +${usd0(w.annual_gain)} a year`),
-    ` on ${usd0(w.on_balance)} of your cash.`,
-    h(
-      "span",
-      { class: "tag-cond", title: facts.join("\n") },
-      w.requires ? "conditions" : "details",
-    ),
-  );
-}
-
 function cashRow({ a, st }) {
   const name = cashName(a);
   const fees = cents(a.current.annual_fees);
-  const others = st.kind === "move" && !st.picked ? a.alternatives.length : 0;
   return h(
     "div",
     { class: `cash-row is-${st.kind}` },
@@ -5424,7 +5301,6 @@ function cashRow({ a, st }) {
             : null,
         )
       : null,
-    a.worth_a_look ? worthALook(a.worth_a_look) : null,
     st.kind === "spare"
       ? h(
           "div",
@@ -5444,14 +5320,160 @@ function cashRow({ a, st }) {
           `It also cost ${usd(fees)} in fees over the last year.`,
         )
       : null,
-    // Without a pick, the owner can see what else pays more. With one, it is their answer.
-    others > 1
-      ? h(
-          "div",
-          { class: "cash-note" },
-          fold(`cash-compare-${a.account_id}`, `Compare ${others} banks`, apyLadder(a)),
-        )
+  );
+}
+
+/**
+ * What your agent is watching: every cash account in the catalog against the bank cash that stays
+ * in the bank, in dollars a year, with what its rate needs and its catches. The one home for
+ * products beside the owner's pick: theirs to look at, never counted as money lost.
+ */
+function watchingSection(w) {
+  if (!w?.products?.length) return null;
+  const none = cents(w.on_balance) <= 0n;
+  // Worth listing when it pays more at least once its conditions are met.
+  const better = w.products.filter((p) => cents(p.annual_gain) > 0n);
+  const worse = w.products.filter((p) => cents(p.annual_gain) <= 0n);
+  const held = w.held.map((x) => productName(x.provider, x.name));
+  const nowRate =
+    cents(w.current_apy) === 0n && cents(w.current_interest) > 0n
+      ? "under 0.01%"
+      : pct(w.current_apy);
+  return h(
+    "section",
+    { class: "section", id: "cash-watching" },
+    sectionHead("What your agent is watching"),
+    h(
+      "article",
+      { class: "panel cash-panel watch-panel" },
+      h(
+        "p",
+        { class: "watch-lead muted" },
+        none
+          ? "No bank cash is left to move after your plan's moves, so another account wouldn't add anything right now."
+          : `Priced on the ${usd0(w.on_balance)} in your bank that could move, which earns ${nowRate}${held.length ? ` at ${held.join(" and ")}` : ""} now (${usd0(w.current_interest)} a year).`,
+      ),
+      none
+        ? null
+        : [
+            // A bonus under way holds for any move of this cash, so it is said once, above the list.
+            (w.bonuses ?? []).map((b) =>
+              h(
+                "p",
+                { class: "watch-lead cash-note cost" },
+                `A sign-up bonus is under way${b.account_name ? ` at ${b.account_name}` : ""}${b.until ? ` until ${day(b.until)}` : ""}: moving its money or your paycheck before then could cost it.`,
+              ),
+            ),
+            better.length
+              ? [
+                  h(
+                    "div",
+                    { class: "cash-head", "aria-hidden": "true" },
+                    h("span", null, "Account"),
+                    h("span", null, "More a year"),
+                    h("span", null, "Pays"),
+                  ),
+                  h("div", { class: "cash-rows" }, better.map(watchRow)),
+                ]
+              : h(
+                  "p",
+                  { class: "watch-lead" },
+                  "Nothing your agent watches pays more than where your cash is now.",
+                ),
+            worse.length
+              ? h(
+                  "div",
+                  { class: "cash-foot muted small" },
+                  fold(
+                    "cash-watching-less",
+                    `${plural(worse.length, "other")} ${worse.length === 1 ? "pays" : "pay"} less than what you have`,
+                    h(
+                      "ul",
+                      { class: "bullets" },
+                      worse.map((p) =>
+                        h("li", null, `${productName(p.provider, p.name)}, ${pct(p.base_apy)}`),
+                      ),
+                    ),
+                  ),
+                )
+              : null,
+          ],
+    ),
+  );
+}
+
+/**
+ * One watched account. The figures lead with what it pays as it comes, since its conditions often
+ * need the paycheck, which already has a job; what it pays with them met sits beside it.
+ */
+function watchRow(p) {
+  const name = productName(p.provider, p.name);
+  const plain = cents(p.annual_gain_without_conditions);
+  const conditional = p.requires && p.apy !== p.base_apy;
+  const facts = [
+    p.requires
+      ? `${pct(p.apy)} needs ${lowerFirst(p.requires)}. Without it, ${pct(p.base_apy)}.`
       : null,
+    cents(p.monthly_fee) > 0n
+      ? `It charges ${usd(p.monthly_fee)} a month, already taken off.`
+      : null,
+    p.insurance ? `${p.insurance}.` : null,
+    p.notes,
+  ].filter(Boolean);
+  return h(
+    "div",
+    { class: "cash-row watch-row" },
+    h("div", { class: "avatar", style: { "--hue": hue(p.provider || name) } }, initials(name)),
+    h(
+      "div",
+      { class: "cash-id" },
+      h("div", { class: "cash-name" }, name),
+      h(
+        "div",
+        { class: "cash-kind" },
+        titleCase(String(p.kind || "").replace(/_/g, " ")),
+        p.stale
+          ? h(
+              "span",
+              { class: "tag-cond", title: `Last checked ${day(p.verified_on)}.` },
+              "rate may be old",
+            )
+          : null,
+      ),
+    ),
+    h(
+      "div",
+      { class: "cash-balance" },
+      plain > 0n
+        ? h("span", { class: "num gain" }, `+${usd0(p.annual_gain_without_conditions)}`)
+        : h("span", { class: "num muted" }, "Nothing"),
+      conditional
+        ? h("small", { class: "muted" }, `+${usd0(p.annual_gain)} with conditions`)
+        : null,
+    ),
+    h(
+      "div",
+      { class: "cash-rate" },
+      h("div", { class: "num" }, pct(p.base_apy)),
+      conditional ? h("small", null, `${pct(p.apy)} with conditions`) : null,
+    ),
+    // What could go wrong reads at a glance; the rest waits in the fold.
+    p.catches.map((c) => h("div", { class: "cash-note cost" }, c)),
+    h(
+      "div",
+      { class: "cash-note" },
+      fold(
+        `cash-watch-${p.product_id}`,
+        conditional ? "Conditions and details" : "Details",
+        bullets(facts),
+        h(
+          "p",
+          { class: "muted small" },
+          `Checked ${day(p.verified_on)}, rates as of ${day(p.rates_as_of)}. `,
+          extLink("Source", p.source_url),
+        ),
+      ),
+    ),
   );
 }
 
@@ -5532,7 +5554,11 @@ function renderCash() {
   const history = ok("cashHistory");
   const notes = {
     notes: [...r.warnings, ...(history?.window ? history.warnings : [])],
-    assumptions: [...r.assumptions, ...(history?.window ? history.assumptions : [])],
+    assumptions: [
+      ...r.assumptions,
+      ...(r.watching?.assumptions ?? []),
+      ...(history?.window ? history.assumptions : []),
+    ],
   };
   if (!r.accounts.length) {
     return fill(
@@ -5638,6 +5664,7 @@ function renderCash() {
           : null,
       ),
     ),
+    watchingSection(r.watching),
     cashHistorySection(),
     fineprint(notes),
   );

@@ -5,7 +5,7 @@ import { readBonusFacts } from "../bonuses/facts.js";
 import { type BonusPlan, type BonusPlanItem, categoryOf, planBonuses } from "../bonuses/find.js";
 import { readFundFees, readTreasuryBenchmark } from "../facts/read.js";
 import type { AgentDb } from "../mcp/agentDb.js";
-import { cashPlan, type PlanSource, rothTakes, withoutLeaving } from "../plan/cashPlan.js";
+import { cashPlan, type PlanSource, rothTakes } from "../plan/cashPlan.js";
 import { cashRooms, readKeeps } from "../plan/household.js";
 import { type Held, planFindings } from "../plan/plan.js";
 import { cashAccounts, spendable } from "../policy/cash.js";
@@ -36,6 +36,7 @@ import {
   readCashAccounts,
 } from "../products/compare.js";
 import { DISCLOSURE } from "../products/disclosure.js";
+import { watchList } from "../products/watching.js";
 import { features, formatPrice } from "../region.js";
 import { type RothIraInputs, readIraYears, rothIraFindings } from "../retirement/ira.js";
 import { readWorkplacePlans, workplaceFindings } from "../retirement/workplace.js";
@@ -1111,8 +1112,8 @@ export function spareFrom(m: Pick<Misallocation, "inputs"> | null | undefined) {
 export async function compareWithSpare(db: AgentDb, catalog: Catalog, today: string) {
   const comparison = await readAndCompare(db, catalog, today);
   // Every open move of bank cash, after the planner held back what doesn't fit (decision 0030):
-  // the Roth IRA contribution and the spare cash leave the bank, so no bank move or product worth
-  // a look is shown for those dollars, and the page shows them as one plan.
+  // the Roth IRA contribution and the spare cash leave the bank, so no bank move or watched product
+  // is priced on those dollars, and the page shows them as one plan.
   const { rows } = await db.query<PlanSource>(
     `select key, detector, action, annual_cost::text as annual_cost, account_ids, inputs
      from misallocation
@@ -1126,15 +1127,26 @@ export async function compareWithSpare(db: AgentDb, catalog: Catalog, today: str
   for (const f of spare?.from ?? []) {
     leaving.set(f.account_id, (leaving.get(f.account_id) ?? new Big(0)).plus(f.amount));
   }
-  const { rows: bonuses } = await db.query<{ account_id: string | null }>(
-    `select account_id from bonus_claim
-     where state = 'started' and coalesce(keep_until, deadline_on, $1::date) >= $1::date`,
-    [today],
+  // Sign-up bonuses earned in one of these cash accounts whose money has to stay there a while
+  // (met or even paid ones can still need it kept): moving the cash could cost them.
+  const cashIds = comparison.accounts.map((a) => a.account_id);
+  const { rows: bonuses } = await db.query<{ account_id: string; until: string | null }>(
+    `select account_id, coalesce(keep_until, deadline_on)::text as until from bonus_claim
+     where state in ('started', 'met', 'paid') and account_id = any($2::uuid[])
+       and coalesce(keep_until, deadline_on) >= $1::date
+     order by account_id`,
+    [today, cashIds],
   );
-  const adjusted = withoutLeaving(
-    withSpareCash(comparison, spare, roth),
-    leaving,
-    new Set(bonuses.map((b) => b.account_id)),
+  const adjusted = withSpareCash(comparison, spare, roth);
+  const names = new Map(
+    comparison.accounts.map((a) => [
+      a.account_id,
+      productLabel(a.institution_name, a.account_name),
+    ]),
   );
-  return { ...adjusted, plan: cashPlan(adjusted, rows) };
+  return {
+    ...adjusted,
+    plan: cashPlan(adjusted, rows),
+    watching: watchList(catalog, adjusted, leaving, bonuses, names, today),
+  };
 }

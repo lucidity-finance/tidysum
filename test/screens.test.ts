@@ -762,6 +762,8 @@ describe("screen problems", () => {
   });
 
   it("lets the agent look over the pages, report what it can't fix, and close it", async () => {
+    // review_screens judges sync age by the real clock, not the test's fixed day.
+    await owner.db.update(item).set({ lastSyncedAt: new Date() });
     const call = await agent();
     const screens = await call("review_screens");
     expect(screens.checks.failing).toEqual([]);

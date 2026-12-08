@@ -1,6 +1,6 @@
 import Big from "big.js";
-import type { AccountComparison, Comparison } from "../products/compare.js";
-import { productLabel, WORTH_A_LOOK_MIN_GAIN } from "../products/compare.js";
+import type { Comparison } from "../products/compare.js";
+import { productLabel } from "../products/compare.js";
 
 // The Cash page's one plan (decision 0030): every move the open suggestions make with the bank
 // cash, as From, To, amount and why, and what stays in each account. It is read from the same
@@ -151,45 +151,4 @@ export function cashPlan(comparison: Comparison, findings: PlanSource[]): CashPl
     })
     .filter((s) => new Big(s.amount).gt(0));
   return { moves, stays };
-}
-
-/**
- * A product worth a look beside the owner's pick is priced on the cash kept or going there: cash
- * the plan sends elsewhere (to the brokerage, a Roth IRA) isn't going there, so it comes off.
- */
-export function withoutLeaving(
-  comparison: Comparison,
-  leaving: Map<string, Big>,
-  /**
-   * Accounts a sign-up bonus under way is earned in (null: one whose account isn't known): no
-   * product worth a look is shown beside them, since moving the money could cost the bonus.
-   */
-  earningBonus: Set<string | null> = new Set(),
-): Comparison {
-  const accounts = comparison.accounts.map((a): AccountComparison => {
-    const w = a.worth_a_look;
-    if (!w) return a;
-    if (earningBonus.has(a.account_id) || (earningBonus.has(null) && a.holds_choice)) {
-      const { worth_a_look: _gone, ...rest } = a;
-      return rest;
-    }
-    const movers = comparison.accounts.filter(
-      (m) => !m.holds_choice && m.chosen_product_id === w.pick_product_id,
-    );
-    const off = movers.reduce((s, m) => {
-      const out = leaving.get(m.account_id) ?? new Big(0);
-      const could = new Big(m.movable ?? m.balance);
-      return s.plus(out.lt(could) ? out : could);
-    }, new Big(0));
-    if (off.lte(0)) return a;
-    const pool = new Big(w.on_balance);
-    const left = pool.minus(off);
-    const gain = pool.gt(0) && left.gt(0) ? new Big(w.annual_gain).times(left).div(pool) : null;
-    if (!gain || gain.lt(WORTH_A_LOOK_MIN_GAIN)) {
-      const { worth_a_look: _gone, ...rest } = a;
-      return rest;
-    }
-    return { ...a, worth_a_look: { ...w, on_balance: money(left), annual_gain: money(gain) } };
-  });
-  return { ...comparison, accounts };
 }

@@ -1,6 +1,6 @@
 import Big from "big.js";
 import { describe, expect, it } from "vitest";
-import { cashPlan, type PlanSource, rothTakes, withoutLeaving } from "../src/plan/cashPlan.js";
+import { cashPlan, type PlanSource, rothTakes } from "../src/plan/cashPlan.js";
 import { withSpareCash } from "../src/portfolio/spareCash.js";
 import type { AccountComparison, Comparison } from "../src/products/compare.js";
 
@@ -64,24 +64,6 @@ const comparison = {
         observed_days: 90,
         basis: "",
       },
-      worth_a_look: {
-        product_id: "better",
-        provider: "Better",
-        name: "Cash",
-        insurance: "FDIC insured",
-        apy: "6.00",
-        base_apy: "1.00",
-        requires: null,
-        pick_product_id: "good-savings",
-        pick_name: "Savings",
-        pick_provider: "Good Bank",
-        pick_apy: "3.30",
-        on_balance: "12500.00",
-        annual_gain: "337.50",
-        notes: null,
-        source_url: "https://example.com",
-        verified_on: "2026-12-01",
-      },
     }),
   ],
 } as unknown as Comparison;
@@ -127,7 +109,7 @@ describe("cash plan (decision 0030)", () => {
     const spare = { from: [{ account_id: "chk", amount: "4000.00" }], to: { name: "Broker" } };
     const leaving = new Map(roth);
     leaving.set("chk", (leaving.get("chk") ?? new Big(0)).plus("4000"));
-    const adjusted = withoutLeaving(withSpareCash(comparison, spare, roth), leaving);
+    const adjusted = withSpareCash(comparison, spare, roth);
     const plan = cashPlan(adjusted, findings);
     expect(plan.moves.map((m) => [m.from, m.to, m.amount])).toEqual([
       ["Everyday Checking", "Broker traditional IRA", "7500.00"],
@@ -145,9 +127,6 @@ describe("cash plan (decision 0030)", () => {
       },
       { account_id: "sav", name: "Good Savings", institution: null, amount: "4000.00", keep: null },
     ]);
-    // The product worth a look beside the pick is priced on what still goes there.
-    expect(adjusted.accounts[1]?.worth_a_look?.on_balance).toBe("4000.00");
-    expect(adjusted.accounts[1]?.worth_a_look?.annual_gain).toBe("108.00");
   });
 
   it("moves only what's left to the better bank", () => {

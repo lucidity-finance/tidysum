@@ -501,7 +501,6 @@ h3 {
 }
 
 .is-entering .mix-bar span,
-.is-entering .rung-bar i,
 .is-entering .spend-bar span {
   animation: grow 0.85s var(--ease) both 0.1s;
 }
@@ -2093,97 +2092,6 @@ a.task:hover .task-cta svg {
 
 .cash-foot p {
   margin: 4px 0;
-}
-
-.ladder {
-  display: flex;
-  flex-direction: column;
-  margin-top: 16px;
-  border-top: 1px solid var(--line);
-}
-
-.rung {
-  display: grid;
-  grid-template-columns: minmax(150px, 1.3fr) minmax(80px, 1.6fr) 64px 92px;
-  align-items: center;
-  gap: 16px;
-  padding: 11px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.rung-title {
-  font-weight: 600;
-  font-size: 14.5px;
-}
-
-.rung-sub {
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.rung-bar {
-  height: 8px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  overflow: hidden;
-}
-
-.rung-bar i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--gain);
-  transform-origin: left;
-}
-
-.rung-apy {
-  font-weight: 680;
-  text-align: right;
-}
-
-.rung-gain {
-  text-align: right;
-  font-weight: 650;
-  color: var(--gain);
-}
-
-.rung-title a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.rung-title a:hover {
-  color: var(--brand);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.rung.is-best .rung-apy {
-  color: var(--gain);
-}
-
-.rung.is-you .rung-title {
-  color: var(--muted);
-}
-
-.rung.is-you .rung-bar i {
-  background: var(--line-strong);
-}
-
-.rung.is-you .rung-apy {
-  color: var(--cost);
-}
-
-.rung:last-child {
-  border-bottom: 0;
-}
-
-.rung.is-picked {
-  margin: 0 -12px;
-  padding: 11px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--brand-soft);
-  border-bottom-color: transparent;
 }
 
 .tag-pick {
@@ -4366,15 +4274,6 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
     justify-content: start;
     align-items: baseline;
     gap: 8px;
-  }
-
-  .rung {
-    grid-template-columns: minmax(0, 1fr) 56px 82px;
-    gap: 10px;
-  }
-
-  .rung-bar {
-    display: none;
   }
 
   .conn {
