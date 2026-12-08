@@ -1085,6 +1085,28 @@ describe("HTTP /mcp", () => {
       expect((await post(`/api/proposals/${id}/dismiss`)).status).toBe(200);
     });
 
+    it("withdrawing an approval puts the action back to approve, run reset, finding kept", async () => {
+      const { proposal_id: id } = await propose("400");
+      // Nothing to withdraw before a yes.
+      expect((await post(`/api/proposals/${id}/unapprove`)).status).toBe(404);
+      expect((await post(`/api/proposals/${id}/approve`)).status).toBe(200);
+      expect((await post(`/api/proposals/${id}/unapprove`)).status).toBe(200);
+      expect((await post(`/api/proposals/${id}/unapprove`)).status).toBe(404);
+      const [row] = (
+        await owner.db.execute(sql`select state, decided_at from proposal where id = ${id}`)
+      ).rows;
+      expect(row?.state).toBe("proposed");
+      expect(row?.decided_at).toBeNull();
+      expect(await events(id)).toEqual([
+        "proposal.created",
+        "proposal.approved",
+        "proposal.unapproved",
+        "action.revised",
+      ]);
+      // It can be approved again.
+      expect((await post(`/api/proposals/${id}/approve`)).status).toBe(200);
+    });
+
     it("refuses a blocked proposal", async () => {
       const { proposal_id: id, state } = await propose("1200");
       expect(state).toBe("blocked");

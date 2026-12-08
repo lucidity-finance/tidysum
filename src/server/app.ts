@@ -959,6 +959,7 @@ export function createApp(deps: AppDeps) {
     ["snooze", "snooze"],
     ["dismiss", "dismiss"],
     ["start-now", "start_now"],
+    ["unapprove", "unapprove"],
   ] as const) {
     app.post(`/api/proposals/:id/${path}`, async (c) => {
       const id = z.uuid().safeParse(c.req.param("id"));

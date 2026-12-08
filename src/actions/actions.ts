@@ -923,7 +923,9 @@ async function runsOf(tx: Tx, userId: string, ids: string[]) {
   const inHand = new Set<string>();
   const stopped = new Set<string>();
   const underWay = new Set<string>();
-  if (!ids.length) return { inHand, stopped, underWay };
+  // Past the start: a step done, or the run paused, handed to the owner or finished.
+  const begun = new Set<string>();
+  if (!ids.length) return { inHand, stopped, underWay, begun };
   const events = await tx
     .select({
       proposalId: auditEvent.proposalId,
@@ -956,8 +958,11 @@ async function runsOf(tx: Tx, userId: string, ids: string[]) {
     if (progress.status === "stopped" && progress.done.length === 0) stopped.add(id);
     else inHand.add(id);
     if (progress.status === "working" || progress.status === "paused") underWay.add(id);
+    if (progress.done.length > 0 || !["working", "stopped"].includes(progress.status)) {
+      begun.add(id);
+    }
   }
-  return { inHand, stopped, underWay };
+  return { inHand, stopped, underWay, begun };
 }
 
 /**
@@ -1507,7 +1512,7 @@ async function markAgentFinished(
       and(
         eq(auditEvent.userId, userId),
         inArray(auditEvent.proposalId, ids),
-        inArray(auditEvent.event, [...AGENT_EVENTS]),
+        inArray(auditEvent.event, [...AGENT_EVENTS, RUN_RESET]),
       ),
     )
     .orderBy(auditEvent.id);
@@ -2186,6 +2191,7 @@ const LOG_EVENTS = [
   "proposal.done",
   "proposal.confirmed",
   "proposal.dismissed",
+  "proposal.unapproved",
 ] as const;
 
 export interface ActionLogEntry {
@@ -2263,6 +2269,7 @@ const ACTIVITY_EVENTS = [
   "proposal.done",
   "proposal.confirmed",
   "proposal.dismissed",
+  "proposal.unapproved",
   "proposal.snoozed",
   "proposal.started_early",
   "proposal.withdrawn",
@@ -2340,13 +2347,15 @@ export async function lastAgentContact(db: AgentDb): Promise<{ at: string; actor
   return r ? { at: new Date(r.at).toISOString(), actor: r.actor } : null;
 }
 
-type Decision = "done" | "snooze" | "dismiss" | "start_now";
+type Decision = "done" | "snooze" | "dismiss" | "start_now" | "unapprove";
 
 const FROM: Record<Decision, readonly string[]> = {
   done: ["approved"],
   snooze: ["proposed", "blocked"],
-  // An approval can be taken back while nothing has run.
+  // "Don't suggest this again", asked or approved.
   dismiss: ["proposed", "blocked", "approved"],
+  // An approval taken back: the action goes back to the owner's To approve list.
+  unapprove: ["approved"],
   // What a scheduled action waited for came early (a paycheck that landed before payday).
   start_now: ["proposed", "approved"],
 };
@@ -2358,6 +2367,8 @@ const FROM: Record<Decision, readonly string[]> = {
  * draft it again; restoring the finding on the Actions page brings a fresh draft; or start_now,
  * which moves a scheduled action's day (not_before) up to today, when what it waited for came
  * early. An approved one is then due, so Tidysum starts the owner's agent on its next check.
+ * unapprove ("Withdraw approval") takes back a yes: the action goes back to To approve, its
+ * finding stays open, and any run on it so far no longer counts, so a later yes starts afresh.
  */
 export async function decideAction(
   db: Db,
@@ -2391,6 +2402,28 @@ export async function decideAction(
         { not_before: { from: row.notBefore, to: today } },
         now,
       );
+      return true;
+    }
+    if (decision === "unapprove") {
+      // Once the agent is past the start (money may have moved), taking the yes back would hide
+      // what it did and let a later yes start over: the owner marks it done or stops it instead.
+      if ((await runsOf(tx, userId, [id])).begun.has(id)) return false;
+      const updated = await tx
+        .update(proposal)
+        .set({ state: "proposed", decidedAt: null, snoozedUntil: null })
+        .where(where)
+        .returning({ id: proposal.id });
+      if (updated.length === 0) return false;
+      await logDecision(tx, userId, id, actor, "proposal.unapproved", { state: "proposed" }, now);
+      // The agent's work so far was for that yes: it doesn't carry over to a later one.
+      await tx.insert(auditEvent).values({
+        userId,
+        at: now,
+        actor: TIDYSUM_SOURCE,
+        event: RUN_RESET,
+        proposalId: id,
+        data: { why: "unapproved" },
+      });
       return true;
     }
     if (decision === "snooze") {

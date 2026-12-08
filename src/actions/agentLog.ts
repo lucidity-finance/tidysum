@@ -26,6 +26,7 @@ const OTHER_EVENTS = [
   "proposal.done",
   "proposal.confirmed",
   "proposal.dismissed",
+  "proposal.unapproved",
   "proposal.snoozed",
   "proposal.started_early",
   "proposal.withdrawn",

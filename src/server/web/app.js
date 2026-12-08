@@ -2002,6 +2002,41 @@ function decide(button, a, path, message) {
   ]);
 }
 
+/**
+ * How the owner takes back a yes. Before the agent gets past the start, "Withdraw approval" puts
+ * the action back under To approve. Once a step is done (money may have moved) or the run is
+ * paused or waiting on them, the yes can't be taken back without hiding that work: "Stop it"
+ * ends the action instead, and Tidysum won't suggest it again.
+ */
+function takeBackButton(a) {
+  const p = a.progress;
+  const begun = p && (p.done?.length > 0 || !["working", "stopped"].includes(p.status));
+  return h(
+    "button",
+    {
+      class: "btn btn-quiet btn-sm",
+      type: "button",
+      onclick: (ev) =>
+        begun
+          ? decide(ev.currentTarget, a, "dismiss", "Stopped. Tidysum won't suggest it again.")
+          : withdrawApproval(ev.currentTarget, a),
+    },
+    begun ? "Stop it" : "Withdraw approval",
+  );
+}
+
+/** "Withdraw approval": the action goes back to To approve, to approve again or turn down. */
+function withdrawApproval(button, a) {
+  actionFocus = null;
+  saveForAgent(approvedForAgent().filter((id) => id !== a.id));
+  return act(
+    button,
+    () => api(`/api/proposals/${a.id}/unapprove`, {}),
+    "Approval withdrawn. It's back under To approve.",
+    ["actions", "proposals", "mis", "agent"],
+  );
+}
+
 async function approveAction(button, a) {
   actionFocus = null;
   await act(
@@ -2636,15 +2671,7 @@ function actionRow(a, finished, movable = false) {
                   "It's done",
                 ),
             h("span", { class: "spacer" }),
-            h(
-              "button",
-              {
-                class: "btn btn-quiet btn-sm",
-                type: "button",
-                onclick: (ev) => decide(ev.currentTarget, a, "dismiss", "Approval withdrawn."),
-              },
-              "Withdraw approval",
-            ),
+            takeBackButton(a),
           ),
         ],
   });
@@ -2823,10 +2850,12 @@ function logLine(e, i, entries) {
       return isAgentActor(e.actor) ? null : { who: "you", text: "You marked it done" };
     case "proposal.confirmed":
       return { who: "tidysum", text: "Tidysum confirmed it worked" };
+    case "proposal.unapproved":
+      return { who: "you", text: "You withdrew your approval" };
     case "proposal.dismissed":
       return e.actor === "tidysum"
         ? { who: "tidysum", text: "Tidysum withdrew it" }
-        : { who: "you", text: "You withdrew your approval" };
+        : { who: "you", text: "You turned it down" };
     case "agent.run_ended": {
       const r = e.run;
       const start = new Date(e.at).getTime() - r.seconds * 1000;
@@ -2990,15 +3019,7 @@ function scheduledRow(a) {
             )
           : null,
         h("span", { class: "spacer" }),
-        h(
-          "button",
-          {
-            class: "btn btn-quiet btn-sm",
-            type: "button",
-            onclick: (ev) => decide(ev.currentTarget, a, "dismiss", "Approval withdrawn."),
-          },
-          "Withdraw approval",
-        ),
+        takeBackButton(a),
       ),
     ],
   });
@@ -3697,6 +3718,8 @@ function activityText(e, count) {
         : `confirmed ${t} worked, from a sync`;
     case "proposal.dismissed":
       return who.kind === "tidysum" ? `withdrew ${t}` : `turned down ${t}`;
+    case "proposal.unapproved":
+      return `withdrew approval of ${t}; it's back under To approve`;
     case "proposal.snoozed":
       return `set ${t} aside for a week`;
     case "proposal.started_early":

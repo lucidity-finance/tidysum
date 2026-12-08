@@ -52,7 +52,7 @@ async function approved(db: AgentDb, id: string): Promise<Loaded> {
   if (action.state !== "approved") {
     throw new ActionRefused(
       action.state === "proposed" || action.state === "blocked"
-        ? "The owner hasn't approved this action. Only they can, on Tidysum's Actions page; ask them to look there."
+        ? "The owner hasn't approved this action, or took their approval back. Don't carry it out: stop, and tell them what you already did. Only they can approve it, on Tidysum's Actions page."
         : `This action is ${action.state}, so there is nothing left to carry out.`,
     );
   }

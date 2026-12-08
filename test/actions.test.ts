@@ -278,8 +278,46 @@ describe("actions queue", () => {
     expect(q.finished.map((a) => [a.id, a.state])).toEqual([[deposit.id, "done"]]);
   });
 
-  it("don't suggest again dismisses the finding too; restoring it drafts a new action", async () => {
+  it("withdrawing an approval puts the action back in the queue, finding still open", async () => {
     const fees = byKey((await listActions(agentDb, TODAY)).queue).foreign_fees;
+    if (!fees) throw new Error("no foreign_fees action");
+    expect(await approveProposal(owner.db, agentDb, userId, fees.id, TODAY, "test")).toMatchObject({
+      approved: true,
+    });
+    expect(await decideAction(owner.db, userId, fees.id, "unapprove", "test", TODAY)).toBe(true);
+    // Only an approved one can be withdrawn.
+    expect(await decideAction(owner.db, userId, fees.id, "unapprove", "test", TODAY)).toBe(false);
+    const q = await listActions(agentDb, TODAY);
+    expect(q.queue.map((a) => a.id)).toContain(fees.id);
+    expect(q.in_progress).toEqual([]);
+    const [finding] = await owner.db
+      .select()
+      .from(misallocation)
+      .where(and(eq(misallocation.userId, userId), eq(misallocation.key, fees.finding_key ?? "")));
+    expect(finding?.state).toBe("open");
+    // The next pass keeps it where it is: no second draft, nothing withdrawn.
+    expect(await draftActions(owner.db, userId)).toMatchObject({ drafted: 0, withdrawn: 0 });
+    expect(byKey((await listActions(agentDb, TODAY)).queue).foreign_fees?.id).toBe(fees.id);
+
+    // Once the agent did a step, the yes can't be taken back: that would hide what it did.
+    expect(await approveProposal(owner.db, agentDb, userId, fees.id, TODAY, "test")).toMatchObject({
+      approved: true,
+    });
+    for (const [event, data] of [
+      ["action.started", {}],
+      ["action.step_done", { step: 1 }],
+    ] as const) {
+      await owner.db
+        .insert(auditEvent)
+        .values({ userId, actor: "mcp:test", event, proposalId: fees.id, data });
+    }
+    expect(await decideAction(owner.db, userId, fees.id, "unapprove", "test", TODAY)).toBe(false);
+    expect((await listActions(agentDb, TODAY)).in_progress.map((x) => x.id)).toContain(fees.id);
+  });
+
+  it("don't suggest again dismisses the finding too; restoring it drafts a new action", async () => {
+    // Approved and part done by the test before: "Stop it" on the page is this same dismissal.
+    const fees = byKey((await listActions(agentDb, TODAY)).in_progress).foreign_fees;
     if (!fees) throw new Error("no foreign_fees action");
     expect(await decideAction(owner.db, userId, fees.id, "dismiss", "test", TODAY)).toBe(true);
     const [finding] = await owner.db
