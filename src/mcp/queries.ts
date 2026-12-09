@@ -1,6 +1,6 @@
 import type { SnapshotAccount, SnapshotHolding } from "../policy/snapshot.js";
 import { findOverlaps, type Overlap } from "../portfolio/overlap.js";
-import { readWorkplacePlans, withPlanFunds } from "../retirement/workplace.js";
+import { readWorkplacePlans, reportedFund, withPlanFunds } from "../retirement/workplace.js";
 import type { AgentDb } from "./agentDb.js";
 
 // Read-only reporting queries behind the MCP tools. They run as tidysum_agent, so they can only
@@ -136,7 +136,12 @@ export async function readOverlaps(db: AgentDb): Promise<Overlap[]> {
 export async function getHoldings(db: AgentDb, accountIds?: string[]) {
   const w = new Where();
   if (accountIds?.length) w.add(`h.account_id = any(${w.param(accountIds)}::uuid[])`);
-  const { rows: holdings } = await db.query(
+  const { rows: reported } = await db.query<
+    { account_id: string; security_name: string | null; ticker_symbol: string | null } & Record<
+      string,
+      unknown
+    >
+  >(
     `select h.account_id, a.name as account_name, s.id as security_id, s.name as security_name,
        s.ticker_symbol, s.type as security_type, s.is_cash_equivalent, h.quantity,
        h.institution_price, h.institution_value, h.cost_basis, h.currency, h.as_of,
@@ -152,6 +157,25 @@ export async function getHoldings(db: AgentDb, accountIds?: string[]) {
      order by a.name, h.institution_value desc`,
     w.params,
   );
+  // A plan fund the data source reports as something else (a stock sharing its ticker, say) is
+  // listed as the lineup fund the plan's facts name, with that fund's fee, as every page counts it.
+  const plans = new Map((await readWorkplacePlans(db)).map((p) => [p.account_id, p.facts]));
+  const holdings = reported.map((h) => {
+    const plan = plans.get(h.account_id);
+    const fund = plan ? reportedFund(plan, h) : undefined;
+    if (!plan || !fund) return h;
+    return {
+      ...h,
+      security_name: fund.name,
+      ticker_symbol: null,
+      security_type: null,
+      plan_fund: true,
+      reported_as: h.security_name,
+      expense_ratio: fund.expense_ratio,
+      expense_ratio_as_of: plan.as_of,
+      expense_ratio_source: "the plan's recorded lineup",
+    };
+  });
   const { rows: totals } = await db.query(
     `select h.account_id, a.name as account_name, h.currency,
        sum(h.institution_value)::text as total_value,

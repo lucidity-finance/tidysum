@@ -260,10 +260,18 @@ export async function readWorkplacePlans(
 export function asPlanFund<
   H extends { ticker_symbol: string | null; security_name: string | null },
 >(f: Pick<WorkplaceFacts, "holding_names" | "lineup">, h: H): H {
+  const fund = reportedFund(f, h);
+  return fund ? { ...h, security_name: fund.name, ticker_symbol: null } : h;
+}
+
+/** The lineup fund a plan holding really is, where the plan's facts say it's reported as another. */
+export function reportedFund(
+  f: Pick<WorkplaceFacts, "holding_names" | "lineup">,
+  h: { ticker_symbol: string | null; security_name: string | null },
+): LineupFund | undefined {
   const reported = [h.security_name, h.ticker_symbol].flatMap((x) => (x ? [normal(x)] : []));
   const alias = f.holding_names.find((a) => reported.includes(normal(a.reported)));
-  const fund = alias ? findFund(f.lineup, alias.fund) : undefined;
-  return fund ? { ...h, security_name: fund.name, ticker_symbol: null } : h;
+  return alias ? findFund(f.lineup, alias.fund) : undefined;
 }
 
 /**

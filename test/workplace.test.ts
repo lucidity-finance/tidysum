@@ -3,8 +3,10 @@ import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, inject, it } from "vitest";
 import { carriedBy, newMoneyDraft, stepsFor } from "../src/actions/actions.js";
 import { connect } from "../src/db/client.js";
-import { account, appUser, item, workplacePlan } from "../src/db/schema.js";
+import { account, appUser, holding, item, security, workplacePlan } from "../src/db/schema.js";
+import { readHoldingFees } from "../src/facts/read.js";
 import { connectAgent } from "../src/mcp/agentDb.js";
+import { getHoldings } from "../src/mcp/queries.js";
 import { actedOn } from "../src/misallocation/ledger.js";
 import type { SnapshotHolding } from "../src/policy/snapshot.js";
 import { type AllocationResult, capShares } from "../src/portfolio/allocation.js";
@@ -917,6 +919,63 @@ describe("recorded plans", () => {
         account_id: plan.id,
         facts: { contributions: { ytd_employee: "17000" } },
       });
+      // A plan fund the data source reports as a stock sharing its ticker: agents read it as the
+      // lineup fund, the way every page counts it.
+      await owner.db
+        .insert(security)
+        .values({
+          id: "wp-amli",
+          name: "American Lithium Corp",
+          tickerSymbol: "AMLI",
+          type: "equity",
+        })
+        .onConflictDoNothing();
+      await owner.db.insert(holding).values({
+        userId,
+        accountId: plan.id,
+        securityId: "wp-amli",
+        quantity: "10",
+        institutionPrice: "100",
+        institutionValue: "1000.00",
+        currency: "USD",
+        asOf: new Date(),
+      });
+      await setWorkplacePlan(
+        owner.db,
+        userId,
+        plan.id,
+        JSON.parse(
+          JSON.stringify(
+            facts(
+              { ytd_employee: "17000" },
+              { holding_names: [{ reported: "AMLI", fund: "U.S. Large Cap Equity Index Fund" }] },
+            ),
+          ),
+        ),
+      );
+      const held = await getHoldings(agentDb);
+      expect(held.holdings).toEqual([
+        expect.objectContaining({
+          security_id: "wp-amli",
+          security_name: "U.S. Large Cap Equity Index Fund",
+          ticker_symbol: null,
+          security_type: null,
+          plan_fund: true,
+          reported_as: "American Lithium Corp",
+          expense_ratio: "0.01",
+          institution_value: "1000.0000",
+        }),
+      ]);
+      // Its fee is the lineup fund's, not a stock's unknown one.
+      const fees = await readHoldingFees(agentDb);
+      expect(fees.funds).toEqual([
+        expect.objectContaining({
+          security_name: "U.S. Large Cap Equity Index Fund",
+          ticker: null,
+          expense_ratio: "0.01",
+          annual_cost: "0.10",
+        }),
+      ]);
       await expect(agentDb.query("update workplace_plan set as_of = '2026-01-01'")).rejects.toThrow(
         /read-only transaction|permission denied/,
       );
@@ -928,6 +987,8 @@ describe("recorded plans", () => {
       ).toThrow(/add up to 100/);
     } finally {
       await owner.db.delete(workplacePlan).where(eq(workplacePlan.accountId, plan.id));
+      await owner.db.delete(holding).where(eq(holding.accountId, plan.id));
+      await owner.db.delete(security).where(eq(security.id, "wp-amli"));
       await owner.db.delete(account).where(eq(account.id, plan.id));
       await owner.db.delete(item).where(eq(item.id, it0.id));
       await owner.db.delete(appUser).where(eq(appUser.id, userId));

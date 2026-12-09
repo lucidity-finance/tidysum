@@ -386,7 +386,8 @@ export function createTidysumMcpServer(
         "Latest positions in investment accounts, with per-account totals. " +
         "Values are as reported by the institution at as_of. counted_once lists lump positions " +
         "that are another account counted a second time (a 401(k)'s brokerage window); leave " +
-        "them out when adding totals up. " +
+        "them out when adding totals up. A plan fund the institution reports as something else " +
+        "(plan_fund, with reported_as) is listed as the workplace plan's own fund, with its fee. " +
         UNTRUSTED,
       inputSchema: { account_ids: accountIds.optional() },
       annotations: readOnly,

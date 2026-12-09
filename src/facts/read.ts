@@ -1,5 +1,6 @@
 import Big from "big.js";
 import type { AgentDb } from "../mcp/agentDb.js";
+import { readWorkplacePlans, reportedFund } from "../retirement/workplace.js";
 import { readAgentRegion } from "../users.js";
 import {
   CANADA_TBILL_SERIES,
@@ -60,6 +61,8 @@ export async function readHoldingFees(db: AgentDb) {
      where h.institution_value > 0
      order by h.institution_value desc`,
   );
+  // A plan fund the data source reports as something else is priced as the lineup fund it is.
+  const plans = new Map((await readWorkplacePlans(db)).map((p) => [p.account_id, p.facts]));
   const fees = await readFundFees(
     db,
     rows.flatMap((r) => (r.ticker_symbol ? [r.ticker_symbol] : [])),
@@ -67,9 +70,25 @@ export async function readHoldingFees(db: AgentDb) {
   let total = new Big(0);
   let priced = new Big(0);
   const funds = rows.map((r) => {
-    const fee = r.ticker_symbol ? fees.get(r.ticker_symbol.toUpperCase()) : undefined;
     const value = new Big(r.institution_value);
     total = total.plus(value);
+    const plan = plans.get(r.account_id);
+    const fund = plan ? reportedFund(plan, r) : undefined;
+    if (plan && fund) {
+      priced = priced.plus(value);
+      return {
+        account_id: r.account_id,
+        account_name: r.account_name,
+        security_name: fund.name,
+        ticker: null,
+        reported_as: r.security_name,
+        expense_ratio: fund.expense_ratio,
+        annual_cost: value.times(fund.expense_ratio).div(100).toFixed(2),
+        fee_as_of: plan.as_of,
+        source_url: null,
+      };
+    }
+    const fee = r.ticker_symbol ? fees.get(r.ticker_symbol.toUpperCase()) : undefined;
     if (!fee) {
       return {
         account_id: r.account_id,
