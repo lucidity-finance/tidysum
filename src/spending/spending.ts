@@ -731,8 +731,11 @@ function recurringOf(s: Series, today: string) {
     return null;
   }
   const latest = amounts[amounts.length - 1] as Big;
-  // A fixed price is priced at the latest charge; anything that moves at its recent average.
-  const n = Math.min(cadence.per_year, amounts.length);
+  // A fixed price is priced at the latest charge; anything that moves at its recent average: a
+  // year's, for a bill that moves with the seasons, but a card's payment only its last three, since
+  // it follows what goes on the card, which changes when the owner moves spending to another card.
+  const window = paymentKind(last) === "card_payment" ? 3 : cadence.per_year;
+  const n = Math.min(window, amounts.length);
   const perCharge = fixed
     ? latest
     : amounts
@@ -1109,7 +1112,7 @@ export function analyzeSpending(
     sources,
     assumptions: [
       "Spending is every purchase on linked cards and bank accounts over the last year, net of refunds. Transfers between your own accounts, card and loan payments, pay and bank fees are left out.",
-      `A charge repeats when the same payee was paid about every month, three months or year, at least three times (twice for yearly). Only a bill, or a charge that comes by itself on a schedule, counts: something bought in person (a haircut, a meal, a store) or whenever you come back is spending, not an autopay. A subscription's price is its latest charge; a bill that moves, like electricity, is priced at its recent average. A category's change compares the last ${RECENT_MONTHS} full months (never the month under way, which is still being spent) with the same months a year earlier, or, without that much history, with the ${BEFORE_MONTHS} full months before them, counting only accounts whose history covers the whole span. Each side is its median month, so one big purchase doesn't move it. It shows once that moved by at least ${fmt(CHANGE_MIN_MONTHLY)} a month and a fifth, and each of the ${RECENT_MONTHS} months was on that side.`,
+      `A charge repeats when the same payee was paid about every month, three months or year, at least three times (twice for yearly). Only a bill, or a charge that comes by itself on a schedule, counts: something bought in person (a haircut, a meal, a store) or whenever you come back is spending, not an autopay. A subscription's price is its latest charge; a bill that moves, like electricity, is priced at its recent average, and a card's payment at its last three, since it follows what goes on the card now. A category's change compares the last ${RECENT_MONTHS} full months (never the month under way, which is still being spent) with the same months a year earlier, or, without that much history, with the ${BEFORE_MONTHS} full months before them, counting only accounts whose history covers the whole span. Each side is its median month, so one big purchase doesn't move it. It shows once that moved by at least ${fmt(CHANGE_MIN_MONTHLY)} a month and a fifth, and each of the ${RECENT_MONTHS} months was on that side.`,
       "A price rise counts when the new price replaced one that held for at least two charges (one for a yearly charge), within the last year.",
       "Autopays are the charges that repeat, plus what leaves a bank account the same way without buying anything: a card's payment, a loan, a transfer into investing. Each shows the account its last payment came from, and the one the next comes from when it moved since: a move your agent finished, or one it recorded (some banks share no transactions, so a payment from them can't be seen). The next one is due one cadence after the last. Whether a payment is set up as an autopay or paid by hand each time isn't in the data, only that it repeats, unless your agent recorded that you pay it by hand.",
     ],

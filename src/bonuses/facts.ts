@@ -4,7 +4,14 @@ import { depositPaydays, workplacePaydays } from "../policy/bills.js";
 import { readWorkplacePlans } from "../retirement/workplace.js";
 import { PAYCHECK_SQL, payerKey } from "../spending/paychecks.js";
 import { readAgentRegion } from "../users.js";
-import { ASSUMED_TAX_RATE, type BonusClaim, type BonusFacts, type PayFacts } from "./find.js";
+import type { BonusCatalog } from "./catalog.js";
+import {
+  ASSUMED_TAX_RATE,
+  type BonusClaim,
+  type BonusFacts,
+  type BonusProgress,
+  type PayFacts,
+} from "./find.js";
 
 // What the welcome-bonus plan needs to know about the owner, read through the agent's own
 // connection (row-level security keeps it to their rows). The rest (cards held, card spending,
@@ -107,30 +114,49 @@ export function payFrom(
   return { paycheck: median.toFixed(2), every_days: Math.round(gap), basis: "observed" };
 }
 
+/**
+ * An offer whose window opens with the first direct deposit (`starts: first_deposit`) counts a
+ * paycheck that landed up to this many days before the day recorded as its start: that day is
+ * often the day after the paycheck was seen. The recorded dates (deadline, keep-open day) stay
+ * as recorded, so every page and the planner keep one set of dates.
+ */
+const FIRST_DEPOSIT_SLACK_DAYS = 7;
+
 /** Each recorded bonus with what its account shows since it started, for the agent's follow-ups. */
-export async function readBonusProgress(db: AgentDb) {
+export async function readBonusProgress(db: AgentDb, catalog?: BonusCatalog) {
   const claims = await readBonusClaims(db);
-  const progress = await readProgress(db, claims);
+  const progress = await readProgress(db, claims, catalog);
   return claims.map((c) => {
     const p = progress.get(c.offer_id);
-    return p ? { ...c, deposited: p.deposited, paid_seen: p.paid } : c;
+    return p
+      ? { ...c, deposited: p.deposited, first_deposit_on: p.first_deposit_on, paid_seen: p.paid }
+      : c;
   });
 }
 
-async function readProgress(db: AgentDb, claims: BonusClaim[]) {
-  const progress = new Map<string, { deposited: string; deposits: number; paid: string | null }>();
+async function readProgress(db: AgentDb, claims: BonusClaim[], catalog?: BonusCatalog) {
+  const progress = new Map<string, BonusProgress>();
   for (const c of claims) {
     if (!c.account_id || !c.started_on) continue;
-    const { rows } = await db.query<{ deposited: string; deposits: number; paid: string | null }>(
-      `select coalesce(sum(-t.amount) filter (where ${PAYCHECK_SQL}), 0)::numeric(19,2)::text
+    const req = catalog?.offers.find((o) => o.id === c.offer_id)?.requirement;
+    const fromFirst = req?.starts === "first_deposit";
+    // Counted from the start, or from the first paycheck for an offer that starts with it.
+    const { rows } = await db.query<BonusProgress>(
+      `with first as (
+         select min(t.date) as day from transaction t
+         where $5 and t.account_id = $1 and t.removed_at is null and not t.pending
+           and t.amount < 0 and ${PAYCHECK_SQL} and t.date >= $2::date - $4::int
+       )
+       select coalesce(sum(-t.amount) filter (where ${PAYCHECK_SQL}), 0)::numeric(19,2)::text
            as deposited,
          (count(*) filter (where ${PAYCHECK_SQL}))::int as deposits,
          (max(-t.amount) filter (where t.name ~* $3 or t.merchant_name ~* $3))::numeric(19,2)::text
-           as paid
+           as paid,
+         to_char((select day from first), 'YYYY-MM-DD') as first_deposit_on
        from transaction t
        where t.account_id = $1 and t.removed_at is null and not t.pending and t.amount < 0
-         and t.date >= $2::date`,
-      [c.account_id, c.started_on, PAYOUT_NAME],
+         and t.date >= least($2::date, coalesce((select day from first), $2::date))`,
+      [c.account_id, c.started_on, PAYOUT_NAME, FIRST_DEPOSIT_SLACK_DAYS, fromFirst],
     );
     const r = rows[0];
     if (r) progress.set(c.offer_id, r);
@@ -151,7 +177,11 @@ export interface BonusDbFacts
     | "progress"
   > {}
 
-export async function readBonusFacts(db: AgentDb, today: string): Promise<BonusDbFacts> {
+export async function readBonusFacts(
+  db: AgentDb,
+  today: string,
+  catalog?: BonusCatalog,
+): Promise<BonusDbFacts> {
   const region = await readAgentRegion(db);
   const [home, claims, plans] = await Promise.all([
     readHomeState(db, today),
@@ -205,7 +235,7 @@ export async function readBonusFacts(db: AgentDb, today: string): Promise<BonusD
   const rates = plans.map((p) => new Big(p.facts.marginal_tax_rate));
   const rate = rates.reduce<Big | null>((a, b) => (a?.gte(b) ? a : b), null);
 
-  const progress = await readProgress(db, claims);
+  const progress = await readProgress(db, claims, catalog);
 
   return {
     country: region.country,

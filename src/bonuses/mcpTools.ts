@@ -75,7 +75,9 @@ export function registerBonusTools(
       title: "Record a welcome bonus",
       description:
         "Records one bonus as it goes, by its offer_id from list_bonuses: started (the account " +
-        "is open or the card approved: started_on, and account_id once it's linked), met (the " +
+        "is open or the card approved: started_on, and account_id once it's linked; for an offer " +
+        "whose window opens with the first direct deposit, started_on is the day it landed), " +
+        "met (the " +
         "requirement is done), paid (paid_on and paid_amount, as the account shows them), " +
         "forfeited (missed or denied: say why in note), closed (wound down: money moved back, " +
         "paycheck split undone, account closed or kept on purpose). had_before records an " +

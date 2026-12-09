@@ -1132,7 +1132,9 @@ function registerPolicyTools(
       const loadBonuses = products?.loadBonusCatalog;
       const bonuses =
         proposals && loadBonuses
-          ? bonusFollowUps(await readBonusProgress(db), await loadBonuses(), now())
+          ? await loadBonuses().then(async (catalog) =>
+              bonusFollowUps(await readBonusProgress(db, catalog), catalog, now()),
+            )
           : [];
       return json({
         actions: work.map((a) => ({

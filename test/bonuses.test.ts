@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { bonusSteps } from "../src/actions/actions.js";
 import { type BonusCatalog, parseBonusCatalog } from "../src/bonuses/catalog.js";
 import { bonusFollowUps, ownerBonuses, recordBonus, setHomeState } from "../src/bonuses/claims.js";
-import { homeStateFrom, payFrom } from "../src/bonuses/facts.js";
+import { homeStateFrom, payFrom, readBonusProgress } from "../src/bonuses/facts.js";
 import { type BonusFacts, planBonuses } from "../src/bonuses/find.js";
 import { connect } from "../src/db/client.js";
 import {
@@ -697,6 +697,56 @@ describe("welcome bonuses end to end", () => {
     }>("list_actions");
     expect(list.queue.some((a) => a.finding_key?.startsWith("welcome_bonus:"))).toBe(false);
     expect(list.extras.map((a) => a.finding_key)).toEqual(["welcome_bonus:big-bank-400"]);
+  });
+
+  it("counts an offer that starts with the first paycheck from that paycheck", async () => {
+    const base = only.offers[0];
+    if (!base) throw new Error("no offer");
+    const firstDeposit: BonusCatalog = {
+      version: 1,
+      offers: [
+        {
+          ...base,
+          id: "first-deposit-test",
+          requirement: { ...base.requirement, starts: "first_deposit", within_days: 25 },
+        },
+      ],
+    };
+    // Recorded as started the day after the paycheck landed (Nov 21).
+    await owner.db.insert(bonusClaim).values({
+      userId,
+      offerId: "first-deposit-test",
+      state: "started",
+      accountId: checking,
+      startedOn: "2026-11-22",
+      deadlineOn: "2026-12-17",
+      setBy: "agent",
+    });
+    try {
+      const [mine] = (await readBonusProgress(agentDb, firstDeposit)).filter(
+        (c) => c.offer_id === "first-deposit-test",
+      );
+      // The recorded deadline stays: every page and the planner keep one set of dates.
+      expect(mine).toMatchObject({
+        first_deposit_on: "2026-11-21",
+        deposited: "2400.00",
+        deadline_on: "2026-12-17",
+      });
+      // The same offer counting from opening leaves the earlier paycheck out.
+      const fromOpening: BonusCatalog = {
+        version: 1,
+        offers: firstDeposit.offers.map((o) => ({
+          ...o,
+          requirement: { ...o.requirement, starts: "opening" as const },
+        })),
+      };
+      const [opening] = (await readBonusProgress(agentDb, fromOpening)).filter(
+        (c) => c.offer_id === "first-deposit-test",
+      );
+      expect(opening).toMatchObject({ deposited: "0.00", deadline_on: "2026-12-17" });
+    } finally {
+      await owner.db.delete(bonusClaim).where(eq(bonusClaim.offerId, "first-deposit-test"));
+    }
   });
 
   it("keeps the owner's state from the agent", async () => {

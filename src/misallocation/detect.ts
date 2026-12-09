@@ -352,7 +352,7 @@ export async function detectMisallocations(
 
   // Welcome bonuses (decision 0029), from the same picture of paychecks, cards and spare cash.
   if (catalogs.bonuses) {
-    const facts = await readBonusFacts(db, today);
+    const facts = await readBonusFacts(db, today, catalogs.bonuses);
     const plan = planBonuses(catalogs.bonuses, {
       ...facts,
       today,

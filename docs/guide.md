@@ -627,7 +627,8 @@ loan payments, pay and bank fees aren't spending.
   in lumps and never say so. The card section further down the same page works from the same purchases.
 - **What keeps charging**: payees paid about every month, three months or year (three charges,
   two for yearly), as subscriptions or bills. A fixed price is priced a year at its latest
-  charge; a bill that moves, like electricity, at its recent average. Ones that stopped in the
+  charge; a bill that moves, like electricity, at its recent average, and a card's payment at
+  its last three. Ones that stopped in the
   last four months are listed as stopped.
 - Tidysum finds two things on its own, each a finding with a yearly cost and an action for your
   agent: a price that went up in the last year (`price_increase`, not rent), and the same service

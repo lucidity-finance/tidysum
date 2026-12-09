@@ -367,6 +367,13 @@ describe("spending analysis", () => {
       cadence: "monthly",
       accounts: [{ id: "bank-1", type: "depository" }],
     });
+    // A card's payment follows what goes on the card now: priced at its last three payments
+    // (476, 513, 550), not a year's, which older, different card use would pull away.
+    expect(by["chase-credit-crd-autopay"]).toMatchObject({
+      yearly: "6156.00",
+      per_charge: "513.00",
+      varies: true,
+    });
     expect(by.robinhood).toMatchObject({ kind: "investing", yearly: "3000.00" });
     expect(String(by.robinhood?.next_date) > String(by.robinhood?.last_date)).toBe(true);
     // Not spending: the totals and the repeating charges are what they were without them.

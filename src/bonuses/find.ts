@@ -100,7 +100,16 @@ export interface BonusFacts {
   /** Each catalog card's base rewards rate (percent) and name. */
   cards: Map<string, { name: string; base_rate: string }>;
   /** Direct deposits seen in each claim's account since it started, by offer id. */
-  progress?: Map<string, { deposited: string; deposits: number; paid: string | null }>;
+  progress?: Map<string, BonusProgress>;
+}
+
+/** What a claim's account shows toward its bonus (src/bonuses/facts.ts). */
+export interface BonusProgress {
+  deposited: string;
+  deposits: number;
+  paid: string | null;
+  /** For an offer that starts with the first direct deposit: the day it landed. */
+  first_deposit_on: string | null;
 }
 
 export type PlanStatus = "in_progress" | "next" | "later" | "not_for_you";
