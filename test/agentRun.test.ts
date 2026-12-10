@@ -575,6 +575,76 @@ describe("an action paused part way", () => {
     expect((await where()).scheduled?.starts_on).toBe(plus(7));
   });
 
+  it("comes back for a backdoor Roth converted before it was next read", async () => {
+    // Owner, 2026-12-10: the money landed at 14:39, the fix went live at 16:40 and the owner had
+    // converted by then; the latest balance read $0 and the action stayed paused.
+    const [inst] = await owner.db
+      .insert(item)
+      .values({ userId, source: "plaid", plaidItemId: "ira-item-2", institutionName: "Robinhood" })
+      .returning();
+    if (!inst) throw new Error("no item");
+    const [ira] = await owner.db
+      .insert(account)
+      .values({
+        userId,
+        itemId: inst.id,
+        name: "Traditional IRA",
+        type: "investment",
+        subtype: "ira",
+      })
+      .returning();
+    if (!ira) throw new Error("no account");
+    const key = "roth_ira:2027";
+    await owner.db.insert(misallocation).values({
+      userId,
+      key,
+      category: "securities",
+      detector: "roth_ira",
+      summary: "Your 2026 Roth IRA room of $7,500 is unused for 2027.",
+      annualCost: "249.75",
+      accountIds: [ira.id],
+      action: "Do a $7,500 backdoor Roth IRA for 2027",
+      inputs: {
+        kind: "contribute",
+        route: "backdoor",
+        tax_year: 2027,
+        amount: "7500",
+        traditional_account: { id: ira.id, name: "Traditional IRA", institution: "Robinhood" },
+        match: { provider: "Robinhood", rate: "0.03", amount: "225.00" },
+      },
+    });
+    const id = await action({
+      title: "Do a $7,500 backdoor Roth IRA for 2027",
+      category: "securities",
+      findingKey: key,
+      steps: [
+        { text: "Contribute $7,500 to Traditional IRA for 2027 from Checking", by: "agent" },
+        { text: "Once the match arrives, convert everything to Roth IRA", by: "agent" },
+        { text: "Report it on Form 8606 with your taxes", by: "you" },
+      ],
+    });
+    const balance = (current: string, ms: number) =>
+      owner.db
+        .insert(balanceSnapshot)
+        .values({ userId, accountId: ira.id, current, asOf: new Date(Date.now() + ms) });
+    // A balance from before the pause is not this contribution landing.
+    await balance("9000.00", -86_400_000);
+    const call = await agent("claude-code");
+    await call("start_action", { id });
+    await call("report_step", { id, step: 1, status: "done" });
+    await call("pause_action", { id, step: 2, until: plus(7), next: "Convert it" });
+    const startsOn = async () => (await getAction(agentDb, id))?.starts_on;
+    await balance("0.00", 1000);
+    expect(await startsOn()).toBe(plus(7));
+
+    // It landed, then was converted before anything read the action: it still comes back today.
+    await balance("7725.00", 2000);
+    await balance("0.00", 3000);
+    expect(await startsOn()).toBe(isoToday());
+    const resumed = await call("start_action", { id });
+    expect(resumed.steps.map((x: { done: boolean }) => x.done)).toEqual([true, false, false]);
+  });
+
   it("can't be paused past the action's last day", async () => {
     const id = await action({ steps: STEPS, dueBy: plus(10) });
     const call = await agent("claude-code");

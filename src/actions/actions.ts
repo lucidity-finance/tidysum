@@ -2123,7 +2123,7 @@ const decimalOf = (s: unknown) => {
 export function landingWatch(
   row: Pick<Action, "state" | "finding_key" | "steps" | "finding">,
   progress: Pick<ActionProgress, "status" | "paused" | "done"> | null,
-): { account_id: string; at_least: Big } | null {
+): { account_id: string; at_least: Big; since: string } | null {
   if (row.state !== "approved" || !row.finding_key?.startsWith("roth_ira:")) return null;
   if (progress?.status !== "paused" || !progress.paused) return null;
   const i = (row.finding?.inputs ?? {}) as Partial<RothIraInputs>;
@@ -2142,13 +2142,20 @@ export function landingWatch(
   // behind as pre-tax money on December 31.
   const putIn = i.kind === "convert" ? (decimalOf(i.put_in) ?? amount) : amount;
   const match = decimalOf(i.kind === "convert" ? i.match_expected : i.match?.amount);
-  return { account_id: id, at_least: match?.gt(0) ? putIn.plus(match) : putIn };
+  return {
+    account_id: id,
+    at_least: match?.gt(0) ? putIn.plus(match) : putIn,
+    since: progress.paused.at,
+  };
 }
 
 /**
- * Latest balances of the accounts paused backdoor Roths wait on: a pause whose money has landed
- * is over that day, whatever day the agent guessed (owner, 2026-12-10: the contribution landed
- * and nothing said to convert it until the paused day). Returns the ids of those actions.
+ * The highest balances, since each pause, of the accounts paused backdoor Roths wait on: a pause
+ * whose money has landed is over that day, whatever day the agent guessed (owner, 2026-12-10: the
+ * contribution landed and nothing said to convert it until the paused day). Any balance since the
+ * pause counts, not only the latest: money converted before the action is next read has still
+ * landed, and the action has to come back for its conversion to be reported. Returns the ids of
+ * those actions.
  */
 async function landedIds(db: AgentDb, rows: Action[]): Promise<Set<string>> {
   const watches = rows.flatMap((r) => {
@@ -2156,16 +2163,17 @@ async function landedIds(db: AgentDb, rows: Action[]): Promise<Set<string>> {
     return w ? [{ id: r.id, ...w }] : [];
   });
   if (!watches.length) return new Set();
-  const { rows: balances } = await db.query<{ account_id: string; current: string | null }>(
-    `select distinct on (account_id) account_id, current::text as current
-       from balance_snapshot where account_id = any($1::uuid[])
-      order by account_id, as_of desc`,
-    [[...new Set(watches.map((w) => w.account_id))]],
+  const { rows: highs } = await db.query<{ id: string; high: string | null }>(
+    `select w.id, max(b.current)::text as high
+       from unnest($1::uuid[], $2::uuid[], $3::timestamptz[]) as w(id, account_id, since)
+       join balance_snapshot b on b.account_id = w.account_id and b.as_of >= w.since
+      group by w.id`,
+    [watches.map((w) => w.id), watches.map((w) => w.account_id), watches.map((w) => w.since)],
   );
-  const now = new Map(balances.map((b) => [b.account_id, decimalOf(b.current)]));
+  const high = new Map(highs.map((h) => [h.id, decimalOf(h.high)]));
   // A cent short is a rounding of the match, not money still on its way.
   return new Set(
-    watches.filter((w) => now.get(w.account_id)?.gte(w.at_least.minus("1"))).map((w) => w.id),
+    watches.filter((w) => high.get(w.id)?.gte(w.at_least.minus("1"))).map((w) => w.id),
   );
 }
 

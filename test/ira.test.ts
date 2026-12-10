@@ -379,7 +379,11 @@ describe("Roth IRA room", () => {
       steps,
       finding: { inputs: m?.inputs ?? {} },
     } as unknown as Parameters<typeof landingWatch>[0];
-    expect(landingWatch(row, paused)).toEqual({ account_id: TRAD, at_least: new Big("7725") });
+    expect(landingWatch(row, paused)).toEqual({
+      account_id: TRAD,
+      at_least: new Big("7725"),
+      since: "2026-12-04T21:50:00Z",
+    });
     // Not paused, or paused before the contribution was done: nothing to watch.
     expect(landingWatch(row, { ...paused, status: "working" })).toBeNull();
     expect(landingWatch(row, { ...paused, done: [] })).toBeNull();
