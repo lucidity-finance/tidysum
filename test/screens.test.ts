@@ -512,6 +512,42 @@ describe("screen checks", () => {
       '"Sell XYZ for the tax loss" says to sell $3,725 of XYZ, which is worth about $2,450 today.',
     ]);
     expect(failing(sale("Sell all shares of XYZ in Brokerage (about $2,450 today)"))).toEqual([]);
+    // A tiny position a few cents down still shows the same dollars: nothing stale to see.
+    const tiny = inputs({
+      ...sale("x"),
+      actions: {
+        ...sale("x").actions,
+        queue: [
+          action({
+            id: "q2",
+            title: "Sell a near-worthless pick",
+            source: "tidysum",
+            actions: [{ ...row, symbol: "TINY", amount: "1.90", held: "1.77" }],
+            steps: [{ text: "Sell all shares of TINY in Brokerage (about $2 today)", by: "agent" }],
+          }),
+        ],
+      },
+    });
+    expect(failing(tiny)).toEqual([]);
+    // One that reads differently is still caught, however small.
+    const down = inputs({
+      ...sale("x"),
+      actions: {
+        ...sale("x").actions,
+        queue: [
+          action({
+            id: "q3",
+            title: "Sell a small pick",
+            source: "mcp:claude-code",
+            actions: [{ ...row, symbol: "SMOL", amount: "2.60", held: "2.40" }],
+            steps: [{ text: "Sell $3 of SMOL in Brokerage", by: "agent" }],
+          }),
+        ],
+      },
+    });
+    expect(runChecks(down).problems.map((p) => p.text)).toEqual([
+      '"Sell a small pick" says to sell $3 of SMOL, which is worth about $2 today.',
+    ]);
   });
 
   it("catch actions taking more bank cash now than sits above the buffer", () => {

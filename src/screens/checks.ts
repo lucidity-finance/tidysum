@@ -567,6 +567,8 @@ export const CHECKS: ScreenCheck[] = [
             r.side === "sell" &&
             r.held &&
             big(r.amount).gt(big(r.held).times("1.05")) &&
+            // As the page shows them: a few cents' drop on a tiny position still reads the same.
+            say(r, r.amount) !== say(r, r.held) &&
             a.steps.some(
               (s) => s.text.includes(say(r, r.amount)) && s.text.includes(r.symbol ?? ""),
             ),
