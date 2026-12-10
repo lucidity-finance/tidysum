@@ -255,11 +255,21 @@ export async function start(ctx: ServiceContext, opts: StartOptions): Promise<st
 
 /**
  * Stops the page and Tidysum's own Postgres, and keeps them stopped across logins until
- * `tidysum start`. Your data stays where it is.
+ * `tidysum start` (with `keepService`, only until the next login). Your data stays where it is.
  */
-export async function stop(ctx: ServiceContext, run: Runner = runCommand): Promise<string[]> {
+export async function stop(
+  ctx: ServiceContext,
+  run: Runner = runCommand,
+  opts: { keepService?: boolean } = {},
+): Promise<string[]> {
   const m = await manager(ctx, run);
   await stopService(ctx, m, run);
+  // An update (decision 0036) stops it for a moment: it still starts at login if the update is
+  // cut off (a logout, a shutdown) before it starts it again.
+  if (opts.keepService) {
+    const pg = await stopLocalPostgres(postgresDir(ctx)).catch(() => false);
+    return [`Tidysum stopped for an update${pg ? " (and its database)" : ""}.`];
+  }
   if (m === "launchd") await rm(plistPath(ctx), { force: true });
   if (m === "systemd") {
     await run("systemctl", ["--user", "disable", SYSTEMD_UNIT]);

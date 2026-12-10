@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
@@ -11,6 +11,7 @@ import { decideAction, draftActions, listActions } from "./actions/actions.js";
 import { workReport } from "./actions/agentLog.js";
 import {
   AgentRuns,
+  agentRunner,
   agentWork,
   checkSchedule,
   localDay,
@@ -19,11 +20,12 @@ import {
   type Notify,
   parseSchedule,
   type ScheduleCheck,
+  saveRun,
   scheduleAction,
   sleepWatch,
 } from "./actions/schedule.js";
 import { listAgents, readAgentServers, setupAgent } from "./agentSetup.js";
-import { askHidden, runAgentWake } from "./agentWake.js";
+import { askHidden, runAgentWake, withEnvValues } from "./agentWake.js";
 import { loadBonusCatalogFile } from "./bonuses/catalog.js";
 import { ownerBonuses, recordBonus, setHomeState } from "./bonuses/claims.js";
 import type { BonusState } from "./bonuses/find.js";
@@ -183,6 +185,17 @@ import { linkItem } from "./sync/items.js";
 import { SYNCED, SyncScheduler } from "./sync/scheduler.js";
 import { syncItem } from "./sync/syncItem.js";
 import type { AgentServers } from "./tools/agentTools.js";
+import {
+  agentAtWork,
+  FIRST_CHECK_MS as FIRST_UPDATE_CHECK_MS,
+  heldWhileUpdating,
+  installedCommit,
+  isAutoUpdateOff,
+  readLastUpdate,
+  spawnLauncher,
+  CHECK_EVERY_MS as UPDATE_CHECK_EVERY_MS,
+  Updater,
+} from "./update.js";
 import { createUser, readRegion, resolveUserId, setCountry } from "./users.js";
 
 const USAGE = `tidysum <command>
@@ -204,7 +217,8 @@ const USAGE = `tidysum <command>
                                    login too) and wait for the page; stop it and its database
   status                           installed: whether the page and database run, then Items
   logs [-f]                        installed: serve's log (-f: keep following it)
-  upgrade                          installed: update to the newest Tidysum and restart
+  upgrade                          installed: update to the newest Tidysum now and restart
+  auto-update [on | off]           installed: whether Tidysum updates itself (on unless turned off)
   uninstall                        installed: remove Tidysum but keep your data (TIDYSUM_HOME)
   agent setup [agent ...] [--dry-run] [--no-daily] [--daily <agent>]
                                    connect your own agent to Tidysum, once: every agent found on
@@ -466,7 +480,16 @@ async function runServer(h: DbHandle) {
         })
       : undefined;
   // The owner's daily agent run: started by the hourly check below, or now from the Actions page.
-  const runs = agentRuns(h.db, agentDb, userId);
+  // Automatic updates (decision 0036) hold Tidysum's own agent runs while they restart it.
+  let updater: Updater | undefined;
+  const runner = agentRunner(60, saveRun(h.db, userId));
+  const runs = new AgentRuns(
+    h.db,
+    agentDb,
+    userId,
+    agentSettings,
+    heldWhileUpdating(runner, () => updater?.holding() ?? false),
+  );
   // The page on the owner's phone, over their own Tailscale network (decision 0018).
   const phone = phoneContext(tidysumHome(), pageUrl());
   const app = createApp({
@@ -607,6 +630,29 @@ async function runServer(h: DbHandle) {
   }
   // A minute in, so the miner's own service (restarted by the same deploy) is listening.
   if (catchUpScan) setTimeout(() => void catchUpScan(), 60_000).unref?.();
+  // An installed Tidysum keeps itself on the newest release (decision 0036); a checkout never does.
+  const home = process.env.TIDYSUM_HOME;
+  const launcher = process.env.TIDYSUM_LAUNCHER;
+  if (home && launcher) {
+    const u = new Updater({
+      home,
+      env: () => liveEnv(),
+      atWork: async () =>
+        runner.busy() ||
+        (await agentAtWork(agentDb).catch((err) => {
+          console.error("update: couldn't tell whether your agent is at work:", err.message);
+          return false;
+        })),
+      spawn: spawnLauncher(launcher, home),
+    });
+    updater = u;
+    const check = () =>
+      u.check().catch((err) => console.error("update check failed:", (err as Error).message));
+    setTimeout(() => {
+      void check();
+      setInterval(check, UPDATE_CHECK_EVERY_MS);
+    }, FIRST_UPDATE_CHECK_MS);
+  }
   // Keep the pool open for the life of the process.
   await new Promise(() => {});
 }
@@ -1932,6 +1978,49 @@ async function waitForPhone(ctx: PhoneContext, noWait: boolean) {
   }
 }
 
+/** `tidysum status`'s line on automatic updates (decision 0036). */
+async function updatesLine(home: string): Promise<string> {
+  const last = await readLastUpdate(home);
+  const when = last?.at ? ` on ${last.at.slice(0, 10)}` : "";
+  const lastText = !last
+    ? ""
+    : last.result === "ok"
+      ? `; last updated to ${last.commit?.slice(0, 12)}${when}`
+      : last.result === "went_back"
+        ? `; ${last.commit?.slice(0, 12)} didn't work${when}, so it stayed on the version before`
+        : `; the last try${when} didn't finish: ${last.detail ?? last.result}`;
+  const commit = await installedCommit(home);
+  if (commit && !/^[0-9a-f]{40}$/.test(commit)) {
+    return `  updates:   by hand (installed from a local copy: tidysum upgrade)${lastText}`;
+  }
+  return isAutoUpdateOff(liveEnv())
+    ? `  updates:   off (tidysum auto-update on turns them back on)${lastText}`
+    : `  updates:   automatic${lastText}`;
+}
+
+/** `tidysum auto-update [on|off]`: whether an installed Tidysum updates itself (decision 0036). */
+async function runAutoUpdate(home: string, arg: string | undefined): Promise<string[]> {
+  const file = envFile();
+  if (arg === "on" || arg === "off") {
+    const text = await readFile(file, "utf8").catch(() => "");
+    await writeFile(
+      file,
+      withEnvValues(
+        text,
+        { TIDYSUM_AUTO_UPDATE: arg === "off" ? "off" : "" },
+        "Automatic updates (tidysum auto-update on | off).",
+      ),
+    );
+    return [
+      arg === "off"
+        ? "Tidysum no longer updates itself. `tidysum upgrade` updates it by hand, and `tidysum auto-update on` turns automatic updates back on."
+        : "Tidysum updates itself to each new release again.",
+    ];
+  }
+  if (arg) throw new Error("usage: tidysum auto-update [on | off]");
+  return [(await updatesLine(home)).trim()];
+}
+
 /** An installed Tidysum's own commands (decision 0012); none needs the database to be up. */
 async function runService(command: string, argv: string[]): Promise<boolean> {
   const print = (lines: string[]) => {
@@ -1944,7 +2033,11 @@ async function runService(command: string, argv: string[]): Promise<boolean> {
       );
       return true;
     case "stop":
-      print(await stopService(serviceContext()));
+      print(
+        await stopService(serviceContext(), undefined, {
+          keepService: argv.includes("--for-update"),
+        }),
+      );
       return true;
     case "restart":
       await stopService(serviceContext());
@@ -1955,11 +2048,15 @@ async function runService(command: string, argv: string[]): Promise<boolean> {
       if (!process.env.TIDYSUM_LAUNCHER) return false;
       const s = await serviceStatus(serviceContext(), pageUrl());
       print(s.lines);
+      print([await updatesLine(serviceContext().home)]);
       if (s.database) console.log("");
       return !s.database;
     }
     case "logs":
       await followLogs(serviceContext(), argv.includes("-f") || argv.includes("--follow"));
+      return true;
+    case "auto-update":
+      print(await runAutoUpdate(serviceContext().home, argv[0]));
       return true;
     case "uninstall":
       // The launcher removes the files once the service is gone.

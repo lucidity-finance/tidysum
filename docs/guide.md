@@ -851,8 +851,16 @@ The `tidysum` command is linked into `~/.local/bin`, and every command above wor
 | `tidysum restart`        | After changing `~/.tidysum/.env`                                                                                                                                                                          |
 | `tidysum status`         | Whether the page and database run, then Items and balances                                                                                                                                                |
 | `tidysum logs [-f]`      | The page's log, `~/.tidysum/logs/serve.log`                                                                                                                                                               |
-| `tidysum upgrade`        | Installs the newest `main` next to the current version, migrates, switches and restarts; goes back if the migration fails                                                                                 |
+| `tidysum upgrade`        | Updates to the newest release now (it happens by itself, below)                                                                                                                                           |
+| `tidysum auto-update`    | `on` or `off`: whether Tidysum updates itself (on unless turned off)                                                                                                                                      |
 | `tidysum uninstall`      | Removes the program and the service; your data stays in `~/.tidysum` until you delete it                                                                                                                  |
+
+An installed Tidysum keeps itself on the newest release ([decision 0036](decisions/0036-automatic-updates.md)).
+`serve` looks for one every hour, installs it next to the running version, waits until your agent
+isn't at work, then switches: it copies the database first when the update changes it
+(`~/.tidysum/backups`, the newest three), checks the new version answers, and goes back to the old
+version and that copy if it doesn't (`~/.tidysum/logs/update.log`). `tidysum status` says what the
+last update did. A git checkout never updates itself.
 
 The installer's settings are environment variables, listed at the top of `install.sh`:
 `TIDYSUM_HOME` (another folder), `TIDYSUM_REF` (a branch, tag or commit), `TIDYSUM_BIN_DIR`,

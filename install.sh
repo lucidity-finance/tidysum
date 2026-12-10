@@ -7,8 +7,13 @@
 # Tidysum at one exact commit, its own PostgreSQL 17 (prebuilt binaries, locked in pnpm-lock.yaml)
 # and your data. Nothing is installed system-wide and nothing needs sudo or Docker. It adds the
 # `tidysum` command to ~/.local/bin, starts Tidysum in the background (at login too) and opens
-# http://127.0.0.1:8080. Run it again, or `tidysum upgrade`, to update. Why it works this way:
-# docs/decisions/0012-one-step-install.md.
+# http://127.0.0.1:8080. Tidysum then keeps itself on the newest release (decision 0036): its
+# service runs this script again with --auto when one comes out. Run it again, or `tidysum upgrade`,
+# to update by hand. Why it works this way: docs/decisions/0012-one-step-install.md.
+#
+# An update installs the new version next to the running one, saves a copy of your database first
+# when the update changes its tables, switches and restarts, and checks the new version answers.
+# If anything fails it goes back to the version you had, and to that copy of your data.
 #
 # Settings, all optional, as environment variables:
 #   TIDYSUM_HOME            where it all goes (default ~/.tidysum)
@@ -18,6 +23,10 @@
 #   TIDYSUM_NO_START        1: install only; `tidysum start` starts it later
 #   TIDYSUM_SOURCE          a local checkout or .tar.gz to install instead of downloading one
 #
+# Options (Tidysum's own updates use them): --upgrade (update and restart), --auto (an automatic
+# update: skips a release that failed here before, does nothing with TIDYSUM_AUTO_UPDATE=off) and
+# --prepare (only install the new version next to the running one, for a switch right after).
+#
 # The whole script is inside main(), so a download cut off halfway runs nothing.
 
 set -eu
@@ -26,7 +35,13 @@ REPO="lucidity-finance/tidysum"
 NODE_VERSION="24.22.3"
 
 say() { printf '%s\n' "$*"; }
-step() { printf '\033[1m==>\033[0m %s\n' "$*"; }
+step() {
+  if [ -t 1 ]; then
+    printf '\033[1m==>\033[0m %s\n' "$*"
+  else
+    printf '%s ==> %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"
+  fi
+}
 die() {
   printf 'tidysum install: %s\n' "$*" >&2
   exit 1
@@ -86,7 +101,7 @@ install_node() {
     tar -xzf "$file" -C "$node_dir.part" --strip-components=1
     mv "$node_dir.part" "$node_dir"
   fi
-  ln -sfn "v$NODE_VERSION" "$home/node/current"
+  # The running version keeps its Node.js until the switch (update_app) or a first install.
   node="$node_dir/bin/node"
 }
 
@@ -219,6 +234,10 @@ PORT=$port
 
 # Empty: Tidysum runs its own PostgreSQL in $home/postgres.
 DATABASE_URL=
+
+# Tidysum updates itself to each new release, with a copy of your data first and a way back.
+# off: only \`tidysum upgrade\` updates it.
+TIDYSUM_AUTO_UPDATE=
 EOF
   umask 022
   chmod 600 "$home/.env"
@@ -237,12 +256,7 @@ activate() {
     die "couldn't set up the database"
   fi
   "$launcher" policy set "$home/app/current/policy.example.json" --if-missing >/dev/null
-  # Keep the version before this one, for going back by hand; drop older ones.
-  for dir in "$home"/app/*; do
-    name="${dir##*/}"
-    case "$name" in current | "$commit" | "$previous") continue ;; esac
-    rm -rf "$dir"
-  done
+  prune_apps
 }
 
 link_command() {
@@ -305,11 +319,219 @@ offer_agent() {
   esac
 }
 
+short() { printf '%s' "${1%"${1#????????????}"}"; }
+
+# What updates leave in $home/update: `status` (the last update's result, for `tidysum status`),
+# `failed` (releases that went back here; automatic updates skip them) and `lock` (the update
+# running now, which serve also reads).
+record() {
+  mkdir -p "$home/update"
+  {
+    printf 'result=%s\n' "$1"
+    printf 'commit=%s\n' "$commit"
+    printf 'from=%s\n' "${previous:-}"
+    printf 'at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    if [ -n "${2:-}" ]; then printf 'detail=%s\n' "$2"; fi
+  } >"$home/update/status.next"
+  mv -f "$home/update/status.next" "$home/update/status"
+}
+
+take_lock() {
+  mkdir -p "$home/update"
+  if ! mkdir "$home/update/lock" 2>/dev/null; then
+    other="$(cat "$home/update/lock/pid" 2>/dev/null || true)"
+    # A lock older than six hours is left from a crash (its process id may be another's by now).
+    if [ -n "$other" ] && kill -0 "$other" 2>/dev/null &&
+      [ -z "$(find "$home/update/lock" -maxdepth 0 -mmin +360 2>/dev/null)" ]; then
+      die "another install or update is running (process $other)"
+    fi
+    rm -rf "$home/update/lock"
+    mkdir "$home/update/lock" || die "couldn't take $home/update/lock"
+  fi
+  printf '%s\n' "$$" >"$home/update/lock/pid"
+  locked=1
+}
+
+# A setting from .env, without quotes.
+env_value() {
+  sed -n "s/^$1=//p" "$home/.env" 2>/dev/null | tail -n 1 | tr -d "\"'"
+}
+
+auto_update_off() { [ "$(env_value TIDYSUM_AUTO_UPDATE | tr 'A-Z' 'a-z')" = off ]; }
+
+# The address the page answers at, as `tidysum status` works it out.
+page_url() {
+  host="$(env_value HOST)"
+  case "$host" in "" | 0.0.0.0 | ::) host=127.0.0.1 ;; esac
+  case "$host" in *:*) host="[$host]" ;; esac
+  port="$(env_value PORT)"
+  printf 'http://%s:%s' "$host" "${port:-8080}"
+}
+
+# The migrations a version brings (their file names; they are only ever added to).
+migrations() {
+  for file in "$1"/drizzle/*.sql; do
+    if [ -e "$file" ]; then printf '%s\n' "${file##*/}"; fi
+  done
+}
+
+# Tidysum's own database (DATABASE_URL empty), which an update can copy and put back.
+own_database() { [ -z "$(env_value DATABASE_URL)" ] && [ -f "$home/postgres/data/PG_VERSION" ]; }
+
+# Room for a copy of the database and, if it goes back, one more while it is put back.
+enough_room() {
+  need="$(du -sk "$home/postgres/data" 2>/dev/null | cut -f1)"
+  free="$(df -Pk "$home" 2>/dev/null | awk 'NR == 2 { print $4 }')"
+  [ -n "$need" ] && [ -n "$free" ] && [ "$free" -gt $((need * 2 + 102400)) ]
+}
+
+# Copies the stopped database's folder to $home/backups/<time>-<version>; keeps the newest three.
+backup_database() {
+  data="$home/postgres/data"
+  mkdir -p "$home/backups"
+  chmod 700 "$home/backups"
+  backup="$home/backups/$(date -u +%Y%m%d-%H%M%S)-$(short "$previous")"
+  # Postgres removes postmaster.pid when it stops: a copy made while it runs isn't one.
+  if [ -f "$data/postmaster.pid" ] || ! cp -Rp "$data" "$backup.part" ||
+    [ -f "$data/postmaster.pid" ] || ! mv "$backup.part" "$backup"; then
+    rm -rf "$backup.part"
+    backup=""
+    return 1
+  fi
+  n=0
+  for name in $(ls -1 "$home/backups" | sort -r); do
+    n=$((n + 1))
+    [ "$n" -le 3 ] || rm -rf "${home:?}/backups/$name"
+  done
+}
+
+# The new version answers, and still does a little later (it didn't stop on its first sync).
+still_answers() {
+  sleep "${TIDYSUM_UPDATE_SETTLE_SECONDS:-20}"
+  curl -fsS --noproxy '*' --max-time 10 "$(page_url)/healthz" >/dev/null 2>&1
+}
+
+# Puts back the version, its Node.js and (with a copy) the data from before the update, and starts
+# it. The old version's own code stops the new one, so a broken new version can't get in the way.
+put_back() {
+  step "Going back to the version you had"
+  switched=""
+  if [ -n "$previous_node" ]; then ln -sfn "$previous_node" "$home/node/current"; fi
+  ln -sfn "$previous" "$home/app/current"
+  "$launcher" stop --for-update >/dev/null 2>&1 || true
+  restored=""
+  if [ -n "$backup" ]; then
+    data="$home/postgres/data"
+    # Copied beside it first and then swapped in, so no Postgres ever starts on half a copy.
+    rm -rf "$data.restore" "$data.failed"
+    if [ ! -f "$data/postmaster.pid" ] && cp -Rp "$backup" "$data.restore" &&
+      [ ! -f "$data/postmaster.pid" ] && mv "$data" "$data.failed" && mv "$data.restore" "$data"; then
+      restored=1
+    else
+      rm -rf "$data.restore"
+      say "Couldn't put the copy of your data back; it is in $backup."
+    fi
+  fi
+  # The version that failed goes too.
+  rm -rf "${home:?}/app/$commit"
+  if "$launcher" start >"$tmp/start-again.log" 2>&1; then
+    stopped=""
+    if [ -n "$restored" ]; then rm -rf "$home/postgres/data.failed"; fi
+  else
+    cat "$tmp/start-again.log" >&2
+  fi
+}
+
+# Goes back after the new version failed here: automatic updates skip that release from now on.
+go_back() {
+  put_back
+  printf '%s\n' "$commit" >>"$home/update/failed"
+  record went_back "$1"
+  die "$1. Tidysum is back on the version you had ($(short "$previous"))${restored:+, with your data as it was}. Its log: $home/logs/serve.log"
+}
+
+# An update of an install that runs: stop, copy the data if the update changes its tables, switch,
+# migrate, start, check; and go back if any of that fails.
+update_app() {
+  backup=""
+  copy=""
+  if own_database && [ "$(migrations "$home/app/$previous")" != "$(migrations "$home/app/$commit")" ]; then
+    copy=1
+    if ! enough_room; then
+      record skipped "not enough free disk space for a copy of the database"
+      die "not enough free disk space for a copy of your database, so Tidysum stays on the version you had"
+    fi
+  fi
+  step "Stopping Tidysum for the update"
+  stopped=1
+  # Stopped only for now: it still starts at login if the update is cut off.
+  "$launcher" stop --for-update >/dev/null 2>&1 || true
+  if [ -n "$copy" ]; then
+    step "Saving a copy of your data first"
+    if ! backup_database; then
+      record skipped "couldn't save a copy of the database"
+      die "couldn't save a copy of your database, so Tidysum stays on the version you had"
+    fi
+  fi
+  switched=1
+  ln -sfn "v$NODE_VERSION" "$home/node/current"
+  ln -sfn "$commit" "$home/app/current"
+  step "Setting up the database"
+  if ! "$launcher" migrate >"$tmp/migrate.log" 2>&1; then
+    cat "$tmp/migrate.log" >&2
+    go_back "the new version couldn't set up the database"
+  fi
+  "$launcher" policy set "$home/app/current/policy.example.json" --if-missing >/dev/null ||
+    go_back "the new version couldn't read its settings"
+  step "Starting the new version"
+  if ! "$launcher" start >"$tmp/start.log" 2>&1; then
+    cat "$tmp/start.log" >&2
+    go_back "the new version didn't start"
+  fi
+  still_answers || go_back "the new version stopped answering"
+  switched=""
+  stopped=""
+  # It works here: a release that went back before may be tried again.
+  if [ -f "$home/update/failed" ]; then
+    grep -vx "$commit" "$home/update/failed" >"$home/update/failed.next" || true
+    mv -f "$home/update/failed.next" "$home/update/failed"
+  fi
+  record ok
+  prune_apps
+}
+
+# Keeps the version before this one, for going back by hand; drops older ones.
+prune_apps() {
+  for dir in "$home"/app/*; do
+    name="${dir##*/}"
+    case "$name" in current | "$commit" | "$previous") continue ;; esac
+    rm -rf "$dir"
+  done
+}
+
+# Whatever stops this script: an update cut off after the switch goes back, Tidysum is never left
+# stopped by one, and the lock never stays behind.
+finish() {
+  if [ -n "${switched:-}" ]; then
+    put_back
+    record went_back "the update was cut off"
+  fi
+  if [ -n "${stopped:-}" ] && [ -n "${launcher:-}" ]; then
+    "$launcher" start >/dev/null 2>&1 || true
+  fi
+  if [ -n "${locked:-}" ]; then rm -rf "$home/update/lock"; fi
+  rm -rf "$tmp"
+}
+
 main() {
   upgrade=""
+  auto=""
+  prepare=""
   for arg in "$@"; do
     case "$arg" in
     --upgrade) upgrade=1 ;;
+    --auto) auto=1 upgrade=1 ;;
+    --prepare) prepare=1 upgrade=1 ;;
     *) die "unknown option $arg" ;;
     esac
   done
@@ -324,25 +546,54 @@ main() {
   mkdir -p "$home"
   chmod 700 "$home"
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/tidysum-install.XXXXXX")"
-  trap 'rm -rf "$tmp"' EXIT INT TERM
+  locked=""
+  stopped=""
+  switched=""
+  launcher=""
+  previous=""
+  previous_node="$(readlink "$home/node/current" 2>/dev/null || true)"
+  trap finish EXIT
+  trap 'exit 1' INT TERM HUP
 
+  if [ -n "$auto" ] && auto_update_off; then
+    say "Automatic updates are off (TIDYSUM_AUTO_UPDATE=off in $home/.env)."
+    exit 0
+  fi
+  take_lock
   install_node
   fetch_source
-  if [ "$(readlink "$home/app/current" 2>/dev/null || true)" = "$commit" ] &&
-    [ -f "$home/app/$commit/.commit" ]; then
-    write_launcher
-    say "Tidysum is up to date (${commit%"${commit#????????????}"})."
+  previous="$(readlink "$home/app/current" 2>/dev/null || true)"
+  if [ "$previous" = "$commit" ] && [ -f "$home/app/$commit/.commit" ]; then
+    [ -n "$prepare" ] || write_launcher
+    say "Tidysum is up to date ($(short "$commit"))."
+    exit 0
+  fi
+  if [ -n "$auto" ] && grep -qsx "$commit" "$home/update/failed"; then
+    say "Tidysum $(short "$commit") didn't work here before; waiting for the next release."
     exit 0
   fi
   install_app
+  if [ -n "$prepare" ]; then
+    say "Tidysum $(short "$commit") is ready to switch to."
+    exit 0
+  fi
   write_launcher
   write_env
+  # An install that already has a version: update it, with a copy of the data and a way back.
+  if [ -n "$previous" ] && [ -f "$home/app/$previous/.commit" ]; then
+    update_app
+    # An automatic update leaves the command and the shell's settings as the install made them.
+    [ -n "$auto" ] || link_command
+    say "Tidysum is updated to $(short "$commit")."
+    exit 0
+  fi
+  ln -sfn "v$NODE_VERSION" "$home/node/current"
   activate
   link_command
 
   if [ -n "$upgrade" ]; then
     "$launcher" restart
-    say "Tidysum is updated to ${commit%"${commit#????????????}"}."
+    say "Tidysum is installed ($(short "$commit"))."
     exit 0
   fi
   if [ "${TIDYSUM_NO_START:-}" = 1 ]; then
@@ -367,6 +618,7 @@ Tidysum is installed in $home.
                       sign in, and press Submit on trades. Any agent, free ones too, says what to click.
                       Which agents can, and what they cost: https://github.com/$REPO#pick-your-agent
 
+  It updates itself to each new release; tidysum auto-update off stops that.
   tidysum status | stop | start | logs | upgrade | uninstall
 EOF
   if [ -n "$path_note" ]; then

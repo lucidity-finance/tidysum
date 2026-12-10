@@ -179,8 +179,9 @@ curl -fsSL https://lucidity-finance.github.io/tidysum/install.sh | sh
 That's the whole install: no Node, Docker or database to set up first, and no sudo. It puts
 Tidysum, its own Node.js and its own PostgreSQL in `~/.tidysum`, adds the `tidysum` command, starts
 Tidysum in the background (and at every login) and opens it at http://127.0.0.1:8080. You can
-[read the script](install.sh) before you run it. `tidysum upgrade` updates it, and
-`tidysum uninstall` removes it and keeps your data
+[read the script](install.sh) before you run it. It keeps itself up to date: each new release
+installs by itself, with a copy of your data first and a way back if anything goes wrong
+(`tidysum auto-update off` stops that). `tidysum uninstall` removes it and keeps your data
 ([why it works this way](docs/decisions/0012-one-step-install.md)).
 
 ### Try the demo first
