@@ -13,7 +13,8 @@
 <p align="center">
   <strong>Bring your own AI.</strong> Tidysum has no model inside and works with any agent that speaks
   <a href="https://modelcontextprotocol.io">MCP</a>,<br>
-  running whichever model you choose: Claude, ChatGPT/Codex, Gemini, or one on your own machine.
+  running whichever model you choose: Claude, ChatGPT/Codex, Gemini, or one on your own machine.<br>
+  Any agent finds what to fix; <a href="#pick-your-agent">one that can use a browser</a> also does it for you.
 </p>
 
 <p align="center">
@@ -257,6 +258,35 @@ it runs its own database there too, or uses Docker's with `docker compose up -d`
 On a Mac, `deploy/macos-setup.sh` keeps a checkout running in the background
 ([guide](docs/guide.md#running-on-your-mac-from-a-checkout)).
 
+### Pick your agent
+
+Tidysum works with any AI agent, at two levels:
+
+- **Any agent, free ones included:** it reads your numbers, finds what is costing you money, and
+  tells you exactly what to change and where to click. You make the clicks.
+- **An agent that can use a browser:** it also carries out the moves you approve, on each bank's
+  own website. You step in only to sign in, and to press Submit on trades. This is where Tidysum
+  saves you the most time.
+
+A few agents that can use a browser, and what that costs (US prices, checked December 2026; they
+change often):
+
+| Agent                      | How it uses websites                                                      | Cost                                 |
+| -------------------------- | ------------------------------------------------------------------------- | ------------------------------------ |
+| Claude                     | Claude in Chrome, in your own Chrome (with Claude Code or the Claude app) | Pro, $20 a month ($17 billed yearly) |
+| Codex (ChatGPT)            | Computer use and its Chrome extension, where they're offered              | Plus, $20 a month                    |
+| Antigravity (Google)       | Its own built-in browser, where you sign in to each site                  | Free, with weekly limits             |
+| Any agent, with Playwright | Playwright's MCP server and its Chrome extension, in your own Chrome      | Free                                 |
+
+To use Playwright, add `npx @playwright/mcp@latest --extension` to your agent as an MCP server
+and install its [Chrome extension](https://playwright.dev/mcp/configuration/browser-extension).
+
+All of them connect to Tidysum the same way (below), and so do the free tiers of the Claude app
+and Codex (with tight limits), for the first level. The ChatGPT and Gemini chat apps reach only MCP
+servers on the internet, and Tidysum stays on your computer, so use Codex or Antigravity from those
+makers instead. Whichever you pick, Tidysum's rules tell it to work only on actions you approved,
+and to stop at the review screen of a trade for you to press Submit.
+
 ### Connect your agent
 
 Tidysum doesn't care which agent or model you use. Its interface is an
@@ -289,8 +319,8 @@ server settings to paste in, and which agents are connected. Or set `TIDYSUM_MCP
 Streamable HTTP endpoint at `/mcp`.
 
 Then ask it things like _"What is my money costing me?"_ or _"Carry out my approved Tidysum
-actions."_ For browser steps, give it a browser tool, such as Claude in Chrome or a Playwright MCP
-server.
+actions."_ For browser steps, give it a browser ([pick your agent](#pick-your-agent)); the
+Accounts page shows whether it has one.
 
 You don't have to ask, either. Setup also makes the first of them that can run without a window
 the agent Tidysum wakes **once a day** to look everything over (`--daily codex` picks another): it

@@ -75,7 +75,7 @@ import { readSpendingReport } from "../spending/spending.js";
 import { ensurePlaidUser, linkItem, loadAccessToken } from "../sync/items.js";
 import type { SyncScheduler } from "../sync/scheduler.js";
 import { type AgentServers, connections } from "../tools/agentTools.js";
-import { readToolReports } from "../tools/reports.js";
+import { browserReportedLately, readToolReports } from "../tools/reports.js";
 import {
   normalizePhone,
   readAgentRegion,
@@ -994,7 +994,13 @@ export function createApp(deps: AppDeps) {
   // The other tools the owner's agents have (decision 0023): from their settings on this computer
   // and what they last reported, one entry per tool, and known ones worth adding.
   app.get("/api/tools", async (c) =>
-    c.json(connections((await deps.agentTools?.()) ?? [], await readToolReports(deps.agentDb))),
+    c.json(
+      connections(
+        (await deps.agentTools?.()) ?? [],
+        await readToolReports(deps.agentDb),
+        await browserReportedLately(deps.agentDb),
+      ),
+    ),
   );
   // Everything the owner's agent did, newest first (decision 0020); all=1 adds Tidysum's and the
   // owner's own changes, before=<event id> pages back.

@@ -363,6 +363,9 @@ Tidysum is installed in $home.
                       Your AI agent can do it: https://github.com/$REPO/blob/main/docs/connect-your-accounts.md
   Connect your agent: tidysum agent setup  (finds Claude Code, Codex, Gemini, Cursor, ...)
                       Any other MCP client: tidysum agent list
+  Get the most:       an agent that can use a browser carries out the moves you approve; you only
+                      sign in, and press Submit on trades. Any agent, free ones too, says what to click.
+                      Which agents can, and what they cost: https://github.com/$REPO#pick-your-agent
 
   tidysum status | stop | start | logs | upgrade | uninstall
 EOF

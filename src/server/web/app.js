@@ -4340,6 +4340,62 @@ function toolSuggestion(sg) {
   );
 }
 
+/**
+ * No agent has a browser yet: what one adds, and a few agents that have one, with what they cost.
+ * Any agent finds the moves and says what to click; one with a browser carries them out.
+ */
+function browserNeed(b) {
+  return h(
+    "div",
+    { class: "conn tool is-suggestion" },
+    h("div", { class: "avatar avatar-lg", style: { "--hue": hue("Browser") } }, icon("globe")),
+    h(
+      "div",
+      { class: "conn-id" },
+      h("div", { class: "conn-name" }, "A browser for your agent"),
+      h(
+        "div",
+        { class: "conn-sub" },
+        "With one, your agent carries out the moves you approve on each site, and hands you sign-ins and the Submit on trades. Without one, it tells you what to click.",
+      ),
+      fold(
+        "add-browser",
+        `Agents that can, and what they cost (${b.checked})`,
+        h(
+          "ul",
+          { class: "browser-agents" },
+          b.agents.map((a) =>
+            h(
+              "li",
+              null,
+              h("span", { class: "browser-agent" }, a.name),
+              h("span", { class: "muted" }, a.browser),
+              h("span", { class: "browser-cost" }, a.cost),
+            ),
+          ),
+        ),
+        (b.playwright.how.length ? b.playwright.how : [{ agent: "Your agent" }]).map((x) =>
+          x.command
+            ? commandRow(`${x.agent}: add Playwright`, x.command)
+            : commandRow(`${x.agent}: add this MCP server for Playwright`, b.playwright.command),
+        ),
+        h(
+          "p",
+          { class: "muted small" },
+          "Then add Playwright's extension to Chrome: ",
+          h(
+            "a",
+            { href: b.playwright.extension, target: "_blank", rel: "noopener" },
+            "Chrome Web Store",
+          ),
+          ". Already has a browser? It shows here after your agent's next check-in.",
+        ),
+      ),
+    ),
+    h("span", { class: "tool-powers" }, "No browser yet"),
+  );
+}
+
 function toolsSection() {
   const r = ok("tools");
   if (!r) return null;
@@ -4355,11 +4411,12 @@ function toolsSection() {
     "section",
     { class: "section tools" },
     sectionHead("Your agent's tools", "From its settings and its last check-in"),
-    r.tools.length || offers.length
+    r.tools.length || offers.length || r.browser
       ? h(
           "div",
           { class: "panel list" },
           money.map(toolRow),
+          r.browser ? browserNeed(r.browser) : null,
           offers.map(toolSuggestion),
           other.length
             ? h(

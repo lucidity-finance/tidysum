@@ -21,7 +21,7 @@ import {
   storedServers,
   toolServer,
 } from "../src/tools/agentTools.js";
-import { readToolReports } from "../src/tools/reports.js";
+import { browserReportedLately, readToolReports } from "../src/tools/reports.js";
 
 const ROBINHOOD = "https://agent.robinhood.com/mcp/trading";
 
@@ -246,6 +246,36 @@ describe("one picture of the tools", () => {
     });
   });
 
+  it("says what a browser adds only when no agent has one, with each agent's command for Playwright", () => {
+    // Claude Code has Playwright: nothing to offer.
+    expect(connections([claude, codex], []).browser).toBeUndefined();
+    // A browser the agent reported from inside its app counts too.
+    const reported = connections(
+      [{ ...claude, servers: [] }],
+      [
+        {
+          actor: "mcp:claude-code",
+          at: "2026-12-03T10:00:00.000Z",
+          servers: storedServers([{ name: "computer-use", works: true }]),
+        },
+      ],
+    );
+    expect(reported.browser).toBeUndefined();
+    const none = connections([{ ...claude, servers: [] }, codex], []);
+    expect(none.browser?.agents.map((a) => a.name)).toContain("Any agent, with Playwright");
+    expect(none.browser?.agents.every((a) => a.cost && a.browser)).toBe(true);
+    expect(none.browser?.playwright.how).toEqual([
+      {
+        agent: "Claude Code",
+        command: "claude mcp add --scope user playwright -- npx @playwright/mcp@latest --extension",
+      },
+      {
+        agent: "Codex",
+        command: "codex mcp add playwright -- npx @playwright/mcp@latest --extension",
+      },
+    ]);
+  });
+
   it("names a reporting agent the way the Agent page does", () => {
     const agents = [claude, codex];
     expect(reporterName("mcp:claude-code", agents)).toBe("Claude Code");
@@ -368,6 +398,20 @@ describe("report_tools", () => {
     ]);
     expect(JSON.stringify(reports)).not.toContain("abc");
     expect(connections([], reports).tools[0]?.approvals?.state).toBe("on");
+  });
+
+  it("remembers a browser from an earlier report when a later run had none", async () => {
+    const report = (servers: unknown) =>
+      client.callTool({ name: "report_tools", arguments: { servers } });
+    expect(await browserReportedLately(agentDb)).toBe(false);
+    await report([{ name: "claude-in-chrome", works: true }]);
+    // The daily run, without Chrome, reports later under the same name.
+    await report([{ name: "robinhood-trading", url: ROBINHOOD }]);
+    const reports = await readToolReports(agentDb);
+    expect(reports[0]?.servers.map((s) => s.name)).toEqual(["robinhood-trading"]);
+    expect(await browserReportedLately(agentDb)).toBe(true);
+    expect(connections([], reports).browser).toBeDefined();
+    expect(connections([], reports, true).browser).toBeUndefined();
   });
 
   it("refuses anything that isn't a list of servers", async () => {

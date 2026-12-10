@@ -52,7 +52,7 @@ const ROBINHOOD_TRADING = "https://agent.robinhood.com/mcp/trading";
 
 const BROWSER_PROGRAMS =
   /(^|\/)(playwright|mcp-playwright|chrome-devtools-mcp|puppeteer|browsermcp|browser-use)/i;
-const BROWSER_NAMES = /playwright|chrome|browser|puppeteer/i;
+const BROWSER_NAMES = /playwright|chrome|browser|puppeteer|computer[-_ ]?use/i;
 
 export const KNOWN_TOOLS: KnownTool[] = [
   {
@@ -96,6 +96,10 @@ export const KNOWN_TOOLS: KnownTool[] = [
 ];
 
 export const knownTool = (id: string | undefined) => KNOWN_TOOLS.find((k) => k.id === id);
+
+/** Whether a stored server is a browser, by what it matched then or by its name now. */
+export const isBrowser = (s: { name: string; known?: string }) =>
+  s.known === "browser" || (knownTool("browser")?.matches({ name: s.name }) ?? false);
 
 /** Tidysum's own server, which every connected agent has: the Agent page shows that one. */
 const isTidysum = (name: string) => name.toLowerCase() === "tidysum";
@@ -336,9 +340,68 @@ export interface ToolSuggestion {
   how: { agent: string; command?: string }[];
 }
 
+/** An agent that can use a browser, and what that costs (BROWSER_AGENTS). */
+export interface BrowserAgent {
+  name: string;
+  /** How it uses websites, in one line. */
+  browser: string;
+  /** What it costs to get that, US prices. */
+  cost: string;
+}
+
+/**
+ * Agents that can carry out approved moves on websites, for an owner whose agents have no browser
+ * yet. Prices and plans change often: recheck them against each maker's own pages before a
+ * release (last checked below). Only agents that can reach Tidysum's local MCP server belong here.
+ */
+export const BROWSER_AGENTS_CHECKED = "December 2026";
+export const BROWSER_AGENTS: BrowserAgent[] = [
+  {
+    // https://support.claude.com/en/articles/12012173 (paid plans), https://claude.com/pricing
+    name: "Claude",
+    browser: "Claude in Chrome works in your own Chrome, for Claude Code and the Claude app",
+    cost: "Pro, $20 a month",
+  },
+  {
+    // https://learn.chatgpt.com/docs/pricing, https://learn.chatgpt.com/docs/computer-use
+    name: "Codex (ChatGPT)",
+    browser: "Computer use and its Chrome extension, where they're offered",
+    cost: "Plus, $20 a month",
+  },
+  {
+    // https://antigravity.google/docs/plans
+    name: "Antigravity (Google)",
+    browser: "Its own built-in browser: you sign in to each site there",
+    cost: "Free, with weekly limits",
+  },
+  {
+    // https://playwright.dev/mcp/configuration/browser-extension
+    name: "Any agent, with Playwright",
+    browser: "Playwright's MCP server and its Chrome extension, in your own Chrome",
+    cost: "Free",
+  },
+];
+
+/** Playwright's MCP server in extension mode: drives the owner's own Chrome, where they're signed in. */
+export const PLAYWRIGHT_EXTENSION = {
+  name: "playwright",
+  command: "npx @playwright/mcp@latest --extension",
+  extension:
+    "https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm",
+};
+
+/** What a browser adds, and the ways to get one, when none of the owner's agents has one. */
+export interface BrowserNeed {
+  checked: string;
+  agents: BrowserAgent[];
+  playwright: { command: string; extension: string; how: { agent: string; command?: string }[] };
+}
+
 export interface Connections {
   tools: ToolView[];
   suggestions: ToolSuggestion[];
+  /** Set when no agent has a browser: without one, the agent explains and the owner clicks. */
+  browser?: BrowserNeed;
   /** The agents on this computer, and whether each is connected to Tidysum. */
   agents: { name: string; connected: boolean }[];
 }
@@ -383,7 +446,12 @@ const tidy = (name: string) =>
  * Every tool any agent has, from its settings and its latest report, one entry per tool with the
  * agents that hold it; and the known tools no agent has yet, with how to add them.
  */
-export function connections(agents: AgentServers[], reports: ToolReport[]): Connections {
+export function connections(
+  agents: AgentServers[],
+  reports: ToolReport[],
+  /** An agent reported a browser within the month, even if its latest report (a run without one) didn't. */
+  browsedLately = false,
+): Connections {
   const found = agents.filter((a) => a.found);
   const tools = new Map<string, ToolView>();
   const view = (s: { name: string; known?: string; host?: string; program?: string }) => {
@@ -467,9 +535,26 @@ export function connections(agents: AgentServers[], reports: ToolReport[]): Conn
       };
     },
   );
+  const browses = browsedLately || list.some((t) => t.powers.includes("browse"));
   return {
     tools: list,
     suggestions,
+    ...(browses
+      ? {}
+      : {
+          browser: {
+            checked: BROWSER_AGENTS_CHECKED,
+            agents: BROWSER_AGENTS,
+            playwright: {
+              command: PLAYWRIGHT_EXTENSION.command,
+              extension: PLAYWRIGHT_EXTENSION.extension,
+              how: connected.map((a) => {
+                const command = addLocalCommand(a.agent, PLAYWRIGHT_EXTENSION);
+                return { agent: a.name, ...(command ? { command } : {}) };
+              }),
+            },
+          },
+        }),
     agents: found.map((a) => ({ name: a.name, connected: a.connected })),
   };
 }
@@ -480,5 +565,15 @@ export function addCommand(agent: string, add: { name: string; url: string }): s
     return `claude mcp add --transport http --scope user ${add.name} ${add.url}`;
   }
   if (agent === "codex") return `codex mcp add ${add.name} --url ${add.url}`;
+  return undefined;
+}
+
+/** The agent's own command that adds a local server for the user, where it has one. */
+export function addLocalCommand(
+  agent: string,
+  add: { name: string; command: string },
+): string | undefined {
+  if (agent === "claude-code") return `claude mcp add --scope user ${add.name} -- ${add.command}`;
+  if (agent === "codex") return `codex mcp add ${add.name} -- ${add.command}`;
   return undefined;
 }
