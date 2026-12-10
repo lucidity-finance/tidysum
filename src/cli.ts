@@ -634,6 +634,7 @@ async function runServer(h: DbHandle) {
   const home = process.env.TIDYSUM_HOME;
   const launcher = process.env.TIDYSUM_LAUNCHER;
   if (home && launcher) {
+    const pretendRelease = process.env.TIDYSUM_UPDATE_LATEST?.trim().toLowerCase();
     const u = new Updater({
       home,
       env: () => liveEnv(),
@@ -644,14 +645,19 @@ async function runServer(h: DbHandle) {
           return false;
         })),
       spawn: spawnLauncher(launcher, home),
+      // For CI (deploy/ci-update-test.sh): a release to pretend is out, checked for sooner.
+      ...(pretendRelease ? { latest: async () => pretendRelease } : {}),
     });
     updater = u;
     const check = () =>
       u.check().catch((err) => console.error("update check failed:", (err as Error).message));
-    setTimeout(() => {
-      void check();
-      setInterval(check, UPDATE_CHECK_EVERY_MS);
-    }, FIRST_UPDATE_CHECK_MS);
+    setTimeout(
+      () => {
+        void check();
+        setInterval(check, UPDATE_CHECK_EVERY_MS);
+      },
+      Number(process.env.TIDYSUM_UPDATE_FIRST_CHECK_SECONDS) * 1000 || FIRST_UPDATE_CHECK_MS,
+    );
   }
   // Keep the pool open for the life of the process.
   await new Promise(() => {});

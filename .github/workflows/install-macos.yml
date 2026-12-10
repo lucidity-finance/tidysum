@@ -21,7 +21,7 @@ concurrency:
 jobs:
   install-macos:
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
@@ -44,8 +44,10 @@ jobs:
           test -f "$RUNNER_TEMP/demo/index.html"
           tidysum stop
           tidysum start
+          # Updates by hand and by itself, under launchd (decision 0037).
+          bash deploy/ci-update-test.sh launchd
           tidysum uninstall
           test ! -e "$HOME/.local/bin/tidysum"
       - name: Show the installed Tidysum's logs
         if: failure()
-        run: cat "$HOME/.tidysum/logs/serve.log" "$HOME/.tidysum/postgres/postgres.log" || true
+        run: cat "$HOME/.tidysum/logs/serve.log" "$HOME/.tidysum/logs/update.log" "$HOME/.tidysum/postgres/postgres.log" || true

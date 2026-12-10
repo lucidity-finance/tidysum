@@ -66,6 +66,11 @@ read afresh at each check, so no restart is needed; `tidysum auto-update on` tur
 so the owner's Mac and anyone running `pnpm tidysum serve` are untouched), and an install made from
 a local copy (`TIDYSUM_SOURCE`, as CI does), which has no release to follow.
 
+**Tested in CI:** `deploy/ci-update-test.sh` updates the install that ci (Linux, under a systemd
+user service) and install-macos (under launchd) make, by hand and by itself, and fails unless both
+updates finish with the new version answering. `TIDYSUM_UPDATE_LATEST` (a release to pretend is
+out) and `TIDYSUM_UPDATE_FIRST_CHECK_SECONDS` exist for it.
+
 **Existing installs** get it with their next `tidysum upgrade`: the updater is part of the app, and
 the installer it runs is always the newest one from the website.
 

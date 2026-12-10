@@ -19,7 +19,7 @@ jobs:
   check:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
@@ -39,6 +39,17 @@ jobs:
       # Tests start a throwaway Postgres container (Testcontainers) on the runner's Docker.
       - name: Test
         run: pnpm test
+      # A systemd user manager for this runner's user, as on a desktop Linux, so the install runs
+      # as the systemd user service it would there (its updates are tested under it below).
+      - name: Start the user's systemd
+        run: |
+          sudo loginctl enable-linger "$USER"
+          runtime="/run/user/$(id -u)"
+          for _ in $(seq 1 30); do [ -S "$runtime/bus" ] && break; sleep 1; done
+          echo "XDG_RUNTIME_DIR=$runtime" >>"$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" >>"$GITHUB_ENV"
+          XDG_RUNTIME_DIR="$runtime" systemctl --user show-environment >/dev/null ||
+            echo "::warning::no systemd user manager here; Tidysum will run as a plain process"
       # The one-step install (decision 0012), the way a user runs it: install.sh into this runner's
       # home, then the page, the commands, the demo and uninstall.
       - name: Install with install.sh
@@ -59,11 +70,13 @@ jobs:
           test -f "$RUNNER_TEMP/demo/index.html"
           tidysum stop
           tidysum start
+          # Updates by hand and by itself, under systemd (decision 0037).
+          bash deploy/ci-update-test.sh systemd
           tidysum uninstall
           test ! -e "$HOME/.local/bin/tidysum"
       - name: Show the installed Tidysum's logs
         if: failure()
-        run: cat "$HOME/.tidysum/logs/serve.log" "$HOME/.tidysum/postgres/postgres.log" || true
+        run: cat "$HOME/.tidysum/logs/serve.log" "$HOME/.tidysum/logs/update.log" "$HOME/.tidysum/postgres/postgres.log" || true
       # A pinned, checksummed gitleaks binary scans the whole history (gitleaks-action needs a
       # license for organization repositories).
       - name: Scan for secrets
