@@ -855,7 +855,7 @@ The `tidysum` command is linked into `~/.local/bin`, and every command above wor
 | `tidysum auto-update`    | `on` or `off`: whether Tidysum updates itself (on unless turned off)                                                                                                                                      |
 | `tidysum uninstall`      | Removes the program and the service; your data stays in `~/.tidysum` until you delete it                                                                                                                  |
 
-An installed Tidysum keeps itself on the newest release ([decision 0036](decisions/0036-automatic-updates.md)).
+An installed Tidysum keeps itself on the newest release ([decision 0037](decisions/0037-automatic-updates.md)).
 `serve` looks for one every hour, installs it next to the running version, waits until your agent
 isn't at work, then switches: it copies the database first when the update changes it
 (`~/.tidysum/backups`, the newest three), checks the new version answers, and goes back to the old

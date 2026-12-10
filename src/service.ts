@@ -264,7 +264,7 @@ export async function stop(
 ): Promise<string[]> {
   const m = await manager(ctx, run);
   await stopService(ctx, m, run);
-  // An update (decision 0036) stops it for a moment: it still starts at login if the update is
+  // An update (decision 0037) stops it for a moment: it still starts at login if the update is
   // cut off (a logout, a shutdown) before it starts it again.
   if (opts.keepService) {
     const pg = await stopLocalPostgres(postgresDir(ctx)).catch(() => false);

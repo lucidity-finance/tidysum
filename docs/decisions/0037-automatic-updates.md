@@ -1,4 +1,4 @@
-# 0036: An installed Tidysum updates itself
+# 0037: An installed Tidysum updates itself
 
 Date: 2026-12-10
 Status: accepted (the owner: "auto upgrade shouldn't be opt-in. it should be on by default. just

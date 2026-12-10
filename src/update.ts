@@ -6,7 +6,7 @@ import { parseEnv } from "node:util";
 import type { Runner } from "./actions/schedule.js";
 import type { AgentDb } from "./mcp/agentDb.js";
 
-// Automatic updates for an installed Tidysum (decision 0036). An install made with install.sh
+// Automatic updates for an installed Tidysum (decision 0037). An install made with install.sh
 // keeps itself on the newest release, the way an app from an app store does: `serve` looks for a
 // new commit on `main` every hour, gets it ready next to the running version, waits until the
 // owner's agent isn't at work, then switches to it with the newest install.sh (`tidysum upgrade

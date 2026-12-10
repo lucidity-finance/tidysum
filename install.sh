@@ -7,7 +7,7 @@
 # Tidysum at one exact commit, its own PostgreSQL 17 (prebuilt binaries, locked in pnpm-lock.yaml)
 # and your data. Nothing is installed system-wide and nothing needs sudo or Docker. It adds the
 # `tidysum` command to ~/.local/bin, starts Tidysum in the background (at login too) and opens
-# http://127.0.0.1:8080. Tidysum then keeps itself on the newest release (decision 0036): its
+# http://127.0.0.1:8080. Tidysum then keeps itself on the newest release (decision 0037): its
 # service runs this script again with --auto when one comes out. Run it again, or `tidysum upgrade`,
 # to update by hand. Why it works this way: docs/decisions/0012-one-step-install.md.
 #

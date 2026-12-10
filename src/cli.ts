@@ -480,7 +480,7 @@ async function runServer(h: DbHandle) {
         })
       : undefined;
   // The owner's daily agent run: started by the hourly check below, or now from the Actions page.
-  // Automatic updates (decision 0036) hold Tidysum's own agent runs while they restart it.
+  // Automatic updates (decision 0037) hold Tidysum's own agent runs while they restart it.
   let updater: Updater | undefined;
   const runner = agentRunner(60, saveRun(h.db, userId));
   const runs = new AgentRuns(
@@ -630,7 +630,7 @@ async function runServer(h: DbHandle) {
   }
   // A minute in, so the miner's own service (restarted by the same deploy) is listening.
   if (catchUpScan) setTimeout(() => void catchUpScan(), 60_000).unref?.();
-  // An installed Tidysum keeps itself on the newest release (decision 0036); a checkout never does.
+  // An installed Tidysum keeps itself on the newest release (decision 0037); a checkout never does.
   const home = process.env.TIDYSUM_HOME;
   const launcher = process.env.TIDYSUM_LAUNCHER;
   if (home && launcher) {
@@ -1978,7 +1978,7 @@ async function waitForPhone(ctx: PhoneContext, noWait: boolean) {
   }
 }
 
-/** `tidysum status`'s line on automatic updates (decision 0036). */
+/** `tidysum status`'s line on automatic updates (decision 0037). */
 async function updatesLine(home: string): Promise<string> {
   const last = await readLastUpdate(home);
   const when = last?.at ? ` on ${last.at.slice(0, 10)}` : "";
@@ -1998,7 +1998,7 @@ async function updatesLine(home: string): Promise<string> {
     : `  updates:   automatic${lastText}`;
 }
 
-/** `tidysum auto-update [on|off]`: whether an installed Tidysum updates itself (decision 0036). */
+/** `tidysum auto-update [on|off]`: whether an installed Tidysum updates itself (decision 0037). */
 async function runAutoUpdate(home: string, arg: string | undefined): Promise<string[]> {
   const file = envFile();
   if (arg === "on" || arg === "off") {
