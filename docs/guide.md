@@ -602,7 +602,8 @@ credit page) and records it with `record_credit_report`, or you record one with
 when each account was opened, open cards at banks you haven't linked, cards opened in the last 24
 months, hard inquiries, late payments and the score. `todays_work` asks the agent for a new one
 every 90 days; when it needs you to sign in, it says so with `credit_report_waiting` and the
-Actions page shows it under Your turn. Only the score, dates, limits, balances and the last digits
+Actions page shows it under Your turn (from the day it can be done, when the agent names a later
+one, and not while an action for the report is open: the action brings it up on its day). Only the score, dates, limits, balances and the last digits
 of each account are kept: never an SSN, an address or a full account number.
 
 ## Spending

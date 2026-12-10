@@ -391,20 +391,73 @@ export async function recordCreditReport(
 /**
  * The agent couldn't read the report without the owner (a sign-in, identity questions): what they
  * need to do shows on their Actions page until a report is recorded, and the agent tries again
- * after a few days.
+ * after a few days. With `from`, a later day it can only be done from (a free report used up for
+ * the week), it shows from that day, and the agent tries again then.
  */
 export async function creditReportWaiting(
   w: CreditWriter,
   needs: string,
-): Promise<{ waiting: true; needs: string; retry_after_days: number }> {
+  today: string,
+  from?: string,
+): Promise<
+  | {
+      waiting: true;
+      needs: string;
+      shows_from: string;
+      retry_on: string;
+      retry_after_days: number;
+    }
+  | { waiting: false; action: OpenCreditAction; next: string }
+> {
   const text = needs.trim().replace(/\s+/g, " ");
   if (!text || text.length > 200) throw new Error("needs: what the owner has to do, in a sentence");
+  if (from !== undefined && (!isoDay.test(from) || Number.isNaN(Date.parse(from))))
+    throw new Error("from: a day as YYYY-MM-DD");
+  if (from && from > plusDays(today, MAX_WAIT_DAYS))
+    throw new Error(`from: at most ${MAX_WAIT_DAYS} days ahead`);
+  // An open action for the report carries the owner's part: a second notice would only repeat it.
+  const [action] = (await w.pool.query<OpenCreditAction>(OPEN_CREDIT_ACTION, [w.userId])).rows;
+  if (action)
+    return {
+      waiting: false,
+      action,
+      next:
+        "Nothing was added: this action for the credit report carries it. Hand the owner's step " +
+        "over with report_step once it's started, or pause_action until the day it can be done.",
+    };
+  const later = from && from > today ? from : null;
   await w.pool.query(
     `insert into audit_event (user_id, actor, event, proposal_id, data) values ($1, $2, $3, null, $4)`,
-    [w.userId, w.actor, "credit.report_waiting", { needs: text }],
+    [w.userId, w.actor, "credit.report_waiting", { needs: text, ...(later && { from: later }) }],
   );
-  return { waiting: true, needs: text, retry_after_days: RETRY_DAYS };
+  return {
+    waiting: true,
+    needs: text,
+    shows_from: later ?? today,
+    retry_on: later ?? plusDays(today, RETRY_DAYS),
+    retry_after_days: later ? daysBetween(today, later) : RETRY_DAYS,
+  };
 }
+
+/** The furthest ahead a notice can say it can be done from, so reminders never stop for long. */
+const MAX_WAIT_DAYS = 60;
+
+/** An open action for reading the report (decision 0034): it carries the report while open. */
+export interface OpenCreditAction {
+  id: string;
+  title: string;
+  state: string;
+  not_before: string | null;
+}
+
+const OPEN_CREDIT_ACTION = `
+  select id, title, state, to_char(not_before, 'YYYY-MM-DD') as not_before from proposal
+   where finding_key like 'credit\\_report%' and state in ('proposed', 'blocked', 'approved')
+     and ($1::uuid is null or user_id = $1)
+   order by created_at desc limit 1`;
+
+const plusDays = (day: string, n: number) =>
+  new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 
 /** One open card as it counts toward the owner's credit use. */
 export interface CreditCard {
@@ -456,10 +509,19 @@ export interface CreditPicture {
     inquiries_last_12_months: number;
     late_payments: number;
   } | null;
-  /** Whether the agent should read a fresh report, and why. */
+  /**
+   * Whether the agent should read a fresh report now, and why. Not while an open action for it
+   * (action) or a waiting notice for a later day holds it: those bring it up on their day.
+   */
   due: { reason: string } | null;
-  /** What reading the report waits on the owner for, as the agent said, and since when. */
+  /**
+   * What reading the report waits on the owner for, as the agent said, and since when: shown to
+   * the owner under Your turn. Not before the day the agent said it can be done from, and not
+   * while an action for the report is open: the action carries it.
+   */
   waiting: { needs: string; since: string; retry_on: string } | null;
+  /** The open action for reading the report (finding key credit_report...), if there is one. */
+  action: OpenCreditAction | null;
 }
 
 const pct = (part: Big, whole: Big) =>
@@ -520,7 +582,7 @@ export async function readCreditPicture(
   catalog?: CardCatalog,
   userId: string | null = null,
 ): Promise<CreditPicture> {
-  const [reports, linkedRows, held, waits, users] = await Promise.all([
+  const [reports, linkedRows, held, waits, users, actions] = await Promise.all([
     db.query<ReportRow>(
       `select r.id, r.bureau, to_char(r.pulled_on, 'YYYY-MM-DD') as pulled_on, r.source, r.score,
          r.score_model, r.recorded_by, r.inquiries,
@@ -549,8 +611,9 @@ export async function readCreditPicture(
       [userId],
     ),
     catalog ? readHeldCards(db, userId) : Promise.resolve([]),
-    db.query<{ needs: string; at_ms: number }>(
-      `select data->>'needs' as needs, (extract(epoch from at) * 1000)::float8 as at_ms
+    db.query<{ needs: string; from: string | null; at_ms: number }>(
+      `select data->>'needs' as needs, data->>'from' as "from",
+         (extract(epoch from at) * 1000)::float8 as at_ms
          from audit_event
         where event = 'credit.report_waiting' and ($1::uuid is null or user_id = $1)
         order by id desc limit 1`,
@@ -560,6 +623,7 @@ export async function readCreditPicture(
       "select country from app_user where $1::uuid is null or id = $1 limit 1",
       [userId],
     ),
+    db.query<OpenCreditAction>(OPEN_CREDIT_ACTION, [userId]),
   ]);
   // The score comes from the newest report; accounts and history from the newest that lists any
   // (a card issuer's score page has a score and no accounts).
@@ -709,8 +773,29 @@ export async function readCreditPicture(
   const us = (users.rows[0]?.country ?? "US") === "US";
   const hasCards = linkedRows.rows.some((r) => !r.removed) || added.length > 0;
   const age = full ? daysBetween(full.pulled_on, today) : null;
+  const action = actions.rows[0] ?? null;
+  const wait = waits.rows[0];
+  const waitDay = wait ? new Date(wait.at_ms).toISOString().slice(0, 10) : null;
+  const pending = !!wait && !!waitDay && wait.at_ms > newest;
+  // The later day the agent said it can be done from; until then it's neither shown nor due.
+  const later = pending && wait.from ? wait.from : null;
+  const notYet = !!later && later > today;
+  const waiting =
+    pending &&
+    waitDay &&
+    !action &&
+    !notYet &&
+    daysBetween(later ?? waitDay, today) < WAIT_SHOWN_DAYS
+      ? {
+          needs: wait.needs,
+          since: later ?? waitDay,
+          retry_on: later ?? plusDays(waitDay, RETRY_DAYS),
+        }
+      : null;
+  // Not due while an action for it is open, or before that later day.
+  const holdsOff = !!action || notYet;
   const due =
-    !us || !hasCards || recent
+    !us || !hasCards || recent || holdsOff
       ? null
       : !full
         ? {
@@ -721,17 +806,6 @@ export async function readCreditPicture(
         : age != null && age >= REPORT_DAYS
           ? { reason: `The newest report is from ${full.pulled_on}, ${age} days ago.` }
           : null;
-
-  const wait = waits.rows[0];
-  const waitDay = wait ? new Date(wait.at_ms).toISOString().slice(0, 10) : null;
-  const waiting =
-    wait && waitDay && wait.at_ms > newest && daysBetween(waitDay, today) < WAIT_SHOWN_DAYS
-      ? {
-          needs: wait.needs,
-          since: waitDay,
-          retry_on: new Date(Date.parse(waitDay) + RETRY_DAYS * DAY_MS).toISOString().slice(0, 10),
-        }
-      : null;
 
   return {
     report: latest
@@ -759,5 +833,6 @@ export async function readCreditPicture(
     history,
     due,
     waiting,
+    action,
   };
 }

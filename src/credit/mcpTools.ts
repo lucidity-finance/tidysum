@@ -103,7 +103,8 @@ export function registerCreditTools(
         "history (from the newest report): oldest account, average age of accounts, cards opened " +
         "in the last 24 months (some issuers refuse past 5), hard inquiries in the last 12 " +
         "months, late payments. scores: the newest from each bureau with its model; scores from " +
-        "different models aren't comparable. due says when a fresh report is needed. Use it " +
+        "different models aren't comparable. due says a fresh report is needed now; not while " +
+        "action, an open action for the report, or a waiting notice for a later day holds it. Use it " +
         "before advising on opening or closing a card: closing one loses its limit at once, " +
         "while a card closed in good standing stays on the report for about 10 years, so the " +
         "age of accounts drops only later. Utilization above 30% (and to a lesser degree 10%) " +
@@ -144,11 +145,23 @@ export function registerCreditTools(
         "When you can't read the owner's credit report without them (a sign-in, identity " +
         "questions, a site they haven't set up), say what they need to do in one sentence " +
         '("Sign in to experian.com in Chrome"). It shows on their Actions page under Your turn ' +
-        "until a report is recorded, and todays_work asks you again after a few days.",
-      inputSchema: { needs: z.string().min(1).max(200) },
+        "until a report is recorded, and todays_work asks you again after a few days. If it can " +
+        "only be done from a later day (a free report used up for the week), give that day as " +
+        "from (at most 60 days ahead) " +
+        "and leave the date out of needs: it shows from that day, and todays_work asks you " +
+        "again then. Not while an action for the credit report is open (get_credit action): " +
+        "hand its step over with report_step, or pause_action until the day, instead.",
+      inputSchema: { needs: z.string().min(1).max(200), from: day.optional() },
       annotations: write,
     },
     async (a) =>
-      json(await creditReportWaiting(await agentCredit(proposer, clientActor(server)), a.needs)),
+      json(
+        await creditReportWaiting(
+          await agentCredit(proposer, clientActor(server)),
+          a.needs,
+          today(),
+          a.from,
+        ),
+      ),
   );
 }

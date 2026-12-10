@@ -261,6 +261,12 @@ export interface RothIraDetection {
   warnings: string[];
   /** Each tax year's recorded total, to tell a contribution made from one gone quiet. */
   recorded: Record<string, string>;
+  /**
+   * The traditional IRA the owner puts backdoor Roth money through, while they do (a backdoor
+   * recorded for this year or last, or one suggested now). Cash there is on its way to the Roth,
+   * before a conversion and in the days a sync still shows it after one, so it isn't idle.
+   */
+  backdoor_account_id: string | null;
 }
 
 const recordedTotal = (r: IraYear | undefined) =>
@@ -284,7 +290,12 @@ export function rothIraFindings(p: {
    */
   cash?: { from: SnapshotAccount | null; above_buffer: Big | null } | null;
 }): RothIraDetection {
-  const out: RothIraDetection = { items: [], warnings: [], recorded: {} };
+  const out: RothIraDetection = {
+    items: [],
+    warnings: [],
+    recorded: {},
+    backdoor_account_id: null,
+  };
   for (const [year, r] of p.years) out.recorded[String(year)] = recordedTotal(r).toFixed();
 
   // A 401(k)'s brokerage window can come through as an "ira" account; it isn't one.
@@ -314,6 +325,18 @@ export function rothIraFindings(p: {
     new Big(0),
   );
   const thisYear = Number(p.today.slice(0, 4));
+  // What went in as backdoor money this year and last: a traditional IRA holding no more than
+  // that (with its match and earnings) holds backdoor money, converted or on its way; one holding
+  // more has other money too, like an old rollover, whose idle cash is idle.
+  const putInOfLate = [...p.years]
+    .filter(([year]) => year >= thisYear - 1)
+    .reduce((s, [, r]) => s.plus(r.traditional_contributed), new Big(0));
+  if (
+    traditional &&
+    putInOfLate.gt(0) &&
+    balance(traditional).lte(putInOfLate.times(WITH_EARNINGS))
+  )
+    out.backdoor_account_id = traditional.id;
   // Put in for every open year and not converted yet: from January to April 15 two years' backdoor
   // contributions can sit in the same traditional IRA, and neither is pre-tax money.
   const waiting = (year: number) => {
@@ -452,6 +475,7 @@ export function rothIraFindings(p: {
       conversion_tax_rate: conversionRate.toFixed(),
       conversion_tax_rate_assumed: route === "backdoor" && !planRate,
     };
+    if (route === "backdoor" && traditional) out.backdoor_account_id = traditional.id;
     out.items.push({
       key: `roth_ira:${year}`,
       category: "securities",

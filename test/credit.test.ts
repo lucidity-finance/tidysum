@@ -1,6 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
 import {
   agentCredit,
@@ -11,9 +11,18 @@ import {
   recordCreditReport,
 } from "../src/credit/credit.js";
 import { connect } from "../src/db/client.js";
-import { account, balanceSnapshot, item, liability } from "../src/db/schema.js";
+import {
+  account,
+  balanceSnapshot,
+  item,
+  liability,
+  policyVersion,
+  proposal,
+} from "../src/db/schema.js";
 import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
 import { createTidysumMcpServer } from "../src/mcp/server.js";
+import { parsePolicy } from "../src/policy/policy.js";
+import { activatePolicy } from "../src/policy/store.js";
 import { createUser } from "../src/users.js";
 import { ownerUserId } from "./users.js";
 
@@ -321,8 +330,9 @@ describe("credit", () => {
     expect((await tool("todays_work")).credit_report).toEqual({
       reason: expect.stringMatching(/126 days ago/),
     });
-    await creditReportWaiting(agent, "Sign in to experian.com in Chrome");
-    const waiting = await readCreditPicture(agentDb, new Date().toISOString().slice(0, 10));
+    const realToday = new Date().toISOString().slice(0, 10);
+    await creditReportWaiting(agent, "Sign in to experian.com in Chrome", realToday);
+    const waiting = await readCreditPicture(agentDb, realToday);
     expect(waiting.waiting).toMatchObject({ needs: "Sign in to experian.com in Chrome" });
     // todays_work only asks again once the retry day comes.
     const work = await tool("todays_work");
@@ -333,6 +343,87 @@ describe("credit", () => {
     const after = await readCreditPicture(agentDb, TODAY);
     expect(after.waiting).toBeNull();
     expect(after.due).toBeNull();
+  });
+
+  it("keeps a notice for a later day off Your turn until that day, and asks again then", async () => {
+    const agent = await agentCredit(proposer, "mcp:test");
+    const realToday = new Date().toISOString().slice(0, 10);
+    const day = (n: number) =>
+      new Date(Date.parse(realToday) + n * 86_400_000).toISOString().slice(0, 10);
+    const r = await creditReportWaiting(
+      agent,
+      "Open your free TransUnion report and save it as a PDF",
+      realToday,
+      day(4),
+    );
+    expect(r).toMatchObject({ shows_from: day(4), retry_on: day(4) });
+    const before = await readCreditPicture(agentDb, realToday);
+    expect(before.waiting).toBeNull();
+    expect(before.due).toBeNull();
+    const on = await readCreditPicture(agentDb, day(4));
+    expect(on.waiting).toMatchObject({ since: day(4), retry_on: day(4) });
+    expect(on.due?.reason).toMatch(/No credit report yet/);
+    // A past or bad day: shown at once.
+    await expect(creditReportWaiting(agent, "x", realToday, "Dec 14")).rejects.toThrow(/from/);
+    await expect(creditReportWaiting(agent, "x", realToday, day(61))).rejects.toThrow(/60 days/);
+    expect(await creditReportWaiting(agent, "Sign in", realToday, day(-2))).toMatchObject({
+      shows_from: realToday,
+    });
+    expect((await readCreditPicture(agentDb, realToday)).waiting).toMatchObject({
+      needs: "Sign in",
+    });
+  });
+
+  it("leaves the report to an open action for it: no notice, and not due", async () => {
+    const agent = await agentCredit(proposer, "mcp:test");
+    const realToday = new Date().toISOString().slice(0, 10);
+    await creditReportWaiting(agent, "Open your free TransUnion report", realToday);
+    expect((await readCreditPicture(agentDb, realToday)).waiting).not.toBeNull();
+    await activatePolicy(
+      owner.db,
+      userId,
+      parsePolicy({ version: 1, cash: { buffer: { amount: "500" }, tolerance: "100" } }),
+    );
+    const [policy] = await owner.db
+      .select({ id: policyVersion.id })
+      .from(policyVersion)
+      .where(eq(policyVersion.userId, userId))
+      .orderBy(desc(policyVersion.activatedAt))
+      .limit(1);
+    if (!policy) throw new Error("no policy");
+    const id = crypto.randomUUID();
+    await owner.db.insert(proposal).values({
+      id,
+      userId,
+      policyVersionId: policy.id,
+      source: "mcp:test",
+      title: "Get and review your credit report",
+      rationale: "Read your free report.",
+      state: "proposed",
+      category: "card",
+      findingKey: "credit_report:first",
+      validation: { violations: [], warnings: [], numbers: {} },
+      notBefore: "2099-12-14",
+    });
+    try {
+      const p = await readCreditPicture(agentDb, realToday);
+      expect(p.action).toMatchObject({ id, state: "proposed", not_before: "2099-12-14" });
+      expect(p.waiting).toBeNull();
+      expect(p.due).toBeNull();
+      expect((await tool("todays_work")).credit_report).toBeUndefined();
+      // A notice beside it would repeat it: the agent is pointed at the action instead.
+      expect(await creditReportWaiting(agent, "Open your report", realToday)).toMatchObject({
+        waiting: false,
+        action: { id },
+      });
+      // Once it's done, the report is the agent's to ask for again.
+      await owner.db.update(proposal).set({ state: "done" }).where(eq(proposal.id, id));
+      const after = await readCreditPicture(agentDb, realToday);
+      expect(after.action).toBeNull();
+      expect(after.waiting).not.toBeNull();
+    } finally {
+      await owner.db.delete(proposal).where(eq(proposal.id, id));
+    }
   });
 
   it("waits for limits a bank doesn't send, and needs to be told which card is which at one bank", async () => {

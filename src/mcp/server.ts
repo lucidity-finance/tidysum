@@ -679,7 +679,9 @@ function registerPolicyTools(
         description:
           "Reports one step of the action you started: done, or your_turn when only the owner " +
           "can do it (identity check, two-factor code, signature, credit check consent). For " +
-          "your_turn, the note says exactly what they need to do; the Actions page shows it. " +
+          "your_turn, the note says exactly what they need to do; the Actions page shows it " +
+          "under Your turn at once, so only for something they can do now: when it can only " +
+          "be done from a later day, pause_action until that day instead and hand it over then. " +
           "Never put codes, passwords, SSNs or account numbers in a note.",
         inputSchema: {
           id: actionId,

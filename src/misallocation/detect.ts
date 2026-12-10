@@ -238,9 +238,10 @@ export async function detectMisallocations(
 
   items.push(...(await policyFindings(db, today, ran, warnings, region.currency)));
   // Cash above the buffer a Roth IRA contribution takes first, which spare_cash then leaves out.
-  const claims: { roth_ira: Big; roth_from: Map<string, Big> } = {
+  const claims: RothClaims = {
     roth_ira: new Big(0),
     roth_from: new Map(),
+    backdoor: null,
   };
   // 401(k), IRA and backdoor Roth rules are US tax law; elsewhere they would be wrong advice.
   if (features(region).usRetirement) {
@@ -267,7 +268,7 @@ export async function detectMisallocations(
       warnings,
       holdings,
     );
-    items.push(...withoutBackdoorCash(invest, items));
+    items.push(...withoutBackdoorCash(invest, items, claims.backdoor));
     if (deposits) {
       [spare] = await spareCashFindings(
         db,
@@ -534,7 +535,7 @@ async function retirementFindings(
   warnings: string[],
   holdings: Detection["holdings"],
   deposits: Comparison | null,
-  claims: { roth_ira: Big; roth_from: Map<string, Big> },
+  claims: RothClaims,
 ): Promise<Misallocation[]> {
   const snapshot = await readSnapshot(db, today);
   if (!snapshot.investing_enabled) return [];
@@ -573,6 +574,7 @@ async function retirementFindings(
       if (from) claims.roth_from.set(from, (claims.roth_from.get(from) ?? new Big(0)).plus(now));
     }
   }
+  claims.backdoor = ira.backdoor_account_id;
   warnings.push(...ira.warnings);
   holdings.ira_recorded = ira.recorded;
   ran.push("roth_ira");
@@ -618,15 +620,25 @@ async function rothFunding(
   return { from, above_buffer: cash.buffer ? (debtFirst ? new Big(0) : cash.aboveBuffer) : null };
 }
 
+/** What the Roth IRA takes before the other detectors look: cash, and the backdoor's account. */
+interface RothClaims {
+  roth_ira: Big;
+  roth_from: Map<string, Big>;
+  /** The traditional IRA the owner does backdoor Roths through (RothIraDetection). */
+  backdoor: string | null;
+}
+
 /**
  * Cash in the traditional IRA of a backdoor Roth is on its way to the Roth: it's converted as
  * cash, and investing it first leaves taxable gains to convert and pre-tax money behind on
  * December 31. So the uninvested-cash finding leaves that account alone while the backdoor Roth
- * (contribute or convert) names it.
+ * (contribute or convert) names it, and for as long as the owner does backdoor Roths through it:
+ * right after a conversion a sync can still show the cash that left.
  */
 export function withoutBackdoorCash(
   found: Misallocation[],
   others: Pick<Misallocation, "detector" | "inputs">[],
+  conduit: string | null = null,
 ): Misallocation[] {
   const backdoor = new Set(
     others.flatMap((m) => {
@@ -635,6 +647,7 @@ export function withoutBackdoorCash(
       return id ? [id] : [];
     }),
   );
+  if (conduit) backdoor.add(conduit);
   if (!backdoor.size) return found;
   return found.filter(
     (m) => m.detector !== "brokerage_cash" || !m.account_ids.some((id) => backdoor.has(id)),
@@ -714,7 +727,7 @@ async function spareCashFindings(
   ran: Detector[],
   warnings: string[],
   holdings: Detection["holdings"],
-  claims: { roth_ira: Big; roth_from: Map<string, Big> },
+  claims: RothClaims,
 ): Promise<Misallocation[]> {
   const snapshot = await readSnapshot(db, today);
   if (!snapshot.investing_enabled) return [];

@@ -269,6 +269,7 @@ describe("Roth IRA room", () => {
       items: [],
       warnings: [],
       recorded: { 2026: "15000" },
+      backdoor_account_id: TRAD,
     });
 
     const half = new Map([
@@ -414,6 +415,32 @@ describe("Roth IRA room", () => {
     expect(kept.map((m) => m.key)).toEqual([`brokerage_cash:${ROTH}`]);
     // Without a backdoor Roth, cash in a traditional IRA is priced like any other.
     expect(withoutBackdoorCash([cash(TRAD)], [])).toHaveLength(1);
+    // Converted today, a sync can still show the cash: the account stays the backdoor's.
+    const done = new Map([
+      [
+        2026,
+        parseIraYear({
+          tax_year: 2026,
+          as_of: "2026-12-10",
+          traditional_contributed: "7500",
+          converted: "7500",
+        }),
+      ],
+    ]);
+    const after = detect({ years: done, accounts: traditional });
+    expect(after.items).toEqual([]);
+    expect(after.backdoor_account_id).toBe(TRAD);
+    expect(withoutBackdoorCash([cash(TRAD)], after.items, after.backdoor_account_id)).toEqual([]);
+    // An old rollover there too: its idle cash is idle.
+    const rollover = accounts.map((a) => (a.id === TRAD ? { ...a, current: "50000" } : a));
+    expect(
+      detect({ years: done, accounts: rollover, plans: [plan("60000")] }).backdoor_account_id,
+    ).toBeNull();
+    // Someone who never put backdoor money in it: their traditional IRA's cash is idle.
+    expect(
+      detect({ years: new Map(), accounts: traditional, plans: [plan("60000")] })
+        .backdoor_account_id,
+    ).toBeNull();
   });
 
   it("is carried out by the owner's agent", () => {

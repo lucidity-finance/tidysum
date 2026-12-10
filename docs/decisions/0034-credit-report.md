@@ -51,7 +51,11 @@ annualcreditreport.com, and with a score from a bureau's free account or a card 
   `credit_report` when no report lists their accounts or the newest that does is 90 days old, but
   not within 30 days of recording one (a site may only have an older report). When reading it needs the owner (a sign-in, identity
   questions), the agent says what with `credit_report_waiting`: it shows under Your turn on the
-  Actions page until a report is recorded, and `todays_work` asks again after 3 days.
+  Actions page until a report is recorded, and `todays_work` asks again after 3 days. When it can
+  only be done from a later day (a free report used up for the week), the agent gives that day as
+  `from`: the notice shows, and `todays_work` asks, from then. While an action for the report is
+  open (a `finding_key` starting `credit_report`), the action carries it: no notice, and not due
+  (added 2026-12-10, after a notice for Dec 14 sat under Your turn beside the action for it).
 - **Where it shows.** `get_credit` over MCP, `tidysum credit` (and `tidysum credit record <file>`
   for a report read by hand), and **Your credit** on the Spending page after Your cards: one row per
   open card with its limit, share used, age and what closing it would do, the report's facts in one

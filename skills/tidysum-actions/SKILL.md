@@ -34,7 +34,9 @@ address: the page's tick boxes are for the owner and for agents without the tool
 4. When a step needs the owner (its `needs_you`, or anything identity or security related),
    report it with status `your_turn` and a note saying exactly what to do. Tell them in the
    conversation, and wait until they say it's done before going on. Steps marked `by: you` are
-   theirs; remind them, and report them done once they confirm.
+   theirs; remind them, and report them done once they confirm. Your turn shows on their
+   Actions page at once, so hand over only what they can do now: when it can only be done from
+   a later day, `pause_action` until that day and hand it over then.
 5. When every `by: agent` step is done, call `finish_action` with a one-line note. Tidysum
    marks it done and, where a sync can see the change, its next sync confirms it worked.
 6. If you can't go on, call `stop_action` with why. The action stays approved and the owner
