@@ -5733,7 +5733,8 @@ function renderCash() {
                 : bufferWhy(basis).replace(/^ \((.*)\)$/, "$1") || "For emergencies",
             })
           : null,
-        loss > 0n
+        // Under a dollar a year is nothing worth a figure ("+<$1").
+        loss >= 100n
           ? stat({
               label: "Could earn more",
               figure: `+${usd0(loss)}`,
