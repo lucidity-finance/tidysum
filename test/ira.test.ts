@@ -1,7 +1,14 @@
 import Big from "big.js";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, inject, it } from "vitest";
-import { carriedBy, draftActions, rothIraSteps, stepsFor } from "../src/actions/actions.js";
+import {
+  carriedBy,
+  draftActions,
+  landingWatch,
+  rothIraSteps,
+  settleFinished,
+  stepsFor,
+} from "../src/actions/actions.js";
 import { connect } from "../src/db/client.js";
 import { appUser, auditEvent, misallocation, policyVersion, proposal } from "../src/db/schema.js";
 import { connectAgent } from "../src/mcp/agentDb.js";
@@ -282,6 +289,102 @@ describe("Roth IRA room", () => {
     );
   });
 
+  it("converts the match and earnings with the contribution, but not other pre-tax money", () => {
+    // A $7,500 contribution comes to $7,725 with a 3% match.
+    const half = new Map([
+      [
+        2026,
+        parseIraYear({ tax_year: 2026, as_of: "2026-12-04", traditional_contributed: "7500" }),
+      ],
+    ]);
+    const holding = (current: string) =>
+      accounts.map((a) => (a.id === TRAD ? { ...a, current } : a));
+    const [m] = detect({ years: half, accounts: holding("7725") }).items;
+    expect(m).toMatchObject({
+      action: "Convert the $7,725 in your traditional IRA to Roth",
+      inputs: { kind: "convert", amount: "7725", pretax_ira_balance: "0.00", rollover_into: null },
+    });
+    expect(m?.summary).toMatch(/^\$7,725 \(the \$7,500 you put in, plus its match and earnings\)/);
+    // Empty again, converted before the record caught up: nothing left to convert.
+    expect(detect({ years: half, accounts: holding("0") }).items).toEqual([]);
+    expect(rothIraSteps(m?.inputs as Partial<RothIraInputs>).map((x) => x.text)).toEqual([
+      "Convert all $7,725 in Acme traditional IRA to Acme Roth IRA",
+      "Check that no traditional, SEP or SIMPLE IRA will hold pre-tax money on December 31, 2026",
+      "Report it on Form 8606 with your taxes; the $225 converted beyond what you put in counts as taxable income (tax software asks about a backdoor Roth)",
+    ]);
+
+    // Far more than the contribution: older pre-tax money, which goes to the 401(k) first.
+    const [big] = detect({ years: half, accounts: holding("20000") }).items;
+    expect(big?.inputs).toMatchObject({
+      kind: "convert",
+      amount: "7500",
+      pretax_ira_balance: "12500.00",
+      rollover_into: "Acme 401(k)",
+    });
+  });
+
+  it("counts two open years' contributions in one traditional IRA as on their way", () => {
+    const years = new Map([
+      [
+        2026,
+        parseIraYear({ tax_year: 2026, as_of: "2027-01-03", traditional_contributed: "7500" }),
+      ],
+      [
+        2027,
+        parseIraYear({ tax_year: 2027, as_of: "2027-01-03", traditional_contributed: "7500" }),
+      ],
+    ]);
+    const both = accounts.map((a) => (a.id === TRAD ? { ...a, current: "15000" } : a));
+    const found = detect({ today: "2027-01-05", years, accounts: both }).items;
+    // Neither year's money is pre-tax, so nothing is to go into the 401(k) first.
+    expect(
+      found.map((m) => [m.key, m.inputs.kind, m.inputs.amount, m.inputs.rollover_into]),
+    ).toEqual([
+      ["roth_ira:2026", "convert", "7500", null],
+      ["roth_ira:2027", "convert", "7500", null],
+    ]);
+  });
+
+  it("waits for the match before a paused conversion goes on", () => {
+    const half = new Map([
+      [
+        2026,
+        parseIraYear({
+          tax_year: 2026,
+          as_of: "2026-12-04",
+          traditional_contributed: "7500",
+          memberships: ["Robinhood Gold"],
+        }),
+      ],
+    ]);
+    const robinhood = accounts.map((a) =>
+      a.id === ROTH || a.id === TRAD
+        ? { ...a, institution_name: "Robinhood", ...(a.id === TRAD && { current: "7500" }) }
+        : a,
+    );
+    const [m] = detect({ years: half, accounts: robinhood }).items;
+    expect(m?.inputs).toMatchObject({ kind: "convert", put_in: "7500", match_expected: "225.00" });
+    const steps = [
+      { text: "Contribute $7,500 to Traditional IRA for 2026", by: "agent" as const },
+      { text: "Once the match arrives, convert everything", by: "agent" as const },
+    ];
+    const paused = {
+      status: "paused" as const,
+      done: [1],
+      paused: { step: 2, until: "2026-12-11", next: "Convert", at: "2026-12-04T21:50:00Z" },
+    };
+    const row = {
+      state: "approved",
+      finding_key: "roth_ira:2026",
+      steps,
+      finding: { inputs: m?.inputs ?? {} },
+    } as unknown as Parameters<typeof landingWatch>[0];
+    expect(landingWatch(row, paused)).toEqual({ account_id: TRAD, at_least: new Big("7725") });
+    // Not paused, or paused before the contribution was done: nothing to watch.
+    expect(landingWatch(row, { ...paused, status: "working" })).toBeNull();
+    expect(landingWatch(row, { ...paused, done: [] })).toBeNull();
+  });
+
   it("keeps the uninvested-cash finding off the traditional IRA it converts", () => {
     const half = new Map([
       [
@@ -505,6 +608,66 @@ describe("recording IRA years", () => {
         "ira.recorded",
       ]);
 
+      // Contribution reported done, conversion paused (owner, 2026-12-10): the contribution is
+      // recorded that day, so the traditional IRA holds money on its way, not pre-tax money, and
+      // finishing records only the conversion.
+      const m2 = detect({ today: "2027-01-05" }).items.find((x) => x.key === "roth_ira:2027");
+      if (!m2) throw new Error("setup 2027");
+      await owner.db.insert(misallocation).values({
+        userId,
+        key: m2.key,
+        detector: m2.detector,
+        category: m2.category,
+        summary: m2.summary,
+        action: m2.action,
+        annualCost: m2.annual_cost,
+        accountIds: [],
+        inputs: m2.inputs,
+      });
+      const id2 = crypto.randomUUID();
+      const steps2 = rothIraSteps(m2.inputs as Partial<RothIraInputs>);
+      const contribute = steps2.findIndex((x) => x.text.startsWith("Contribute")) + 1;
+      await owner.db.insert(proposal).values({
+        id: id2,
+        userId,
+        policyVersionId: policy.id,
+        source: "tidysum",
+        title: m2.action,
+        rationale: m2.summary,
+        state: "approved",
+        category: "securities",
+        findingKey: m2.key,
+        validation: { violations: [], warnings: [], numbers: {} },
+        steps: steps2,
+      });
+      const report = (event: string, data: object) =>
+        owner.db
+          .insert(auditEvent)
+          .values({ userId, actor: "mcp:claude-code", event, proposalId: id2, data });
+      await report("action.started", {});
+      await report("action.step_done", { step: contribute });
+      await report("action.paused", { step: contribute + 1, until: "2027-01-20", next: "Convert" });
+      await settleFinished(owner.db, userId, new Date("2027-01-06T12:00:00Z"));
+      await settleFinished(owner.db, userId, new Date("2027-01-06T13:00:00Z"));
+      const mid = (await readIraYears(agentDb)).get(2027);
+      expect(mid).toMatchObject({ traditional_contributed: "7500", converted: "0" });
+      const holding = accounts.map((a) => (a.id === TRAD ? { ...a, current: "7725" } : a));
+      expect(
+        detect({
+          today: "2027-01-06",
+          years: await readIraYears(agentDb),
+          accounts: holding,
+        }).items.find((x) => x.key === "roth_ira:2027"),
+      ).toMatchObject({ inputs: { kind: "convert", amount: "7725", rollover_into: null } });
+
+      await report("action.started", {});
+      await report("action.finished", { note: "Converted" });
+      await settleFinished(owner.db, userId, new Date("2027-01-08T12:00:00Z"));
+      expect((await readIraYears(agentDb)).get(2027)).toMatchObject({
+        traditional_contributed: "7500",
+        converted: "7500",
+      });
+
       // The owner can correct it by hand; agents can only read.
       await setIraYear(owner.db, userId, {
         tax_year: 2025,
@@ -513,7 +676,7 @@ describe("recording IRA years", () => {
         traditional_contributed: "7000",
         converted: "7000",
       });
-      expect([...(await readIraYears(agentDb)).keys()]).toEqual([2025, 2026]);
+      expect([...(await readIraYears(agentDb)).keys()]).toEqual([2025, 2026, 2027]);
       await expect(agentDb.query("delete from ira_year")).rejects.toThrow(
         /read-only|permission denied/,
       );

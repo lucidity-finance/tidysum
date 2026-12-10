@@ -19,9 +19,12 @@ import { type ProgressEvent, progressFrom } from "../src/actions/progress.js";
 import { connect } from "../src/db/client.js";
 import {
   type ActionStep,
+  account,
   appUser,
   auditEvent,
+  balanceSnapshot,
   financialPlan,
+  item,
   misallocation,
   policyVersion,
   proposal,
@@ -458,6 +461,118 @@ describe("an action paused part way", () => {
       "mcp:claude-code action.started",
       "mcp:claude-code action.paused",
     ]);
+  });
+
+  it("goes on the day a backdoor Roth's contribution and match land, not the day guessed", async () => {
+    // Owner, 2026-12-10: the contribution landed in the traditional IRA days before the paused
+    // day, and nothing said to convert it.
+    const [inst] = await owner.db
+      .insert(item)
+      .values({ userId, source: "plaid", plaidItemId: "ira-item", institutionName: "Robinhood" })
+      .returning();
+    if (!inst) throw new Error("no item");
+    const [ira] = await owner.db
+      .insert(account)
+      .values({
+        userId,
+        itemId: inst.id,
+        name: "Traditional IRA",
+        type: "investment",
+        subtype: "ira",
+      })
+      .returning();
+    if (!ira) throw new Error("no account");
+    const key = "roth_ira:2026";
+    await owner.db.insert(misallocation).values({
+      userId,
+      key,
+      category: "securities",
+      detector: "roth_ira",
+      summary: "Your 2026 Roth IRA room of $7,500 is unused.",
+      annualCost: "249.75",
+      accountIds: [ira.id],
+      action: "Do a $7,500 backdoor Roth IRA for 2026",
+      inputs: {
+        kind: "contribute",
+        route: "backdoor",
+        tax_year: 2026,
+        amount: "7500",
+        traditional_account: { id: ira.id, name: "Traditional IRA", institution: "Robinhood" },
+        match: { provider: "Robinhood", rate: "0.03", amount: "225.00" },
+      },
+    });
+    const id = await action({
+      title: "Do a $7,500 backdoor Roth IRA for 2026",
+      category: "securities",
+      findingKey: key,
+      steps: [
+        {
+          text: "Contribute $7,500 to Traditional IRA for 2026 from Checking",
+          by: "agent",
+          needs_you: "Two-factor code",
+        },
+        {
+          text: "Once Robinhood's 3% match (about $225) arrives, usually within 7 days, convert everything in Traditional IRA to Roth IRA",
+          by: "agent",
+          needs_you: "Two-factor code",
+        },
+        { text: "Report it on Form 8606 with your taxes", by: "you" },
+      ],
+    });
+    const call = await agent("claude-code");
+    await call("start_action", { id });
+    await call("report_step", { id, step: 1, status: "done" });
+    await call("pause_action", {
+      id,
+      step: 2,
+      until: plus(7),
+      next: "Convert the traditional IRA once the deposit settles",
+    });
+    const where = async () => {
+      const { in_progress, scheduled } = await listActions(agentDb, isoToday());
+      return {
+        in_progress: in_progress.find((a) => a.id === id),
+        scheduled: scheduled.find((a) => a.id === id),
+      };
+    };
+    const balance = (current: string, ms: number) =>
+      owner.db
+        .insert(balanceSnapshot)
+        .values({ userId, accountId: ira.id, current, asOf: new Date(Date.now() + ms) });
+
+    // Part of it shows: the contribution is still on its way, so it waits for its day.
+    await balance("1225.00", 0);
+    expect((await where()).scheduled?.starts_on).toBe(plus(7));
+    await expect(call("start_action", { id })).rejects.toThrow(/paused until/);
+
+    // All of it, match included: it goes on today, with the conversion as its headline.
+    await balance("7725.00", 1000);
+    const now = await where();
+    expect(now.scheduled).toBeUndefined();
+    expect(now.in_progress).toMatchObject({
+      timing: "due",
+      starts_on: isoToday(),
+      headline: "Convert the traditional IRA once the deposit settles",
+    });
+    expect((await getAction(agentDb, id))?.timing).toBe("due");
+    const resumed = await call("start_action", { id });
+    expect(resumed.steps.map((x: { done: boolean }) => x.done)).toEqual([true, false, false]);
+
+    // The conversion handed to the owner, and the finding gone before it's recorded (the bank
+    // already shows it): the action isn't confirmed, so finishing it still records the conversion.
+    await call("report_step", { id, step: 2, status: "your_turn", note: "Press Convert" });
+    await owner.db
+      .update(misallocation)
+      .set({ state: "resolved", decidedAt: new Date() })
+      .where(eq(misallocation.key, key));
+    await draftActions(owner.db, userId, new Date());
+    expect((await getAction(agentDb, id))?.state).toBe("approved");
+
+    // Converted, and paused on a later step while the bank still shows the money: that pause
+    // waits for its own day.
+    await call("report_step", { id, step: 2, status: "done" });
+    await call("pause_action", { id, step: 3, until: plus(7), next: "File Form 8606" });
+    expect((await where()).scheduled?.starts_on).toBe(plus(7));
   });
 
   it("can't be paused past the action's last day", async () => {

@@ -13,8 +13,8 @@ import { CHASE, CITI, FIDELITY, PRICES, ROBINHOOD, SUBSCRIPTIONS, VANGUARD } fro
  * (checking, savings and a card at Chase, a Citi card, a Vanguard brokerage account, a 401(k) at
  * Fidelity) and two years of ordinary life, ending today, at real merchants. It has the kinds of
  * money in the wrong place Tidysum looks for (cash earning nothing, a card that doesn't fit the
- * spending, foreign fees, a missed 401(k) match, an expensive target-date fund, unused Roth IRA
- * room, cash above the buffer). The person, their employer and their amounts are invented; every
+ * spending, foreign fees, a missed 401(k) match, an expensive target-date fund, a backdoor Roth
+ * IRA put in but not converted yet, cash above the buffer). The person, their employer and their amounts are invented; every
  * public rate, fee, fund and price is real and comes from realWorld.ts, with its source. The same
  * day always gives the same household.
  */
@@ -387,6 +387,18 @@ export function demoHousehold(today: string): DemoHousehold {
     }
   }
 
+  // This year's backdoor Roth contribution, a week ago, to the Robinhood traditional IRA.
+  checking.push(
+    txn(
+      "demo-checking",
+      addDays(today, -7),
+      750000,
+      "Robinhood IRA contribution",
+      "TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS",
+      null,
+    ),
+  );
+
   // Trips abroad on the Chase card, which charges 3% on foreign purchases.
   for (const trip of TRIPS) {
     const first = addDays(today, -trip.startsDaysAgo);
@@ -602,6 +614,9 @@ export function demoHousehold(today: string): DemoHousehold {
   // Cash from a sale that was never reinvested.
   const usd = security("demo-sec-usd", "U S Dollar", "CUR:USD", "cash", "1.00");
   const robinhoodHoldings = [holding("demo-robinhood", usd, "3860.42", "3860.42")];
+  // This year's backdoor Roth, half done: $7,500 put in the traditional IRA has landed with
+  // Robinhood's 1% match ($75), and is waiting to be converted to the Roth IRA.
+  const traditionalHoldings = [holding("demo-traditional-ira", usd, "7575.00", "7575.00")];
   const total = (hs: PlaidHolding[]) => hs.reduce((s, h) => s.plus(h.institutionValue), new Big(0));
   const investment = (
     accountId: string,
@@ -680,9 +695,11 @@ export function demoHousehold(today: string): DemoHousehold {
       name: ROBINHOOD.institution,
       accounts: [
         investment("demo-robinhood", ROBINHOOD.account, "brokerage", "5521", robinhoodHoldings),
+        investment("demo-traditional-ira", "Traditional IRA", "ira", "5539", traditionalHoldings),
+        investment("demo-roth-ira", "Roth IRA", "roth", "5547", []),
       ],
       transactions: [],
-      holdings: robinhoodHoldings,
+      holdings: [...robinhoodHoldings, ...traditionalHoldings],
       securities: [usd],
       liabilities: [],
     },
@@ -743,12 +760,15 @@ export function demoHousehold(today: string): DemoHousehold {
         ],
       },
     },
+    // Freelance work on top of the salary takes them over the Roth IRA income limit, so this
+    // year's Roth goes in the back door: put in the traditional IRA, not converted yet.
     ira: {
       tax_year: year,
       as_of: today,
       filing_status: "single",
+      magi: "178000",
       roth_contributed: "0",
-      traditional_contributed: "0",
+      traditional_contributed: "7500",
       converted: "0",
     },
     policy: {

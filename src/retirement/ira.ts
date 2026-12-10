@@ -175,6 +175,13 @@ export function magiFromPlans(plans: StoredPlan[], year: number): Big | null {
 
 // Detection -------------------------------------------------------------------------------------
 
+/**
+ * How far a traditional IRA's balance may run above the contributions still to convert and still
+ * be those contributions with their match and earnings (a 3% match, a few weeks' interest). More
+ * than that is other pre-tax money, which the pro-rata rule counts.
+ */
+const WITH_EARNINGS = "1.1";
+
 /** Plaid subtypes of IRAs that hold pre-tax money: what the pro-rata rule counts. */
 const PRETAX_IRA = new Set(["ira", "sep ira", "simple ira", "sarsep"]);
 
@@ -233,6 +240,17 @@ export interface RothIraInputs {
   rollover_into: string | null;
   /** The brokerage's match on the contribution, at its better rate, when it has one. */
   match: IraMatch | null;
+  /**
+   * For a conversion: what was put in and not converted yet. The rest of `amount` is its match and
+   * earnings, which are taxed when converted.
+   */
+  put_in?: string;
+  /**
+   * For a conversion: the brokerage's match expected on what was put in, which lands in the same
+   * account a few days after it and is converted with it. Null when it has none, or when it
+   * depends on a membership the owner isn't known to hold.
+   */
+  match_expected?: string | null;
   /** Ordinary tax rate a backdoor conversion's match is taxed at, and whether it was assumed. */
   conversion_tax_rate: string;
   conversion_tax_rate_assumed: boolean;
@@ -296,6 +314,23 @@ export function rothIraFindings(p: {
     new Big(0),
   );
   const thisYear = Number(p.today.slice(0, 4));
+  // Put in for every open year and not converted yet: from January to April 15 two years' backdoor
+  // contributions can sit in the same traditional IRA, and neither is pre-tax money.
+  const waiting = (year: number) => {
+    const r = p.years.get(year);
+    const w = r ? new Big(r.traditional_contributed).minus(r.converted) : new Big(0);
+    return w.gt(0) ? w : new Big(0);
+  };
+  const allWaiting = openTaxYears(p.today).reduce((s, y) => s.plus(waiting(y)), new Big(0));
+  // Money already on its way through the traditional IRA isn't a pro-rata problem, and neither
+  // is the brokerage's match on it or what it earned while it waited: they sit in the same
+  // account and a backdoor converts everything there, so the conversion counts them too
+  // (a $7,500 contribution comes to $7,725 with a 3% match).
+  const tradBalance = traditional ? balance(traditional) : new Big(0);
+  const allInFlight =
+    tradBalance.gt(allWaiting) && tradBalance.lte(allWaiting.times(WITH_EARNINGS))
+      ? tradBalance
+      : allWaiting;
 
   for (const year of openTaxYears(p.today)) {
     const limit = iraLimit(year);
@@ -316,18 +351,27 @@ export function rothIraFindings(p: {
     // Unknown income: the backdoor works at any income, so it's the safe way in.
     const route = magi?.lt(limit.roth_phase_out[filing].from) ? "direct" : "backdoor";
     const room = limit.value.minus(contributed);
-    // Money already on its way through the traditional IRA isn't a pro-rata problem.
-    const inFlight = unconverted.gt(0) ? unconverted : new Big(0);
-    const pretaxLeft = pretaxBalance.minus(inFlight);
+    // This year's part of what's on its way, with its share of the match and earnings.
+    const inFlight =
+      unconverted.gt(0) && allWaiting.gt(0)
+        ? allInFlight.times(unconverted).div(allWaiting).round(2, Big.roundDown)
+        : new Big(0);
+    const pretaxLeft = pretaxBalance.minus(allInFlight);
 
     let kind: RothIraInputs["kind"];
     let amount: Big;
     if (room.gte(1)) {
       kind = "contribute";
       amount = room;
-    } else if (route === "backdoor" && unconverted.gte(1)) {
+    } else if (
+      route === "backdoor" &&
+      unconverted.gte(1) &&
+      // An empty traditional IRA has nothing to convert: the money hasn't landed yet, or it was
+      // converted and the record hasn't caught up.
+      (!traditional || balance(traditional).gte(1))
+    ) {
       kind = "convert";
-      amount = unconverted;
+      amount = inFlight;
     } else continue;
 
     const rollover = route === "backdoor" && pretaxLeft.gte(1);
@@ -351,6 +395,12 @@ export function rothIraFindings(p: {
       kind === "contribute"
         ? bestMatch(offerAt(lands?.institution_name), amount, conversionRate, rec?.memberships)
         : null;
+    // What the brokerage pays on what's waiting to be converted, if the owner is known to get it.
+    const paid =
+      kind === "convert"
+        ? bestMatch(offerAt(lands?.institution_name), unconverted, conversionRate, rec?.memberships)
+        : null;
+    const expected = paid && (!paid.membership || paid.membership_held) ? paid.amount : null;
     const cost = amount
       .times(EXPECTED_RETURN)
       .times(rate)
@@ -398,6 +448,7 @@ export function rothIraFindings(p: {
         : [],
       rollover_into: rollover ? plan : null,
       match,
+      ...(kind === "convert" && { put_in: unconverted.toFixed(), match_expected: expected }),
       conversion_tax_rate: conversionRate.toFixed(),
       conversion_tax_rate_assumed: route === "backdoor" && !planRate,
     };
@@ -408,7 +459,7 @@ export function rothIraFindings(p: {
       summary:
         kind === "contribute"
           ? `Your ${year} Roth IRA room of ${whole(amount)}${projected} is unused, and it closes on April 15, ${year + 1}. Money there grows tax-free for good.${how}${matched}`
-          : `${whole(amount)} put in a traditional IRA for ${year} hasn't been converted to Roth yet. Until it is, its growth is taxed, and pre-tax money left there on December 31 makes the conversion partly taxable.`,
+          : `${whole(amount)}${amount.gt(unconverted) ? ` (the ${whole(unconverted)} you put in, plus its match and earnings)` : ""} in your traditional IRA for ${year} hasn't been converted to Roth yet. Until it is, its growth is taxed, and pre-tax money left there on December 31 makes the conversion partly taxable.`,
       annual_cost: money(cost),
       currency: "USD",
       account_ids: [roth?.id, route === "backdoor" ? traditional?.id : undefined].filter(
@@ -433,8 +484,9 @@ export function recordedBy(inputs: Partial<RothIraInputs>): {
   add: { roth?: string; traditional?: string; converted?: string };
 } | null {
   if (!inputs.tax_year || !inputs.amount) return null;
+  // What was put in is converted; the match and earnings converted with it are no contribution.
   if (inputs.kind === "convert")
-    return { year: inputs.tax_year, add: { converted: inputs.amount } };
+    return { year: inputs.tax_year, add: { converted: inputs.put_in ?? inputs.amount } };
   return inputs.route === "direct"
     ? { year: inputs.tax_year, add: { roth: inputs.amount } }
     : { year: inputs.tax_year, add: { traditional: inputs.amount, converted: inputs.amount } };

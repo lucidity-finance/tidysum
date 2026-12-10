@@ -718,10 +718,15 @@ export function rothIraSteps(i: Partial<RothIraInputs>): ActionStep[] {
       text: `Check that no traditional, SEP or SIMPLE IRA will hold pre-tax money on ${yearEnd}`,
       by: "agent",
     });
+    // Converted on top of what was put in: the match and earnings, taxed as income.
+    const earned =
+      i.kind === "convert" && i.put_in && i.amount ? new Big(i.amount).minus(i.put_in) : null;
     steps.push({
       text: match
         ? "Report it on Form 8606 with your taxes; the converted match counts as taxable income (tax software asks about a backdoor Roth)"
-        : "Report it on Form 8606 with your taxes (tax software asks about a backdoor Roth)",
+        : earned?.gte(1)
+          ? `Report it on Form 8606 with your taxes; the ${dollars(earned.toFixed(2))} converted beyond what you put in counts as taxable income (tax software asks about a backdoor Roth)`
+          : "Report it on Form 8606 with your taxes (tax software asks about a backdoor Roth)",
       by: "you",
     });
   }
@@ -1091,7 +1096,10 @@ export async function draftActions(
                 !stillWaiting(p) &&
                 // A spare-cash move is done once the cash left: one approved before its steps
                 // stopped investing it must not go on to invest it (decision 0035).
-                (!underWay.has(p.id) || f.key === "spare_cash")) ||
+                (!underWay.has(p.id) || f.key === "spare_cash") &&
+                // An IRA action part way through (the conversion handed to the owner, say) isn't
+                // confirmed by its finding going: only finishing it records the conversion.
+                !(f.detector === "roth_ira" && inHand.has(p.id))) ||
               p.state === "done",
           )
           .map((p) => p.id);
@@ -1488,6 +1496,7 @@ async function markAgentFinished(
       state: proposal.state,
       findingKey: proposal.findingKey,
       followUpOf: proposal.followUpOf,
+      steps: proposal.steps,
     })
     .from(proposal)
     .where(
@@ -1530,6 +1539,7 @@ async function markAgentFinished(
             })),
           )
         : null;
+    if (progress) await recordIraContribution(tx, userId, row, progress.done, now);
     let done: { actor: string; note: string | null; data: object };
     if (ownerDid) {
       const note = (ownerDid.data as ProgressEvent["data"]).note ?? null;
@@ -1605,9 +1615,70 @@ export async function settleFinished(db: Db, userId: string, now = new Date()): 
   await db.transaction(async (tx) => markAgentFinished(tx, userId, now, []));
 }
 
+/** The contribution an IRA action's agent reported done before finishing it, when recorded. */
+async function recordedContribution(tx: Tx, userId: string, proposalId: string) {
+  const rows = await tx
+    .select({ data: auditEvent.data })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.userId, userId),
+        eq(auditEvent.proposalId, proposalId),
+        eq(auditEvent.event, "ira.recorded"),
+      ),
+    );
+  return (
+    rows
+      .map(
+        (r) => r.data as { part?: string; tax_year?: number; traditional?: string; roth?: string },
+      )
+      .find((d) => d.part === "contribution") ?? null
+  );
+}
+
+/**
+ * A backdoor Roth's contribution, recorded the day its agent reports the contribution step done
+ * rather than when the whole action finishes: until then the money sitting in the traditional
+ * IRA reads as pre-tax money to roll into the 401(k), not money on its way to the Roth, and the
+ * finding can't say what's left is the conversion (owner, 2026-12-10). Once per action.
+ */
+async function recordIraContribution(
+  tx: Tx,
+  userId: string,
+  row: { id: string; findingKey: string | null; steps: ActionStep[] | null },
+  done: number[],
+  now: Date,
+) {
+  if (!row.findingKey?.startsWith("roth_ira:")) return;
+  const index = (row.steps ?? []).findIndex((x) => /^Contribute\b/.test(x.text));
+  if (index < 0 || !done.includes(index + 1)) return;
+  if (await recordedContribution(tx, userId, row.id)) return;
+  const [finding] = await tx
+    .select({ inputs: misallocation.inputs })
+    .from(misallocation)
+    .where(and(eq(misallocation.userId, userId), eq(misallocation.key, row.findingKey)));
+  const i = (finding?.inputs ?? {}) as Partial<RothIraInputs>;
+  if (i.kind !== "contribute" || !i.tax_year) return;
+  // What the step said as last shown is what was put in.
+  const shown = amountsIn(row.steps?.[index]?.text ?? "")[0];
+  const amount = shown?.gt(0) ? shown.toFixed() : i.amount;
+  if (!amount) return;
+  const add = i.route === "direct" ? { roth: amount } : { traditional: amount };
+  await addToIraYear(tx, userId, i.tax_year, add, now.toISOString().slice(0, 10));
+  await tx.insert(auditEvent).values({
+    userId,
+    at: now,
+    actor: TIDYSUM_SOURCE,
+    event: "ira.recorded",
+    proposalId: row.id,
+    data: { finding_key: row.findingKey, tax_year: i.tax_year, ...add, part: "contribution" },
+  });
+}
+
 /**
  * Plaid doesn't say which tax year an IRA contribution counts for, so a finished IRA action is
  * what records it: the next detection then sees the year's room used and confirms the action.
+ * A contribution recorded when its step was done isn't added again: only its conversion is.
  */
 async function recordIraAction(
   tx: Tx,
@@ -1617,6 +1688,21 @@ async function recordIraAction(
   now: Date,
 ) {
   if (!key?.startsWith("roth_ira:")) return;
+  const early = await recordedContribution(tx, userId, proposalId);
+  if (early) {
+    if (!early.tax_year || !early.traditional) return;
+    const add = { converted: early.traditional };
+    await addToIraYear(tx, userId, early.tax_year, add, now.toISOString().slice(0, 10));
+    await tx.insert(auditEvent).values({
+      userId,
+      at: now,
+      actor: TIDYSUM_SOURCE,
+      event: "ira.recorded",
+      proposalId,
+      data: { finding_key: key, tax_year: early.tax_year, ...add },
+    });
+    return;
+  }
   const [finding] = await tx
     .select({ inputs: misallocation.inputs })
     .from(misallocation)
@@ -2019,11 +2105,77 @@ export function confirmOf(
   return { kind: "final" };
 }
 
-function shape(row: Action, today: string, calm: Calm | null = null): Action {
+/** A decimal string as a Big, or null when it isn't one. */
+const decimalOf = (s: unknown) => {
+  try {
+    return typeof s === "string" || typeof s === "number" ? new Big(s) : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The account a paused backdoor Roth waits on, and how much has to show in it: the conversion
+ * goes on once the contribution, and the brokerage's match with it, has landed in the
+ * traditional IRA (the step says to convert once the match arrives). Null for any other action,
+ * one not paused after its contribution step was done, or one without the numbers to tell.
+ */
+export function landingWatch(
+  row: Pick<Action, "state" | "finding_key" | "steps" | "finding">,
+  progress: Pick<ActionProgress, "status" | "paused" | "done"> | null,
+): { account_id: string; at_least: Big } | null {
+  if (row.state !== "approved" || !row.finding_key?.startsWith("roth_ira:")) return null;
+  if (progress?.status !== "paused" || !progress.paused) return null;
+  const i = (row.finding?.inputs ?? {}) as Partial<RothIraInputs>;
+  if (i.route === "direct") return null;
+  const id = i.traditional_account?.id;
+  const amount = decimalOf(i.amount);
+  if (!id || !amount?.gt(0)) return null;
+  // Paused on the conversion, with the contribution reported done and the conversion not: a
+  // pause on a later step (the December 31 check) waits for its own day.
+  const steps = row.steps ?? [];
+  const contribute = steps.findIndex((x) => /^Contribute\b/.test(x.text)) + 1;
+  const convert = steps.findIndex((x, n) => n >= contribute && /\bconvert\b/i.test(x.text)) + 1;
+  if (!contribute || !convert || !progress.done.includes(contribute)) return null;
+  if (progress.paused.step !== convert || progress.done.includes(convert)) return null;
+  // Everything put in, and the match on it: a conversion before the match lands leaves the match
+  // behind as pre-tax money on December 31.
+  const putIn = i.kind === "convert" ? (decimalOf(i.put_in) ?? amount) : amount;
+  const match = decimalOf(i.kind === "convert" ? i.match_expected : i.match?.amount);
+  return { account_id: id, at_least: match?.gt(0) ? putIn.plus(match) : putIn };
+}
+
+/**
+ * Latest balances of the accounts paused backdoor Roths wait on: a pause whose money has landed
+ * is over that day, whatever day the agent guessed (owner, 2026-12-10: the contribution landed
+ * and nothing said to convert it until the paused day). Returns the ids of those actions.
+ */
+async function landedIds(db: AgentDb, rows: Action[]): Promise<Set<string>> {
+  const watches = rows.flatMap((r) => {
+    const w = landingWatch(r, progressFrom(r.agent_events));
+    return w ? [{ id: r.id, ...w }] : [];
+  });
+  if (!watches.length) return new Set();
+  const { rows: balances } = await db.query<{ account_id: string; current: string | null }>(
+    `select distinct on (account_id) account_id, current::text as current
+       from balance_snapshot where account_id = any($1::uuid[])
+      order by account_id, as_of desc`,
+    [[...new Set(watches.map((w) => w.account_id))]],
+  );
+  const now = new Map(balances.map((b) => [b.account_id, decimalOf(b.current)]));
+  // A cent short is a rounding of the match, not money still on its way.
+  return new Set(
+    watches.filter((w) => now.get(w.account_id)?.gte(w.at_least.minus("1"))).map((w) => w.id),
+  );
+}
+
+function shape(row: Action, today: string, calm: Calm | null = null, landed = false): Action {
   const steps = row.steps?.length ? row.steps : stepsFromActions(row.actions);
   const { agent_events, done, ...rest } = row;
   const progress = progressFrom(agent_events);
-  const starts_on = startsOn(row.not_before, progress);
+  const paused = startsOn(row.not_before, progress);
+  // Paused for money that has now landed: it goes on today, not on the day guessed for it.
+  const starts_on = landed && paused && paused > today ? today : paused;
   const shaped = {
     ...rest,
     steps,
@@ -2093,7 +2245,8 @@ export async function listActions(db: AgentDb, today: string): Promise<ActionQue
     [today],
   );
   const calm = rows.some((r) => r.wait_for === "calm_markets") ? await readCalm(db, today) : null;
-  const actions = rows.map((r) => shape(r, today, calm));
+  const landed = await landedIds(db, rows);
+  const actions = rows.map((r) => shape(r, today, calm, landed.has(r.id)));
   const waiting = actions.filter((a) => a.state === "proposed" || a.state === "blocked");
   const awake = waiting.filter((a) => !a.snoozed_until || a.snoozed_until <= today);
   return {
@@ -2180,7 +2333,8 @@ export async function getAction(db: AgentDb, id: string, today = isoToday()) {
        from audit_event where proposal_id = $1 order by at, id`,
     [id],
   );
-  return { ...shape(row, today), history };
+  const landed = await landedIds(db, [row]);
+  return { ...shape(row, today, null, landed.has(row.id)), history };
 }
 
 /** What an action's own page lists of the work on it: hand-overs, the agent's reports, its runs. */
