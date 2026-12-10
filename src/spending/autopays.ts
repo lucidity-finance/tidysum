@@ -354,16 +354,27 @@ export async function recordAutopaySourceAsAgent(
   if (accountId && !to) return no("That account can't pay autopays: pick one from pay_from.");
   const cant = to ? cannotPay(r, to) : null;
   if (cant) return no(cant);
-  const { rowCount } = await proposer.query(
-    `insert into autopay_source (user_id, merchant, account_id, by_hand, set_by, set_at)
-     values (tidysum_session_user(), $1, $2, $3, 'agent', now())
-     on conflict (user_id, merchant) do update set
-       account_id = excluded.account_id, by_hand = excluded.by_hand,
-       set_by = 'agent', set_at = now()
-     where autopay_source.set_by <> 'owner'`,
-    [r.key, accountId, byHand],
-  );
-  if (!rowCount) return no("The owner said where this one is paid from. Leave it as they said.");
+  const ownerSaid = () => no("The owner said where this one is paid from. Leave it as they said.");
+  let rowCount: number | null;
+  try {
+    ({ rowCount } = await proposer.query(
+      `insert into autopay_source (user_id, merchant, account_id, by_hand, set_by, set_at)
+       values (tidysum_session_user(), $1, $2, $3, 'agent', now())
+       on conflict (user_id, merchant) do update set
+         account_id = excluded.account_id, by_hand = excluded.by_hand,
+         set_by = 'agent', set_at = now()
+       where autopay_source.set_by <> 'owner'`,
+      [r.key, accountId, byHand],
+    ));
+  } catch (err) {
+    // PostgreSQL 17 checks the owner's row against the update policy before the WHERE above can
+    // skip it, and refuses the whole statement (16 skips it): either way, the owner's answer stands.
+    const e = err as { code?: string; message?: string };
+    if (e.code === "42501" && e.message?.includes("autopay_source_agent_update"))
+      return ownerSaid();
+    throw err;
+  }
+  if (!rowCount) return ownerSaid();
   await proposer.query(
     `insert into audit_event (user_id, actor, event, proposal_id, data)
      values (tidysum_session_user(), $1, 'autopay.source_recorded', null, $2)`,
