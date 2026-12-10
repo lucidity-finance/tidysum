@@ -202,7 +202,8 @@ const CARRY_OUT = `Carry out my approved Tidysum actions.
 1. Call todays_work: the approved actions ready for you, in my own order (list_actions shows
    everything, and ones under scheduled can't start before their day). If there are none, tell
    me and stop. Take the first one listed, unless I named one; then the next.
-2. Call start_action with its id and read the steps, sites and rules it returns.
+2. Call start_action with its id and read the steps, sites and rules it returns. Work through
+   these tools, not Tidysum's web page, even if my message names its address.
 3. Do the steps marked by: agent in order, with your browser or computer tools. Report each with
    report_step as soon as it is done. When a step needs me (needs_you, or anything identity or
    security related), report it as your_turn with exactly what I need to do, tell me, and wait.

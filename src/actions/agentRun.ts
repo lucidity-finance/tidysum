@@ -1,8 +1,10 @@
+import type { Db } from "../db/client.js";
+import { auditEvent } from "../db/schema.js";
 import { decisionsOf, readInstructions } from "../instructions/instructions.js";
 import { CALM_CLOSES, CALM_VIX, SPIKE_VIX } from "../market/calm.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { type Action, carriedBy, getAction, isoToday, listActions } from "./actions.js";
-import type { ActionProgress, AgentEvent } from "./progress.js";
+import { type ActionProgress, type AgentEvent, PAGE_ACTOR, STEP_UNDONE } from "./progress.js";
 
 // Agent-carried actions (decision 0005, build step 2). There is no Tidysum agent: the owner's own
 // agent (Claude, ChatGPT, Claude Code, any MCP client) carries out an action the owner approved,
@@ -89,7 +91,9 @@ function running(action: Loaded, actor: string): ActionProgress {
   }
   if (progress.agent !== actor) {
     throw new ActionRefused(
-      `Another agent (${progress.agent.replace(/^mcp:/, "")}) is carrying out this action. Call start_action to take it over if the owner wants you to.`,
+      progress.agent === PAGE_ACTOR
+        ? "Steps of this action were ticked on Tidysum's Actions page. Call start_action to carry on from there: the ticked steps stay done."
+        : `Another agent (${progress.agent.replace(/^mcp:/, "")}) is carrying out this action. Call start_action to take it over if the owner wants you to.`,
     );
   }
   return progress;
@@ -346,6 +350,87 @@ export async function pauseAction(
     ...brief(await getActionOrThrow(db, input.id)),
     next: `Paused until ${input.until}. It waits under Scheduled with “${next}” as its headline. That day Tidysum puts it back in in_progress, tells the owner and starts their agent if they set that up; call start_action then, and your done steps are kept.`,
   };
+}
+
+// The same run on Tidysum's own Actions page, for the owner doing the steps themselves and for an
+// agent that has a browser but no MCP (decision 0036): one page that people and agents both use.
+// Each step is a tick box; "Can't finish" says why. Written as the owner (PAGE_ACTOR), since the
+// page can't tell who is clicking, and only on an action the owner already approved. The page has
+// no start: the first tick begins the run, and an MCP agent that starts it later keeps the ticks.
+
+/** Ticks a step done on the page, or unticks one ticked there by mistake. */
+export async function tickStep(
+  db: Db,
+  agentDb: AgentDb,
+  userId: string,
+  input: { id: string; step: number; done: boolean },
+  now = new Date(),
+): Promise<void> {
+  const action = await approved(agentDb, input.id);
+  const progress = action.progress;
+  if (progress?.status === "finished") throw new ActionRefused("This action is already finished.");
+  if (!Number.isInteger(input.step) || input.step < 1 || input.step > action.steps.length) {
+    throw new ActionRefused(`This action has steps 1 to ${action.steps.length}.`);
+  }
+  const done = progress?.done.includes(input.step) ?? false;
+  if (input.done === done) return;
+  if (!input.done) {
+    if (!progress?.ticked.includes(input.step)) {
+      throw new ActionRefused(
+        `${agentLabel(progress?.agent)} reported step ${input.step} done, so it can't be unticked here.`,
+      );
+    }
+    // Ticking it recorded the IRA contribution, which an untick wouldn't take back.
+    if (
+      action.finding_key?.startsWith("roth_ira:") &&
+      /^Contribute\b/.test(action.steps[input.step - 1]?.text ?? "")
+    ) {
+      throw new ActionRefused(
+        "Ticking this step recorded your IRA contribution, so it stays ticked. Stop the action if it didn't happen.",
+      );
+    }
+  }
+  await db.insert(auditEvent).values({
+    userId,
+    at: now,
+    actor: PAGE_ACTOR,
+    event: input.done ? "action.step_done" : STEP_UNDONE,
+    proposalId: input.id,
+    data: { step: input.step, note: null },
+  });
+}
+
+/** "Can't finish" on the page: the run stops with why, and the action stays approved. */
+export async function cantFinish(
+  db: Db,
+  agentDb: AgentDb,
+  userId: string,
+  input: { id: string; note: string },
+  now = new Date(),
+): Promise<void> {
+  const action = await approved(agentDb, input.id);
+  if (action.progress?.status === "finished") {
+    throw new ActionRefused("This action is already finished.");
+  }
+  // The owner's own words may carry a date; only a code or account number is refused.
+  checkNote(input.note.replace(/\b20\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b/g, "a date"));
+  const note = input.note.trim();
+  if (!note) throw new ActionRefused("Say what's in the way, so the next try starts from it.");
+  if (note.length > 500) throw new ActionRefused("Keep it under 500 characters.");
+  await db.insert(auditEvent).values({
+    userId,
+    at: now,
+    actor: PAGE_ACTOR,
+    event: "action.stopped",
+    proposalId: input.id,
+    data: { note },
+  });
+}
+
+/** "Claude Code" from "mcp:claude-code", for a refusal. */
+function agentLabel(actor: string | undefined): string {
+  const name = (actor ?? "").replace(/^mcp:/, "");
+  return name && name !== PAGE_ACTOR ? name : "Your agent";
 }
 
 async function getActionOrThrow(db: AgentDb, id: string) {

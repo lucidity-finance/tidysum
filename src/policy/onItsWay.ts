@@ -125,10 +125,12 @@ export function doneAt(events: Row["events"], step: number | null): string | nul
         (at, e) => (!at || Date.parse(e.at) > Date.parse(at) ? e.at : at),
         null,
       );
-  return (
-    (step ? last((e) => e.event === "action.step_done" && e.step === step) : null) ??
-    last((e) => e.event === "action.finished" || e.event === "action.owner_did")
-  );
+  const ticked = step ? last((e) => e.event === "action.step_done" && e.step === step) : null;
+  // A step unticked on the Actions page after it was ticked (decision 0036) isn't done.
+  const unticked = step ? last((e) => e.event === "action.step_undone" && e.step === step) : null;
+  const stepDone =
+    ticked && !(unticked && Date.parse(unticked) > Date.parse(ticked)) ? ticked : null;
+  return stepDone ?? last((e) => e.event === "action.finished" || e.event === "action.owner_did");
 }
 
 /**
@@ -154,7 +156,8 @@ export async function readOnItsWay(db: AgentDb, now = new Date()): Promise<OnIts
            'step', (e.data->>'step')::int) order by e.id)
          from audit_event e
         where e.proposal_id = p.id
-          and e.event in ('action.step_done', 'action.finished', 'action.owner_did')), '[]')
+          and e.event in ('action.step_done', 'action.step_undone', 'action.finished',
+            'action.owner_did')), '[]')
          as events
        from proposal p
       where p.state in ('approved', 'done', 'confirmed')

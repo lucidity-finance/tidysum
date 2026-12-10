@@ -504,6 +504,21 @@ describe("the owner's agent", () => {
     expect(await none.json()).toEqual({ entries: [] });
   });
 
+  it("takes a ticked step and a can't-finish from the page, and says why it refuses one", async () => {
+    const { app } = setup();
+    const post = (path: string, body: unknown) =>
+      app.request(path, { method: "POST", headers: json, body: JSON.stringify(body) });
+    const id = crypto.randomUUID();
+    expect((await post(`/api/proposals/${id}/step`, { step: 0, done: true })).status).toBe(400);
+    expect((await post(`/api/proposals/${id}/step`, { step: 1 })).status).toBe(400);
+    expect((await post("/api/proposals/nope/cant-finish", { note: "x" })).status).toBe(400);
+    const missing = await post(`/api/proposals/${id}/step`, { step: 1, done: true });
+    expect(missing.status).toBe(409);
+    expect(await missing.json()).toEqual({ error: `No action with id ${id}.` });
+    const why = await post(`/api/proposals/${id}/cant-finish`, { note: "The rate changed" });
+    expect(why.status).toBe(409);
+  });
+
   it("shows what the owner told their agent, and lets them mark it done", async () => {
     const user = await createUser(db, "Notes route test");
     const agent = connectAgent(inject("databaseUrl"), user);

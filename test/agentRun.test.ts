@@ -14,8 +14,9 @@ import {
   settleFinished,
   stepHeadline,
 } from "../src/actions/actions.js";
-import { AGENT_RULES, checkNote, sitesFor } from "../src/actions/agentRun.js";
-import { type ProgressEvent, progressFrom } from "../src/actions/progress.js";
+import { AGENT_RULES, cantFinish, checkNote, sitesFor, tickStep } from "../src/actions/agentRun.js";
+import { PAGE_ACTOR, type ProgressEvent, progressFrom } from "../src/actions/progress.js";
+import { agentWork } from "../src/actions/schedule.js";
 import { connect } from "../src/db/client.js";
 import {
   type ActionStep,
@@ -707,6 +708,105 @@ describe("headline", () => {
   });
 });
 
+describe("carrying an action out on the Actions page", () => {
+  const tick = (id: string, step: number, done = true) =>
+    tickStep(owner.db, agentDb, userId, { id, step, done });
+  const shown = async (id: string) =>
+    (await listActions(agentDb, TODAY)).in_progress.find((a) => a.id === id);
+
+  it("ticks steps with no start, as the owner, and an MCP agent carries on from them", async () => {
+    const id = await action();
+    await tick(id, 1);
+    await tick(id, 1); // twice is once
+    expect((await shown(id))?.progress).toMatchObject({
+      agent: PAGE_ACTOR,
+      status: "working",
+      done: [1],
+      ticked: [1],
+    });
+    expect(await events(id)).toEqual(["admin action.step_done"]);
+    // Nobody is on it: it's ready for the owner's agent.
+    const a = await shown(id);
+    expect(a && agentWork({ in_progress: [a] }).map((x) => x.id)).toEqual([id]);
+
+    const claude = await agent("claude-code");
+    await expect(claude("report_step", { id, step: 2, status: "done" })).rejects.toThrow(
+      /ticked on Tidysum's Actions page/,
+    );
+    const started = await claude("start_action", { id });
+    expect(started.progress).toMatchObject({ agent: "mcp:claude-code", done: [1] });
+    await claude("report_step", { id, step: 3, status: "done" });
+    // The owner ticks their own step while the agent works; the agent's run goes on.
+    await tick(id, 2);
+    await claude("finish_action", { id, note: "Moved it" });
+    await settleFinished(owner.db, userId);
+    expect((await getAction(agentDb, id))?.state).toBe("done");
+  });
+
+  it("unticks only what was ticked here", async () => {
+    const id = await action();
+    const claude = await agent("claude-code");
+    await claude("start_action", { id });
+    await claude("report_step", { id, step: 1, status: "done" });
+    await tick(id, 2);
+    await expect(tick(id, 1, false)).rejects.toThrow(/claude-code reported step 1 done/);
+    await tick(id, 2, false);
+    expect((await shown(id))?.progress).toMatchObject({ done: [1], ticked: [] });
+    await tick(id, 3, false); // not done: nothing to do
+    await expect(tick(id, 4)).rejects.toThrow(/steps 1 to 3/);
+  });
+
+  it("keeps a recorded IRA contribution ticked", async () => {
+    const id = await action({
+      findingKey: "roth_ira:page-test",
+      steps: [
+        { text: "Contribute $7,000 to the traditional IRA", by: "agent" },
+        { text: "Convert it to Roth", by: "agent" },
+      ],
+    });
+    await tick(id, 1);
+    await expect(tick(id, 1, false)).rejects.toThrow(/recorded your IRA contribution/);
+  });
+
+  it("says why it can't be finished, and stays approved", async () => {
+    const id = await action();
+    await expect(cantFinish(owner.db, agentDb, userId, { id, note: " " })).rejects.toThrow(
+      /what's in the way/,
+    );
+    await expect(
+      cantFinish(owner.db, agentDb, userId, { id, note: "Code 123456 didn't work" }),
+    ).rejects.toThrow(/six or more digits/);
+    await cantFinish(owner.db, agentDb, userId, {
+      id,
+      note: "The rate is lower than it says since 2026-11-01",
+    });
+    expect((await shown(id))?.progress).toMatchObject({
+      agent: PAGE_ACTOR,
+      status: "stopped",
+      note: "The rate is lower than it says since 2026-11-01",
+    });
+    // Sorted out: ticking goes on from there.
+    await tick(id, 1);
+    expect((await shown(id))?.progress).toMatchObject({ status: "working", done: [1] });
+  });
+
+  it("leaves an action with every step ticked to the owner, not the agent", async () => {
+    const id = await action();
+    for (const n of [1, 2, 3]) await tick(id, n);
+    const a = await shown(id);
+    expect(a && agentWork({ in_progress: [a] })).toEqual([]);
+  });
+
+  it("only on an approved action that can start now", async () => {
+    const asked = await action({ state: "proposed" });
+    await expect(tick(asked, 1)).rejects.toThrow(/hasn't approved/);
+    const later = await action({ notBefore: "2026-12-31" });
+    await expect(tick(later, 1)).rejects.toThrow(/scheduled/);
+    const done = await action({ state: "done" });
+    await expect(tick(done, 1)).rejects.toThrow(/nothing left/);
+  });
+});
+
 describe("progress", () => {
   const e = (event: ProgressEvent["event"], data: ProgressEvent["data"] = {}, actor = "mcp:a") => ({
     at: "2026-11-12T10:00:00Z",
@@ -760,6 +860,96 @@ describe("progress", () => {
         e("action.step_done", { step: 1 }),
       ]),
     ).toMatchObject({ status: "working", your_turn: null, done: [1] });
+  });
+
+  it("a tick on the page starts a run, and stays done whoever starts it next", () => {
+    const page = (event: ProgressEvent["event"], data: ProgressEvent["data"] = {}) =>
+      e(event, data, PAGE_ACTOR);
+    expect(progressFrom([page("action.step_done", { step: 2 })])).toMatchObject({
+      agent: PAGE_ACTOR,
+      status: "working",
+      done: [2],
+      ticked: [2],
+    });
+    expect(
+      progressFrom([
+        page("action.step_done", { step: 2 }),
+        e("action.started"),
+        e("action.step_done", { step: 1 }),
+        e("action.stopped", { note: "blocked" }),
+        e("action.started", {}, "mcp:b"),
+      ]),
+    ).toMatchObject({ agent: "mcp:b", done: [2], ticked: [2] });
+    expect(
+      progressFrom([
+        page("action.step_done", { step: 2 }),
+        page("action.step_undone", { step: 2 }),
+        e("action.started"),
+      ]),
+    ).toMatchObject({ done: [], ticked: [] });
+    expect(
+      progressFrom([
+        page("action.step_done", { step: 2 }),
+        e("action.revised"),
+        e("action.started"),
+      ]),
+    ).toMatchObject({ done: [], ticked: [] });
+  });
+
+  it("the page takes over a run no agent is on, and a tick taken back is no run", () => {
+    const page = (event: ProgressEvent["event"], data: ProgressEvent["data"] = {}) =>
+      e(event, data, PAGE_ACTOR);
+    // "Can't finish" while an agent works: the page's stop, not the agent's.
+    expect(
+      progressFrom([e("action.started"), page("action.stopped", { note: "Rate changed" })]),
+    ).toMatchObject({ agent: PAGE_ACTOR, status: "stopped", note: "Rate changed" });
+    // A tick on a paused run: nobody is on it but the page.
+    expect(
+      progressFrom([
+        e("action.started"),
+        e("action.step_done", { step: 1 }),
+        e("action.paused", { step: 2, until: "2026-12-01", next: "Look again" }),
+        page("action.step_done", { step: 2 }),
+      ]),
+    ).toMatchObject({ agent: PAGE_ACTOR, status: "working", paused: null, done: [1, 2] });
+    // A tick while the agent works or waits on the owner leaves the run the agent's.
+    expect(
+      progressFrom([
+        e("action.started"),
+        e("action.your_turn", { step: 1, note: "Enter the code" }),
+        page("action.step_done", { step: 1 }),
+      ]),
+    ).toMatchObject({ agent: "mcp:a", status: "working", done: [1] });
+    expect(
+      progressFrom([
+        page("action.step_done", { step: 1 }),
+        page("action.step_undone", { step: 1 }),
+      ]),
+    ).toBeNull();
+    // The agent's own stop isn't wiped by a tick taken back.
+    expect(
+      progressFrom([
+        e("action.started"),
+        e("action.stopped", { note: "Site down" }),
+        page("action.step_done", { step: 1 }),
+        page("action.step_undone", { step: 1 }),
+      ]),
+    ).toMatchObject({ status: "working", done: [] });
+    // An agent starting a run the page took over keeps the steps it did before.
+    for (const end of [
+      e("action.paused", { step: 2, until: "2026-12-01", next: "Look again" }),
+      e("action.stopped", { note: "Site down" }),
+    ]) {
+      expect(
+        progressFrom([
+          e("action.started"),
+          e("action.step_done", { step: 1 }),
+          end,
+          page("action.step_done", { step: 2 }),
+          e("action.started", {}, "mcp:b"),
+        ]),
+      ).toMatchObject({ agent: "mcp:b", done: [1, 2], ticked: [2] });
+    }
   });
 
   it("finds the sites on the finding it fixes", () => {

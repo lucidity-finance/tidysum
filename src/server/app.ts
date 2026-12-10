@@ -19,6 +19,7 @@ import {
   settleFinished,
 } from "../actions/actions.js";
 import { agentLog } from "../actions/agentLog.js";
+import { ActionRefused, cantFinish, tickStep } from "../actions/agentRun.js";
 import { closeNote, listNotes } from "../actions/notes.js";
 import { type AgentRuns, ScheduleRefused } from "../actions/schedule.js";
 import { isLoopbackHost } from "../config.js";
@@ -971,6 +972,29 @@ export function createApp(deps: AppDeps) {
     });
   }
 
+  // Carrying an approved action out on the page itself (decision 0036): a step ticked or unticked,
+  // and "can't finish" with why. For the owner doing it, and for an agent using their browser.
+  app.post("/api/proposals/:id/step", async (c) => {
+    const id = z.uuid().safeParse(c.req.param("id"));
+    const body = z
+      .object({ step: z.number().int().min(1).max(100), done: z.boolean() })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!id.success || !body.success) return c.json({ error: "expected { step, done }" }, 400);
+    return refusedAs409(c, () =>
+      tickStep(deps.db, deps.agentDb, deps.userId, { id: id.data, ...body.data }),
+    );
+  });
+  app.post("/api/proposals/:id/cant-finish", async (c) => {
+    const id = z.uuid().safeParse(c.req.param("id"));
+    const body = z
+      .object({ note: z.string().max(2000) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!id.success || !body.success) return c.json({ error: "expected { note }" }, 400);
+    return refusedAs409(c, () =>
+      cantFinish(deps.db, deps.agentDb, deps.userId, { id: id.data, note: body.data.note }),
+    );
+  });
+
   // The owner's agent: when Tidysum last handed it work and next will, and waking it now.
   app.get("/api/agent", async (c) =>
     c.json(
@@ -1040,6 +1064,17 @@ export function createApp(deps: AppDeps) {
     if (!body.success) return c.json({ error: "expected { ids: [action ids] }" }, 400);
     return c.json({ placed: await setActionOrder(deps.db, deps.userId, body.data.ids) });
   });
+
+  /** A page report Tidysum refused says why, like the agent's tools do. */
+  async function refusedAs409(c: Context, run: () => Promise<void>) {
+    try {
+      await run();
+      return c.json({ ok: true });
+    } catch (err) {
+      if (err instanceof ActionRefused) return c.json({ error: err.message }, 409);
+      throw err;
+    }
+  }
 
   app.onError((err, c) => {
     if (err instanceof HTTPException) return err.getResponse();

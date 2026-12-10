@@ -10,7 +10,7 @@ import {
   transaction,
 } from "../src/db/schema.js";
 import { connectAgent } from "../src/mcp/agentDb.js";
-import { movesOf, readOnItsWay } from "../src/policy/onItsWay.js";
+import { doneAt, movesOf, readOnItsWay } from "../src/policy/onItsWay.js";
 import { loadPolicyFile } from "../src/policy/policy.js";
 import { readSnapshot } from "../src/policy/snapshot.js";
 import { activatePolicy } from "../src/policy/store.js";
@@ -255,5 +255,17 @@ describe("money on its way out", () => {
   it("forgets a move the bank never shows after ten days", async () => {
     const later = new Date(Date.now() + 11 * 86_400_000);
     expect(await readOnItsWay(agentDb, later)).toEqual([]);
+  });
+});
+
+describe("a step unticked on the Actions page", () => {
+  it("isn't money on its way, until it's ticked again", () => {
+    const ev = (event: string, at: string, step: number | null = 1) => ({ event, at, step });
+    const done = ev("action.step_done", "2026-12-10T10:00:00Z");
+    const undone = ev("action.step_undone", "2026-12-10T10:05:00Z");
+    const again = ev("action.step_done", "2026-12-10T11:00:00Z");
+    expect(doneAt([done] as never, 1)).toBe(done.at);
+    expect(doneAt([done, undone] as never, 1)).toBeNull();
+    expect(doneAt([done, undone, again] as never, 1)).toBe(again.at);
   });
 });

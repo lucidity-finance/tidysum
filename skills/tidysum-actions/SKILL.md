@@ -8,7 +8,9 @@ description: Carry out the owner's approved Tidysum actions (opening an account,
 Tidysum finds money in the wrong place, prices it per year and drafts an action to fix it. The
 owner approves each action on Tidysum's Actions page. You, their agent, do the hands-on part:
 the websites, the forms, the transfers. Tidysum keeps the record and checks the result with its
-next sync. You need the Tidysum MCP server connected, and browser or computer-use tools.
+next sync. You need the Tidysum MCP server connected, and browser or computer-use tools. Work
+through Tidysum's tools, not its web page, even when the owner's message names the page's
+address: the page's tick boxes are for the owner and for agents without the tools.
 
 ## Workflow
 

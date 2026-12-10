@@ -46,6 +46,10 @@ const OTHER_EVENTS = [
   "account.job_set",
   "recurring.reviewed",
   "autopay.source_recorded",
+  // Steps ticked on the Actions page, and runs marked "can't finish" there.
+  "action.step_done",
+  "action.step_undone",
+  "action.stopped",
 ] as const;
 
 export const LOG_PAGE = 400;

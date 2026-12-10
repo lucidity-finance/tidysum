@@ -4822,6 +4822,109 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
 }
 
+/* A step under way is a tick box (decision 0036): the mark is the box, named by the step. */
+.step-tick {
+  position: relative;
+  cursor: pointer;
+  transition:
+    border-color 0.15s var(--ease),
+    background 0.15s var(--ease);
+}
+
+.step-box {
+  position: absolute;
+  inset: -4px;
+  width: auto;
+  height: auto;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.step-box:disabled {
+  cursor: default;
+}
+
+.step-tick:has(.step-box:disabled) {
+  cursor: default;
+}
+
+.step-tick:has(.step-box:focus-visible) {
+  outline: 2.5px solid color-mix(in srgb, var(--brand) 60%, transparent);
+  outline-offset: 2px;
+}
+
+.tick-hint {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--brand);
+  background: var(--brand-soft);
+  pointer-events: none;
+}
+
+.step-tick:hover .tick-hint,
+.step-tick:has(.step-box:focus-visible) .tick-hint {
+  display: grid;
+}
+
+.step-tick:hover {
+  border-color: var(--brand);
+}
+
+.is-tickable .is-done > .step-tick:hover {
+  background: color-mix(in srgb, var(--brand) 82%, var(--text));
+}
+
+/* "Can't finish": why, in a line, in place of the buttons. */
+.cant-finish {
+  display: grid;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.cant-finish[hidden] {
+  display: none;
+}
+
+.cant-finish label {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.cant-finish textarea.input {
+  width: 100%;
+  height: auto;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.cant-finish-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.finding-actions[hidden] {
+  display: none;
+}
+
+.page-rules {
+  margin: 8px 0 0;
+  padding-left: 22px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  max-width: 72ch;
+}
+
+.page-rules li + li {
+  margin-top: 5px;
+}
+
 .step-text {
   padding-top: 2px;
   line-height: 1.45;

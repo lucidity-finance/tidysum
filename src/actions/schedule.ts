@@ -17,6 +17,7 @@ import type { AgentDb } from "../mcp/agentDb.js";
 import type { LoadedPolicy } from "../policy/policy.js";
 import { type Action, type ActionQueue, listActions } from "./actions.js";
 import { checkNote } from "./agentRun.js";
+import { PAGE_ACTOR } from "./progress.js";
 
 // Scheduled actions (decision 0006). Some fixes have a day: next year's 401(k) percent can only be
 // set after this year's last payday, and a paystub can only be checked once it's out. An action
@@ -346,7 +347,9 @@ const DROPPED_AFTER_MS = 6 * 3_600_000;
 /**
  * The owner's agent's work, today (decision 0006, item 8): every approved action it carries out
  * that is ready now, in the owner's order. Ready means not started yet, back from a pause, or
- * started by a run that went quiet hours ago (a crash, a timeout). Not ones waiting for the
+ * started by a run that went quiet hours ago (a crash, a timeout), or with steps ticked on the
+ * Actions page and some of the agent's left (no agent is on those: the next one carries on).
+ * Not ones waiting for the
  * owner (your_turn), ones an agent stopped with a reason for them, or ones past their last day.
  */
 export function agentWork(queue: Pick<ActionQueue, "in_progress">, now = new Date()): Action[] {
@@ -354,6 +357,10 @@ export function agentWork(queue: Pick<ActionQueue, "in_progress">, now = new Dat
     if (a.carried_by !== "agent" || a.timing === "overdue") return false;
     const p = a.progress;
     if (!p || p.status === "paused") return true;
+    // Ticked on the page with the agent's steps still to do (all done: the owner says when).
+    if (p.status === "working" && p.agent === PAGE_ACTOR) {
+      return a.steps.some((s, i) => s.by === "agent" && !p.done.includes(i + 1));
+    }
     return p.status === "working" && now.getTime() - Date.parse(p.updated_at) >= DROPPED_AFTER_MS;
   });
 }
