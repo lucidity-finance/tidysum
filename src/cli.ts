@@ -1977,6 +1977,15 @@ async function main(argv: string[]) {
   }
   if (command === "agent" && (arg === "setup" || arg === "list")) {
     const rest = argv.slice(2);
+    if (rest.includes("--help") || rest.includes("-h")) {
+      console.log(USAGE);
+      return;
+    }
+    // A typo'd option must not set up every agent found.
+    const unknown = rest.find(
+      (a) => a.startsWith("-") && !["--dry-run", "--no-daily", "--daily"].includes(a),
+    );
+    if (unknown) throw new Error(`Unknown option ${unknown}. tidysum help lists the options.`);
     const dailyAt = rest.indexOf("--daily");
     const daily = dailyAt >= 0 ? rest[dailyAt + 1] : undefined;
     if (dailyAt >= 0 && (!daily || daily.startsWith("-"))) {

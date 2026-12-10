@@ -269,14 +269,14 @@ tidysum agent setup                   # --dry-run shows what it would change
 
 It finds the agents on your computer and connects each one, in its own settings:
 
-| Agent          | MCP server                         | Skill              | Runs without asking           | Daily run |
-| -------------- | ---------------------------------- | ------------------ | ----------------------------- | --------- |
-| Claude Code    | `claude mcp add`                   | `~/.claude/skills` | allow rules                   | yes       |
-| Codex          | `~/.codex/config.toml`             | `~/.agents/skills` | `default_tools_approval_mode` | yes       |
-| Gemini CLI     | `~/.gemini/settings.json`          | `~/.gemini/skills` | `trust`                       | yes       |
-| Antigravity    | `~/.gemini/config/mcp_config.json` | `~/.gemini/skills` | you allow it once             |           |
-| Claude Desktop | its `claude_desktop_config.json`   |                    | you allow it once             |           |
-| Cursor         | `~/.cursor/mcp.json`               |                    | you allow it once             |           |
+| Agent          | MCP server                         | Skill                     | Runs without asking           | Daily run |
+| -------------- | ---------------------------------- | ------------------------- | ----------------------------- | --------- |
+| Claude Code    | `claude mcp add`                   | `~/.claude/skills`        | allow rules                   | yes       |
+| Codex          | `~/.codex/config.toml`             | `~/.agents/skills`        | `default_tools_approval_mode` | yes       |
+| Gemini CLI     | `~/.gemini/settings.json`          | `~/.gemini/skills`        | `trust`                       | yes       |
+| Antigravity    | `~/.gemini/config/mcp_config.json` | `~/.gemini/config/skills` | you allow it once             |           |
+| Claude Desktop | its `claude_desktop_config.json`   |                           | you allow it once             |           |
+| Cursor         | `~/.cursor/mcp.json`               |                           | you allow it once             |           |
 
 Name one to connect only that one (`tidysum agent setup codex`). The
 [tidysum-actions skill](skills/tidysum-actions/SKILL.md) is the workflow and rules your agent

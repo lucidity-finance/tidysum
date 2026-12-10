@@ -199,7 +199,9 @@ export const dailyCommand = (claude: string) =>
 
 async function readJson(file: string): Promise<unknown> {
   try {
-    return JSON.parse(await readFile(file, "utf8"));
+    const text = await readFile(file, "utf8");
+    // An empty file is an empty config: Antigravity installs its mcp_config.json that way.
+    return text.trim() === "" ? {} : JSON.parse(text);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
     throw new Error(`Can't read ${file}: ${(e as Error).message}. Fix it, then run this again.`);
@@ -359,10 +361,14 @@ export const AGENTS: AgentKind[] = [
   jsonAgent({
     id: "antigravity",
     name: "Antigravity",
+    // Its command line, or the app's folder (the desktop app installs no command).
     found: async (c) =>
-      (await onPath(c, "agy")) || exists(join(c.home, ".gemini", "antigravity-cli")),
+      (await onPath(c, "agy")) ||
+      (await exists(join(c.home, ".gemini", "antigravity-cli"))) ||
+      exists(join(c.home, ".gemini", "antigravity")),
     file: (c) => join(c.home, ".gemini", "config", "mcp_config.json"),
-    skills: (c) => join(c.home, ".gemini", "skills"),
+    // Its own skills folder, not Gemini CLI's ~/.gemini/skills.
+    skills: (c) => join(c.home, ".gemini", "config", "skills"),
     note: "Antigravity asks before each tool until you allow Tidysum's",
   }),
   jsonAgent({

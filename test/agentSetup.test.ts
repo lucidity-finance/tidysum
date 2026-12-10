@@ -225,16 +225,12 @@ describe("agent setup", () => {
     expect(agy.mcpServers.tidysum.trust).toBeUndefined();
     const cursor = JSON.parse(await readFile(join(home, ".cursor", "mcp.json"), "utf8"));
     expect(Object.keys(cursor.mcpServers)).toEqual(["other", "tidysum"]);
-    // Codex reads ~/.agents/skills; Gemini CLI and Antigravity share ~/.gemini/skills.
-    expect(await readlink(join(home, ".agents", "skills", "tidysum-actions"))).toBe(
-      "/opt/tidysum/skills/tidysum-actions",
-    );
-    expect(await readlink(join(home, ".gemini", "skills", "tidysum-actions"))).toBe(
-      "/opt/tidysum/skills/tidysum-actions",
-    );
-    expect(out).toContain(
-      `  Skill: linked at ${join(home, ".gemini", "skills", "tidysum-actions")}`,
-    );
+    // Codex reads ~/.agents/skills, Gemini CLI ~/.gemini/skills, Antigravity ~/.gemini/config/skills.
+    for (const dir of [[".agents"], [".gemini"], [".gemini", "config"]]) {
+      expect(await readlink(join(home, ...dir, "skills", "tidysum-actions"))).toBe(
+        "/opt/tidysum/skills/tidysum-actions",
+      );
+    }
 
     // Run again: nothing changes, and the owner's own edits stay.
     const again = await setupAgent({ repo: REPO, home, run: pc.run, platform: "linux" });
@@ -245,6 +241,26 @@ describe("agent setup", () => {
       `  MCP server: already in ${join(home, ".cursor", "mcp.json")}`,
     ]);
     expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe(toml);
+  });
+
+  it("finds the Antigravity app by its folder and fills in the empty config it ships", async () => {
+    const home = await newHome();
+    await mkdir(join(home, ".gemini", "antigravity"), { recursive: true });
+    await mkdir(join(home, ".gemini", "config"), { recursive: true });
+    await writeFile(join(home, ".gemini", "config", "mcp_config.json"), "");
+    const pc = fakeClaude(["pnpm"]);
+    const out = await setupAgent({ repo: REPO, home, run: pc.run, platform: "darwin" });
+    expect(out.filter((l) => !l.startsWith(" "))).toEqual([
+      "Antigravity:",
+      expect.stringMatching(/^Daily run/),
+    ]);
+    const agy = JSON.parse(
+      await readFile(join(home, ".gemini", "config", "mcp_config.json"), "utf8"),
+    );
+    expect(Object.keys(agy.mcpServers)).toEqual(["tidysum"]);
+    expect(await readlink(join(home, ".gemini", "config", "skills", "tidysum-actions"))).toBe(
+      "/opt/tidysum/skills/tidysum-actions",
+    );
   });
 
   it("sets up a named agent even when it isn't found, and refuses one it doesn't know", async () => {
