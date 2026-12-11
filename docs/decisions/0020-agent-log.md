@@ -55,6 +55,9 @@ Tidysum's own drafts pushed the agent out of it and it read days old.
   across a deploy reloads itself at its next view change or when it comes back into focus, unless
   something is being typed.
 - "Last used Tidysum" on the agent card is the newest event any agent wrote, reads included.
+- **No "Your agent / Everything" toggle** (2026-12-11). The owner found the filter unnecessary: the
+  history always shows everything (Tidysum's and the owner's changes, and sessions that only
+  read), and the Actions page's "See full history" link just opens it.
 
 ## Not covered
 

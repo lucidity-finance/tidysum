@@ -557,7 +557,7 @@ const SOURCES = {
   phone: "/api/phone-access",
   tools: "/api/tools",
   notes: "/api/notes",
-  agentLog: () => `/api/agent/log${logEveryone ? "?all=1" : ""}`,
+  agentLog: "/api/agent/log?all=1",
 };
 
 /** The age typed for a style whose mix depends on it, so what it would change can be shown. */
@@ -3891,7 +3891,7 @@ document.addEventListener("keydown", (ev) => {
 
 // Activity ---------------------------------------------------------------------------------
 // What Tidysum, the owner's agent and the owner did, from the audit log, in plain words. The
-// history shows on the Agent page only (the agent log; "Everything" adds Tidysum and the owner).
+// history shows on the Agent page only (the agent log, which shows Tidysum's and the owner's too).
 
 /** Who wrote an audit event: Tidysum's own loop, the owner's agent, or the owner. */
 function actorOf(actor) {
@@ -4013,7 +4013,6 @@ function historyLink() {
         class: "inline-link",
         href: "#agent",
         onclick: () => {
-          showLog(true);
           scrollToLog = true;
         },
       },
@@ -7756,8 +7755,8 @@ function instructionsPanel() {
 
 // Agent log ---------------------------------------------------------------------------------
 // Everything the owner's agent did in Tidysum (decision 0020): each check-in and session, what it
-// looked at, every change with the reason it gave, and what Tidysum refused. "Everything" adds
-// Tidysum's own changes and the owner's. Agent text is data: always set as text, never as HTML.
+// looked at, every change with the reason it gave, and what Tidysum refused, with Tidysum's own
+// changes and the owner's beside them (one list, no filter, since 2026-12-11). Agent text is data: always set as text, never as HTML.
 
 /** What each read tool shows the agent, in the owner's words. */
 const LOOK_LABELS = {
@@ -7822,11 +7821,6 @@ const FACT_OUTCOMES = {
   not_found: "terms not on the page",
 };
 
-let logEveryone = false;
-try {
-  logEveryone = localStorage.getItem("tidysum.log-all") === "1";
-} catch {}
-
 /** Older pages of the log, loaded with Show earlier. */
 /** Older history is on show: a refresh would drop it, so the page stops refreshing it. */
 let logPagedBack = false;
@@ -7837,7 +7831,7 @@ async function loadEarlierLog(btn) {
   if (!last) return;
   btn.disabled = true;
   try {
-    const more = await api(`/api/agent/log?before=${last.id}${logEveryone ? "&all=1" : ""}`);
+    const more = await api(`/api/agent/log?before=${last.id}&all=1`);
     data.agentLog = { ...r, events: [...r.events, ...more.events], more: more.more };
     logPagedBack = true;
     render();
@@ -8424,47 +8418,6 @@ function dayHead(ms) {
 /** Opening the history from the Actions page: go to it once it has loaded. */
 let scrollToLog = false;
 
-/** Only the agent's own work in the log, or everything (Tidysum's and the owner's too). */
-function showLog(all) {
-  if (logEveryone === all) return;
-  logEveryone = all;
-  try {
-    localStorage.setItem("tidysum.log-all", all ? "1" : "0");
-  } catch {}
-  data.agentLog = undefined;
-  logPagedBack = false;
-  render();
-  load("agentLog");
-}
-
-function logToggle() {
-  const pick = (all) => () => showLog(all);
-  return h(
-    "span",
-    { class: "cand-toggle", role: "group", "aria-label": "Whose changes" },
-    h(
-      "button",
-      {
-        class: "btn btn-sm btn-quiet",
-        type: "button",
-        "aria-pressed": String(!logEveryone),
-        onclick: pick(false),
-      },
-      "Your agent",
-    ),
-    h(
-      "button",
-      {
-        class: "btn btn-sm btn-quiet",
-        type: "button",
-        "aria-pressed": String(logEveryone),
-        onclick: pick(true),
-      },
-      "Everything",
-    ),
-  );
-}
-
 /** Notes and their follow-ups show as threads (noteThread), so not again as session lines. */
 const NOTE_EVENTS = new Set(["owner.note", "owner.note_update", "owner.note_closed"]);
 
@@ -8483,9 +8436,8 @@ function agentLogPanel() {
         title:
           "What you told your agent and what it did about it, every check-in, and every change with the reason it gave. Its work on other websites shows as it reported it.",
       },
-      logEveryone ? "Everything that happened" : "You and your agent",
+      "You and your agent",
     ),
-    logToggle(),
   );
   if (!r) return h("section", { class: "section", id: "agent-log" }, head, skeleton(3));
   if (r.error) return h("section", { class: "section", id: "agent-log" }, failed("The log", r));
@@ -8498,12 +8450,7 @@ function agentLogPanel() {
   const oldest = r.more && r.events.length ? new Date(r.events.at(-1).at).getTime() : 0;
   const all = gatherBursts(
     [
-      // A session that only read things says little; it shows under Everything.
-      ...logItems(r.events.filter((e) => !NOTE_EVENTS.has(e.event))).filter(
-        (item) =>
-          item.kind !== "session" ||
-          item.events.some((e) => logEveryone || e.event !== "agent.looked"),
-      ),
+      ...logItems(r.events.filter((e) => !NOTE_EVENTS.has(e.event))),
       ...threads.filter((t) => t.at >= oldest),
     ].sort((a, b) => b.at - a.at),
   );
