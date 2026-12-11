@@ -982,7 +982,6 @@ async function runActions(h: DbHandle) {
       console.log(`${label}: ${list.length ? "" : "none"}`);
       for (const a of list) console.log(line(a));
     }
-    if (r.snoozed) console.log(`${r.snoozed} set aside for a week.`);
   } finally {
     await agentDb.end();
   }

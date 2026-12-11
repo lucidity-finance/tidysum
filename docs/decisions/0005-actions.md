@@ -33,8 +33,10 @@ Tidysum.
    (`needs_you`).
 5. **One decision on screen at a time.** The Actions page shows the waiting actions one card at a
    time, biggest yearly value first until the owner drags them into their own order (kept per
-   user in `action_order`, by finding, and followed by `list_actions` too, 2026-11-16): Approve, Not now (back in a week), Don't suggest again (also
-   dismisses the finding). The Actions page is also the home page (2026-11-12): what the open
+   user in `action_order`, by finding, and followed by `list_actions` too, 2026-11-16): Approve or
+   No thanks (also dismisses the finding). Since 2026-12-11 there is no "Not now": an action the
+   owner isn't ready for stays in the list. No thanks takes an optional one-line reason, saved
+   with the dismissal and handed to the owner's agent as an owner note so it remembers the no. The Actions page is also the home page (2026-11-12): what the open
    findings cost, the card to decide with the rest of the queue beside it, what the owner's agent
    is doing with approved ones, and what a sync has confirmed. There is no separate findings list
    to decide from; the Plan page stays.

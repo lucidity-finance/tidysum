@@ -5242,8 +5242,18 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   gap: 8px;
 }
 
-.finding-actions[hidden] {
+.finding-actions[hidden],
+.action-buttons[hidden] {
   display: none;
+}
+
+/* "No thanks": why, in one optional line, in place of the buttons. */
+.no-thanks input.input {
+  width: 100%;
+}
+
+.no-thanks label .muted {
+  font-weight: 400;
 }
 
 .page-rules {
@@ -5343,8 +5353,9 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   margin-top: 8px;
 }
 
-.action-snoozed {
-  margin-top: 10px;
+/* "Questions about any of these? Ask your agent.", between the stage head and the list. */
+.ask-hint {
+  margin: -4px 0 12px;
 }
 
 @media (max-width: 640px) {
@@ -5809,14 +5820,6 @@ body.is-sorting * {
 
   .action-buttons .btn-lg {
     flex: 1;
-  }
-
-  .action-buttons .spacer {
-    display: none;
-  }
-
-  .action-buttons .btn-quiet {
-    margin: 0 auto;
   }
 }
 

@@ -2090,9 +2090,9 @@ function whoDoesIt(a) {
     : null;
 }
 
-function decide(button, a, path, message) {
+function decide(button, a, path, message, body = {}) {
   if (path === "dismiss" || path === "done") actionFocus = null;
-  return act(button, () => api(`/api/proposals/${a.id}/${path}`, {}), message, [
+  return act(button, () => api(`/api/proposals/${a.id}/${path}`, body), message, [
     "actions",
     "proposals",
     "mis",
@@ -2318,44 +2318,100 @@ function actionCard(a) {
             : null,
         )
       : null,
+    ...decision(a, blocked),
+  );
+}
+
+/**
+ * Approve or No thanks (owner, 2026-12-11: no "Not now"; an action they aren't ready for just
+ * stays in the list). No thanks asks why in one optional line, which goes to their agent so it
+ * remembers the no.
+ */
+function decision(a, blocked) {
+  const why = h("input", {
+    class: "input",
+    id: `no-${a.id}`,
+    type: "text",
+    maxlength: "300",
+    autocomplete: "off",
+    placeholder: "Already looked into it, not worth the hassle",
+  });
+  const form = h(
+    "form",
+    {
+      class: "cant-finish no-thanks",
+      hidden: true,
+      onsubmit: (ev) => {
+        ev.preventDefault();
+        const reason = why.value.trim();
+        decide(
+          form.querySelector("button[type=submit]"),
+          a,
+          "dismiss",
+          reason
+            ? "Got it. Your agent will know why, and Tidysum won't suggest this again."
+            : "Got it. Tidysum won't suggest this again.",
+          reason ? { reason } : {},
+        );
+      },
+    },
+    h(
+      "label",
+      { for: `no-${a.id}` },
+      "Why not? ",
+      h("span", { class: "muted" }, "Optional. Your agent will remember."),
+    ),
+    why,
     h(
       "div",
-      { class: "action-buttons" },
-      blocked
-        ? null
-        : h(
-            "button",
-            {
-              class: "btn btn-primary btn-lg",
-              type: "button",
-              onclick: (ev) => approveAction(ev.currentTarget, a),
-            },
-            icon("tick"),
-            "Approve",
-          ),
+      { class: "cant-finish-buttons" },
+      h("button", { class: "btn btn-sm btn-primary", type: "submit" }, "No thanks"),
       h(
         "button",
         {
-          class: "btn btn-lg",
+          class: "btn btn-sm btn-quiet",
           type: "button",
-          onclick: (ev) => decide(ev.currentTarget, a, "snooze", "Okay. It'll be back next week."),
+          onclick: () => {
+            form.hidden = true;
+            buttons.hidden = false;
+            no.focus();
+          },
         },
-        "Not now",
-      ),
-      h("span", { class: "spacer" }),
-      askButton(a),
-      h(
-        "button",
-        {
-          class: "btn btn-quiet btn-sm",
-          type: "button",
-          onclick: (ev) =>
-            decide(ev.currentTarget, a, "dismiss", "Got it. Tidysum won't suggest this again."),
-        },
-        "Don't suggest again",
+        "Cancel",
       ),
     ),
   );
+  const no = h(
+    "button",
+    {
+      class: "btn btn-lg",
+      type: "button",
+      onclick: () => {
+        buttons.hidden = true;
+        form.hidden = false;
+        why.focus();
+      },
+    },
+    "No thanks",
+  );
+  const buttons = h(
+    "div",
+    { class: "action-buttons" },
+    blocked
+      ? null
+      : h(
+          "button",
+          {
+            class: "btn btn-primary btn-lg",
+            type: "button",
+            onclick: (ev) => approveAction(ev.currentTarget, a),
+          },
+          icon("tick"),
+          "Approve",
+        ),
+    no,
+  );
+  return [buttons, form];
 }
 
 /** Plans longer than this open on one line that says what they add up to (owner, 2026-12-11). */
@@ -2432,14 +2488,6 @@ function planNote(a) {
   return by === "tidysum"
     ? "Tidysum does it once you approve"
     : "Your agent does it once you approve";
-}
-
-/** Not sure? A question for the owner's agent, copied, so it checks the action first. */
-function askButton(a) {
-  const b = copyButton(askExplain(a), "Ask your agent");
-  b.className = "btn btn-quiet btn-sm";
-  b.title = "Copies a question for your agent: does this fit your instructions?";
-  return b;
 }
 
 /** Moves the card to the previous or next waiting action. */
@@ -3364,13 +3412,6 @@ function renderAgentNudge() {
   );
 }
 
-/**
- * Tidysum has no chat (decision 0002): weighing an action up happens with the owner's own agent.
- * These are the questions to paste into it, with the action's id so it finds the right one.
- */
-const askExplain = (a) =>
-  `Look at my Tidysum action “${actionText(a).title}” (id ${a.id}). Is it right for me? Check it against my plan and tell me the catch, if any.`;
-
 function copyButton(text, label) {
   return h(
     "button",
@@ -3731,10 +3772,7 @@ function renderActions() {
       ? h(
           "section",
           { class: "section", id: "for-you" },
-          sectionHead(
-            "For you",
-            stuck.length + mine.length === 1 ? "only you can do this" : "only you can do these",
-          ),
+          sectionHead("For you"),
           stuck.length ? h("div", { class: "tasks" }, stuck) : null,
           mine.length
             ? h("div", { class: "stage", id: "in-progress-yours" }, inProgress(mine))
@@ -3745,7 +3783,7 @@ function renderActions() {
       ? h(
           "section",
           { class: "section decide-wrap", id: "for-agent" },
-          sectionHead("For your agent", "it does these once you say yes"),
+          sectionHead("For your agent"),
           current
             ? h(
                 "div",
@@ -3756,6 +3794,15 @@ function renderActions() {
                     : "Needs your approval",
                   sectionWorth(worthOf(queue), "once done"),
                 ),
+                // Tidysum has no chat (decision 0002): questions go to the owner's own agent. One
+                // quiet line says so, not a button on every card (owner, 2026-12-11).
+                h(
+                  "p",
+                  { class: "muted small ask-hint" },
+                  queue.length > 1
+                    ? "Questions about any of these? Ask your agent."
+                    : "Questions about this? Ask your agent.",
+                ),
                 h(
                   "div",
                   { class: `decide ${queue.length > 1 ? "has-queue" : ""}` },
@@ -3763,13 +3810,6 @@ function renderActions() {
                   queue.length > 1 ? queueList(queue, current) : null,
                   actionCard(current),
                 ),
-                r.snoozed
-                  ? h(
-                      "p",
-                      { class: "seen action-snoozed" },
-                      `${plural(r.snoozed, "action")} set aside for a week.`,
-                    )
-                  : null,
               )
             : null,
           theirs.length || handoff
@@ -3832,9 +3872,7 @@ function renderActions() {
           empty(
             "check",
             "Nothing needs you",
-            r.snoozed
-              ? `${plural(r.snoozed, "action")} set aside for a week. Tidysum drafts a new one whenever a sync finds money in the wrong place.`
-              : "Tidysum drafts a new action whenever a sync finds money in the wrong place.",
+            "Tidysum drafts a new action whenever a sync finds money in the wrong place.",
             null,
             true,
           ),

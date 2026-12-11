@@ -19,7 +19,7 @@ import {
   settleFinished,
 } from "../actions/actions.js";
 import { agentLog } from "../actions/agentLog.js";
-import { ActionRefused, cantFinish, tickStep } from "../actions/agentRun.js";
+import { ActionRefused, cantFinish, checkNote, tickStep } from "../actions/agentRun.js";
 import { closeNote, listNotes } from "../actions/notes.js";
 import { type AgentRuns, ScheduleRefused } from "../actions/schedule.js";
 import { isLoopbackHost } from "../config.js";
@@ -197,6 +197,8 @@ const StyleBody = z
 
 const AddCardBody = z.object({ cardId: z.string().regex(/^[a-z0-9-]{1,60}$/) }).strict();
 const PhoneBody = z.object({ phone: z.string().max(40).nullable() }).strict();
+/** The longest reason an owner gives with "No thanks", in characters. */
+const REASON_MAX = 300;
 const JobBody = z.object({ job: z.string().max(MAX_JOB_LENGTH).nullable() }).strict();
 // Blank clears them.
 const InstructionsBody = z.object({ markdown: z.string().max(MAX_INSTRUCTIONS_LENGTH) }).strict();
@@ -954,10 +956,11 @@ export function createApp(deps: AppDeps) {
     return c.json({ error: `Your rules block it now: ${r.validation.violations.join("; ")}` }, 409);
   });
 
-  // The owner's other decisions on an action: done, not now, don't suggest again, start now.
+  // The owner's other decisions on an action: done, no thanks (with an optional reason for their
+  // agent), start now, withdraw approval. "Not now" is gone from the page (owner, 2026-12-11): an
+  // action the owner isn't ready for just stays in the list.
   for (const [path, decision] of [
     ["done", "done"],
-    ["snooze", "snooze"],
     ["dismiss", "dismiss"],
     ["start-now", "start_now"],
     ["unapprove", "unapprove"],
@@ -965,7 +968,28 @@ export function createApp(deps: AppDeps) {
     app.post(`/api/proposals/:id/${path}`, async (c) => {
       const id = z.uuid().safeParse(c.req.param("id"));
       if (!id.success) return c.json({ error: "invalid id" }, 400);
-      const ok = await decideAction(deps.db, deps.userId, id.data, decision, "admin", today());
+      const body = z
+        .object({ reason: z.string().max(REASON_MAX).optional() })
+        .safeParse(await c.req.json().catch(() => ({})));
+      if (!body.success)
+        return c.json({ error: `Keep the reason under ${REASON_MAX} characters.` }, 400);
+      let reason: string | null = null;
+      try {
+        reason = checkNote(body.data.reason);
+      } catch (err) {
+        if (err instanceof ActionRefused) return c.json({ error: err.message }, 409);
+        throw err;
+      }
+      const ok = await decideAction(
+        deps.db,
+        deps.userId,
+        id.data,
+        decision,
+        "admin",
+        today(),
+        new Date(),
+        reason,
+      );
       if (!ok) return c.json({ error: "no action with that id in that state" }, 404);
       if (decision === "start_now") deps.agentRuns?.afterApproval();
       return c.json({ ok: true });

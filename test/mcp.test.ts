@@ -6,6 +6,7 @@ import { eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { listActions, plainAccount } from "../src/actions/actions.js";
+import { listNotes } from "../src/actions/notes.js";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
 import { connect } from "../src/db/client.js";
 import {
@@ -1037,6 +1038,53 @@ describe("HTTP /mcp", () => {
       sql`select actor, event from audit_event where proposal_id = ${open.id} order by id`,
     );
     expect(audit.rows.map((r) => r.event)).toEqual(["proposal.created", "proposal.dismissed"]);
+  });
+
+  it("No thanks with a reason tells the owner's agent why; Not now is gone", async () => {
+    const basic = `Basic ${Buffer.from(`owner:${ADMIN}`).toString("base64")}`;
+    const list = await app.request("/api/proposals", { headers: { Authorization: basic } });
+    const { proposals } = (await list.json()) as {
+      proposals: { id: string; state: string; title: string }[];
+    };
+    const open = proposals.find((p) => p.state === "proposed");
+    if (!open) throw new Error("no open proposal");
+    const post = (path: string, body: unknown) =>
+      app.request(path, {
+        method: "POST",
+        headers: {
+          Authorization: basic,
+          Origin: "http://localhost",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    expect((await post(`/api/proposals/${open.id}/snooze`, {})).status).toBe(404);
+    // Account numbers and codes never go into a note.
+    expect(
+      (await post(`/api/proposals/${open.id}/dismiss`, { reason: "card 4111111111111111" })).status,
+    ).toBe(409);
+    expect(
+      (await post(`/api/proposals/${open.id}/dismiss`, { reason: "x".repeat(301) })).status,
+    ).toBe(400);
+    const res = await post(`/api/proposals/${open.id}/dismiss`, {
+      reason: "  I'm closing that account soon ",
+    });
+    expect(res.status).toBe(200);
+    const audit = await owner.db.execute(
+      sql`select actor, event, data from audit_event where proposal_id = ${open.id} order by id`,
+    );
+    expect(audit.rows.map((r) => r.event)).toEqual([
+      "proposal.created",
+      "proposal.dismissed",
+      "owner.note",
+    ]);
+    expect(audit.rows[1]?.data).toEqual({ reason: "I'm closing that account soon" });
+    const notes = await listNotes(agentDb);
+    expect(notes[0]).toMatchObject({
+      saved_by: "admin",
+      open: true,
+      text: `Said no to "${open.title}" (action ${open.id}) on the Actions page. Why: I'm closing that account soon`,
+    });
   });
 
   describe("approving a proposal on the admin API", () => {

@@ -45,7 +45,7 @@ export const aOrAn = (name: string) =>
 
 // The Actions queue (decision 0005). Every open finding gets an action Tidysum drafts for it,
 // with the steps that fix it; an agent's own proposal for the same finding replaces the draft.
-// The owner decides one action at a time: approve, not now, or don't suggest again. Approved
+// The owner decides one action at a time: approve or No thanks (don't suggest again). Approved
 // actions are carried out by the owner or by their own agent over MCP (agentRun.ts), marked done,
 // and confirmed when a later sync shows the finding went away because it was acted on. Nothing
 // here moves money.
@@ -2604,8 +2604,9 @@ const FROM: Record<Decision, readonly string[]> = {
 /**
  * The owner's other decisions on an action (approval is `approveProposal`, which re-checks the
  * rules first): done ("I've carried out the steps"), snooze ("not now", for SNOOZE_DAYS), or
- * dismiss ("don't suggest again"), which also dismisses the finding it fixes so Tidysum doesn't
- * draft it again; restoring the finding on the Actions page brings a fresh draft; or start_now,
+ * dismiss ("No thanks"), which also dismisses the finding it fixes so Tidysum doesn't draft it
+ * again; restoring the finding on the Actions page brings a fresh draft. The owner may say why: the
+ * reason goes to their agent as an owner note, so a later check-in remembers the no; or start_now,
  * which moves a scheduled action's day (not_before) up to today, when what it waited for came
  * early. An approved one is then due, so Tidysum starts the owner's agent on its next check.
  * unapprove ("Withdraw approval") takes back a yes: the action goes back to To approve, its
@@ -2619,6 +2620,7 @@ export async function decideAction(
   actor: string,
   today: string,
   now = new Date(),
+  reason?: string | null,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     const where = and(
@@ -2688,18 +2690,32 @@ export async function decideAction(
         id: proposal.id,
         findingKey: proposal.findingKey,
         followUpOf: proposal.followUpOf,
+        title: proposal.title,
       });
     const [row] = updated;
     if (!row) return false;
+    const why = decision === "dismiss" ? reason?.trim() || null : null;
     await logDecision(
       tx,
       userId,
       id,
       actor,
       decision === "done" ? "proposal.done" : "proposal.dismissed",
-      {},
+      why ? { reason: why } : {},
       now,
     );
+    // The owner's no, with why, for their agent: check-ins work on open owner notes, so the next
+    // one reads it, keeps it in mind and doesn't suggest the same thing again.
+    if (why) {
+      await tx.insert(auditEvent).values({
+        userId,
+        at: now,
+        actor,
+        event: "owner.note",
+        proposalId: id,
+        data: { text: `Said no to "${row.title}" (action ${id}) on the Actions page. Why: ${why}` },
+      });
+    }
     // A follow-up check the owner marks done confirms what it checked, as an agent's does.
     if (decision === "done" && row.followUpOf) {
       await confirmFollowed(tx, userId, row.followUpOf, row.id, null, now);

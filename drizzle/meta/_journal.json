@@ -456,6 +456,13 @@
       "when": 1796481951756,
       "tag": "0064_credit_report",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796984064285,
+      "tag": "0065_no_snooze",
+      "breakpoints": true
     }
   ]
 }

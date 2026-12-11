@@ -642,7 +642,7 @@ loan payments, pay and bank fees aren't spending.
   `get_spending` and reviews each charge it hasn't seen, or whose price moved, with
   `review_recurring`: keep, cancel (`recurring_cancel`) or cheaper with what it saves a year
   (`recurring_cheaper`). Its reason shows beside the charge. Cancel and cheaper become actions
-  you approve on the Actions page; nothing is cancelled before that, and **Don't suggest again**
+  you approve on the Actions page; nothing is cancelled before that, and **No thanks**
   keeps it. A review you wrote yourself is never overwritten.
 - A finding counts as acted on when the charge stops, gets cheaper or drops to one account.
 - **Recurring payments** (decision 0021): that list is every autopay, with what leaves a bank
