@@ -447,14 +447,35 @@ export function reporterName(actor: string, agents: { agent: string; name: strin
     .join(" ");
 }
 
+/** Servers on this computer share a host, so only a host elsewhere tells two tools apart. */
+const LOOPBACK = /^(127\.\d+\.\d+\.\d+|localhost|::1|\[::1\]|0\.0\.0\.0)$/i;
+
 const keyOf = (s: { name: string; known?: string; host?: string }) =>
-  s.known && s.known !== "browser" ? s.known : (s.host ?? s.name.toLowerCase());
+  s.known && s.known !== "browser"
+    ? s.known
+    : s.host && !LOOPBACK.test(s.host)
+      ? s.host
+      : s.name.toLowerCase();
+
+/** Words a server's id spells in lower case that are names: "claude-in-chrome" reads Claude in Chrome. */
+const PROPER: Record<string, string> = {
+  chrome: "Chrome",
+  mcp: "MCP",
+  ios: "iOS",
+  github: "GitHub",
+  posthog: "PostHog",
+  repl: "REPL",
+};
 
 const tidy = (name: string) =>
   name
     .split(/[-_\s]+/)
     .filter(Boolean)
-    .map((w, i) => (i === 0 ? w[0]?.toUpperCase() + w.slice(1) : w))
+    .map((w, i, ws) =>
+      i === 0
+        ? (PROPER[w] ?? w[0]?.toUpperCase() + w.slice(1))
+        : (PROPER[w] ?? (w === "code" && ws[i - 1]?.toLowerCase() === "claude" ? "Code" : w)),
+    )
     .join(" ");
 
 /**
@@ -469,11 +490,15 @@ export function connections(
 ): Connections {
   const found = agents.filter((a) => a.found);
   const tools = new Map<string, ToolView>();
+  // The same tool can come in by its host from the settings and by its name alone from a report,
+  // or under two spellings ("notion", "Notion"): one entry per name, so it shows once.
+  const byName = new Map<string, ToolView>();
   const view = (s: { name: string; known?: string; host?: string; program?: string }) => {
     const key = keyOf(s);
-    let v = tools.get(key);
+    const k = knownTool(s.known);
+    const named = (k?.name ?? tidy(s.name)).toLowerCase();
+    let v = tools.get(key) ?? byName.get(named);
     if (!v) {
-      const k = knownTool(s.known);
       v = {
         key,
         name: k?.name ?? tidy(s.name),
@@ -485,7 +510,25 @@ export function connections(
         ...(k?.approvals ? { approvals: { ...k.approvals, state: "unchecked" as const } } : {}),
       };
       tools.set(key, v);
+      byName.set(named, v);
     }
+    // Came in first under a name only (a settings entry run through a proxy), then as the tool
+    // Tidysum knows: it takes on what that tool does, so it isn't filed with harmless tools.
+    if (k && !v.known) {
+      Object.assign(v, {
+        known: k.id,
+        name: k.name ?? v.name,
+        powers: k.powers,
+        does: k.does,
+        ...(k.institution ? { institution: k.institution } : {}),
+        ...(k.approvals ? { approvals: { ...k.approvals, state: "unchecked" as const } } : {}),
+      });
+      tools.set(key, v);
+      byName.set(named, v);
+    }
+    // Known by a host it didn't come in with: fill it in.
+    if (!v.host && s.host) v.host = s.host;
+    if (!v.program && s.program) v.program = s.program;
     return v;
   };
   const holder = (v: ToolView, agent: string) => {

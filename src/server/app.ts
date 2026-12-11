@@ -144,7 +144,7 @@ export interface AppDeps {
   phone?: PhoneAccess;
   /**
    * The owner's agents on this computer and the MCP servers their settings list (decision 0023),
-   * for the Accounts page's tools. Unset: none are shown but what the agents report.
+   * for the Agent page's tools. Unset: none are shown but what the agents report.
    */
   agentTools?: () => Promise<AgentServers[]>;
   /** Serve the agent MCP endpoint at /mcp, behind its own bearer token. */

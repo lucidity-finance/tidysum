@@ -64,7 +64,7 @@ export function registerToolReport(server: McpServer, proposer: AgentDb) {
       title: "Report your other tools",
       description:
         "Tells Tidysum which other MCP servers you have besides Tidysum (a browser, Robinhood's " +
-        "trading server, ...), so the owner sees on the Accounts page what you can reach and " +
+        "trading server, ...), so the owner sees on the Agent page what you can reach and " +
         "whether it works. Call it once per check-in, with every server you can see. A browser " +
         "your app has built in (computer use, a browser extension) counts too: list it under its " +
         "own name, such as claude-in-chrome or computer-use, without opening or capturing anything " +

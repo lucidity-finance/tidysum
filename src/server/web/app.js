@@ -4448,18 +4448,28 @@ function agentTradesAt(institution) {
 
 const POWER_WORDS = { read: "Reads", trade: "Trades", spend: "Pays", browse: "Browses" };
 
-/** One agent's hold on a tool, as a line: has it, worked when, or what went wrong. */
-function holderLine(hd) {
+/** Word from an agent older than this, about a tool its settings here don't show, is said with its age. */
+const TOOL_STALE_DAYS = 14;
+
+/**
+ * One agent's hold on a tool, as a line: has it, or what went wrong. Settings read now and recent
+ * reports are current, so they carry no date; only a problem or old word says when.
+ */
+function holderLine(hd, what = "it") {
   const who = hd.folder ? `${hd.agent} (only in ${hd.folder})` : hd.agent;
+  const old =
+    !!hd.reported_at &&
+    Date.now() - new Date(hd.reported_at).getTime() > TOOL_STALE_DAYS * 86_400_000;
   if (hd.works === false) {
-    return [
-      "is-warn",
-      `${who} couldn't use it ${ago(hd.reported_at)}${hd.problem ? `: ${hd.problem}` : ""}`,
-    ];
+    return old
+      ? ["is-no", `${who} last said it couldn't use ${what} ${ago(hd.reported_at)}`]
+      : [
+          "is-warn",
+          `${who} couldn't use ${what} ${ago(hd.reported_at)}${hd.problem ? `: ${hd.problem}` : ""}`,
+        ];
   }
-  if (hd.works) return ["is-yes", `${who} has it · worked ${ago(hd.reported_at)}`];
-  if (hd.reported_at) return ["is-yes", `${who} has it · said so ${ago(hd.reported_at)}`];
-  return ["is-no", `${who} has it · not checked yet`];
+  if (old && !hd.set_up) return ["is-no", `${who} last said it has ${what} ${ago(hd.reported_at)}`];
+  return ["is-yes", `${who} has ${what}`];
 }
 
 function toolLines(lines) {
@@ -4478,12 +4488,15 @@ function toolLines(lines) {
 }
 
 function toolRow(t) {
-  const lines = t.holders.map(holderLine);
+  const lines = t.holders.map((hd) => holderLine(hd));
   if (t.institution) {
     lines.push(
       toolBank(t)
         ? ["is-yes", `Tidysum sees your ${institutionName(toolBank(t).institutionName)} accounts`]
-        : ["is-no", `Tidysum doesn't see these accounts yet: link ${t.name.split(" ")[0]} above`],
+        : [
+            "is-no",
+            `Tidysum doesn't see these accounts yet: link ${t.name.split(" ")[0]} on the Accounts page`,
+          ],
     );
   }
   if (t.approvals) {
@@ -4607,36 +4620,82 @@ function browserNeed(b) {
   );
 }
 
+/**
+ * Every browser the agents have, as one row: they all do the same thing (use websites), so the
+ * row says which ones each agent has rather than repeating the same line per browser.
+ */
+function browserRow(list) {
+  const names = new Map();
+  const lines = [];
+  for (const t of list) {
+    for (const hd of t.holders) {
+      const [cls, text] = holderLine(hd, t.name);
+      if (cls !== "is-yes") {
+        lines.push([cls, text]);
+        continue;
+      }
+      const who = hd.folder ? `${hd.agent} (only in ${hd.folder})` : hd.agent;
+      names.set(who, [...(names.get(who) || []), t.name]);
+    }
+  }
+  const has = [...names].map(([who, ts]) => ["is-yes", `${who}: ${andList(ts)}`]);
+  const all = [...has, ...lines];
+  return h(
+    "div",
+    { class: `conn tool ${all.some(([cls]) => cls === "is-warn") ? "is-attention" : ""}` },
+    h("div", { class: "avatar avatar-lg", style: { "--hue": hue("Browser") } }, icon("globe")),
+    h(
+      "div",
+      { class: "conn-id" },
+      h(
+        "div",
+        { class: "conn-name" },
+        has.length ? "Can use websites" : "Can't use websites right now",
+      ),
+      h("div", { class: "conn-sub" }, list[0].does || "Uses websites for your agent."),
+      toolLines(all),
+    ),
+  );
+}
+
 function toolsSection() {
   const r = ok("tools");
   if (!r) return null;
   // Offer a known tool only where it fits: its institution is linked.
   const offers = r.suggestions.filter((sg) => !sg.institution || toolBank(sg));
   // Tools that touch money (read an account, trade, pay, browse for it) lead; the rest of what
-  // the agent has (notes apps, code tools) folds into one line, since it doesn't act on money.
+  // the agent has (notes apps, code tools) folds away, since it doesn't act on money.
   const money = r.tools.filter(
     (t) => t.powers.length || t.institution || t.holders.some((hd) => hd.works === false),
   );
-  const other = r.tools.filter((t) => !money.includes(t));
+  const browsers = money.filter((t) => t.powers.length === 1 && t.powers[0] === "browse");
+  const others = [...new Set(r.tools.filter((t) => !money.includes(t)).map((t) => t.name))].sort(
+    (a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }),
+  );
   return h(
     "section",
     { class: "section tools" },
-    sectionHead("Your agent's tools", "From its settings and its last check-in"),
+    sectionHead("Your agent's tools", "Besides Tidysum, from your agents' settings and check-ins"),
     r.tools.length || offers.length || r.browser
       ? h(
           "div",
           { class: "panel list" },
-          money.map(toolRow),
+          money.filter((t) => !browsers.includes(t)).map(toolRow),
+          browsers.length ? browserRow(browsers) : null,
           r.browser ? browserNeed(r.browser) : null,
           offers.map(toolSuggestion),
-          other.length
+          others.length
             ? h(
                 "div",
                 { class: "tools-other" },
                 fold(
                   "tools-other",
-                  `${plural(other.length, "other tool")} that don't touch your money: ${andList(other.map((t) => t.name))}`,
-                  h("div", { class: "list" }, other.map(toolRow)),
+                  plural(others.length, "other tool"),
+                  h(
+                    "p",
+                    { class: "muted small" },
+                    `${andList(others)}. Tidysum doesn't know of any that work with your accounts.`,
+                  ),
                 ),
               )
             : null,
@@ -4680,7 +4739,6 @@ function renderAccounts() {
         "Link your banks, cards and brokerages. Tidysum only reads them.",
         linkButton("Link institutions"),
       ),
-      toolsSection(),
       phone,
       phoneAccessSection(),
     );
@@ -4713,7 +4771,6 @@ function renderAccounts() {
       { class: "inst-list" },
       sorted.map((it) => institutionBlock(it, r.demo)),
     ),
-    toolsSection(),
     phone,
     phoneAccessSection(),
   );
@@ -8530,6 +8587,7 @@ function renderAgent() {
     root,
     agentPanel(),
     h("section", { class: "section instructions" }, instructionsPanel()),
+    toolsSection(),
     agentLogPanel(),
   );
   if (scrollToLog && currentView === "agent" && ok("agentLog")) {

@@ -229,6 +229,76 @@ describe("one picture of the tools", () => {
     expect(both.tools[0]?.holders[0]?.folder).toBeUndefined();
   });
 
+  it("shows a tool once when settings name its host and a report only its name", () => {
+    const c = connections(
+      [
+        {
+          ...claude,
+          servers: [
+            { name: "Notion", transport: "http", host: "mcp.notion.com" },
+            { name: "Marketing hub", transport: "http", host: "127.0.0.1" },
+          ],
+        },
+      ],
+      [
+        {
+          actor: "mcp:claude-code",
+          at: "2026-12-04T10:00:00.000Z",
+          servers: storedServers([
+            { name: "notion", works: true },
+            { name: "marketing-hub" },
+            { name: "claude-in-chrome", works: true },
+          ]),
+        },
+      ],
+    );
+    expect(c.tools.map((t) => t.name).sort()).toEqual([
+      "Claude in Chrome",
+      "Marketing hub",
+      "Notion",
+    ]);
+    const notion = c.tools.find((t) => t.name === "Notion");
+    expect(notion?.host).toBe("mcp.notion.com");
+    expect(notion?.holders).toEqual([
+      expect.objectContaining({ agent: "Claude Code", set_up: true, works: true }),
+    ]);
+  });
+
+  it("keeps a known tool's powers when a proxy entry with its name came first", () => {
+    const c = connections(
+      [
+        {
+          ...codex,
+          servers: [{ name: "robinhood-trading", transport: "stdio", program: "mcp-remote" }],
+        },
+        claude,
+      ],
+      [],
+    );
+    const rh = c.tools.find((t) => t.name === "Robinhood trading");
+    expect(rh).toMatchObject({ known: "robinhood-trading", institution: "robinhood" });
+    expect(rh?.powers).toContain("trade");
+    expect(rh?.approvals?.state).toBe("unchecked");
+    expect(rh?.holders.map((hd) => hd.agent)).toEqual(["Codex", "Claude Code"]);
+    expect(c.suggestions).toHaveLength(0);
+  });
+
+  it("tells apart two servers on this computer by name", () => {
+    const c = connections(
+      [
+        {
+          ...claude,
+          servers: [
+            { name: "Marketing hub", transport: "http", host: "127.0.0.1" },
+            { name: "Notes", transport: "http", host: "127.0.0.1" },
+          ],
+        },
+      ],
+      [],
+    );
+    expect(c.tools.map((t) => t.name)).toEqual(["Marketing hub", "Notes"]);
+  });
+
   it("offers Robinhood with each connected agent's own add command", () => {
     const c = connections([{ ...claude, servers: [] }, codex], []);
     expect(c.suggestions).toHaveLength(1);

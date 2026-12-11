@@ -6082,7 +6082,7 @@ body.is-sorting * {
   color: var(--warn);
 }
 
-/* Your agent's tools, on the Accounts page (decision 0023). */
+/* Your agent's tools, on the Agent page (decision 0023). */
 .tool {
   align-items: flex-start;
 }
@@ -7268,15 +7268,18 @@ body.is-sorting * {
   }
 }
 
-/* Agent tools that don't touch money: one quiet line at the foot of the list. */
+/* Agent tools that don't touch money: one quiet fold at the foot of the list. */
 .tools-other {
   padding: 4px 14px;
   border-top: 1px solid var(--line);
 }
 
-.tools-other .list .conn {
-  padding-left: 0;
-  padding-right: 0;
+.tools-other .fold > summary {
+  font-weight: 400;
+}
+
+.tools-other .fold-body {
+  padding: 0 0 8px;
 }
 
 /* Sign-up bonuses (Cash page) */

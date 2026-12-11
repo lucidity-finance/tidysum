@@ -35,7 +35,7 @@ that can move money still waits for them.
 - **Known tools** (`KNOWN_TOOLS` in `src/tools/agentTools.ts`) say what a tool does, which
   institution it works on, what it can do (read, trade, pay, browse) and its own safety setting:
   Robinhood trading, the Robinhood agentic card, browsers. Others show by their own name.
-- **The Accounts page** gets "Your agent's tools": one row per tool, with each agent that has it
+- **The Agent page** (on the Accounts page until 2026-12-11) gets "Your agent's tools": one row per tool, with each agent that has it
   and when it last worked, whether Tidysum sees that institution's accounts, the safety setting's
   state (amber when it is off), and the trading rule. A linked Robinhood says "Your agent can trade
   here". A known tool for a linked institution that no agent has is offered with each connected
@@ -60,3 +60,12 @@ Tidysum can't see inside the agent's calls to other servers: the limit-order rul
 instruction, and Robinhood's own setting is what enforces the owner's OK. An unattended daily run
 whose command allows only Tidysum's tools can list its servers but not call them, so it reports
 them without saying whether they work.
+
+## Update (2026-12-11)
+
+The section moved to the Agent page: it is about the agent, and most of its rows (browsers, notes
+and mail tools) have nothing to do with a linked account. Accounts keeps only the line on a linked
+broker ("Your agent can trade here"). Browsers show as one row, "Can use websites", saying which
+ones each agent has; a tool the settings name by host and a report by name shows once; an agent's
+word carries a date only when something went wrong or it is older than two weeks and the settings
+here don't show the tool; tools that don't touch money fold to one quiet line.
