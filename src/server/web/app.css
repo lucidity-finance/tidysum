@@ -588,7 +588,7 @@ h3 {
   color: var(--text-2);
 }
 
-/* "For your agent" in its stages: needs your OK, working on it, starts later. */
+/* "For your agent" in its stages: needs your approval, working on it, scheduled. */
 .stage + .stage {
   margin-top: 30px;
 }

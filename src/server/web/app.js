@@ -3700,8 +3700,8 @@ function renderActions() {
   );
 
   // Split by who does the work (owner, 2026-12-11): "For you" is what only the owner can do by
-  // hand; "For your agent" is what the agent carries out, in its stages: needs your OK, working
-  // on it, starts later, done.
+  // hand; "For your agent" is what the agent carries out, in its stages: needs your approval, working
+  // on it, scheduled, done.
   const stuck = stuckRows();
   const mine = going.filter((a) => carriedBy(a) === "owner");
   const theirs = going.filter((a) => carriedBy(a) !== "owner");
@@ -3751,7 +3751,9 @@ function renderActions() {
                 "div",
                 { class: "stage", id: "decide" },
                 subHead(
-                  queue.length > 1 ? `Needs your OK · ${queue.length}` : "Needs your OK",
+                  queue.length > 1
+                    ? `Needs your approval · ${queue.length}`
+                    : "Needs your approval",
                   sectionWorth(worthOf(queue), "once done"),
                 ),
                 h(
@@ -3788,7 +3790,7 @@ function renderActions() {
                 "div",
                 { class: "stage", id: "scheduled" },
                 subHead(
-                  scheduled.length > 1 ? `Starts later · ${scheduled.length}` : "Starts later",
+                  scheduled.length > 1 ? `Scheduled · ${scheduled.length}` : "Scheduled",
                   sectionWorth(worthOf(scheduled), "once done") ||
                     "waiting for its day or for calm markets",
                 ),
