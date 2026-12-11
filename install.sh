@@ -341,7 +341,7 @@ offer_agent() {
   has_agent || return 0
   # Ask only when there is a terminal to answer in (not under CI, or with no terminal attached).
   (: </dev/tty) 2>/dev/null || return 0
-  printf '\nConnect your AI agents to Tidysum now (its MCP server and skill in each, a Playwright browser for the Claude app and Antigravity, and a daily run on what you approve; only you approve moves)? [Y/n] '
+  printf '\nConnect your AI agents to Tidysum now (its MCP server and skill in each, a Playwright browser for the Claude app and Antigravity, your brokers'"'"' own MCP servers once you link them, and a daily run on what you approve; only you approve moves)? [Y/n] '
   answer=""
   { read -r answer </dev/tty; } 2>/dev/null || answer=n
   case "$answer" in

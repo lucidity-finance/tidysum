@@ -16,6 +16,8 @@ const RUN_EVENTS = [
   "agent.run_ended",
   "screens.checked",
   "screens.problem_closed",
+  // A linked broker's own MCP server Tidysum added to an agent (decision 0039).
+  "agent.tool_added",
 ] as const;
 
 /** What Tidysum itself and the owner changed, for the full view (not reminders or hand-offs). */

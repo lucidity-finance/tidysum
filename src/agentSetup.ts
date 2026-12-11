@@ -5,14 +5,19 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv, promisify } from "node:util";
 import { agentPath } from "./actions/schedule.js";
+import { withEnvValues } from "./agentWake.js";
 import { isAgentCommandOff } from "./config.js";
 import {
   type AgentServers,
+  BROKER_TOOLS,
+  type BrokerServer,
+  type KnownTool,
   PLAYWRIGHT_EXTENSION,
   SETUP_ADDS_BROWSER,
   serversFromClaudeJson,
   serversFromCodexToml,
   serversFromJson,
+  signInHow,
   type ToolServer,
 } from "./tools/agentTools.js";
 
@@ -31,6 +36,11 @@ import {
 // move money: approving an action stays on the Actions page, and trades wait for the owner to
 // press Submit. A browser does what the agent asks on sites the owner is signed in to, and
 // Tidysum's rules tell it to work only on approved actions.
+//
+// Brokers' own MCP servers (decision 0039): setup adds the ones named with --broker, and the
+// running Tidysum adds a broker's to every connected agent once its accounts are linked
+// (addBrokers, brokerAdds.ts), unless TIDYSUM_ADD_BROKERS=off. The owner signs in to each from
+// the agent; Tidysum never sees that login. An entry the agent has already is never changed.
 //
 // It also picks the agent Tidysum starts once a day on what the owner approved (decision 0006),
 // among the ones it connected that can run without a window, unless the owner already set one in
@@ -139,11 +149,54 @@ export function withCodexServer(text: string, spec: ServerSpec): string | null {
   return `${text}${sep}# Tidysum's MCP server (tidysum agent setup).\n${codexServer(spec)}`;
 }
 
+/** Adds a broker's remote server to Codex's config.toml text, unless a table has its name. */
+export function withCodexRemote(text: string, s: BrokerServer): string | null {
+  const name = s.name.replace(/[^\w-]/g, "");
+  // Any way TOML can already define it (a table, quoted names, dotted keys), or servers kept as
+  // one [mcp_servers] table this can't safely add to: leave the file alone. A second definition
+  // would stop Codex from loading its config at all.
+  const defined = new RegExp(`mcp_servers\\s*\\.\\s*(${name}|"${name}"|'${name}')\\s*[.\\]=]`);
+  if (defined.test(text) || /^\s*\[\s*mcp_servers\s*\]/m.test(text)) return null;
+  const sep = text === "" ? "" : text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n";
+  return `${text}${sep}# A broker's own MCP server: sign in with codex mcp login ${name} (tidysum).\n[mcp_servers.${name}]\nurl = ${JSON.stringify(s.url)}\n`;
+}
+
+/**
+ * Adds a broker's remote server to an `mcpServers` config under `key` (Cursor's url, Gemini CLI's
+ * httpUrl, Antigravity's serverUrl), keeping everything else. Null when its name is taken.
+ */
+export function withRemoteServer(config: unknown, s: BrokerServer, key: string): Json | null {
+  if (!isObject(config)) throw new Error("the settings file isn't a JSON object");
+  const servers = config.mcpServers ?? {};
+  if (!isObject(servers)) throw new Error("mcpServers in the settings file isn't an object");
+  if (s.name in servers) return null;
+  return { ...config, mcpServers: { ...servers, [s.name]: { [key]: s.url } } };
+}
+
 export type Run = (cmd: string, args: string[]) => Promise<{ ok: boolean; out?: string }>;
 
 const runCommand: Run = async (cmd, args) => {
   try {
     const { stdout } = await promisify(execFile)(cmd, args);
+    return { ok: true, out: stdout.trim() };
+  } catch {
+    return { ok: false };
+  }
+};
+
+/**
+ * Like runCommand, for the service: it doesn't start with the login shell's PATH, so the agents'
+ * usual folders (~/.local/bin, Homebrew's) come along.
+ */
+export const runOnAgentPath: Run = async (cmd, args) => {
+  try {
+    const run = promisify(execFile)(cmd, args, {
+      env: { ...process.env, PATH: agentPath(process.env.PATH) },
+      // Nobody is there to answer a question: never wait on one.
+      timeout: 60_000,
+    });
+    run.child.stdin?.end();
+    const { stdout } = await run;
     return { ok: true, out: stdout.trim() };
   } catch {
     return { ok: false };
@@ -195,6 +248,11 @@ export interface AgentKind {
    */
   servers(c: Context): Promise<{ servers: ToolServer[]; tidysum: boolean }>;
   /**
+   * Adds a broker's remote MCP server (decision 0039), whose name `servers` doesn't show. Absent
+   * for an agent whose settings file can't hold one (the Claude app keeps them in the account).
+   */
+  addRemote?(c: Context, s: BrokerServer): Promise<"added" | "taken" | "failed">;
+  /**
    * The command Tidysum starts it with for the daily run, given its full path: the request comes
    * in $TIDYSUM_AGENT_PROMPT, and only Tidysum's tools (and a browser's) may run without asking,
    * since nobody is there to answer.
@@ -231,10 +289,24 @@ function jsonAgent(
     extra?: Json;
     /** What to say about asking before each tool, when the file can't say it. */
     note?: string;
+    /** The field its entries name a remote server's address in; none: the file holds none. */
+    remoteKey?: string;
   },
 ): AgentKind {
+  const remoteKey = a.remoteKey;
   return {
     ...a,
+    ...(remoteKey
+      ? {
+          async addRemote(c: Context, s: BrokerServer) {
+            const file = a.file(c);
+            const next = withRemoteServer(await readJson(file), s, remoteKey);
+            if (!next) return "taken" as const;
+            await writeText(c, file, `${JSON.stringify(next, null, 2)}\n`);
+            return "added" as const;
+          },
+        }
+      : {}),
     async connected(c) {
       const config = await readJson(a.file(c)).catch(() => ({}));
       return isObject(config) && isObject(config.mcpServers) && "tidysum" in config.mcpServers;
@@ -322,6 +394,13 @@ export const AGENTS: AgentKind[] = [
             Object.values(config.projects).some(has)),
       };
     },
+    async addRemote(c, s) {
+      if (c.dry) return "added";
+      // Its own command refuses a name it has already, so nothing of the owner's is replaced.
+      if ((await c.run("claude", ["mcp", "get", s.name])).ok) return "taken";
+      const args = ["mcp", "add", "--transport", "http", "--scope", "user", s.name, s.url];
+      return (await c.run("claude", args)).ok ? "added" : "failed";
+    },
     async connect(c) {
       const out: string[] = [];
       // Permissions, in the user's settings so they hold in any folder the agent starts in.
@@ -378,6 +457,13 @@ export const AGENTS: AgentKind[] = [
         tidysum: withCodexServer(text, c.server) === null,
       };
     },
+    async addRemote(c, s) {
+      const file = join(c.home, ".codex", "config.toml");
+      const next = withCodexRemote(await readFile(file, "utf8").catch(() => ""), s);
+      if (next === null) return "taken";
+      await writeText(c, file, next);
+      return "added";
+    },
     async connect(c) {
       const file = join(c.home, ".codex", "config.toml");
       const text = await readFile(file, "utf8").catch(() => "");
@@ -395,6 +481,7 @@ export const AGENTS: AgentKind[] = [
     file: (c) => join(c.home, ".gemini", "settings.json"),
     // Trusted: Tidysum's tools run without a question each time.
     extra: { trust: true },
+    remoteKey: "httpUrl",
     skills: (c) => join(c.home, ".gemini", "skills"),
     daily: { bin: "gemini", command: (p) => `"${p}" -p "$TIDYSUM_AGENT_PROMPT"` },
   }),
@@ -407,6 +494,7 @@ export const AGENTS: AgentKind[] = [
       (await exists(join(c.home, ".gemini", "antigravity-cli"))) ||
       exists(join(c.home, ".gemini", "antigravity")),
     file: (c) => join(c.home, ".gemini", "config", "mcp_config.json"),
+    remoteKey: "serverUrl",
     // Its own skills folder, not Gemini CLI's ~/.gemini/skills.
     skills: (c) => join(c.home, ".gemini", "config", "skills"),
     note: "Antigravity asks before each tool until you allow Tidysum's",
@@ -423,6 +511,7 @@ export const AGENTS: AgentKind[] = [
     name: "Cursor",
     found: async (c) => (await onPath(c, "cursor")) || exists(join(c.home, ".cursor")),
     file: (c) => join(c.home, ".cursor", "mcp.json"),
+    remoteKey: "url",
     note: "Turn it on under Cursor Settings → MCP if it shows there switched off",
   }),
 ];
@@ -464,6 +553,13 @@ export interface SetupOptions {
    * a free plan (the Claude app, Antigravity), unless one of their servers is a browser already.
    */
   browser?: boolean;
+  /** Brokers whose own MCP server to add now, by `tidysum agent add`'s word, or "all". */
+  brokers?: string[];
+  /**
+   * Whether the running Tidysum adds a broker's server to these agents once its accounts are
+   * linked (default true). False writes TIDYSUM_ADD_BROKERS=off in .env.
+   */
+  addBrokers?: boolean;
   run?: Run;
 }
 
@@ -543,10 +639,12 @@ export async function setupAgent(opts: SetupOptions = {}): Promise<string[]> {
       ...(await mcpSettings(c)),
     ];
   }
+  const brokers = pickBrokers(opts.brokers ?? []);
   const skills = new Set<string>();
   for (const a of agents) {
     out.push(`${a.name}:`);
     for (const line of await a.connect(c)) out.push(`  ${line}`);
+    for (const r of await addBrokersTo(c, a, brokers)) out.push(`  ${r.line}`);
     const dir = a.skills?.(c);
     if (dir) {
       out.push(
@@ -555,6 +653,7 @@ export async function setupAgent(opts: SetupOptions = {}): Promise<string[]> {
       skills.add(dir);
     }
   }
+  out.push(await setupBrokers(c, opts.addBrokers ?? true));
   // The daily run: Tidysum starts this agent once a day on what the owner approved. A running
   // Tidysum reads the setting afresh each hour, so it needs no restart.
   if (opts.daily ?? true) {
@@ -564,6 +663,188 @@ export async function setupAgent(opts: SetupOptions = {}): Promise<string[]> {
   }
   if (c.dry) out.unshift("Dry run, nothing changed:");
   return out;
+}
+
+// Brokers' own MCP servers (decision 0039) ---------------------------------------------------
+
+const ADD_BROKERS = "TIDYSUM_ADD_BROKERS";
+
+/** Whether the running Tidysum adds linked brokers' servers to the agents (on unless off). */
+export const addsBrokers = (env: NodeJS.ProcessEnv = process.env) =>
+  !/^(off|false|no|0)$/i.test(env[ADD_BROKERS]?.trim() ?? "");
+
+/** The brokers named, by word, id or server name; "all" is every one. Unknown ones throw. */
+export function pickBrokers(words: string[]): (KnownTool & { add: BrokerServer })[] {
+  if (words.some((w) => w.trim().toLowerCase() === "all")) return [...BROKER_TOOLS];
+  const out: (KnownTool & { add: BrokerServer })[] = [];
+  for (const w of words) {
+    const k = BROKER_TOOLS.find((b) =>
+      [b.add.word, b.id, b.add.name].includes(w.trim().toLowerCase()),
+    );
+    if (!k) {
+      throw new Error(
+        `Tidysum knows no broker called ${w}. It knows: ${BROKER_TOOLS.map((b) => b.add.word).join(", ")} (or all).`,
+      );
+    }
+    if (!out.includes(k)) out.push(k);
+  }
+  return out;
+}
+
+/** What adding one broker's server to one agent came to. */
+export interface BrokerAdd {
+  /** The agent's AGENTS id, and its name. */
+  agent: string;
+  agentName: string;
+  /** The KNOWN_TOOLS id, its name, and the server's name in the agent's settings. */
+  tool: string;
+  toolName: string;
+  server: string;
+  /**
+   * added: written now; has: the agent has it already; taken: another server of the owner's has
+   * its name; manual: the agent keeps remote servers where Tidysum can't write (the Claude app);
+   * unsupported: the broker says it doesn't work with this agent; failed: writing it failed.
+   */
+  result: "added" | "has" | "taken" | "manual" | "unsupported" | "failed";
+  line: string;
+  /** For one added now: how the owner signs in to it there. */
+  sign_in?: string;
+}
+
+async function addBrokersTo(
+  c: Context,
+  a: AgentKind,
+  tools: (KnownTool & { add: BrokerServer })[],
+  skip?: (agent: string, tool: string) => boolean,
+): Promise<BrokerAdd[]> {
+  const todo = tools.filter((k) => !skip?.(a.id, k.id));
+  if (!todo.length) return [];
+  let servers: ToolServer[];
+  try {
+    servers = (await a.servers(c)).servers;
+  } catch {
+    servers = [];
+  }
+  const out: BrokerAdd[] = [];
+  for (const k of todo) {
+    const s = k.add;
+    const name = k.name ?? k.id;
+    const base = { agent: a.id, agentName: a.name, tool: k.id, toolName: name, server: s.name };
+    if (s.agents && !s.agents.includes(a.id)) {
+      const where = s.agents.map((id) => AGENTS.find((x) => x.id === id)?.name ?? id);
+      out.push({
+        ...base,
+        result: "unsupported",
+        line: `${name}: its MCP server works only in ${where.join(" and ")} for now, so it isn't added here`,
+      });
+    } else if (servers.some((x) => x.known === k.id)) {
+      out.push({ ...base, result: "has", line: `${name}: already has its MCP server` });
+    } else if (servers.some((x) => x.name === s.name)) {
+      out.push({
+        ...base,
+        result: "taken",
+        line: `${name}: left your own server called ${s.name} as it is`,
+      });
+    } else if (!a.addRemote) {
+      out.push({
+        ...base,
+        result: "manual",
+        line: `${name}: add its MCP server in ${a.name} yourself (Settings, Connectors, Add custom connector): ${s.url}`,
+      });
+    } else {
+      const done = await a.addRemote(c, s).catch(() => "failed" as const);
+      const signIn = signInHow(a.id, s.name);
+      out.push(
+        done === "taken"
+          ? {
+              ...base,
+              result: "taken",
+              line: `${name}: left your own server called ${s.name} as it is`,
+            }
+          : done === "added"
+            ? {
+                ...base,
+                result: "added",
+                line: `${name}: added its MCP server (${s.name}); sign in to it once: ${signIn}`,
+                sign_in: signIn,
+              }
+            : {
+                ...base,
+                result: "failed",
+                line: `${name}: adding its MCP server failed; add ${s.url} as ${s.name} in ${a.name}'s MCP settings`,
+              },
+      );
+    }
+  }
+  return out;
+}
+
+/**
+ * Adds brokers' own MCP servers to the agents connected to Tidysum on this computer (or the ones
+ * named), never changing an entry an agent has already. `skip` leaves out pairs done before.
+ */
+export async function addBrokers(
+  opts: SetupOptions & {
+    tools: (KnownTool & { add: BrokerServer })[];
+    skip?: (agent: string, tool: string) => boolean;
+  },
+): Promise<BrokerAdd[]> {
+  const c = context(opts);
+  const named = opts.agents?.length ? pick(opts.agents) : null;
+  const out: BrokerAdd[] = [];
+  for (const a of named ?? AGENTS) {
+    if (!(await a.found(c).catch(() => false))) continue;
+    // With none named, only agents that have Tidysum: the owner chose those.
+    if (!named && !(await a.servers(c).catch(() => ({ tidysum: false }))).tidysum) continue;
+    out.push(...(await addBrokersTo(c, a, opts.tools, opts.skip)));
+  }
+  return out;
+}
+
+export type AddBrokersFn = typeof addBrokers;
+
+/** `tidysum agent add <broker ...>`: one line per agent and broker. */
+export async function addBrokersNow(words: string[], opts: SetupOptions = {}): Promise<string[]> {
+  const tools = pickBrokers(words);
+  if (!tools.length) {
+    throw new Error(
+      `Name a broker: tidysum agent add ${BROKER_TOOLS.map((b) => b.add.word).join("|")}|all`,
+    );
+  }
+  const done = await addBrokers({ ...opts, tools });
+  if (!done.length) {
+    return ["No agent connected to Tidysum here. Run tidysum agent setup first."];
+  }
+  const out = done.map((r) => `${r.agentName}: ${r.line}`);
+  if (opts.dryRun) out.unshift("Dry run, nothing changed:");
+  return out;
+}
+
+/** The setting for adding linked brokers' servers later; --no-brokers turns it off. */
+async function setupBrokers(c: Context, on: boolean): Promise<string> {
+  const file = join(c.installed ? c.installed.home : c.repo, ".env");
+  const text = await readFile(file, "utf8").catch(() => null);
+  const current = text === null ? {} : parseEnv(text);
+  const words = BROKER_TOOLS.map((b) => (b.name ?? b.id).replace(/ trading$/, ""));
+  if (!on) {
+    if (text !== null && addsBrokers(current) && !c.dry) {
+      await writeFile(
+        file,
+        withEnvValues(
+          text,
+          { [ADD_BROKERS]: "off" },
+          "Don't add brokers' own MCP servers to your agents (tidysum agent setup --no-brokers).",
+        ),
+      );
+    }
+    return text === null
+      ? `Brokers: no ${file} yet, so nothing turns off adding brokers' servers; set ${ADD_BROKERS}=off in it later`
+      : `Brokers: off, Tidysum won't add brokers' own MCP servers (${ADD_BROKERS}=off in ${file})`;
+  }
+  if (!addsBrokers(current)) {
+    return `Brokers: off (${ADD_BROKERS}=off in ${file}); tidysum agent add <broker> adds one anyway`;
+  }
+  return `Brokers: once you link ${words.slice(0, -1).join(", ")} or ${words.at(-1)}, Tidysum adds that broker's own MCP server to these agents, and you sign in to it once there. Tidysum never sees that login (--no-brokers turns this off)`;
 }
 
 /** The skill, linked rather than copied so an update brings it along. */

@@ -339,6 +339,27 @@ follows; agents that don't read skills get the same text from the server's `carr
 prompt. Letting it use Tidysum's tools without asking means it isn't stopped at every step. None
 of Tidysum's tools lets it move money: approvals stay with you.
 
+**Your brokers' own MCP servers.** Some brokers run an official MCP server that lets an agent read
+your accounts and place or prepare orders there. When you link one of them (Public aside, below), Tidysum adds its server
+to every agent connected to Tidysum, and you sign in to it once from the agent (in Claude Code,
+type `/mcp`). Tidysum never sees that login. An entry your agent already has is never changed,
+and one you remove stays removed. `tidysum agent add <broker>` adds one now, and
+`tidysum agent setup --no-brokers` (or `TIDYSUM_ADD_BROKERS=off` in `.env`) turns this off.
+
+| Broker              | Server                                    | Orders                                                                                                |
+| ------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Robinhood           | `https://agent.robinhood.com/mcp/trading` | in a separate account you fund; turn on Trade approvals                                               |
+| Schwab              | `https://agent.schwab.com/mcp`            | prepared for you to submit (Claude app and ChatGPT only)                                              |
+| Interactive Brokers | `https://api.ibkr.com/v1/api/mcp`         | drafted for you to approve in IBKR                                                                    |
+| Webull              | `https://api.webull.com/mcp`              | prepared for you to confirm in the Webull app                                                         |
+| Public              | `https://mcp.public.com/mcp`              | placed without asking you: only `tidysum agent add public` adds it, and your agent only reads with it |
+
+The Claude app keeps these servers in your Claude account rather than its settings file, so add them
+there yourself (Settings, Connectors, Add custom connector). Tidysum's rules let your agent use a
+broker's trading tools only for an order you approved, as a limit order, and only while the broker
+makes you place or confirm each order yourself. The Agent page shows which agents have each one and
+whether you still need to sign in.
+
 Anything else (Windsurf, VS Code, Zed, Goose, LM Studio, your own): `tidysum agent list` prints the
 server settings to paste in, and which agents are connected. Or set `TIDYSUM_MCP_TOKEN` and use the
 Streamable HTTP endpoint at `/mcp`.

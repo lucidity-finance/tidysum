@@ -43,9 +43,39 @@ export interface KnownTool {
    * For a tool that can move money: the service's own setting that makes the owner confirm each
    * order or purchase, and where to turn it on.
    */
-  approvals?: { setting: string; where: string; on: string };
-  /** A tool Tidysum offers to the owner when its institution is linked and no agent has it. */
-  add?: { name: string; url: string };
+  approvals?: Approvals;
+  /**
+   * A broker's own remote MCP server (decision 0039): Tidysum adds it to the owner's agents when
+   * the broker is linked, and offers it when no agent has it. The owner signs in to it from the
+   * agent; Tidysum never holds that login.
+   */
+  add?: BrokerServer;
+}
+
+/** The service's own way of making the owner confirm each order or purchase. */
+export interface Approvals {
+  setting: string;
+  where: string;
+  on: string;
+  /** Built into the service, nothing to turn on: every order waits for the owner there. */
+  always?: boolean;
+}
+
+/** A broker's remote MCP server as an agent's settings take it. */
+export interface BrokerServer {
+  /** Its name in the agent's settings, e.g. "robinhood-trading". */
+  name: string;
+  /** Streamable HTTP; the agent signs in with the broker's own OAuth. */
+  url: string;
+  /** The word `tidysum agent add <word>` takes, e.g. "robinhood". */
+  word: string;
+  /** Only these agents (AGENTS ids) can sign in to it, where the broker says so. */
+  agents?: string[];
+  /**
+   * Only on the owner's own `tidysum agent add`, never by itself on linking: a server that places
+   * orders with no confirmation step at the broker (Public's).
+   */
+  askFirst?: boolean;
 }
 
 const ROBINHOOD_TRADING = "https://agent.robinhood.com/mcp/trading";
@@ -71,7 +101,76 @@ export const KNOWN_TOOLS: KnownTool[] = [
       where: "In the Robinhood app: your MCP account, Agent Settings, Safety Controls.",
       on: "Every order waits for you to place it in the Robinhood app",
     },
-    add: { name: "robinhood-trading", url: ROBINHOOD_TRADING },
+    add: { name: "robinhood-trading", url: ROBINHOOD_TRADING, word: "robinhood" },
+  },
+  {
+    // Schwab's MCP server (2026): prepares orders and changes, the owner submits each one; signs
+    // in again every 7 days. Works in the Claude app and ChatGPT, not Claude Code (Schwab's FAQ).
+    // https://www.schwab.com/trading/ai-integrations
+    id: "schwab",
+    name: "Schwab",
+    matches: (s) => s.url?.hostname === "agent.schwab.com",
+    institution: "schwab",
+    powers: ["read", "trade"],
+    does: "Prepares orders in your Schwab accounts for you to submit, and reads them.",
+    approvals: {
+      setting: "Orders wait for you",
+      where: "Built into Schwab's connector.",
+      on: "Every order waits for you to submit it at Schwab",
+      always: true,
+    },
+    add: {
+      name: "schwab",
+      url: "https://agent.schwab.com/mcp",
+      word: "schwab",
+      agents: ["claude-desktop"],
+    },
+  },
+  {
+    // Interactive Brokers' MCP server: drafts orders the owner approves in IBKR, never submits.
+    // https://claude.com/connectors/interactive-brokers
+    id: "ibkr",
+    name: "Interactive Brokers",
+    matches: (s) => s.url?.hostname === "api.ibkr.com" && s.url.pathname.includes("/mcp"),
+    institution: "interactive brokers",
+    powers: ["read", "trade"],
+    does: "Drafts orders in your Interactive Brokers account for you to approve, and reads it.",
+    approvals: {
+      setting: "Orders wait for you",
+      where: "Built into Interactive Brokers' connector.",
+      on: "Every order waits for your approval in your IBKR account",
+      always: true,
+    },
+    add: { name: "ibkr", url: "https://api.ibkr.com/v1/api/mcp", word: "ibkr" },
+  },
+  {
+    // Webull's Cloud MCP server (US): order instructions the owner confirms in the Webull app.
+    // https://developer.webull.com/apis/docs/AI-friendly-Resources/mcp/
+    id: "webull",
+    name: "Webull",
+    matches: (s) => s.url?.hostname === "api.webull.com" && s.url.pathname.startsWith("/mcp"),
+    institution: "webull",
+    powers: ["read", "trade"],
+    does: "Prepares orders in your Webull account for you to confirm in the Webull app, and reads it.",
+    approvals: {
+      setting: "Orders wait for you",
+      where: "Built into Webull's connector.",
+      on: "Every order waits for you to confirm it in the Webull app",
+      always: true,
+    },
+    add: { name: "webull", url: "https://api.webull.com/mcp", word: "webull" },
+  },
+  {
+    // Public's MCP server: places orders without a confirmation step at Public, so Tidysum's rules
+    // keep the agent to reading with it. https://public.com/mcp-trading
+    id: "public",
+    name: "Public",
+    matches: (s) => s.url?.hostname === "mcp.public.com",
+    // Not "public": that would match any bank with the word in its name.
+    institution: "public.com",
+    powers: ["read", "trade"],
+    does: "Reads your Public account. It can place orders without asking you, so your agent prepares orders on Public's website instead.",
+    add: { name: "public", url: "https://mcp.public.com/mcp", word: "public", askFirst: true },
   },
   {
     // Robinhood's agentic credit card: a virtual Gold Card the agent pays with.
@@ -97,6 +196,50 @@ export const KNOWN_TOOLS: KnownTool[] = [
 ];
 
 export const knownTool = (id: string | undefined) => KNOWN_TOOLS.find((k) => k.id === id);
+
+/** The brokers whose own MCP server Tidysum adds to the owner's agents (decision 0039). */
+export const BROKER_TOOLS = KNOWN_TOOLS.filter(
+  (k): k is KnownTool & { add: BrokerServer } => k.add !== undefined,
+);
+
+/** A broker by the word `tidysum agent add` takes, its id or its server's name. */
+export const brokerTool = (word: string) => {
+  const w = word.trim().toLowerCase();
+  return BROKER_TOOLS.find((k) => k.add.word === w || k.id === w || k.add.name === w);
+};
+
+/**
+ * The brokers whose accounts are linked, by institution name (whole words, any case), whose server
+ * Tidysum adds by itself (not one that asks first).
+ */
+export function brokersLinked(institutions: (string | null | undefined)[]) {
+  const names = institutions.map((n) => ` ${String(n ?? "").toLowerCase()} `);
+  return BROKER_TOOLS.filter((k) => !k.add.askFirst).filter((k) =>
+    names.some((n) =>
+      new RegExp(`[^a-z0-9.]${(k.institution ?? k.add.word).replace(/[.]/g, "\\.")}[^a-z0-9]`).test(
+        n,
+      ),
+    ),
+  );
+}
+
+/** How the owner signs in to a broker's server from one agent, once Tidysum added it there. */
+export function signInHow(agent: string, server: string): string {
+  switch (agent) {
+    case "claude-code":
+      return `in Claude Code, type /mcp and pick ${server}`;
+    case "codex":
+      return `in a terminal, run codex mcp login ${server}`;
+    case "gemini":
+      return `in Gemini CLI, type /mcp auth ${server}`;
+    case "cursor":
+      return `in Cursor Settings, Tools & MCP, click Connect beside ${server}`;
+    case "claude-desktop":
+      return `in the Claude app, Settings, Connectors, click Connect beside ${server}`;
+    default:
+      return `in your agent's MCP settings, sign in to ${server}`;
+  }
+}
 
 /** Whether a stored server is a browser, by what it matched then or by its name now. */
 export const isBrowser = (s: { name: string; known?: string }) =>
@@ -312,6 +455,11 @@ export interface ToolHolder {
   reported_at?: string;
   works?: boolean;
   problem?: string;
+  /**
+   * A broker's server in its settings that it hasn't shown it can use yet: how the owner signs in
+   * to it there, once (decision 0039).
+   */
+  sign_in?: string;
 }
 
 export interface ToolView {
@@ -326,7 +474,7 @@ export interface ToolView {
   institution?: string;
   holders: ToolHolder[];
   /** For a tool that can move money: its own safety setting, and what the agent last said of it. */
-  approvals?: { setting: string; where: string; on: string; state: "on" | "off" | "unchecked" };
+  approvals?: Approvals & { state: "on" | "off" | "unchecked" };
 }
 
 /** A tool the owner could add: how, for each agent connected to Tidysum. */
@@ -336,9 +484,13 @@ export interface ToolSuggestion {
   does: string;
   institution?: string;
   powers: Power[];
-  approvals?: { setting: string; where: string; on: string };
+  approvals?: Approvals;
   url: string;
-  how: { agent: string; command?: string }[];
+  /**
+   * How to add it: Tidysum's own command for the agents it can add it to, and the app's own
+   * screen for one whose settings file can't hold it (the Claude app's Connectors).
+   */
+  how: { agent: string; command?: string; where?: string }[];
 }
 
 /** An agent that can use a browser, and what that costs (BROWSER_AGENTS). */
@@ -507,7 +659,7 @@ export function connections(
         ...(s.program ? { program: s.program } : {}),
         ...(k?.institution ? { institution: k.institution } : {}),
         holders: [],
-        ...(k?.approvals ? { approvals: { ...k.approvals, state: "unchecked" as const } } : {}),
+        ...(k?.approvals ? { approvals: approvalsOf(k.approvals) } : {}),
       };
       tools.set(key, v);
       byName.set(named, v);
@@ -521,7 +673,7 @@ export function connections(
         powers: k.powers,
         does: k.does,
         ...(k.institution ? { institution: k.institution } : {}),
-        ...(k.approvals ? { approvals: { ...k.approvals, state: "unchecked" as const } } : {}),
+        ...(k.approvals ? { approvals: approvalsOf(k.approvals) } : {}),
       });
       tools.set(key, v);
       byName.set(named, v);
@@ -540,9 +692,12 @@ export function connections(
     return h;
   };
 
+  // Which agent and server name each holder's settings entry is, for signing in to a broker's.
+  const entries = new Map<ToolHolder, { agent: string; server: string }>();
   for (const a of found) {
     for (const s of a.servers) {
       const h = holder(view(s), a.name);
+      if (!entries.has(h)) entries.set(h, { agent: a.agent, server: s.name });
       // Kept for one folder only, unless the agent also has it for the user.
       const everywhere = h.set_up && h.folder === undefined;
       h.set_up = true;
@@ -551,6 +706,10 @@ export function connections(
     }
   }
 
+  // Holders whose latest report listed the server's tools: signed in, whatever else it said.
+  const seen = new Set<ToolHolder>();
+  // Tools whose approvals an agent has spoken of: the newest report sets them.
+  const worded = new Set<ToolView>();
   // Newest first, so the latest word on whether Trade approvals is on wins.
   const sorted = [...reports].sort((x, y) => y.at.localeCompare(x.at));
   for (const r of sorted) {
@@ -560,10 +719,26 @@ export function connections(
       const h = holder(v, who);
       if (h.reported_at) continue;
       h.reported_at = r.at;
+      if (s.tools > 0) seen.add(h);
       if (s.works !== undefined) h.works = s.works;
       if (s.problem) h.problem = s.problem;
-      if (v.approvals && v.approvals.state === "unchecked" && s.confirms_each !== undefined) {
+      // The newest word wins, even over a broker that says every order waits for the owner: an
+      // agent that saw an order go through says so, and the page shows it.
+      if (v.approvals && !worded.has(v) && s.confirms_each !== undefined) {
         v.approvals.state = s.confirms_each ? "on" : "off";
+        worded.add(v);
+      }
+    }
+  }
+
+  // A broker's server in an agent's settings that the agent hasn't shown it can use: the agent
+  // hasn't signed in to it yet (or never said), so the page says how.
+  for (const v of tools.values()) {
+    if (!knownTool(v.known)?.add) continue;
+    for (const h of v.holders) {
+      const entry = entries.get(h);
+      if (entry && h.set_up && h.works !== true && !seen.has(h)) {
+        h.sign_in = signInHow(entry.agent, entry.server);
       }
     }
   }
@@ -575,24 +750,37 @@ export function connections(
       a.name.localeCompare(b.name),
   );
   const connected = found.filter((a) => a.connected);
-  const suggestions: ToolSuggestion[] = KNOWN_TOOLS.filter((k) => k.add && !tools.has(k.id)).map(
-    (k) => {
-      const add = k.add as { name: string; url: string };
-      return {
-        known: k.id,
-        name: k.name ?? k.id,
-        does: k.does,
-        ...(k.institution ? { institution: k.institution } : {}),
-        powers: k.powers,
-        ...(k.approvals ? { approvals: k.approvals } : {}),
-        url: add.url,
-        how: connected.map((a) => ({
-          agent: a.name,
-          ...(addCommand(a.agent, add) ? { command: addCommand(a.agent, add) } : {}),
-        })),
-      };
-    },
-  );
+  const suggestions: ToolSuggestion[] = BROKER_TOOLS.filter((k) => !tools.has(k.id)).map((k) => {
+    const can = connected.filter((a) => !k.add.agents || k.add.agents.includes(a.agent));
+    const how: ToolSuggestion["how"] = [];
+    // Tidysum writes it into every agent whose settings file holds remote servers.
+    const writes = can.filter((a) => a.agent !== "claude-desktop");
+    if (writes.length) {
+      how.push({
+        agent: writes.length === 1 ? (writes[0]?.name ?? "") : "Your agents",
+        command: `tidysum agent add ${k.add.word}`,
+      });
+    }
+    // The Claude app keeps remote servers in the account, not in its file: its own screen. A
+    // broker that works only there is offered there even when the app isn't connected yet.
+    const app = can.find((x) => x.agent === "claude-desktop");
+    if (app || (!how.length && k.add.agents?.includes("claude-desktop"))) {
+      how.push({
+        agent: app?.name ?? "Claude app",
+        where: "Settings, Connectors, Add custom connector",
+      });
+    }
+    return {
+      known: k.id,
+      name: k.name ?? k.id,
+      does: k.does,
+      ...(k.institution ? { institution: k.institution } : {}),
+      powers: k.powers,
+      ...(k.approvals ? { approvals: k.approvals } : {}),
+      url: k.add.url,
+      how,
+    };
+  });
   const browses = browsedLately || list.some((t) => t.powers.includes("browse"));
   return {
     tools: list,
@@ -619,14 +807,11 @@ export function connections(
   };
 }
 
-/** The agent's own command that adds a remote server for the user, where it has one. */
-export function addCommand(agent: string, add: { name: string; url: string }): string | undefined {
-  if (agent === "claude-code") {
-    return `claude mcp add --transport http --scope user ${add.name} ${add.url}`;
-  }
-  if (agent === "codex") return `codex mcp add ${add.name} --url ${add.url}`;
-  return undefined;
-}
+/** A tool's approvals as the page starts it: built-in ones are on from the start. */
+const approvalsOf = (a: Approvals): Approvals & { state: "on" | "unchecked" } => ({
+  ...a,
+  state: a.always ? "on" : "unchecked",
+});
 
 /** The agent's own command that adds a local server for the user, where it has one. */
 export function addLocalCommand(

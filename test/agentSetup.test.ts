@@ -4,15 +4,19 @@ import { dirname, join } from "node:path";
 import { parseEnv } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  addBrokers,
+  addBrokersNow,
   agentRules,
   codexServer,
   dailyCommand,
   installedRules,
   listAgents,
   mergeAllow,
+  pickBrokers,
   type Run,
   repoRoot,
   setupAgent,
+  withCodexRemote,
   withCodexServer,
   withDailyCommand,
   withMcpServer,
@@ -99,6 +103,7 @@ describe("agent setup", () => {
       `  Permissions: already allowed in ${join(home, ".claude", "settings.json")}`,
       "  MCP server: tidysum is already added",
       `  Skill: already linked at ${link}`,
+      "Brokers: once you link Robinhood, Schwab, Interactive Brokers, Webull or Public, Tidysum adds that broker's own MCP server to these agents, and you sign in to it once there. Tidysum never sees that login (--no-brokers turns this off)",
       "Daily run: no /opt/tidysum/.env yet; once there is one, run this again (or set TIDYSUM_AGENT_COMMAND in it).",
     ]);
   });
@@ -206,6 +211,7 @@ describe("agent setup", () => {
       "Gemini CLI:",
       "Antigravity:",
       "Cursor:",
+      expect.stringMatching(/^Brokers: once you link/),
       expect.stringMatching(/^Daily run: no \/opt\/tidysum\/.env yet/),
     ]);
     const toml = await readFile(join(home, ".codex", "config.toml"), "utf8");
@@ -234,7 +240,7 @@ describe("agent setup", () => {
 
     // Run again: nothing changes, and the owner's own edits stay.
     const again = await setupAgent({ repo: REPO, home, run: pc.run, platform: "linux" });
-    expect(again.filter((l) => l.includes("MCP server"))).toEqual([
+    expect(again.filter((l) => l.includes("  MCP server"))).toEqual([
       `  MCP server: already in ${join(home, ".codex", "config.toml")}`,
       `  MCP server: already in ${join(home, ".gemini", "settings.json")}`,
       `  MCP server: already in ${join(home, ".gemini", "config", "mcp_config.json")}`,
@@ -247,11 +253,13 @@ describe("agent setup", () => {
     const home = await newHome();
     await mkdir(join(home, ".gemini", "antigravity"), { recursive: true });
     await mkdir(join(home, ".gemini", "config"), { recursive: true });
+    await mkdir(join(home, ".gemini", "antigravity"), { recursive: true });
     await writeFile(join(home, ".gemini", "config", "mcp_config.json"), "");
     const pc = fakeClaude(["pnpm"]);
     const out = await setupAgent({ repo: REPO, home, run: pc.run, platform: "darwin" });
     expect(out.filter((l) => !l.startsWith(" "))).toEqual([
       "Antigravity:",
+      expect.stringMatching(/^Brokers: /),
       expect.stringMatching(/^Daily run/),
     ]);
     const agy = JSON.parse(
@@ -290,7 +298,7 @@ describe("agent setup", () => {
     // Again: nothing changes.
     const text = await readFile(file, "utf8");
     const again = await setupAgent({ ...opts, daily: false });
-    expect(again.slice(1)).toEqual([
+    expect(again.slice(1, -1)).toEqual([
       `  MCP server: already in ${file}`,
       `  Browser: playwright already in ${file}`,
     ]);
@@ -459,5 +467,172 @@ describe("agent setup", () => {
     expect(out.find((l) => l.includes("claude-code"))).toMatch(/not found/);
     const json = out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1).join("\n");
     expect(JSON.parse(json).mcpServers.tidysum.command).toBe("/usr/local/bin/pnpm");
+  });
+});
+
+describe("brokers' own MCP servers", () => {
+  const RH = "https://agent.robinhood.com/mcp/trading";
+
+  it("names brokers by word, id or all, and refuses one it doesn't know", () => {
+    expect(pickBrokers(["robinhood", "ibkr", "robinhood-trading"]).map((b) => b.id)).toEqual([
+      "robinhood-trading",
+      "ibkr",
+    ]);
+    expect(pickBrokers(["all"])).toHaveLength(5);
+    expect(() => pickBrokers(["vanguard"])).toThrow(/knows no broker called vanguard/);
+  });
+
+  it("adds a broker's server to each connected agent in its own format, once", async () => {
+    const home = await newHome();
+    const json = (o: unknown) => `${JSON.stringify(o)}\n`;
+    const tidysum = { command: "tidysum", args: ["mcp"] };
+    await mkdir(join(home, ".cursor"), { recursive: true });
+    await writeFile(join(home, ".cursor", "mcp.json"), json({ mcpServers: { tidysum } }));
+    await mkdir(join(home, ".gemini", "config"), { recursive: true });
+    await mkdir(join(home, ".gemini", "antigravity"), { recursive: true });
+    await writeFile(join(home, ".gemini", "settings.json"), json({ mcpServers: { tidysum } }));
+    await writeFile(
+      join(home, ".gemini", "config", "mcp_config.json"),
+      json({ mcpServers: { tidysum } }),
+    );
+    await mkdir(join(home, ".codex"), { recursive: true });
+    await writeFile(join(home, ".codex", "config.toml"), '[mcp_servers.tidysum]\ncommand = "t"\n');
+    // Claude Code has Tidysum: `mcp add` is what writes there.
+    await writeFile(join(home, ".claude.json"), json({ mcpServers: { tidysum } }));
+    const claude = fakeClaude();
+    const tools = pickBrokers(["robinhood"]);
+
+    const done = await addBrokers({ home, run: claude.run, repo: REPO, tools });
+    expect(done.map((r) => [r.agent, r.result])).toEqual([
+      ["claude-code", "added"],
+      ["codex", "added"],
+      ["gemini", "added"],
+      ["antigravity", "added"],
+      ["cursor", "added"],
+    ]);
+    expect(done[0]?.sign_in).toBe("in Claude Code, type /mcp and pick robinhood-trading");
+    expect(claude.calls).toContain(
+      `claude mcp add --transport http --scope user robinhood-trading ${RH}`,
+    );
+    const read = async (...p: string[]) => JSON.parse(await readFile(join(home, ...p), "utf8"));
+    expect((await read(".cursor", "mcp.json")).mcpServers["robinhood-trading"]).toEqual({
+      url: RH,
+    });
+    expect((await read(".gemini", "settings.json")).mcpServers["robinhood-trading"]).toEqual({
+      httpUrl: RH,
+    });
+    expect(
+      (await read(".gemini", "config", "mcp_config.json")).mcpServers["robinhood-trading"],
+    ).toEqual({ serverUrl: RH });
+    const toml = await readFile(join(home, ".codex", "config.toml"), "utf8");
+    expect(toml).toContain(`[mcp_servers.robinhood-trading]\nurl = "${RH}"\n`);
+    expect(toml.startsWith('[mcp_servers.tidysum]\ncommand = "t"\n')).toBe(true);
+
+    // Again: each has it now (Claude Code's file is the fake's to write, so it says so itself).
+    await writeFile(
+      join(home, ".claude.json"),
+      json({ mcpServers: { tidysum, "robinhood-trading": { type: "http", url: RH } } }),
+    );
+    const again = await addBrokers({ home, run: claude.run, repo: REPO, tools });
+    expect(again.every((r) => r.result === "has")).toBe(true);
+  });
+
+  it("never changes the owner's own entry, skips agents without Tidysum, and leaves the Claude app to its own screen", async () => {
+    const home = await newHome();
+    await mkdir(join(home, ".cursor"), { recursive: true });
+    // The owner's own server under the same name, pointing elsewhere.
+    const mine = { mcpServers: { tidysum: { command: "t" }, ibkr: { command: "my-ibkr" } } };
+    await writeFile(join(home, ".cursor", "mcp.json"), JSON.stringify(mine));
+    // Codex is here but not connected to Tidysum: left alone.
+    await mkdir(join(home, ".codex"), { recursive: true });
+    await writeFile(join(home, ".codex", "config.toml"), 'model = "x"\n');
+    const desktop = join(home, "Library", "Application Support", "Claude");
+    await mkdir(desktop, { recursive: true });
+    await writeFile(
+      join(desktop, "claude_desktop_config.json"),
+      JSON.stringify({ mcpServers: { tidysum: { command: "t" } } }),
+    );
+    const done = await addBrokers({
+      home,
+      platform: "darwin",
+      run: fakeClaude(false).run,
+      repo: REPO,
+      tools: pickBrokers(["ibkr", "schwab"]),
+    });
+    expect(done.map((r) => [r.agent, r.tool, r.result])).toEqual([
+      ["claude-desktop", "ibkr", "manual"],
+      ["claude-desktop", "schwab", "manual"],
+      ["cursor", "ibkr", "taken"],
+      ["cursor", "schwab", "unsupported"],
+    ]);
+    expect(done[0]?.line).toContain("Settings, Connectors, Add custom connector");
+    expect(JSON.parse(await readFile(join(home, ".cursor", "mcp.json"), "utf8"))).toEqual(mine);
+    expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe('model = "x"\n');
+    // A skip leaves out what was handled before.
+    const skipped = await addBrokers({
+      home,
+      platform: "darwin",
+      run: fakeClaude(false).run,
+      repo: REPO,
+      tools: pickBrokers(["ibkr"]),
+      skip: (agent) => agent === "cursor",
+    });
+    expect(skipped.map((r) => r.agent)).toEqual(["claude-desktop"]);
+  });
+
+  it("adds named brokers during setup, and --no-brokers turns later adds off in .env", async () => {
+    const home = await newHome();
+    const repo = await newHome();
+    await writeFile(join(repo, ".env"), "PORT=8080\n");
+    await mkdir(join(home, ".cursor"), { recursive: true });
+    const out = await setupAgent({
+      agents: ["cursor"],
+      repo,
+      home,
+      run: fakeClaude(false).run,
+      brokers: ["webull"],
+      addBrokers: false,
+      daily: false,
+    });
+    expect(out).toContain(
+      "  Webull: added its MCP server (webull); sign in to it once: in Cursor Settings, Tools & MCP, click Connect beside webull",
+    );
+    expect(out.at(-1)).toMatch(/^Brokers: off, Tidysum won't add/);
+    const env = await readFile(join(repo, ".env"), "utf8");
+    expect(parseEnv(env).TIDYSUM_ADD_BROKERS).toBe("off");
+    // Setup again without the flag leaves it off and says so.
+    const again = await setupAgent({
+      agents: ["cursor"],
+      repo,
+      home,
+      run: fakeClaude(false).run,
+      daily: false,
+    });
+    expect(again.at(-1)).toMatch(/^Brokers: off \(TIDYSUM_ADD_BROKERS=off/);
+  });
+
+  it("says when no agent is connected to add one to", async () => {
+    const home = await newHome();
+    expect(
+      await addBrokersNow(["robinhood"], { home, run: fakeClaude(false).run, repo: REPO }),
+    ).toEqual(["No agent connected to Tidysum here. Run tidysum agent setup first."]);
+    await expect(addBrokersNow([], { home, repo: REPO })).rejects.toThrow(/Name a broker/);
+  });
+
+  it("adds to Codex's config.toml only when no table has the name", () => {
+    const s = { name: "webull", url: "https://api.webull.com/mcp", word: "webull" };
+    expect(withCodexRemote("", s)).toBe(
+      '# A broker\'s own MCP server: sign in with codex mcp login webull (tidysum).\n[mcp_servers.webull]\nurl = "https://api.webull.com/mcp"\n',
+    );
+    expect(withCodexRemote('[mcp_servers."webull"]\nurl = "x"\n', s)).toBeNull();
+    expect(withCodexRemote("[mcp_servers.webull.env]\nA = 1\n", s)).toBeNull();
+    // Other ways TOML defines it, or one [mcp_servers] table: left alone, never a second one.
+    expect(withCodexRemote("[mcp_servers.'webull']\nurl = \"x\"\n", s)).toBeNull();
+    expect(withCodexRemote('mcp_servers.webull.command = "x"\n', s)).toBeNull();
+    expect(withCodexRemote('[mcp_servers]\nother = { command = "x" }\n', s)).toBeNull();
+    // Another server whose name starts the same is no clash.
+    expect(withCodexRemote('[mcp_servers.webull2]\nurl = "x"\n', s)).toContain(
+      "[mcp_servers.webull]",
+    );
   });
 });

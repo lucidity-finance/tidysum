@@ -13,6 +13,7 @@ import { parsePolicy } from "../src/policy/policy.js";
 import { activatePolicy } from "../src/policy/store.js";
 import {
   type AgentServers,
+  brokersLinked,
   connections,
   reporterName,
   serversFromClaudeJson,
@@ -182,8 +183,8 @@ describe("one picture of the tools", () => {
         problem: "needs sign-in",
       },
     ]);
-    // Robinhood is there, so it isn't offered.
-    expect(c.suggestions).toEqual([]);
+    // Robinhood is there, so it isn't offered; the brokers no agent has are.
+    expect(c.suggestions.map((sg) => sg.known)).toEqual(["schwab", "ibkr", "webull", "public"]);
   });
 
   it("says Trade approvals is off when the agent says so, and unchecked when it never said", () => {
@@ -280,7 +281,7 @@ describe("one picture of the tools", () => {
     expect(rh?.powers).toContain("trade");
     expect(rh?.approvals?.state).toBe("unchecked");
     expect(rh?.holders.map((hd) => hd.agent)).toEqual(["Codex", "Claude Code"]);
-    expect(c.suggestions).toHaveLength(0);
+    expect(c.suggestions.map((sg) => sg.known)).not.toContain("robinhood-trading");
   });
 
   it("tells apart two servers on this computer by name", () => {
@@ -299,21 +300,102 @@ describe("one picture of the tools", () => {
     expect(c.tools.map((t) => t.name)).toEqual(["Marketing hub", "Notes"]);
   });
 
-  it("offers Robinhood with each connected agent's own add command", () => {
-    const c = connections([{ ...claude, servers: [] }, codex], []);
-    expect(c.suggestions).toHaveLength(1);
-    expect(c.suggestions[0]).toMatchObject({
-      known: "robinhood-trading",
+  it("offers a broker no agent has with Tidysum's one command, and the Claude app's own screen", () => {
+    const desktop = { ...codex, agent: "claude-desktop", name: "Claude Desktop" };
+    const c = connections([{ ...claude, servers: [] }, codex, desktop], []);
+    const rh = c.suggestions.find((sg) => sg.known === "robinhood-trading");
+    expect(rh).toMatchObject({
       institution: "robinhood",
       url: ROBINHOOD,
       how: [
-        {
-          agent: "Claude Code",
-          command: `claude mcp add --transport http --scope user robinhood-trading ${ROBINHOOD}`,
-        },
-        { agent: "Codex", command: `codex mcp add robinhood-trading --url ${ROBINHOOD}` },
+        { agent: "Your agents", command: "tidysum agent add robinhood" },
+        { agent: "Claude Desktop", where: "Settings, Connectors, Add custom connector" },
       ],
     });
+    // Schwab's server works only in the Claude app.
+    expect(c.suggestions.find((sg) => sg.known === "schwab")?.how).toEqual([
+      { agent: "Claude Desktop", where: "Settings, Connectors, Add custom connector" },
+    ]);
+    // Without the Claude app connected, Schwab still points at it rather than at nothing.
+    expect(connections([codex], []).suggestions.find((sg) => sg.known === "schwab")?.how).toEqual([
+      { agent: "Claude app", where: "Settings, Connectors, Add custom connector" },
+    ]);
+    // One agent: its own name.
+    expect(connections([codex], []).suggestions.find((sg) => sg.known === "ibkr")?.how).toEqual([
+      { agent: "Codex", command: "tidysum agent add ibkr" },
+    ]);
+  });
+
+  it("says how to sign in to a broker's server until the agent shows it can use it", () => {
+    const fresh = connections([claude], []);
+    expect(fresh.tools.find((t) => t.known === "robinhood-trading")?.holders[0]?.sign_in).toBe(
+      "in Claude Code, type /mcp and pick robinhood-trading",
+    );
+    // Its tools listed in a report: signed in, even if it didn't call one.
+    const listed = connections(
+      [claude],
+      [
+        {
+          actor: "mcp:claude-code",
+          at: "2026-12-03T10:00:00.000Z",
+          servers: storedServers([
+            { name: "robinhood-trading", url: ROBINHOOD, tools: ["place_equity_order"] },
+          ]),
+        },
+      ],
+    );
+    expect(
+      listed.tools.find((t) => t.known === "robinhood-trading")?.holders[0]?.sign_in,
+    ).toBeUndefined();
+    // Not for a browser, which has no sign-in of its own.
+    expect(fresh.tools.find((t) => t.known === "browser")?.holders[0]?.sign_in).toBeUndefined();
+  });
+
+  it("knows brokers whose orders always wait for the owner, and Public's that don't", () => {
+    const c = connections(
+      [
+        {
+          ...codex,
+          servers: [
+            { name: "ibkr", transport: "http", host: "api.ibkr.com", known: "ibkr" },
+            { name: "public", transport: "http", host: "mcp.public.com", known: "public" },
+          ],
+        },
+      ],
+      [],
+    );
+    expect(c.tools.find((t) => t.known === "ibkr")?.approvals?.state).toBe("on");
+    // An agent that saw an order go through says so, and that wins.
+    const placed = connections(
+      [{ ...codex, servers: [{ name: "ibkr", transport: "http", host: "api.ibkr.com" }] }],
+      [
+        {
+          actor: "mcp:codex",
+          at: "2026-12-03T10:00:00.000Z",
+          servers: storedServers([
+            { name: "ibkr", url: "https://api.ibkr.com/v1/api/mcp", confirms_each: false },
+          ]),
+        },
+      ],
+    );
+    expect(placed.tools[0]?.approvals?.state).toBe("off");
+    expect(c.tools.find((t) => t.known === "public")?.approvals).toBeUndefined();
+    expect(toolServer("x", { url: "https://api.ibkr.com/v1/api/mcp" })?.known).toBe("ibkr");
+    expect(toolServer("x", { serverUrl: "https://api.webull.com/mcp" })?.known).toBe("webull");
+    expect(toolServer("x", { httpUrl: "https://agent.schwab.com/mcp" })?.known).toBe("schwab");
+  });
+
+  it("finds linked brokers by whole words in the institution's name", () => {
+    const ids = (names: string[]) => brokersLinked(names).map((b) => b.id);
+    expect(ids(["Robinhood", "Charles Schwab", "Interactive Brokers - US"])).toEqual([
+      "robinhood-trading",
+      "schwab",
+      "ibkr",
+    ]);
+    // Public's server places orders without asking: never added by itself.
+    expect(ids(["Public.com", "Webull"])).toEqual(["webull"]);
+    // A bank with "public" in its name isn't Public.com.
+    expect(ids(["Public Service Credit Union", "Schwabish Bank", "SoFi"])).toEqual([]);
   });
 
   it("says what a browser adds only when no agent has one, with each agent's command for Playwright", () => {

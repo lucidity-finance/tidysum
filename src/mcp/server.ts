@@ -73,10 +73,12 @@ create_proposal; only the owner approves, on Tidysum's Actions page. Once an act
 you may carry it out for the owner with your own browser tools (start_action, report_step,
 finish_action, stop_action; the carry_out_action prompt has the rules). For a buy, a sell or a
 fund exchange you fill in the order up to the final review screen, and the owner presses Submit.
-If you have a broker's own trading tools (Robinhood's trading MCP server), use them only for the
-order an approved action names, only limit orders, and only while the broker makes the owner
-place each order themselves (Robinhood's Trade approvals on: get_trade_approval_setting); never
-otherwise. Tell Tidysum which other tools you have, and whether they work, with report_tools.
+If you have a broker's own trading tools (Robinhood's, Schwab's, Interactive Brokers', Webull's
+MCP server), use them only for the order an approved action names, only limit orders, and only
+while the broker makes the owner place each order themselves (Robinhood's Trade approvals on:
+get_trade_approval_setting; Schwab, Interactive Brokers and Webull say their orders always wait,
+so check the reply shows the order waiting, and if it went through, stop and report_tools
+confirms_each false); never otherwise, so never place orders with Public's. Tell Tidysum which other tools you have, and whether they work, with report_tools.
 
 Money is always a decimal string, never a float; keep it that way in any arithmetic.
 Transaction amounts follow Plaid's sign: positive is money out of the account, negative is money in.

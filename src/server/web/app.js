@@ -4538,11 +4538,20 @@ const toolBank = (t) =>
       )
     : null;
 
-/** Whether one of the owner's agents has a tool that trades at this institution. */
+/**
+ * Whether one of the owner's agents can trade at this institution: a trading tool with the
+ * broker's own approvals (not Public's, which the agent only reads with), that some agent has
+ * signed in to (decision 0039 adds servers the owner still signs in to).
+ */
 function agentTradesAt(institution) {
   const n = String(institution || "").toLowerCase();
   return (ok("tools")?.tools || []).some(
-    (t) => t.institution && t.powers.includes("trade") && n.includes(t.institution),
+    (t) =>
+      t.institution &&
+      t.powers.includes("trade") &&
+      t.approvals &&
+      n.includes(t.institution) &&
+      t.holders.some((hd) => !hd.sign_in && hd.works !== false),
   );
 }
 
@@ -4560,6 +4569,10 @@ function holderLine(hd, what = "it") {
   const old =
     !!hd.reported_at &&
     Date.now() - new Date(hd.reported_at).getTime() > TOOL_STALE_DAYS * 86_400_000;
+  // A broker's server Tidysum added (or the owner did) that the agent hasn't signed in to yet.
+  if (hd.sign_in && hd.works !== false) {
+    return ["is-no", `${who} has ${what}, once you sign in: ${hd.sign_in}`];
+  }
   if (hd.works === false) {
     return old
       ? ["is-no", `${who} last said it couldn't use ${what} ${ago(hd.reported_at)}`]
@@ -4610,7 +4623,14 @@ function toolRow(t) {
     );
   }
   if (t.powers.includes("trade")) {
-    lines.push(["is-yes", "Your agent uses it only for trades you approved, as limit orders"]);
+    lines.push(
+      t.approvals
+        ? ["is-yes", "Your agent uses it only for trades you approved, as limit orders"]
+        : [
+            "is-yes",
+            "It places orders without asking you, so your agent only reads with it and prepares orders on the website",
+          ],
+    );
   }
   const warn = lines.some(([cls]) => cls === "is-warn");
   // A tool for a linked bank wears that bank's face, so the two read as one place.
@@ -4651,12 +4671,15 @@ function toolSuggestion(sg) {
         how.map((x) =>
           x.command
             ? commandRow(x.agent, x.command)
-            : commandRow(`${x.agent}: add this remote MCP server`, sg.url),
+            : commandRow(
+                `${x.agent}: ${x.where ? `${x.where}, with this address` : "add this remote MCP server"}`,
+                sg.url,
+              ),
         ),
         h(
           "p",
           { class: "muted small" },
-          `Then sign in from your agent (in Claude Code, type /mcp). ${sg.approvals ? `Turn on ${sg.approvals.setting} so ${sg.approvals.on.charAt(0).toLowerCase()}${sg.approvals.on.slice(1)}. ${sg.approvals.where}` : ""}`,
+          `Then sign in to it once from your agent (in Claude Code, type /mcp). ${sg.approvals && !sg.approvals.always ? `Turn on ${sg.approvals.setting} so ${sg.approvals.on.charAt(0).toLowerCase()}${sg.approvals.on.slice(1)}. ${sg.approvals.where}` : ""}`,
         ),
       ),
     ),
@@ -5176,7 +5199,7 @@ function agentPanel() {
     h(
       "p",
       { class: "muted small" },
-      `Run it once in your terminal (in a git checkout: pnpm tidysum agent setup). It finds the agents on this computer and connects each one: Claude Code, Codex, Gemini CLI, Antigravity, Claude Desktop and Cursor, and has Tidysum wake one each day${st?.own_schedule ? " (not while TIDYSUM_AGENT_COMMAND=off: yours checks in on its own schedule)" : ""}. Name one to connect only that one, like tidysum agent setup codex. Each gets Tidysum's MCP server, its skill where the agent reads skills, and permission to use Tidysum's tools without asking; the Claude app and Antigravity also get Playwright's browser for your own Chrome when they have none. None of Tidysum's tools can move money, and only you approve moves.`,
+      `Run it once in your terminal (in a git checkout: pnpm tidysum agent setup). It finds the agents on this computer and connects each one: Claude Code, Codex, Gemini CLI, Antigravity, Claude Desktop and Cursor, and has Tidysum wake one each day${st?.own_schedule ? " (not while TIDYSUM_AGENT_COMMAND=off: yours checks in on its own schedule)" : ""}. Name one to connect only that one, like tidysum agent setup codex. Each gets Tidysum's MCP server, its skill where the agent reads skills, and permission to use Tidysum's tools without asking; the Claude app and Antigravity also get Playwright's browser for your own Chrome when they have none. When you link a broker with its own MCP server (Robinhood, Schwab, Interactive Brokers, Webull, Public), Tidysum adds that server to them too, and you sign in to it there once. None of Tidysum's tools can move money, and only you approve moves.`,
     ),
     st?.own_schedule || st?.wakes_on_approval
       ? [
@@ -8048,6 +8071,12 @@ function logText(e) {
       return {
         text: d.where ? `worked on ${d.where}` : "worked outside Tidysum",
         why: e.note,
+      };
+    case "agent.tool_added":
+      // A linked broker's own MCP server, added to the owner's agent (decision 0039).
+      return {
+        text: `added the ${d.tool_name || "broker"} MCP server to ${d.agent || "your agent"}`,
+        why: d.sign_in ? `Sign in to it there once: ${d.sign_in}.` : null,
       };
     case "owner.note_closed":
       return { text: `marked your note ${t} done` };

@@ -24,7 +24,13 @@ import {
   scheduleAction,
   sleepWatch,
 } from "./actions/schedule.js";
-import { listAgents, readAgentServers, setupAgent } from "./agentSetup.js";
+import {
+  addBrokersNow,
+  listAgents,
+  readAgentServers,
+  runOnAgentPath,
+  setupAgent,
+} from "./agentSetup.js";
 import { askHidden, runAgentWake, withEnvValues } from "./agentWake.js";
 import { loadBonusCatalogFile } from "./bonuses/catalog.js";
 import { ownerBonuses, recordBonus, setHomeState } from "./bonuses/claims.js";
@@ -185,6 +191,7 @@ import { linkItem } from "./sync/items.js";
 import { SYNCED, SyncScheduler } from "./sync/scheduler.js";
 import { syncItem } from "./sync/syncItem.js";
 import type { AgentServers } from "./tools/agentTools.js";
+import { addLinkedBrokers } from "./tools/brokerAdds.js";
 import {
   agentAtWork,
   FIRST_CHECK_MS as FIRST_UPDATE_CHECK_MS,
@@ -221,6 +228,7 @@ const USAGE = `tidysum <command>
   auto-update [on | off]           installed: whether Tidysum updates itself (on unless turned off)
   uninstall                        installed: remove Tidysum but keep your data (TIDYSUM_HOME)
   agent setup [agent ...] [--dry-run] [--no-daily] [--daily <agent>] [--no-browser]
+              [--broker <broker>] [--no-brokers]
                                    connect your own agent to Tidysum, once: every agent found on
                                    this computer, or the ones named (claude-code, codex, gemini,
                                    antigravity, claude-desktop, cursor). Adds Tidysum's MCP server,
@@ -231,7 +239,15 @@ const USAGE = `tidysum <command>
                                    once a day on what you approved (--daily picks it, --no-daily
                                    leaves that out). The Claude app and Antigravity also get
                                    Playwright's browser for your own Chrome, unless they have a
-                                   browser (--no-browser leaves it out)
+                                   browser (--no-browser leaves it out). Once you link a broker
+                                   with its own MCP server (Robinhood, Schwab, Interactive
+                                   Brokers, Webull, Public), Tidysum adds that server to these
+                                   agents and you sign in to it there once; --no-brokers turns
+                                   that off, --broker adds one now (all: every one)
+  agent add <broker ...> [--dry-run]
+                                   add a broker's own MCP server (robinhood, schwab, ibkr,
+                                   webull, public, or all) to every agent connected to Tidysum
+                                   here; an entry an agent has already is left as it is
   agent list                       which agents setup knows, which are here and connected, and
                                    the MCP settings for any other client
   agent wake [<address> | off | test]
@@ -564,6 +580,12 @@ async function runServer(h: DbHandle) {
     await settleAutopaySwitches(h.db, agentDb, userId, today())
       .then((n) => n && console.log(`autopays: ${n} move${n === 1 ? "" : "s"} confirmed`))
       .catch((err) => console.error("autopay pass failed:", err));
+    // A broker just linked: its own MCP server goes to the owner's agents (decision 0039).
+    await addLinkedBrokers(h.db, userId, { env: liveEnv(), run: runOnAgentPath })
+      .then((r) => {
+        if (r.added) console.log(`brokers: added ${r.added} broker MCP server(s) to your agents`);
+      })
+      .catch((err) => console.error("broker servers pass failed:", err));
     // Last, with everything above settled: what any page now gets wrong (decision 0026).
     await recordScreenChecks(h.db, agentDb, userId, products, today())
       .then((r) => {
@@ -2088,7 +2110,15 @@ async function main(argv: string[]) {
     // A typo'd option must not set up every agent found.
     const unknown = rest.find(
       (a) =>
-        a.startsWith("-") && !["--dry-run", "--no-daily", "--daily", "--no-browser"].includes(a),
+        a.startsWith("-") &&
+        ![
+          "--dry-run",
+          "--no-daily",
+          "--daily",
+          "--no-browser",
+          "--broker",
+          "--no-brokers",
+        ].includes(a),
     );
     if (unknown) throw new Error(`Unknown option ${unknown}. tidysum help lists the options.`);
     const dailyAt = rest.indexOf("--daily");
@@ -2096,9 +2126,19 @@ async function main(argv: string[]) {
     if (dailyAt >= 0 && (!daily || daily.startsWith("-"))) {
       throw new Error("--daily needs an agent, e.g. --daily codex (tidysum agent list shows them)");
     }
-    const agents = rest.filter(
-      (a, i) => !a.startsWith("-") && !(dailyAt >= 0 && i === dailyAt + 1),
-    );
+    // Each --broker takes the word after it.
+    const values = new Set<number>(dailyAt >= 0 ? [dailyAt + 1] : []);
+    const brokers: string[] = [];
+    rest.forEach((a, i) => {
+      if (a !== "--broker") return;
+      const w = rest[i + 1];
+      if (!w || w.startsWith("-")) {
+        throw new Error("--broker needs a broker, e.g. --broker robinhood (or all)");
+      }
+      brokers.push(w);
+      values.add(i + 1);
+    });
+    const agents = rest.filter((a, i) => !a.startsWith("-") && !values.has(i));
     const lines =
       arg === "list"
         ? await listAgents()
@@ -2107,7 +2147,20 @@ async function main(argv: string[]) {
             dryRun: rest.includes("--dry-run"),
             daily: rest.includes("--no-daily") ? false : (daily ?? true),
             browser: !rest.includes("--no-browser"),
+            brokers,
+            addBrokers: !rest.includes("--no-brokers"),
           });
+    for (const line of lines) console.log(line);
+    return;
+  }
+  if (command === "agent" && arg === "add") {
+    const rest = argv.slice(2);
+    const unknown = rest.find((a) => a.startsWith("-") && a !== "--dry-run");
+    if (unknown) throw new Error(`Unknown option ${unknown}. tidysum help lists the options.`);
+    const lines = await addBrokersNow(
+      rest.filter((a) => !a.startsWith("-")),
+      { dryRun: rest.includes("--dry-run") },
+    );
     for (const line of lines) console.log(line);
     return;
   }
