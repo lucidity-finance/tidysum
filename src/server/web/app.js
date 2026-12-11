@@ -9773,7 +9773,9 @@ function route() {
   for (const s of document.querySelectorAll("[data-view]")) s.hidden = s.dataset.view !== view;
   // The no-referral disclosure is about ranking products, so it sits under the pages that rank
   // them. The not-advice line under it shows on every page.
-  $("#disclosure").hidden = !["actions", "cash", "spending", "extras"].includes(view);
+  const ranks = ["actions", "cash", "spending", "extras"].includes(view);
+  $("#disclosure").hidden = !ranks;
+  $("#disclosure-short").hidden = !ranks;
   for (const a of document.querySelectorAll("[data-nav]")) {
     if (a.dataset.nav === view) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
