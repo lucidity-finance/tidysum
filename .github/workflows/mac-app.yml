@@ -1,0 +1,131 @@
+name: mac-app
+
+# Builds Tidysum.app (decision 0038) and publishes it as the release `mac-app`, whose files keep the
+# same address: .../releases/download/mac-app/Tidysum.zip (what install.sh adds to Applications) and,
+# once it is signed and notarized, .../Tidysum.dmg (the download for people who never open Terminal).
+# It runs on each release that changes the app or the installer it carries, and on "Run workflow".
+# GitHub's macOS runners are free for this public repository.
+#
+# Signing needs an Apple Developer ID. With these repository secrets it signs and notarizes;
+# without them the app is signed ad hoc and only Tidysum.zip is published (a .dmg only once notarized):
+#   MAC_CERTIFICATE_P12     the "Developer ID Application" certificate and key, as base64 of a .p12
+#   MAC_CERTIFICATE_PASSWORD  that .p12's password
+#   APPLE_API_KEY_P8        an App Store Connect API key (Developer role) for notarytool, base64
+#   APPLE_API_KEY_ID, APPLE_API_ISSUER_ID  that key's id and issuer id
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mac/**"
+      - "install.sh"
+      - ".github/workflows/mac-app.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-app
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'lucidity-finance/tidysum'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Load the signing certificate
+        id: signing
+        env:
+          MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          if [ -z "$MAC_CERTIFICATE_P12" ]; then
+            echo "No MAC_CERTIFICATE_P12 secret: building unsigned (ad hoc)."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$MAC_CERTIFICATE_P12" | base64 --decode >"$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MAC_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity="$(security find-identity -v -p codesigning "$keychain" |
+            sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -n 1)"
+          [ -n "$identity" ] || { echo "No Developer ID Application identity in MAC_CERTIFICATE_P12"; exit 1; }
+          echo "identity=$identity" >>"$GITHUB_OUTPUT"
+          if [ -n "$APPLE_API_KEY_P8" ]; then
+            printf '%s' "$APPLE_API_KEY_P8" | base64 --decode >"$RUNNER_TEMP/api-key.p8"
+            echo "api_key=$RUNNER_TEMP/api-key.p8" >>"$GITHUB_OUTPUT"
+          fi
+      - name: Build
+        env:
+          MAC_SIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
+          APPLE_API_KEY_PATH: ${{ steps.signing.outputs.api_key }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: mac/build.sh "$RUNNER_TEMP/dist"
+      - name: Open the app the way a person does, on a Mac without Tidysum
+        run: |
+          # First launch: the app installs Tidysum, starts it and keeps a menu bar icon.
+          open "$RUNNER_TEMP/dist/Tidysum.app"
+          for _ in $(seq 1 120); do
+            [ -f "$HOME/.tidysum/.env" ] && port="$(sed -n 's/^PORT=//p' "$HOME/.tidysum/.env")" &&
+              curl -fsS --noproxy '*' "http://127.0.0.1:$port/healthz" >/dev/null 2>&1 && break
+            sleep 5
+          done
+          curl -fsS --noproxy '*' "http://127.0.0.1:$port/healthz"
+          pgrep -x Tidysum >/dev/null
+          # Stopped, a second launch starts it again.
+          "$HOME/.tidysum/bin/tidysum" stop
+          open "$RUNNER_TEMP/dist/Tidysum.app"
+          for _ in $(seq 1 60); do
+            curl -fsS --noproxy '*' "http://127.0.0.1:$port/healthz" >/dev/null 2>&1 && break
+            sleep 2
+          done
+          curl -fsS --noproxy '*' "http://127.0.0.1:$port/healthz"
+          "$HOME/.tidysum/bin/tidysum" uninstall
+          pkill -x Tidysum || true
+      - name: Show what the app's install left
+        if: failure()
+        run: cat "$HOME/.tidysum/logs/app-install.log" "$HOME/.tidysum/logs/serve.log" || true
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/dist"
+          SIGNED=false
+          if [ -f notarized ]; then SIGNED=true; fi
+          version="$(cat "$GITHUB_WORKSPACE/mac/VERSION")"
+          files="Tidysum.zip"
+          if [ "$SIGNED" = true ]; then
+            files="$files Tidysum.dmg"
+            how="Signed with a Developer ID and notarized by Apple."
+          else
+            how="Not signed with a Developer ID yet, so there is no .dmg: macOS blocks unsigned apps downloaded in a browser. install.sh downloads Tidysum.zip into Applications, which macOS opens."
+          fi
+          notes="Tidysum.app $version (decision 0038), built from $GITHUB_SHA. Double-click it: the first time it installs Tidysum in ~/.tidysum, then it starts Tidysum if it is stopped and opens it in your browser. Tidysum keeps itself up to date. $how"
+          if ! gh release view mac-app --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create mac-app --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Tidysum for Mac" --notes "$notes" --latest=false
+          fi
+          # The tag follows the build, so its source archive is what the app was built from.
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/mac-app" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          # shellcheck disable=SC2086
+          gh release upload mac-app $files --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit mac-app --repo "$GITHUB_REPOSITORY" --notes "$notes"
+          if [ "$SIGNED" != true ]; then
+            gh release delete-asset mac-app Tidysum.dmg --repo "$GITHUB_REPOSITORY" -y 2>/dev/null || true
+          fi

@@ -7,7 +7,8 @@
 # Tidysum at one exact commit, its own PostgreSQL 17 (prebuilt binaries, locked in pnpm-lock.yaml)
 # and your data. Nothing is installed system-wide and nothing needs sudo or Docker. It adds the
 # `tidysum` command to ~/.local/bin, starts Tidysum in the background (at login too) and opens
-# http://127.0.0.1:8080. Tidysum then keeps itself on the newest release (decision 0037): its
+# http://127.0.0.1:8080. On a Mac it also adds Tidysum.app to Applications, to open it with a
+# double-click (decision 0038). Tidysum then keeps itself on the newest release (decision 0037): its
 # service runs this script again with --auto when one comes out. Run it again, or `tidysum upgrade`,
 # to update by hand. Why it works this way: docs/decisions/0012-one-step-install.md.
 #
@@ -22,6 +23,7 @@
 #   TIDYSUM_NO_MODIFY_PATH  1: don't add that folder to your shell's PATH
 #   TIDYSUM_NO_START        1: install only; `tidysum start` starts it later
 #   TIDYSUM_SOURCE          a local checkout or .tar.gz to install instead of downloading one
+#   TIDYSUM_NO_APP          1: on a Mac, don't add Tidysum.app to Applications
 #
 # Options (Tidysum's own updates use them): --upgrade (update and restart), --auto (an automatic
 # update: skips a release that failed here before, does nothing with TIDYSUM_AUTO_UPDATE=off) and
@@ -32,6 +34,7 @@
 set -eu
 
 REPO="lucidity-finance/tidysum"
+APP_ID="io.github.lucidity-finance.tidysum"
 NODE_VERSION="24.22.3"
 
 say() { printf '%s\n' "$*"; }
@@ -184,6 +187,12 @@ upgrade)
 uninstall)
   run uninstall || exit 1
   [ -L "\$bin_link" ] && rm -f "\$bin_link"
+  # Tidysum.app (decision 0038), wherever the installer or the owner put it.
+  for app_bundle in /Applications/Tidysum.app "\$HOME/Applications/Tidysum.app"; do
+    if grep -qs "$APP_ID" "\$app_bundle/Contents/Info.plist"; then rm -rf "\$app_bundle"; fi
+  done
+  # Its menu bar icon too, unless the app itself is uninstalling (it quits by itself).
+  if [ -z "\${TIDYSUM_FROM_APP:-}" ] && [ "\$(uname -s)" = Darwin ]; then pkill -x Tidysum 2>/dev/null || true; fi
   rm -rf "\$TIDYSUM_HOME/app" "\$TIDYSUM_HOME/node" "\$TIDYSUM_HOME/cache" "\$TIDYSUM_HOME/bin"
   echo "Tidysum is removed. Your data (its database, .env and logs) is still in \$TIDYSUM_HOME;"
   echo "delete that folder to remove it too."
@@ -293,6 +302,28 @@ link_command() {
     say "Added $bin_dir to your PATH in $rc (new terminals have the tidysum command)."
   fi
   path_note=1
+}
+
+# On a Mac, Tidysum.app (decision 0038) in Applications: double-clicking it starts Tidysum if it is
+# stopped and opens the page. The newest build from the mac-app release; downloaded here (not by a
+# browser), so macOS opens it even before it is signed. Skipped if it is already there, and never
+# a reason for the install to fail.
+install_mac_app() {
+  [ "$os" = darwin ] || return 0
+  [ "${TIDYSUM_NO_APP:-}" = 1 ] && return 0
+  for dir in /Applications "$HOME/Applications"; do
+    [ -e "$dir/Tidysum.app" ] && return 0
+  done
+  apps=/Applications
+  [ -w "$apps" ] || apps="$HOME/Applications"
+  curl -fsSL --max-time 120 "https://github.com/$REPO/releases/download/mac-app/Tidysum.zip" -o "$tmp/app.zip" 2>/dev/null ||
+    return 0
+  mkdir -p "$tmp/app" "$apps" &&
+    ditto -x -k "$tmp/app.zip" "$tmp/app" 2>/dev/null &&
+    grep -qs "$APP_ID" "$tmp/app/Tidysum.app/Contents/Info.plist" &&
+    mv "$tmp/app/Tidysum.app" "$apps/Tidysum.app" ||
+    return 0
+  say "Added Tidysum to $apps: double-click it to open Tidysum."
 }
 
 # Any agent `tidysum agent setup` knows, by its command or its settings folder.
@@ -512,6 +543,11 @@ prune_apps() {
 # Whatever stops this script: an update cut off after the switch goes back, Tidysum is never left
 # stopped by one, and the lock never stays behind.
 finish() {
+  # A first install cut off before its end isn't one: running this again (or opening Tidysum.app)
+  # sets it up afresh.
+  if [ -n "${first_install:-}" ] && [ "$(readlink "$home/app/current" 2>/dev/null)" = "$commit" ]; then
+    rm -f "$home/app/current"
+  fi
   if [ -n "${switched:-}" ]; then
     put_back
     record went_back "the update was cut off"
@@ -549,6 +585,7 @@ main() {
   locked=""
   stopped=""
   switched=""
+  first_install=""
   launcher=""
   previous=""
   previous_node="$(readlink "$home/node/current" 2>/dev/null || true)"
@@ -588,8 +625,11 @@ main() {
     exit 0
   fi
   ln -sfn "v$NODE_VERSION" "$home/node/current"
+  first_install=1
   activate
   link_command
+  install_mac_app
+  first_install=""
 
   if [ -n "$upgrade" ]; then
     "$launcher" restart

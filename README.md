@@ -184,6 +184,10 @@ installs by itself, with a copy of your data first and a way back if anything go
 (`tidysum auto-update off` stops that). `tidysum uninstall` removes it and keeps your data
 ([why it works this way](docs/decisions/0012-one-step-install.md)).
 
+On a Mac it also adds **Tidysum.app** to Applications: double-click it to open Tidysum (it starts
+Tidysum first if it was stopped), and while it is open its menu bar icon shows whether Tidysum is
+running ([decision 0038](docs/decisions/0038-mac-app.md)).
+
 ### Try the demo first
 
 See it working on a made-up household before you connect anything: no Plaid account, no keys.

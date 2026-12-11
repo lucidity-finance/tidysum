@@ -870,7 +870,19 @@ last update did. A git checkout never updates itself.
 
 The installer's settings are environment variables, listed at the top of `install.sh`:
 `TIDYSUM_HOME` (another folder), `TIDYSUM_REF` (a branch, tag or commit), `TIDYSUM_BIN_DIR`,
-`TIDYSUM_NO_MODIFY_PATH=1`, `TIDYSUM_NO_START=1` and `TIDYSUM_SOURCE` (install a local checkout).
+`TIDYSUM_NO_MODIFY_PATH=1`, `TIDYSUM_NO_START=1`, `TIDYSUM_SOURCE` (install a local checkout) and
+`TIDYSUM_NO_APP=1`.
+
+### Tidysum.app on a Mac
+
+A first install on a Mac also puts `Tidysum.app` in `/Applications` (or `~/Applications`), from
+the `mac-app` release ([decision 0038](decisions/0038-mac-app.md)). Double-clicking it opens the
+page, starting Tidysum first if it is stopped; on a Mac without Tidysum, it runs the installer it
+carries (`~/.tidysum/logs/app-install.log`). While it is open, its menu bar icon shows whether
+Tidysum runs and has Start or Stop and Uninstall. It is `mac/Tidysum.swift`, built by
+`mac/build.sh` (`mac/build.sh dist` on a Mac with the command line tools) and released by
+`.github/workflows/mac-app.yml`, which signs and notarizes it and adds `Tidysum.dmg` once the
+repository has a Developer ID's secrets. Change `mac/VERSION` with the app.
 
 ### Tidysum's own Postgres
 
