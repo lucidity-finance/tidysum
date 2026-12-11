@@ -151,7 +151,7 @@ export const CHECKS: ScreenCheck[] = [
   {
     id: "spending.lists",
     page: "spending",
-    rule: "Autopays lists only autopays: no card's payment and no bill paid by hand.",
+    rule: "Recurring payments marks only autopays as autopays: no card's payment and no bill paid by hand.",
     run: (i) =>
       repeating(i.spending).flatMap((r) => {
         const want = r.next_from.by_hand
@@ -160,13 +160,17 @@ export const CHECKS: ScreenCheck[] = [
             ? "cards"
             : "autopays";
         if (r.list === want) return [];
-        const where = { autopays: "Autopays", by_hand: "Paid by hand", cards: "its card" };
+        const where = {
+          autopays: "an autopay",
+          by_hand: "paid by hand",
+          cards: "its card's payment",
+        };
         return [
           {
             key: `spending.lists:${r.key}`,
             check: "spending.lists",
             page: "spending" as const,
-            text: `${r.payee} is listed under ${where[r.list]}, but belongs under ${where[want]}.`,
+            text: `${r.payee} shows as ${where[r.list]}, but is ${where[want]}.`,
             fix: "code" as const,
           },
         ];
@@ -175,7 +179,7 @@ export const CHECKS: ScreenCheck[] = [
   {
     id: "spending.autopays_are_autopays",
     page: "spending",
-    rule: "Autopays lists nothing bought in person: a haircut or a meal is spending, not an autopay.",
+    rule: "Recurring payments lists nothing bought in person: a haircut or a meal is spending, not an autopay.",
     run: (i) =>
       repeating(i.spending)
         .filter((r) => r.list === "autopays" && boughtInPerson(r.category_detailed))
@@ -183,7 +187,7 @@ export const CHECKS: ScreenCheck[] = [
           key: `spending.autopays_are_autopays:${r.key}`,
           check: "spending.autopays_are_autopays",
           page: "spending" as const,
-          text: `${r.payee} is listed under Autopays, but it's bought in person (${r.category_label.toLowerCase()}), not charged by itself.`,
+          text: `${r.payee} is listed under Recurring payments, but it's bought in person (${r.category_label.toLowerCase()}), not charged by itself.`,
           fix: "code" as const,
         })),
   },

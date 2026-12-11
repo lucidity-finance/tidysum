@@ -236,7 +236,7 @@ describe("screen checks", () => {
     i.spending.payments = i.spending.payments.map((r) => ({ ...r, list: "autopays" as const }));
     expect(failing(i)).toEqual(["spending.lists", "spending.lists"]);
     expect(runChecks(i).problems[0]?.text).toBe(
-      "Gemini card payment is listed under Autopays, but belongs under its card.",
+      "Gemini card payment shows as an autopay, but is its card's payment.",
     );
   });
 
@@ -255,7 +255,7 @@ describe("screen checks", () => {
     );
     expect(failing(i)).toEqual(["spending.autopays_are_autopays"]);
     expect(runChecks(i).problems[0]?.text).toBe(
-      "X Barbershop is listed under Autopays, but it's bought in person (personal care), not charged by itself.",
+      "X Barbershop is listed under Recurring payments, but it's bought in person (personal care), not charged by itself.",
     );
   });
 

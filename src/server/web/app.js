@@ -5272,6 +5272,16 @@ function actionFor(key) {
   return null;
 }
 
+/** An action by its id, with the list it's in, or null. */
+function actionById(id) {
+  const r = ok("actions");
+  for (const list of ["in_progress", "scheduled", "queue", "bonus_queue"]) {
+    const hit = (r?.[list] || []).find((x) => x.id === id);
+    if (hit) return { ...hit, list };
+  }
+  return null;
+}
+
 /** The action that moves this account's cash. */
 const cashAction = (a) => actionFor(`deposit_rate:${a.account_id}`);
 
@@ -8514,7 +8524,7 @@ function cardPayoff(card, held) {
   );
 }
 
-function heldCardRow(card, _i, held) {
+function heldCardRow(card, held, credit) {
   const known = !!card.card_id;
   const linked = !!card.account_id;
   const name = known ? card.card_name : accountLabel(card.account_name, card.institution_name);
@@ -8539,9 +8549,13 @@ function heldCardRow(card, _i, held) {
         "div",
         { class: "held-sub" },
         known
-          ? card.pick
-            ? `${where} · Pick ${card.pick.choice} as ${card.pick.label}`
-            : where
+          ? [
+              where,
+              credit?.opened_on ? `open ${openedFor(credit.opened_on)}` : null,
+              card.pick ? `Pick ${card.pick.choice} as ${card.pick.label}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")
           : `Your agent will work out which card this is. Counted as 1% back until then.`,
       ),
       useForLine(card),
@@ -8550,6 +8564,7 @@ function heldCardRow(card, _i, held) {
         return pay ? autopayFrom(pay, ok("spending"), "Paid off") : null;
       })(),
     ),
+    cardCredit(credit),
     h(
       "button",
       {
@@ -8725,7 +8740,7 @@ function spendFold(key, title, headline, needsYou, ...content) {
     {
       class: "sp-fold",
       open,
-      id: key === "cards" ? "pay-cards" : key === "credit" ? "pay-credit" : `sp-${key}`,
+      id: key === "cards" ? "pay-cards" : `sp-${key}`,
     },
     h(
       "summary",
@@ -8744,9 +8759,10 @@ function spendFold(key, title, headline, needsYou, ...content) {
 }
 
 /**
- * How you pay, on the Spending page (decision 0025): your cards, where each one earns the most
- * and where its balance gets paid off from, then new cards that would pay you more. Card findings
- * are among the moves at the top of the page.
+ * Cards, on the Spending page (decisions 0025, 0034): one section for everything about cards.
+ * Your cards, each with where it earns the most, where its balance is paid off from, its limit
+ * and how much of it you use; what your credit report adds; then new cards that would pay you
+ * more. Card findings are among the moves at the top of the page.
  */
 function cardSection(c) {
   if (!c) return h("section", { class: "section", id: "pay-cards" }, skeleton(1));
@@ -8754,6 +8770,17 @@ function cardSection(c) {
     return h("section", { class: "section", id: "pay-cards" }, failed("Credit cards", c));
   const interest = c.warnings.filter(isInterestWarning);
   const held = c.held_cards;
+  const cr = c.credit;
+  const lines = cr?.cards || [];
+  // A card's credit line is its linked account's; cards only the report shows follow yours.
+  const byAccount = new Map(lines.filter((x) => x.account_id).map((x) => [x.account_id, x]));
+  const reportOnly = lines.filter((x) => x.source === "report");
+  const u = cr?.utilization;
+  const high = !!u && Number(u.percent) > 30;
+  const recs = c.recommendations.slice(0, 6);
+  const best = recs[0];
+  // The action that reads the credit report fills in what's missing: it shows by the note.
+  const reportAct = cr?.action ? actionById(cr.action.id) : null;
   const add = c.catalog_cards?.length
     ? h(
         "button",
@@ -8762,39 +8789,73 @@ function cardSection(c) {
         "Add card",
       )
     : null;
-  const yours = spendFold(
-    "cards",
-    "Your cards",
+  const headline = [
     held.length
       ? `${plural(held.length, "card")} · ${usd0(c.rewards.current)} a year back`
       : "None yet",
-    interest.length > 0 || !held.length,
+    u ? `${share(u.percent)} of limits used` : null,
+    best ? `best new card adds ${usd0(best.annual_gain)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return spendFold(
+    "cards",
+    "Cards",
+    headline,
+    interest.length > 0 ||
+      !held.length ||
+      high ||
+      !!cr?.waiting ||
+      reportAct?.list === "queue" ||
+      recs.some((x) => actionFor(`card_wallet:${x.card_id}`)?.list === "queue"),
     interest.map((w) => notice("danger", prose(w))),
-    held.length
+    high
+      ? notice(
+          "warn",
+          `You're using ${share(u.percent)} of your card limits. Under 30% (better, under 10%) helps your score once the next statements report.`,
+        )
+      : null,
+    held.length || reportOnly.length
       ? h(
           "div",
           { class: "panel list" },
-          held.map((card, i, all) => heldCardRow(card, i, all)),
+          held.map((card) => heldCardRow(card, held, byAccount.get(card.account_id))),
+          reportOnly.map(reportCardRow),
         )
       : empty("card", "No cards yet", "Add the cards you have, or link them on Accounts."),
+    creditNote(cr),
+    reportAct
+      ? h(
+          "div",
+          { class: "credit-act" },
+          h(
+            "a",
+            { class: `rc-act is-${reportAct.list}`, href: actionHref(reportAct.id) },
+            icon(
+              reportAct.list === "queue"
+                ? "arrow"
+                : reportAct.list === "scheduled"
+                  ? "clock"
+                  : "check",
+            ),
+            `${cr.action.title.replace(/\.$/, "")} · ${moveState(reportAct).toLowerCase()}`,
+          ),
+        )
+      : null,
     add ? h("div", { class: "sp-fold-foot" }, add) : null,
+    h(
+      "div",
+      { class: "cards-new" },
+      subHead("Cards that would pay you more"),
+      recs.length
+        ? h("div", { class: "rec-grid" }, recs.map(recCard))
+        : h(
+            "p",
+            { class: "muted small" },
+            "No card Tidysum knows would pay for itself on your spending.",
+          ),
+    ),
   );
-  const recs = c.recommendations.slice(0, 6);
-  const best = recs[0];
-  const news = spendFold(
-    "new-cards",
-    "New cards that would pay you more",
-    best ? `Best adds ${usd0(best.annual_gain)} a year` : "None would pay for itself",
-    recs.some((x) => actionFor(`card_wallet:${x.card_id}`)?.list === "queue"),
-    recs.length
-      ? h("div", { class: "rec-grid" }, recs.map(recCard))
-      : h(
-          "p",
-          { class: "muted small" },
-          "No card Tidysum knows would pay for itself on your spending.",
-        ),
-  );
-  return [yours, creditSection(c.credit), news].filter(Boolean);
 }
 
 const BUREAUS = { equifax: "Equifax", experian: "Experian", transunion: "TransUnion" };
@@ -8807,110 +8868,108 @@ function openedFor(day) {
     : plural(Math.max(months, 0), "month");
 }
 
-/** One open card: what it lets you borrow, how much of that you use, and how old it is. */
-function creditRow(card) {
-  const name =
-    card.source === "report" ? card.name : accountLabel(card.name, card.institution_name);
-  const bits = [
-    card.credit_limit ? `${usd0(card.credit_limit)} limit` : "No limit reported",
-    card.opened_on ? `open ${openedFor(card.opened_on)}` : null,
-    card.source === "report" ? "on your report, not linked" : null,
-  ].filter(Boolean);
+/** A card's limit and how much of it you use, at the end of its row (decision 0034). */
+function cardCredit(line) {
+  if (!line) return null;
   return h(
     "div",
-    { class: "credit-row" },
-    h(
-      "div",
-      { class: "credit-id" },
-      h("div", { class: "held-name" }, name),
-      h("div", { class: "held-sub" }, bits.join(" · ")),
-    ),
-    h(
-      "div",
-      {
-        class: "credit-use num",
-        title: card.if_closed_percent
-          ? `Closing it would take you to ${share(card.if_closed_percent)} of your limits used`
-          : null,
-      },
-      card.used_percent != null ? `${share(card.used_percent)} used` : "",
-      card.if_closed_percent
-        ? h("small", null, `${share(card.if_closed_percent)} total if closed`)
+    {
+      class: "credit-use num",
+      title: line.if_closed_percent
+        ? `Closing it would take you to ${share(line.if_closed_percent)} of your limits used`
         : null,
+    },
+    line.used_percent != null ? `${share(line.used_percent)} used` : null,
+    h(
+      "small",
+      null,
+      line.credit_limit
+        ? `of ${usd0(line.credit_limit)} limit${line.if_closed_percent ? ` · ${share(line.if_closed_percent)} total if closed` : ""}`
+        : "No limit reported",
     ),
   );
 }
 
-/**
- * Your credit (decision 0034): how much of your card limits you use, each card's age and what
- * closing it would do, and the newest report's score. Your agent reads the report.
- */
-function creditSection(cr) {
-  if (!cr || (!cr.cards.length && !cr.report)) return null;
-  const u = cr.utilization;
-  const r = cr.report;
-  const score = r?.score
-    ? `${r.score} ${r.score_model || ""} from ${BUREAUS[r.bureau]}, ${dayShort(r.pulled_on)}`.replace(
-        /\s+/g,
-        " ",
-      )
-    : null;
-  const missing = cr.limits_missing || [];
-  const headline = [
-    u
-      ? `${share(u.percent)} of your card limits used`
-      : missing.length
-        ? `No limit yet for ${plural(missing.length, "card")}`
-        : null,
-    score,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  const hist = cr.history;
-  const facts = hist
-    ? [
-        hist.oldest_opened_on ? `Oldest account ${openedFor(hist.oldest_opened_on)}` : null,
-        hist.average_age_years ? `average ${hist.average_age_years} years` : null,
-        `${plural(hist.cards_opened_last_24_months, "new card")} in 2 years`,
-        `${plural(hist.inquiries_last_12_months, "hard inquiry", "hard inquiries")} in 12 months`,
-        hist.late_payments ? plural(hist.late_payments, "late payment") : null,
-      ].filter(Boolean)
-    : [];
-  const sameReport = r && hist && r.bureau === hist.bureau && r.pulled_on === hist.pulled_on;
-  const source = sameReport
-    ? `From your ${BUREAUS[r.bureau]} report of ${dayShort(r.pulled_on)}, read on ${r.source}.`
-    : hist
-      ? `Accounts from your ${BUREAUS[hist.bureau]} report of ${dayShort(hist.pulled_on)}${r?.score ? `; score from ${r.source}, ${dayShort(r.pulled_on)}` : ""}.`
-      : r
-        ? `Score from ${r.source}, ${dayShort(r.pulled_on)}. Card ages and cards at banks you haven't linked come with a full report.`
-        : cr.waiting
-          ? `Your agent needs you first: ${cr.waiting.needs}`
-          : "Card ages, cards at banks you haven't linked and your score come from your credit report. Your agent can read your free report and keep it current.";
-  const high = u && Number(u.percent) > 30;
-  return spendFold(
-    "credit",
-    "Your credit",
-    headline || "Limits not reported yet",
-    !!high || !!cr.waiting,
-    high
-      ? notice(
-          "warn",
-          `You're using ${share(u.percent)} of your card limits. Under 30% (better, under 10%) helps your score once the next statements report.`,
-        )
-      : null,
-    cr.cards.length ? h("div", { class: "panel list" }, cr.cards.map(creditRow)) : null,
-    missing.length
-      ? h(
-          "p",
-          { class: "muted small" },
-          r
-            ? `${missing.join(" and ")} ${missing.length === 1 ? "has" : "have"} no limit from the bank or on your report, so the total waits for one.`
-            : `${missing.join(" and ")} ${missing.length === 1 ? "has" : "have"} no limit in what the bank sends, so the total waits for your credit report.`,
-        )
-      : null,
-    facts.length ? h("p", { class: "muted small" }, `${facts.join(" · ")}.`) : null,
-    h("p", { class: "muted small" }, source),
+/** An open card your credit report shows at a bank you haven't linked. */
+function reportCardRow(line) {
+  const issuer = tidyName(line.institution_name) || line.name;
+  return h(
+    "div",
+    { class: "held" },
+    h(
+      "div",
+      { class: "card-art", style: { "--hue": hue(issuer) } },
+      h("span", null, initials(issuer)),
+    ),
+    h(
+      "div",
+      { class: "held-id" },
+      h("div", { class: "held-name" }, line.name),
+      h(
+        "div",
+        { class: "held-sub" },
+        [
+          "On your credit report, not linked",
+          line.opened_on ? `open ${openedFor(line.opened_on)}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+    ),
+    cardCredit(line),
+    h("span", { class: "held-space", "aria-hidden": "true" }),
   );
+}
+
+/**
+ * Under the cards, one quiet paragraph: limits still missing, what the newest credit report says
+ * (score, ages, inquiries) and where it came from. Your agent reads the report.
+ */
+function creditNote(cr) {
+  if (!cr || (!cr.cards.length && !cr.report)) return null;
+  const r = cr.report;
+  const hist = cr.history;
+  const missing = cr.limits_missing || [];
+  const parts = [];
+  if (missing.length)
+    parts.push(
+      r
+        ? `${missing.join(" and ")} ${missing.length === 1 ? "has" : "have"} no limit from the bank or on your report, so the total waits for one.`
+        : `${missing.join(" and ")} ${missing.length === 1 ? "has" : "have"} no limit in what the bank sends yet.`,
+    );
+  const facts = [
+    r?.score
+      ? `Score ${r.score}${r.score_model ? ` ${r.score_model}` : ""} from ${BUREAUS[r.bureau]}, ${dayShort(r.pulled_on)}`
+      : null,
+    ...(hist
+      ? [
+          hist.oldest_opened_on ? `oldest account ${openedFor(hist.oldest_opened_on)}` : null,
+          hist.average_age_years ? `average ${hist.average_age_years} years` : null,
+          `${plural(hist.cards_opened_last_24_months, "new card")} in 2 years`,
+          `${plural(hist.inquiries_last_12_months, "hard inquiry", "hard inquiries")} in 12 months`,
+          hist.late_payments ? plural(hist.late_payments, "late payment") : null,
+        ]
+      : []),
+  ].filter(Boolean);
+  if (facts.length) {
+    const text = facts.join(" · ");
+    parts.push(`${text[0].toUpperCase()}${text.slice(1)}.`);
+  }
+  const sameReport = r && hist && r.bureau === hist.bureau && r.pulled_on === hist.pulled_on;
+  parts.push(
+    sameReport
+      ? `From your ${BUREAUS[r.bureau]} report of ${dayShort(r.pulled_on)}, read on ${r.source}.`
+      : hist
+        ? `Accounts from your ${BUREAUS[hist.bureau]} report of ${dayShort(hist.pulled_on)}${r?.score ? `; score from ${r.source}, ${dayShort(r.pulled_on)}` : ""}.`
+        : r
+          ? `Score from ${r.source}, ${dayShort(r.pulled_on)}. Card ages and cards at banks you haven't linked come with a full report.`
+          : cr.waiting
+            ? `Your agent needs you first: ${cr.waiting.needs}`
+            : missing.length
+              ? `Your agent fills ${missing.length === 1 ? "it" : "them"} in from your free credit report, with card ages and your score.`
+              : "Your agent can read your free credit report for card ages and your score.",
+  );
+  return h("p", { class: "muted small credit-note" }, parts.join(" "));
 }
 
 /** Where a finding's action stands, in a few words, for the moves at the top of Spending. */
@@ -9231,7 +9290,17 @@ function recurringRow(x, findsByKey, r) {
       "div",
       { class: "rc-id" },
       h("div", { class: "rc-name" }, x.payee),
-      h("div", { class: "rc-sub" }, `${x.category_label} · next about ${dayShort(x.next_date)}`),
+      h(
+        "div",
+        { class: "rc-sub" },
+        [
+          x.category_label,
+          x.list === "by_hand" ? "Paid by hand" : x.list === "autopays" ? "Autopay" : null,
+          `next about ${dayShort(x.next_date)}`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      ),
       autopayFrom(x, r),
       recurringNotes(x, finds).map((n) => h("p", { class: `rc-note is-${n.tone}` }, n.text)),
       switchChip(r, sw) || actChip(act),
@@ -9460,36 +9529,48 @@ function renderSpending() {
     all.length ? h("div", { class: "statement-body" }, spendMoves(all)) : null,
   );
 
-  // Every autopay, and the account it's paid from (decision 0021): what keeps charging, and what
-  // leaves a bank account the same way without buying anything.
+  // Every payment that repeats, and the account it's paid from (decisions 0021, 0026): what keeps
+  // charging, and what leaves a bank account the same way without buying anything. Autopays and
+  // bills paid by hand each time share one list; each row says which it is. Paying off a card
+  // isn't a bill: it shows by its card. The server says which list each is in (list), so the
+  // page, the screen checks and the owner's agent agree.
   const repeating = [...r.recurring, ...(r.payments || [])];
-  // Bills the owner pays by hand each time repeat, but aren't autopays: they get their own list.
-  // Paying off a card isn't a bill either: it shows by its card. The server says which list each
-  // is in (list), so the page, the screen checks and the owner's agent agree (decision 0026).
   const autopays = repeating.filter((x) => x.list === "autopays");
   const byHand = repeating.filter((x) => x.list === "by_hand");
-  const filter = autopayFilter(autopays, r);
-  const shown = autopays.filter((x) => !autopaysFrom || nextIds(x).includes(autopaysFrom));
+  const payments = [...autopays, ...byHand];
+  const filter = autopayFilter(payments, r);
+  const shown = payments.filter((x) => !autopaysFrom || nextIds(x).includes(autopaysFrom));
   const of = (...kinds) => shown.filter((x) => kinds.includes(x.kind));
-  const autopayFinds = autopays.flatMap((x) => finds.get(x.key) || []);
   const proposed = (r.switches || []).some((s) => s.state === "proposed");
-  const recurring = autopays.length
+  const howMany =
+    autopays.length && byHand.length
+      ? `${plural(autopays.length, "autopay")}, ${byHand.length} paid by hand`
+      : autopays.length
+        ? plural(autopays.length, "autopay")
+        : `${plural(byHand.length, "bill")} paid by hand`;
+  const recurring = payments.length
     ? spendFold(
-        "autopays",
-        "Autopays",
-        `${plural(autopays.length, "autopay")} · ${usd0(yearly(autopays))} a year`,
-        needsYou(autopayFinds) || proposed,
+        "recurring",
+        "Recurring payments",
+        `${howMany} · ${usd0(yearly(payments))} a year`,
+        needsYou(payments.flatMap((x) => finds.get(x.key) || [])) || proposed,
         h(
           "div",
           { class: "sp-fold-tools" },
           filter ??
-            h("span", { class: "hint" }, "Change where one is paid from, and your agent moves it"),
+            (autopays.length
+              ? h(
+                  "span",
+                  { class: "hint" },
+                  "Change where an autopay is paid from, and your agent moves it",
+                )
+              : null),
         ),
         h(
           "article",
           { class: "panel rc-panel" },
           recurringGroup("Subscriptions", of("subscription"), finds, r),
-          recurringGroup("Bills", of("bill"), finds, r),
+          recurringGroup("Bills", of("bill", "card_payment"), finds, r),
           recurringGroup("Loan payments", of("loan"), finds, r),
           recurringGroup("Investing", of("investing"), finds, r),
           r.stopped.length || unreviewed
@@ -9514,23 +9595,6 @@ function renderSpending() {
                   : null,
               )
             : null,
-        ),
-      )
-    : null;
-  const handPaid = byHand.length
-    ? spendFold(
-        "by-hand",
-        "Paid by hand",
-        `${plural(byHand.length, "bill")} · ${usd0(yearly(byHand))} a year`,
-        needsYou(byHand.flatMap((x) => finds.get(x.key) || [])),
-        h(
-          "article",
-          { class: "panel rc-panel" },
-          h(
-            "div",
-            { class: "rc-group" },
-            byHand.map((x) => recurringRow(x, finds, r)),
-          ),
         ),
       )
     : null;
@@ -9561,7 +9625,7 @@ function renderSpending() {
   fill(
     root,
     summary,
-    h("div", { class: "sp-folds" }, recurring, handPaid, where, cardSection(c)),
+    h("div", { class: "sp-folds" }, recurring, where, cardSection(c)),
     fineprint({ notes: cardNotes, assumptions: [...r.assumptions, ...(c?.assumptions || [])] }),
   );
   if (jumpToCards && c) {
@@ -9674,11 +9738,11 @@ function route() {
   const asked = location.hash.slice(1);
   const hash = VIEW_ALIASES[asked] ?? asked;
   if (asked === "cards" || asked === "credit") {
-    // The address says where the page is; the cards and the credit are sections of it.
+    // The address says where the page is; cards and their credit are one section of it.
     history.replaceState(null, "", "#spending");
     // The section opens, folded or not.
-    spendOpen.set(asked, true);
-    const target = asked === "cards" ? "#pay-cards" : "#pay-credit";
+    spendOpen.set("cards", true);
+    const target = "#pay-cards";
     if (currentView === "spending") {
       renderSpending();
       $(target)?.scrollIntoView({ block: "start", behavior: "smooth" });

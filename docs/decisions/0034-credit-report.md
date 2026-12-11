@@ -57,9 +57,11 @@ annualcreditreport.com, and with a score from a bureau's free account or a card 
   open (a `finding_key` starting `credit_report`), the action carries it: no notice, and not due
   (added 2026-12-10, after a notice for Dec 14 sat under Your turn beside the action for it).
 - **Where it shows.** `get_credit` over MCP, `tidysum credit` (and `tidysum credit record <file>`
-  for a report read by hand), and **Your credit** on the Spending page after Your cards: one row per
-  open card with its limit, share used, age and what closing it would do, the report's facts in one
-  line, and where they came from. It opens by itself only when more than 30% of the limits is used
+  for a report read by hand), and on the Spending page's **Cards** section (one section since 2026-12-11,
+  decision 0027): each card's row ends on its limit, share used and what closing it would do,
+  with its age beside where it's linked; open cards only the report shows follow; the report's
+  facts and where they came from in one line under the list, with the action that reads the
+  report beside it while one is open (the section opens while that action waits for approval). It opens by itself only when more than 30% of the limits is used
   or the report waits on the owner.
 
 ## Consequences

@@ -594,7 +594,7 @@ money, and rankings use only what a product would gain you.
 
 ### Your credit
 
-`pnpm tidysum credit` (`get_credit` over MCP, **Your credit** on the Spending page) shows how much
+`pnpm tidysum credit` (`get_credit` over MCP, each card's row in **Cards** on the Spending page) shows how much
 of your card limits you use, each card's share and what closing it would do to the total
 ([decision 0034](decisions/0034-credit-report.md)). Limits come from linked cards (Plaid's
 balances.limit), balances from each card's last statement where the bank reports one, since that
@@ -612,9 +612,10 @@ of each account are kept: never an SSN, an address or a full account number.
 ## Spending
 
 The Spending page shows where the money went over the last year, and what keeps charging
-(decision 0018), then how you pay for it: **Paying with the right card** lists your cards, the
-spending each one earns the most on, where each balance gets paid off from, and cards that would
-pay you more (decision 0025; there is no separate Cards page, and `#cards` links land there).
+(decision 0018), then how you pay for it: **Cards** lists your cards, the spending each one earns
+the most on, where each balance gets paid off from, its limit and how much of it you use, then
+cards that would pay you more, all in one section (decision 0025; there is no separate Cards
+page, and `#cards` and `#credit` links land there).
 The top of the page lists what you could save and the moves that get you there; each section
 below folds to one line with its headline and opens by itself only when something in it needs you
 (decision 0027). It reads synced purchases on cards and bank accounts alike; transfers, card and
@@ -644,11 +645,13 @@ loan payments, pay and bank fees aren't spending.
   you approve on the Actions page; nothing is cancelled before that, and **Don't suggest again**
   keeps it. A review you wrote yourself is never overwritten.
 - A finding counts as acted on when the charge stops, gets cheaper or drops to one account.
-- **Autopays** (decision 0021): that list is every autopay, with what leaves a bank account the
-  same way without buying anything added in its own groups: a loan, a transfer into investing.
-  Paying off a card shows by its card under **Paying with the right card** instead ("Paid off from ...", decision
+- **Recurring payments** (decision 0021): that list is every autopay, with what leaves a bank
+  account the same way without buying anything added in its own groups: a loan, a transfer into
+  investing, and the bills you pay by hand each time. Each row says which it is ("Autopay" or
+  "Paid by hand").
+  Paying off a card shows by its card under **Cards** instead ("Paid off from ...", decision
   0024). Each row says the account it's paid from and when the next one is due; the
-  buttons above the list show one account's autopays at a time. **Change** picks another linked
+  buttons above the list show one account's payments at a time. **Change** picks another linked
   bank account or card (a card can't pay a card, a loan or an investing transfer). That pick is
   your yes: it becomes an approved action at once, your agent changes the payment method on the
   payee's own site, stopping for the sign-in or the card's number, and Tidysum confirms it when a
@@ -660,8 +663,8 @@ loan payments, pay and bank fees aren't spending.
   came from (decision 0024): a move your agent finished, or one it recorded with
   `record_autopay_source` because the data can't show it (a bank that shares no transactions, a
   move inside a bigger action). A newer charge from another account wins. A bill you pay by hand
-  each time (your agent records that too) isn't an autopay: it moves to its own **Paid by hand**
-  list under Autopays.
+  each time (your agent records that too) isn't an autopay: its row says "Paid by hand" and has
+  no **Change**.
 
 ## Where the numbers come from
 

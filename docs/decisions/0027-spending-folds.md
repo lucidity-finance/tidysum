@@ -27,3 +27,19 @@ into pages again would undo the one picture 0025 made.
   action yet or one waiting for approval, an autopay move the agent suggests, interest charged on
   a card, no cards at all, or a new card whose action waits for approval. Everything else stays
   folded. Opening or closing one is remembered while the page is open; `#cards` opens Your cards.
+
+## Update (2026-12-11)
+
+The owner, on the folded page: "why are cards split between three sections here? i feel like my
+cards and their limits should be in one spot", and of Autopays and Paid by hand: "maybe this can
+be consolidated into like recurring payments". So:
+
+- **Recurring payments** is one section for autopays and bills paid by hand ("2 autopays, 1 paid
+  by hand · $13,177 a year"). Each row says "Autopay" or "Paid by hand"; only an autopay has
+  **Change**. A by-hand bill sits in the Bills group.
+- **Cards** is one section for your cards, their credit and new cards. Each card's row ends on its
+  limit and how much of it you use (decision 0034), cards only your credit report shows follow
+  yours, one quiet line says what the report adds (with the action that reads it, while one is
+  open), then **Cards that would pay you more** under a small head. The headline joins them ("4 cards · $324 a year back · best new card adds $122").
+  It opens by itself for anything either old section opened for. `#cards` and `#credit` open
+  it.

@@ -143,8 +143,9 @@ export interface Recurring {
   /** A card's payment: the issuer it names ("Gemini"), so the Spending page can put it by its card. */
   issuer?: string | null;
   /**
-   * Where the Spending page lists it (decision 0026): Autopays; Paid by hand, a bill the owner
-   * pays by hand each time; or cards, a card's payment, shown by its card. Decided here rather
+   * Where the Spending page lists it (decision 0026): an autopay or a bill the owner pays by hand
+   * each time, both under Recurring payments and marked so; or cards, a card's payment, shown by
+   * its card. Decided here rather
    * than in the page, so the screen checks and the owner's agent see the lists the owner sees.
    */
   list: AutopayList;
@@ -1114,7 +1115,7 @@ export function analyzeSpending(
       "Spending is every purchase on linked cards and bank accounts over the last year, net of refunds. Transfers between your own accounts, card and loan payments, pay and bank fees are left out.",
       `A charge repeats when the same payee was paid about every month, three months or year, at least three times (twice for yearly). Only a bill, or a charge that comes by itself on a schedule, counts: something bought in person (a haircut, a meal, a store) or whenever you come back is spending, not an autopay. A subscription's price is its latest charge; a bill that moves, like electricity, is priced at its recent average, and a card's payment at its last three, since it follows what goes on the card now. A category's change compares the last ${RECENT_MONTHS} full months (never the month under way, which is still being spent) with the same months a year earlier, or, without that much history, with the ${BEFORE_MONTHS} full months before them, counting only accounts whose history covers the whole span. Each side is its median month, so one big purchase doesn't move it. It shows once that moved by at least ${fmt(CHANGE_MIN_MONTHLY)} a month and a fifth, and each of the ${RECENT_MONTHS} months was on that side.`,
       "A price rise counts when the new price replaced one that held for at least two charges (one for a yearly charge), within the last year.",
-      "Autopays are the charges that repeat, plus what leaves a bank account the same way without buying anything: a card's payment, a loan, a transfer into investing. Each shows the account its last payment came from, and the one the next comes from when it moved since: a move your agent finished, or one it recorded (some banks share no transactions, so a payment from them can't be seen). The next one is due one cadence after the last. Whether a payment is set up as an autopay or paid by hand each time isn't in the data, only that it repeats, unless your agent recorded that you pay it by hand.",
+      "Recurring payments are the charges that repeat, plus what leaves a bank account the same way without buying anything: a loan, a transfer into investing (a card's payment shows by its card). Each shows the account its last payment came from, and the one the next comes from when it moved since: a move your agent finished, or one it recorded (some banks share no transactions, so a payment from them can't be seen). The next one is due one cadence after the last. Whether a payment is set up as an autopay or paid by hand each time isn't in the data, only that it repeats, unless your agent recorded that you pay it by hand.",
     ],
   };
 }
