@@ -3824,14 +3824,6 @@ a.task:hover .task-cta svg {
   gap: 8px;
 }
 
-.accounts-tip svg {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin-top: 2px;
-  color: var(--brand);
-}
-
 .acct-job:disabled {
   cursor: default;
 }
@@ -4968,14 +4960,6 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   font-size: var(--fs-md);
 }
 
-.agent-report svg {
-  width: 15px;
-  height: 15px;
-  flex: none;
-  margin-top: 2px;
-  color: var(--brand);
-}
-
 .action-when {
   display: flex;
   flex-wrap: wrap;
@@ -5046,12 +5030,6 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   gap: 6px;
   color: var(--muted);
   font-size: var(--fs-sm);
-}
-
-.plan-note svg {
-  width: 13px;
-  height: 13px;
-  color: var(--brand);
 }
 
 /* A long plan opens on one line (its total and the owner's part); the steps fold under it. */
@@ -5698,6 +5676,19 @@ body.is-sorting * {
 .handoff-icon svg {
   width: 19px;
   height: 19px;
+}
+
+/* The agent's mark: its initials in the brand tile, like a bank's monogram. */
+.agent-mono {
+  font-family: var(--font);
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.log-avatar.agent-mono {
+  font-size: var(--fs-xs);
 }
 
 .handoff-text {

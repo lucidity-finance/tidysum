@@ -43,8 +43,9 @@ const ICONS = {
   globe:
     '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
   help: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
-  sparkle:
-    '<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>',
+  dot: '<circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/>',
+  agent:
+    '<path d="m16 11 2 2 4-4"/><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
@@ -428,6 +429,23 @@ function initials(name) {
     .split(/\s+/)
     .filter(Boolean);
   return ((words[0]?.[0] || "?") + (words[1]?.[0] || "")).toUpperCase();
+}
+
+/** The owner's agent by name, as far as Tidysum has seen it ("Claude Code"), else "Your agent". */
+function ownAgentName() {
+  const seen =
+    ok("activity")?.agent_seen?.actor ||
+    ok("agentLog")?.events?.find((e) => isAgentActor(e.actor))?.actor;
+  return seen ? agentName(seen) : "Your agent";
+}
+
+/**
+ * The agent's mark: its initials in a tile, like a bank's, rather than a stock "AI" symbol. An
+ * agent Tidysum can't name yet shows a plain "A".
+ */
+function agentMark(name = ownAgentName(), cls = "handoff-icon") {
+  const text = name === "Your agent" ? "A" : initials(name);
+  return h("span", { class: `${cls} agent-mono`, "aria-hidden": "true" }, text);
 }
 
 // Feedback ----------------------------------------------------------------------------------
@@ -1871,7 +1889,7 @@ function whenLine(a) {
 }
 
 /**
- * Each step with who does it: the agent (sparkle), the owner (person), done, or waiting on you.
+ * Each step with who does it: the agent (a dot), the owner (person), done, or waiting on you.
  * With `tickable` (an approved action under way), each mark is a tick box named by its step, for
  * the owner doing the steps and for an agent working from this page (decision 0036).
  */
@@ -1902,7 +1920,7 @@ function actionSteps(a, tickable = false) {
               : "You";
       const textId = `step-${a.id}-${n}`;
       const mark = icon(
-        done ? "tick" : mine ? "alert" : waits ? "clock" : byAgent ? "sparkle" : "user",
+        done ? "tick" : mine ? "alert" : waits ? "clock" : byAgent ? "dot" : "user",
       );
       return h(
         "li",
@@ -2009,7 +2027,7 @@ function whoDoesIt(a) {
     h(
       "p",
       { class: `action-who is-${kind}` },
-      icon(iconName || (kind === "warn" ? "alert" : "sparkle")),
+      icon(iconName || (kind === "warn" ? "alert" : "dot")),
       h("span", null, text),
     );
   // Ticked on this page (decision 0036): by the owner, or an agent using their browser. The row
@@ -2288,7 +2306,7 @@ function actionCard(a) {
             "div",
             { class: "plan-head" },
             h("span", { class: "todo-label" }, "The plan"),
-            planNote(a) ? h("span", { class: "plan-note" }, icon("sparkle"), planNote(a)) : null,
+            planNote(a) ? h("span", { class: "plan-note" }, planNote(a)) : null,
           ),
           foldsPlan(a) ? planFold(a) : actionSteps(a),
           whoDoesIt(a),
@@ -3023,7 +3041,6 @@ function agentReport(p) {
   return h(
     "p",
     { class: "agent-report" },
-    icon("sparkle"),
     h("span", null, h("strong", null, `${agentName(p.agent)}: `), prose(p.note)),
   );
 }
@@ -3142,7 +3159,7 @@ function logList(entries) {
         h(
           "span",
           { class: "feed-avatar" },
-          icon(line.who === "agent" ? "sparkle" : line.who === "you" ? "user" : "logo"),
+          icon(line.who === "agent" ? "dot" : line.who === "you" ? "user" : "logo"),
         ),
         h(
           "div",
@@ -3388,7 +3405,7 @@ function renderAgentNudge() {
     h(
       "div",
       { class: "agent-nudge", id: "agent-nudge", role: "region", "aria-label": "For your agent" },
-      h("span", { class: "handoff-icon" }, icon("sparkle")),
+      agentMark(),
       h(
         "div",
         { class: "agent-nudge-text" },
@@ -3491,7 +3508,7 @@ function agentHandoff(going) {
     return h(
       "div",
       { class: "handoff" },
-      h("span", { class: "handoff-icon" }, icon("sparkle")),
+      agentMark(),
       h(
         "div",
         { class: "handoff-text" },
@@ -3532,7 +3549,7 @@ function agentHandoff(going) {
   return h(
     "div",
     { class: "handoff" },
-    h("span", { class: "handoff-icon" }, icon("sparkle")),
+    agentMark(),
     h(
       "div",
       { class: "handoff-text" },
@@ -4398,7 +4415,7 @@ function accountRow(a, demo) {
             disabled: demo === "online",
             onclick: edit,
           },
-          a.jobBy === "agent" ? icon("sparkle") : null,
+          a.jobBy === "agent" ? icon("dot") : null,
           h("span", null, a.job || "Your agent fills this in on its next run"),
           // An everyday account kept open on purpose: Tidysum moves only what's above this.
           a.job && a.keep != null
@@ -4795,7 +4812,6 @@ function renderAccounts() {
     h(
       "p",
       { class: "muted small accounts-tip" },
-      icon("sparkle"),
       "Your agent writes what each account is for and keeps it current. Click one to put it in your own words; your agent leaves yours alone.",
     ),
     h(
@@ -5152,7 +5168,7 @@ function agentPanel() {
       h(
         "div",
         { class: "agent-panel-head" },
-        h("span", { class: "handoff-icon" }, icon("sparkle")),
+        agentMark(seen ? agentName(seen.actor) : "Your agent"),
         h(
           "div",
           null,
@@ -8425,7 +8441,7 @@ function noteReply(u, shownOn) {
   return h(
     "div",
     { class: "log-reply" },
-    h("span", { class: "log-avatar is-agent" }, icon("sparkle")),
+    agentMark(agentName(u.actor), "log-avatar is-agent"),
     h(
       "div",
       { class: "log-reply-body" },
