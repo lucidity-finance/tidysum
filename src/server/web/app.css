@@ -872,6 +872,17 @@ html:not(.kbd) :is(summary, button, a):focus-visible {
   color: var(--brand);
 }
 
+/* Something that says "not yet": a bonus under way that a move would cost. */
+.tag-hold {
+  padding: 1px 8px;
+  border-radius: 6px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--cost) 12%, var(--surface));
+  color: var(--cost);
+  cursor: help;
+}
+
 .tag-cond {
   margin-left: 6px;
   padding: 0 6px;
@@ -1952,12 +1963,6 @@ a.task:hover .task-cta svg {
   margin: 4px 0 0;
   max-width: 62ch;
   color: var(--text-2);
-}
-
-.cash-plan-head {
-  margin: 0 0 8px;
-  font-size: var(--fs-sub);
-  font-weight: 620;
 }
 
 .cash-plan-table td:nth-child(3) {
@@ -7428,4 +7433,11 @@ body.is-sorting * {
   margin: 0 0 var(--sp-4);
   font: 500 var(--fs-lead) / 1.3 var(--font-display);
   letter-spacing: -0.01em;
+}
+
+/* "More a year on your $32,682" stays on one line, reaching left into the wide name column. */
+.watch-panel .cash-head span:nth-child(2) {
+  display: flex;
+  justify-content: flex-end;
+  white-space: nowrap;
 }

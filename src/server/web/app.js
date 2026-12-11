@@ -5575,7 +5575,7 @@ function cashPlanView(plan, buffer) {
   return h(
     "div",
     { class: "cash-plan" },
-    h("h3", { class: "cash-plan-head" }, "Your cash plan"),
+    subHead("Your cash plan"),
     h(
       "div",
       { class: "hist-table-wrap" },
@@ -5927,43 +5927,47 @@ function watchingPanel(w, planned) {
   return h(
     "article",
     { class: "panel cash-panel watch-panel", id: "cash-watching" },
-    h("h3", { class: "cash-plan-head" }, "Accounts your agent watches"),
-    h(
-      "p",
-      { class: "watch-lead muted" },
+    // A bonus under way holds for any move of this cash, so it is one tag beside the title.
+    subHead(
+      "Better accounts",
       none
-        ? planned
-          ? "Your plan's moves leave no bank cash to move, so another account wouldn't add anything right now."
-          : "No bank cash is free to move, so another account wouldn't add anything right now."
-        : `What each would add on your ${usd0(w.on_balance)}, which earns ${nowRate}${where} now.`,
-    ),
-    none
-      ? null
-      : [
-          // A bonus under way holds for any move of this cash, so it is said once, above the list.
-          (w.bonuses ?? []).map((b) =>
+        ? null
+        : (w.bonuses ?? []).map((b) =>
             h(
-              "p",
-              { class: "watch-lead cash-note cost" },
-              `Your sign-up bonus${b.account_name ? ` at ${b.account_name}` : ""} runs${b.until ? ` until ${day(b.until)}` : " a while yet"}: moving its money or your paycheck before then could cost it.`,
+              "span",
+              {
+                class: "tag-hold",
+                title: `A sign-up bonus is under way${b.account_name ? ` at ${b.account_name}` : ""}: moving its money or your paycheck before ${b.until ? day(b.until) : "it's paid"} could cost it.`,
+              },
+              `${b.account_name ? `${b.account_name} bonus` : "Sign-up bonus"}: wait${b.until ? ` until ${dayShort(b.until)}` : ""}`,
             ),
           ),
+    ),
+    none
+      ? h(
+          "p",
+          { class: "watch-lead muted" },
+          planned
+            ? "Your plan's moves leave no bank cash to move."
+            : "No bank cash is free to move right now.",
+        )
+      : [
           better.length
             ? [
                 h(
                   "div",
                   { class: "cash-head", "aria-hidden": "true" },
                   h("span", null, "Account"),
-                  h("span", null, "More a year"),
+                  h(
+                    "span",
+                    { title: `Against the ${nowRate} it earns${where} now` },
+                    `More a year on your ${usd0(w.on_balance)}`,
+                  ),
                   h("span", null, "Pays"),
                 ),
                 h("div", { class: "cash-rows" }, better.map(watchRow)),
               ]
-            : h(
-                "p",
-                { class: "watch-lead" },
-                "Nothing your agent watches pays more than where your cash is now.",
-              ),
+            : h("p", { class: "watch-lead" }, "Nothing pays more than where your cash is now."),
         ],
     worse.length && !none
       ? h(
