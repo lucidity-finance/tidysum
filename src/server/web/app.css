@@ -2832,6 +2832,7 @@ a.task:hover .task-cta svg {
 
 /* The last row of your cards: add one you already have. */
 .held-add {
+  align-items: center;
   width: 100%;
   border: 0;
   background: none;
