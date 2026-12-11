@@ -2410,6 +2410,9 @@ function decision(a, blocked) {
           "Approve",
         ),
     no,
+    // Tidysum has no chat (decision 0002): questions go to the owner's own agent. Plain words
+    // beside the buttons, not a button of its own (owner, 2026-12-11).
+    h("span", { class: "ask-hint muted" }, "Not sure? Ask your agent."),
   );
   return [buttons, form];
 }
@@ -3793,15 +3796,6 @@ function renderActions() {
                     ? `Needs your approval · ${queue.length}`
                     : "Needs your approval",
                   sectionWorth(worthOf(queue), "once done"),
-                ),
-                // Tidysum has no chat (decision 0002): questions go to the owner's own agent. One
-                // quiet line says so, not a button on every card (owner, 2026-12-11).
-                h(
-                  "p",
-                  { class: "muted small ask-hint" },
-                  queue.length > 1
-                    ? "Questions about any of these? Ask your agent."
-                    : "Questions about this? Ask your agent.",
                 ),
                 h(
                   "div",

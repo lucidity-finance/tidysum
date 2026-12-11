@@ -4925,7 +4925,8 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: var(--panel-pad);
+  /* Ends close under its buttons (owner, 2026-12-11). */
+  padding: var(--panel-pad) var(--panel-pad) 18px;
   border-radius: var(--radius);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -5353,9 +5354,18 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   margin-top: 8px;
 }
 
-/* "Questions about any of these? Ask your agent.", between the stage head and the list. */
-.ask-hint {
-  margin: -4px 0 12px;
+/* "Not sure? Ask your agent.": plain words at the end of the card's button row. */
+.action-buttons .ask-hint {
+  margin-left: auto;
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .action-buttons .ask-hint {
+    flex-basis: 100%;
+    margin: 4px 0 0;
+    text-align: center;
+  }
 }
 
 @media (max-width: 640px) {
