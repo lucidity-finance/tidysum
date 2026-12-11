@@ -565,12 +565,21 @@ html:not(.kbd) :is(summary, button, a):focus-visible {
   border-bottom: 1px solid var(--line);
 }
 
+/* A page head with a button: the button sits centred on the title line, the sub line below. */
 .page-head-row {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: var(--sp-5);
   flex-wrap: wrap;
+}
+
+.page-sub-row:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  margin-top: var(--sp-2);
 }
 
 .page-head h1 {

@@ -4833,12 +4833,31 @@ function renderAccounts() {
     .pop();
   const accounts = r.items.reduce((n, it) => n + (it.accounts?.length ?? 0), 0);
   sub.hidden = false;
-  sub.className = `page-sub ${broken.length ? "warn" : ""}`;
-  sub.textContent = [
-    syncLine(r.items, broken, lastSync),
+  const counts = [
     `${r.items.length} ${r.items.length === 1 ? "institution" : "institutions"}`,
     `${accounts} ${accounts === 1 ? "account" : "accounts"}`,
-  ].join(" · ");
+  ];
+  // A connection that needs the owner gets its own small amber tag; the rest of the line stays quiet.
+  if (broken.length)
+    fill(
+      sub,
+      h(
+        "span",
+        { class: "pill pill-warn" },
+        h("span", { class: "dot" }),
+        broken.length === 1
+          ? `${institutionName(broken[0].institutionName)} needs you`
+          : `${broken.length} connections need you`,
+      ),
+      h(
+        "span",
+        null,
+        [lastSync ? `The rest synced ${ago(lastSync)}` : null, ...counts]
+          .filter(Boolean)
+          .join(" · "),
+      ),
+    );
+  else sub.textContent = [syncLine(r.items, broken, lastSync), ...counts].join(" · ");
   const sorted = [...r.items].sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
   fill(
     root,
