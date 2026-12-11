@@ -2216,7 +2216,7 @@ function newMoneySplit() {
   );
 }
 
-function actionCard(a, position, count) {
+function actionCard(a) {
   const { title, sub, more = [], notes, d } = actionText(a);
   const value = a.expected_annual_value ? cents(a.expected_annual_value) : 0n;
   const blocked = a.state === "blocked";
@@ -2224,19 +2224,6 @@ function actionCard(a, position, count) {
   const cat = CATEGORIES[a.category] || { label: a.category, icon: "info" };
   const isNew = actionShown !== a.id;
   actionShown = a.id;
-  const step = (dir) =>
-    h(
-      "button",
-      {
-        class: "btn btn-quiet btn-icon",
-        type: "button",
-        "aria-label": dir < 0 ? "Previous action" : "Next action",
-        title: dir < 0 ? "Previous (←)" : "Next (→)",
-        disabled: count < 2,
-        onclick: () => moveFocus(dir),
-      },
-      icon("chevron"),
-    );
   const newMoney = a.finding_key === "new_money";
   const facts = d?.facts.filter(Boolean) || [];
   const links = [
@@ -2253,8 +2240,16 @@ function actionCard(a, position, count) {
       h("span", { class: "cat-icon" }, icon(cat.icon)),
       h("span", { class: "action-cat" }, cat.label),
       h("span", { class: "spacer" }),
-      count > 1 ? h("span", { class: "action-count num" }, `${position + 1} of ${count}`) : null,
-      count > 1 ? h("span", { class: "action-nav" }, step(-1), step(1)) : null,
+      // Who suggested it, up with the kind, so the card ends on its buttons.
+      a.source !== "tidysum"
+        ? h(
+            "span",
+            { class: "seen" },
+            a.source === "owner"
+              ? `Added by you · ${dayShort(a.created_at)}`
+              : `Suggested by ${agentName(a.source)} · ${dayShort(a.created_at)}`,
+          )
+        : null,
     ),
     h("h2", { class: "action-title" }, newMoney ? "Invest new money toward your mix" : title),
     whenLine(a),
@@ -2360,15 +2355,6 @@ function actionCard(a, position, count) {
         "Don't suggest again",
       ),
     ),
-    a.source !== "tidysum"
-      ? h(
-          "p",
-          { class: "seen" },
-          a.source === "owner"
-            ? `Added by you · ${dayShort(a.created_at)}`
-            : `Suggested by ${agentName(a.source)} · ${dayShort(a.created_at)}`,
-        )
-      : null,
   );
 }
 
@@ -2517,52 +2503,12 @@ function queueList(queue, current) {
     }),
   );
   sortable(list, "queue");
-  return h(
-    "nav",
-    { class: "queue", "aria-label": "To approve" },
-    h(
-      "div",
-      { class: "queue-head" },
-      h("span", null, "To approve"),
-      h("span", { class: "num" }, String(queue.length)),
-    ),
-    list,
-    queueOrder(),
-  );
+  // The agent puts the list in order on its check-in; the order speaks for itself (owner, 2026-12-11).
+  return h("nav", { class: "queue", "aria-label": "To approve" }, list);
 }
 
 /** Under this, a yearly sum is small: its row reads quieter (5000 cents is $50). */
 const SMALL_CENTS = 5000n;
-
-/**
- * Who put the list in order: the owner's agent on its check-in (decision 0006, item 10). Its
- * reasons show two lines at a time; a click shows the rest.
- */
-function queueOrder() {
-  const o = ok("agent")?.ordered;
-  if (!o) return null;
-  return h(
-    "div",
-    { class: "queue-order" },
-    icon("sparkle"),
-    h(
-      "div",
-      null,
-      h("p", { class: "queue-order-who" }, `In your agent's order, ${dayAndTime(o.at)}`),
-      o.note
-        ? h(
-            "p",
-            {
-              class: "queue-order-why",
-              title: "Show all",
-              onclick: (ev) => ev.currentTarget.classList.toggle("is-open"),
-            },
-            `${prose(o.note).replace(/\.$/, "")}.`,
-          )
-        : null,
-    ),
-  );
-}
 
 // Drag to reorder --------------------------------------------------------------------------
 // The owner puts waiting and in-progress actions in their own order, kept per user on the
@@ -3614,56 +3560,6 @@ function lastRun(run) {
 const fixesFinding = (a) => (a.finding_key === "new_money" ? "allocation_drift" : a.finding_key);
 
 /**
- * The headline's numbers: what the changes waiting for the owner are worth a year, by category,
- * and what changes they already approved are on their way to. A finding counts once, under the
- * action that fixes it; one with no action yet ("Also found") counts as waiting. A finding whose
- * action the owner turned down or set aside counts in neither.
- */
-function heroTotals(mis, r) {
-  // Sign-up bonuses waiting for approval are one-off and have their own section: not in the total.
-  const byKey = new Map(
-    mis.items.filter((m) => m.state === "open" && !isBonusKey(m.key)).map((m) => [m.key, m]),
-  );
-  const drafted = new Set(
-    [
-      ...r.queue,
-      ...r.in_progress,
-      ...(r.scheduled || []),
-      ...r.finished,
-      ...(ok("proposals")?.proposals || []),
-    ]
-      .map(fixesFinding)
-      .filter(Boolean),
-  );
-  const seen = new Set();
-  /** Each finding or finding-less action once: [category, cents a year]. */
-  const values = (actions) =>
-    actions.flatMap((a) => {
-      const f = fixesFinding(a) ? byKey.get(fixesFinding(a)) : null;
-      if (f) {
-        if (seen.has(f.key)) return [];
-        seen.add(f.key);
-        return [[f.category, cents(f.annual_cost)]];
-      }
-      // An action with no open finding (the owner's or an agent's own) is worth what it says.
-      return [[a.category, cents(a.expected_annual_value ?? "0")]];
-    });
-  const loose = [...byKey.values()].filter((m) => !drafted.has(m.key));
-  const waiting = [...values(r.queue), ...loose.map((m) => [m.category, cents(m.annual_cost)])];
-  const underway = values([...r.in_progress, ...(r.scheduled || [])]);
-  const sum = (xs) => xs.reduce((t, [, c]) => t + (c > 0n ? c : 0n), 0n);
-  const byCategory = {};
-  for (const [k, c] of waiting) if (c > 0n) byCategory[k] = (byCategory[k] || 0n) + c;
-  return {
-    total: sum(waiting),
-    byCategory,
-    underway: sum(underway),
-    waitingCount: waiting.length,
-    underwayCount: underway.length,
-  };
-}
-
-/**
  * A figure set out like a bank statement: a small label, the figure, one line under it. Tone
  * "lead" draws it larger and green; "quiet" in grey.
  */
@@ -3683,94 +3579,83 @@ function stat({ label, figure, unit = null, sub = null, tone = "" }) {
 }
 
 /**
- * The headline, set out like a statement: what the changes waiting for the owner are worth a
- * year, beside what the changes they already approved are on their way to.
+ * The headline, only when nothing is listed below it: all clear, or a first step. Otherwise each
+ * section's head carries its own total (owner, 2026-12-11), so there's no separate strip of
+ * figures to match up with the lists below.
  */
-function hero(mis, r) {
-  const { total, byCategory, underway, waitingCount, underwayCount } = heroTotals(mis, r);
+function hero(lists) {
+  if (Object.values(lists).some((l) => l.length)) return null;
   const items = ok("items")?.items || [];
-  const segments = Object.keys(CATEGORIES)
-    .map((k) => ({ key: k, c: byCategory[k] || 0n }))
-    .filter((s) => s.c > 0n);
-  if (total <= 0n && underway <= 0n)
-    return h(
-      "section",
-      { class: "hero is-clear" },
-      items.length
-        ? h("h1", { class: "hero-title is-good" }, "Everything is in good order.")
-        : h("h1", { class: "hero-title" }, "Let's see where your money could do more."),
-      h(
-        "p",
-        { class: "hero-sub" },
-        items.length
-          ? "Tidysum checks again after every sync and drafts a fix for anything it finds."
-          : toConnections("Link your banks and cards to start."),
-      ),
-    );
   return h(
     "section",
-    { class: "hero hero-statement" },
+    { class: "hero is-clear" },
+    items.length
+      ? h("h1", { class: "hero-title is-good" }, "Everything is in good order.")
+      : h("h1", { class: "hero-title" }, "Let's see where your money could do more."),
     h(
-      "div",
-      { class: "stats" },
-      total > 0n
-        ? stat({
-            label: "Waiting for your approval",
-            figure: usd0(total),
-            unit: "a year",
-            sub: `${plural(waitingCount, "change")} · about ${usd0(total / 12n)} a month`,
-            tone: "lead",
-          })
-        : stat({
-            label: "Waiting for your approval",
-            figure: "Nothing",
-            sub: "Every change has your decision",
-            tone: "quiet",
-          }),
-      underway > 0n
-        ? stat({
-            label: "Already on the way",
-            figure: usd0(underway),
-            unit: "a year",
-            sub: `${plural(underwayCount, "change")} you approved`,
-          })
-        : segments.length > 1
-          ? h(
-              "div",
-              { class: "stat stat-kinds" },
-              h("p", { class: "stat-label" }, "By kind"),
-              h(
-                "ul",
-                null,
-                segments.map((s) =>
-                  h(
-                    "li",
-                    { class: `cat-${s.key}` },
-                    h("span", { class: "swatch" }),
-                    h("span", null, CATEGORIES[s.key].label),
-                    h("span", { class: "num" }, usd0(s.c)),
-                  ),
-                ),
-              ),
-            )
-          : null,
+      "p",
+      { class: "hero-sub" },
+      items.length
+        ? "Tidysum checks again after every sync and drafts a fix for anything it finds."
+        : toConnections("Link your banks and cards to start."),
     ),
-    underway > 0n && segments.length > 1
-      ? h(
-          "ul",
-          { class: "stat-split", "aria-label": "Waiting, by kind" },
-          segments.map((s) =>
-            h(
-              "li",
-              { class: `cat-${s.key}` },
-              h("span", { class: "swatch" }),
-              CATEGORIES[s.key].label,
-              h("span", { class: "num" }, usd0(s.c)),
-            ),
-          ),
-        )
-      : null,
   );
+}
+
+/**
+ * The last row of a list that goes on: "4 more" with a chevron, inside the list's own panel, so
+ * the list reads as one that continues (owner, 2026-12-11). Open, it folds the list back.
+ */
+function moreRow(hidden, open, toggle) {
+  return h(
+    "button",
+    {
+      type: "button",
+      class: `more-row ${open ? "is-open" : ""}`,
+      "aria-expanded": open ? "true" : "false",
+      onclick: toggle,
+    },
+    open ? "Show fewer" : `${hidden} more`,
+    icon("chevron"),
+  );
+}
+
+/** A group's own heading inside a section: its name, and one quiet line on the right. */
+function subHead(title, hint) {
+  return h(
+    "div",
+    { class: "sub-head" },
+    h("h3", null, title),
+    hint ? h("span", { class: "hint" }, hint) : null,
+  );
+}
+
+/** A yearly sum that's a gain, in cents: nothing for a cost or a blank. */
+const positive = (s) => {
+  const c = cents(s ?? "0");
+  return c > 0n ? c : 0n;
+};
+
+/** What a list of actions adds up to a year, the same way their rows show each one. */
+const worthOf = (actions) =>
+  actions.reduce(
+    (t, a) => t + positive(a.finding?.realized_annual_value ?? a.expected_annual_value),
+    0n,
+  );
+
+/**
+ * A section's own total, in its head, beside the rows it adds up (owner, 2026-12-11: the totals
+ * belong next to what makes them): "+$720 a year once you approve".
+ */
+function sectionWorth(c, when) {
+  return c > 0n
+    ? h(
+        "span",
+        { class: "section-worth" },
+        h("b", { class: "num" }, `+${usd0(c)}`),
+        ` a year ${when}`,
+      )
+    : null;
 }
 
 /** Done shows its latest few; the rest open on a click. */
@@ -3809,129 +3694,166 @@ function renderActions() {
   );
   const dismissed = mis.items.filter((m) => m.state === "dismissed");
   const items = ok("items")?.items || [];
-  // With nothing in progress, the agent's runs still show: when it ran, and when it runs next.
-  const agentAlone = going.length ? null : agentHandoff(going);
   const notes = mis.warnings.filter(
     (w) =>
       !isCardQuestion(w) && !(isConnectionStale(w) && items.some((it) => it.status !== "active")),
   );
 
-  // One place for everything that's the owner's turn: what's stuck until they act comes first,
-  // then the actions to approve, one card at a time.
+  // Split by who does the work (owner, 2026-12-11): "For you" is what only the owner can do by
+  // hand; "For your agent" is what the agent carries out, in its stages: needs your OK, working
+  // on it, starts later, done.
   const stuck = stuckRows();
+  const mine = going.filter((a) => carriedBy(a) === "owner");
+  const theirs = going.filter((a) => carriedBy(a) !== "owner");
+  // With nothing under way, the agent's runs still show: when it ran, and when it runs next.
+  const handoff = agentHandoff(theirs);
+  const inProgress = (list) =>
+    list.length > 1
+      ? sortable(
+          h(
+            "div",
+            { class: "findings is-sortable" },
+            list.map((a) => actionRow(a, false, true)),
+          ),
+          "in_progress",
+        )
+      : h(
+          "div",
+          { class: "findings" },
+          list.map((a) => actionRow(a, false)),
+        );
+  const forAgent = current || theirs.length || scheduled.length || finished.length || handoff;
 
   fill(
     root,
-    hero(mis, r),
-    stuck.length || current
+    hero({ queue, going, scheduled, loose, stuck }),
+    stuck.length || mine.length
       ? h(
           "section",
-          { class: "section decide-wrap" },
-          sectionHead("Your turn", queue.length > 1 ? "← → to look through them" : null),
+          { class: "section", id: "for-you" },
+          sectionHead(
+            "For you",
+            stuck.length + mine.length === 1 ? "only you can do this" : "only you can do these",
+          ),
           stuck.length ? h("div", { class: "tasks" }, stuck) : null,
+          mine.length
+            ? h("div", { class: "stage", id: "in-progress-yours" }, inProgress(mine))
+            : null,
+        )
+      : null,
+    forAgent
+      ? h(
+          "section",
+          { class: "section decide-wrap", id: "for-agent" },
+          sectionHead("For your agent", "it does these once you say yes"),
           current
             ? h(
                 "div",
-                { class: `decide ${queue.length > 1 ? "has-queue" : ""}` },
-                actionCard(current, at, queue.length),
-                queue.length > 1 ? queueList(queue, current) : null,
+                { class: "stage", id: "decide" },
+                subHead(
+                  queue.length > 1 ? `Needs your OK · ${queue.length}` : "Needs your OK",
+                  sectionWorth(worthOf(queue), "once done"),
+                ),
+                h(
+                  "div",
+                  { class: `decide ${queue.length > 1 ? "has-queue" : ""}` },
+                  // The list on the left, like a mailbox; the open action beside it, joined to its row.
+                  queue.length > 1 ? queueList(queue, current) : null,
+                  actionCard(current),
+                ),
+                r.snoozed
+                  ? h(
+                      "p",
+                      { class: "seen action-snoozed" },
+                      `${plural(r.snoozed, "action")} set aside for a week.`,
+                    )
+                  : null,
               )
             : null,
-          r.snoozed
+          theirs.length || handoff
             ? h(
-                "p",
-                { class: "seen action-snoozed" },
-                `${plural(r.snoozed, "action")} set aside for a week.`,
+                "div",
+                { class: "stage", id: "in-progress" },
+                subHead(
+                  theirs.length ? `Working on it · ${theirs.length}` : "Working on it",
+                  sectionWorth(worthOf(theirs), "once done"),
+                ),
+                handoff,
+                theirs.some((a) => carriedBy(a) === "agent") ? pageRules() : null,
+                theirs.length ? inProgress(theirs) : null,
+              )
+            : null,
+          scheduled.length
+            ? h(
+                "div",
+                { class: "stage", id: "scheduled" },
+                subHead(
+                  scheduled.length > 1 ? `Starts later · ${scheduled.length}` : "Starts later",
+                  sectionWorth(worthOf(scheduled), "once done") ||
+                    "waiting for its day or for calm markets",
+                ),
+                h(
+                  "div",
+                  { class: "findings" },
+                  scheduled.map((a) => scheduledRow(a)),
+                ),
+              )
+            : null,
+          // The last stage, for everything finished: the agent's, and the few the owner did.
+          finished.length
+            ? h(
+                "div",
+                { class: "stage", id: "done" },
+                subHead("Done", "the last 90 days"),
+                h(
+                  "div",
+                  { class: "findings" },
+                  (doneAll ? finished : finished.slice(0, DONE_SHOWN)).map((a) =>
+                    actionRow(a, true),
+                  ),
+                  finished.length > DONE_SHOWN
+                    ? moreRow(finished.length - DONE_SHOWN, doneAll, () => {
+                        doneAll = !doneAll;
+                        renderActions();
+                        $("#done .more-row")?.focus();
+                      })
+                    : null,
+                ),
               )
             : null,
         )
-      : h(
+      : null,
+    !stuck.length && !mine.length && !forAgent && loose.length
+      ? h(
           "section",
           { class: "section", id: "decide" },
           empty(
             "check",
             "Nothing needs you",
-            going.length || scheduled.length
-              ? "Everything waiting has a decision. What's in progress and scheduled is below."
-              : r.snoozed
-                ? `${plural(r.snoozed, "action")} set aside for a week. Tidysum drafts a new one whenever a sync finds money in the wrong place.`
-                : "Tidysum drafts a new action whenever a sync finds money in the wrong place.",
+            r.snoozed
+              ? `${plural(r.snoozed, "action")} set aside for a week. Tidysum drafts a new one whenever a sync finds money in the wrong place.`
+              : "Tidysum drafts a new action whenever a sync finds money in the wrong place.",
             null,
             true,
           ),
-        ),
+        )
+      : null,
     loose.length
       ? h(
           "section",
           { class: "section" },
-          sectionHead("Also found"),
+          sectionHead(
+            "Also found",
+            sectionWorth(
+              loose.reduce((t, m) => t + positive(m.annual_cost), 0n),
+              "if fixed",
+            ),
+          ),
           h(
             "div",
             { class: "findings" },
             loose.map((m) => findingRow(m)),
           ),
-        )
-      : null,
-    going.length
-      ? h(
-          "section",
-          { class: "section", id: "in-progress" },
-          sectionHead("In progress"),
-          agentHandoff(going),
-          going.some((a) => carriedBy(a) === "agent") ? pageRules() : null,
-          going.length > 1
-            ? sortable(
-                h(
-                  "div",
-                  { class: "findings is-sortable" },
-                  going.map((a) => actionRow(a, false, true)),
-                ),
-                "in_progress",
-              )
-            : h(
-                "div",
-                { class: "findings" },
-                going.map((a) => actionRow(a, false)),
-              ),
-        )
-      : null,
-    agentAlone ? h("section", { class: "section" }, agentAlone) : null,
-    scheduled.length
-      ? h(
-          "section",
-          { class: "section", id: "scheduled" },
-          sectionHead("Scheduled", "approved, waiting for their day or for calm markets"),
-          h(
-            "div",
-            { class: "findings" },
-            scheduled.map((a) => scheduledRow(a)),
-          ),
-        )
-      : null,
-    finished.length
-      ? h(
-          "section",
-          { class: "section", id: "done" },
-          sectionHead("Done", "the last 90 days"),
-          h(
-            "div",
-            { class: "findings" },
-            (doneAll ? finished : finished.slice(0, DONE_SHOWN)).map((a) => actionRow(a, true)),
-          ),
-          finished.length > DONE_SHOWN
-            ? h(
-                "button",
-                {
-                  type: "button",
-                  class: "btn btn-quiet btn-sm show-more",
-                  onclick: () => {
-                    doneAll = !doneAll;
-                    renderActions();
-                  },
-                },
-                doneAll ? "Show fewer" : `Show ${finished.length - DONE_SHOWN} more`,
-              )
-            : null,
         )
       : null,
     historyLink(),
@@ -8513,6 +8435,12 @@ function agentLogPanel() {
                       )
                     : logSession(item),
               ),
+              d === days.at(-1) && hidden > 0
+                ? moreRow(hidden, false, () => {
+                    logShowAll = true;
+                    renderAgent();
+                  })
+                : null,
             ),
           ),
         )
@@ -8528,19 +8456,7 @@ function agentLogPanel() {
           ),
         ),
     hidden > 0
-      ? h(
-          "button",
-          {
-            class: "btn btn-sm btn-quiet log-earlier",
-            type: "button",
-            onclick: () => {
-              logShowAll = true;
-              renderAgent();
-            },
-          },
-          icon("chevron"),
-          `Show ${hidden} more`,
-        )
+      ? null
       : r.more
         ? h(
             "button",

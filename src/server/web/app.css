@@ -569,6 +569,40 @@ h3 {
   font-size: 13.5px;
 }
 
+.sub-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 10px;
+}
+
+.sub-head h3 {
+  margin: 0;
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+/* "For your agent" in its stages: needs your OK, working on it, starts later. */
+.stage + .stage {
+  margin-top: 30px;
+}
+
+#for-you .tasks + .stage {
+  margin-top: 10px;
+}
+
+.section-worth b {
+  color: var(--gain);
+  font-weight: 650;
+  font-size: 15px;
+}
+
 .stack {
   display: flex;
   flex-direction: column;
@@ -945,9 +979,6 @@ h3 {
 }
 
 /* Actions' headline as a statement: label, figure, one line under it, side by side. */
-.hero.hero-statement {
-  padding: 0;
-}
 
 .stats {
   display: grid;
@@ -1005,56 +1036,6 @@ h3 {
   font-size: 14px;
 }
 
-.stat-kinds ul {
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: 14px;
-  color: var(--text-2);
-}
-
-.stat-kinds li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 0;
-}
-
-.stat-kinds li + li {
-  border-top: 1px solid var(--line);
-}
-
-.stat-kinds .num {
-  margin-left: auto;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.stat-split {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 22px;
-  margin: 0;
-  padding: 12px 32px;
-  list-style: none;
-  border-top: 1px solid var(--line);
-  background: var(--surface-2);
-  border-radius: 0 0 var(--radius) var(--radius);
-  font-size: 13.5px;
-  color: var(--text-2);
-}
-
-.stat-split li {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.stat-split .num {
-  font-weight: 600;
-  color: var(--text);
-}
-
 @media (max-width: 560px) {
   /* Phones: each figure on one line, label and note on the left, the figure on the right. */
   .stat {
@@ -1096,10 +1077,6 @@ h3 {
   .stat + .stat {
     border-left: 0;
     border-top: 1px solid var(--line);
-  }
-
-  .stat-split {
-    padding: 12px 20px;
   }
 }
 
@@ -4083,10 +4060,6 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
     height: 54px;
   }
 
-  .decide-wrap .hint {
-    display: none;
-  }
-
   .tabs {
     position: fixed;
     z-index: 30;
@@ -4605,7 +4578,7 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 22px 24px 20px;
+  padding: 22px 24px;
   border-radius: var(--radius);
   background: var(--surface);
   border: 1px solid var(--line);
@@ -4616,26 +4589,6 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-
-.action-count {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.action-nav {
-  display: flex;
-  gap: 2px;
-}
-
-.action-nav button:first-child svg {
-  transform: rotate(90deg);
-}
-
-.action-nav button:last-child svg {
-  transform: rotate(-90deg);
 }
 
 .action-title {
@@ -5016,6 +4969,31 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.action-card > .fold > summary {
+  padding: 2px 2px;
+}
+
+.action-top {
+  flex-wrap: wrap;
+}
+
+/* In the list's panel a new card only fades in: sliding would cross the panel's edge. */
+.decide.has-queue > .action-card.is-new {
+  animation-name: card-fade;
+}
+
+@keyframes card-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* With nothing above it, the first section starts at the top of the page. */
+#actions-body > .section:first-child {
+  margin-top: 8px;
 }
 
 .action-snoozed {
@@ -5038,18 +5016,63 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
 
 /* Actions home: the decision with its queue, hand-off to the agent ---------------------------- */
 
-.tasks + .decide {
-  margin-top: 18px;
-}
-
 .decide {
   display: grid;
   gap: 18px;
   align-items: start;
 }
 
+/*
+ * With more than one waiting, list and card are one panel, like a mailbox: the list on the left,
+ * the open action on the right, and the selected row runs into the card, so the eye goes from one
+ * to the other without a gap.
+ */
 .decide.has-queue {
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 0;
+  align-items: stretch;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-hover);
+}
+
+.decide.has-queue > .action-card {
+  border: 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  box-shadow: none;
+  background: none;
+}
+
+.decide.has-queue > .queue {
+  padding: 10px 0 10px 10px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: var(--radius) 0 0 var(--radius);
+  background: color-mix(in srgb, var(--surface-2) 55%, var(--surface));
+  box-shadow: none;
+}
+
+.decide.has-queue > .queue > * {
+  position: sticky;
+  top: 84px;
+}
+
+.decide.has-queue .queue-item {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  padding-right: 14px;
+}
+
+/* The open action's row: the card's own colour, over the list's edge, so the two read as one. */
+.decide.has-queue .queue-item[aria-current="true"] {
+  position: relative;
+  z-index: 1;
+  width: calc(100% + 1px);
+  background: var(--surface);
+  box-shadow:
+    inset 3px 0 0 var(--c),
+    0 1px 0 var(--line),
+    0 -1px 0 var(--line);
 }
 
 .action-card.is-new {
@@ -5082,8 +5105,9 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   color: var(--text);
 }
 
+/* Details sits snug above the buttons; the card ends on them. */
 .action-card .fold {
-  margin-top: -4px;
+  margin: -6px 0 -4px;
 }
 
 .action-card .fold-body {
@@ -5127,15 +5151,6 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   background: var(--surface);
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
-}
-
-.queue-head {
-  display: flex;
-  justify-content: space-between;
-  padding: 8px 10px 6px;
-  font-size: 12.5px;
-  font-weight: 650;
-  color: var(--muted);
 }
 
 .queue ol {
@@ -5407,6 +5422,33 @@ body.is-sorting * {
   .queue {
     position: static;
   }
+
+  /* Phones: the list sits on top of the card, inside the same panel. */
+  .decide.has-queue > .queue {
+    padding: 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+
+  .decide.has-queue > .queue > * {
+    position: static;
+  }
+
+  .decide.has-queue .queue-item {
+    border-radius: var(--radius-sm);
+  }
+
+  .decide.has-queue .queue-item[aria-current="true"] {
+    width: 100%;
+    box-shadow:
+      inset 3px 0 0 var(--c),
+      0 0 0 1px var(--line);
+  }
+
+  .decide.has-queue > .action-card {
+    border-radius: 0 0 var(--radius) var(--radius);
+  }
 }
 
 @media (max-width: 640px) {
@@ -5474,46 +5516,6 @@ body.is-sorting * {
   .conn.is-attention .btn-icon {
     margin-left: auto;
   }
-}
-
-.queue-order {
-  display: flex;
-  gap: 6px;
-  margin: 6px 0 0;
-  padding: 10px 6px 2px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-
-.queue-order p {
-  margin: 0;
-}
-
-.queue-order-who {
-  color: var(--text-2);
-  font-weight: 560;
-}
-
-.queue-order-why {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  cursor: pointer;
-}
-
-.queue-order-why.is-open {
-  -webkit-line-clamp: unset;
-}
-
-.queue-order svg {
-  width: 13px;
-  height: 13px;
-  flex: none;
-  margin-top: 2px;
-  color: var(--brand);
 }
 
 /* Activity feed */
@@ -6575,6 +6577,10 @@ body.is-sorting * {
   padding: 2px 0;
 }
 
+.log-list:has(> .more-row) {
+  padding-bottom: 0;
+}
+
 .log-list > * + * {
   border-top: 1px solid var(--line);
 }
@@ -6980,8 +6986,41 @@ body.is-sorting * {
   }
 }
 
-.show-more {
-  margin-top: 8px;
+/* A list that goes on ends on a quiet row inside its own panel: "4 more ⌄". */
+.more-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 16px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+  color: var(--muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 560;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.more-row:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.more-row svg {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.2s var(--ease);
+}
+
+.more-row.is-open svg {
+  transform: rotate(180deg);
 }
 
 /* Extras (decision 0029): optional ways to earn a bit more. */
