@@ -1723,12 +1723,67 @@ async function recordIraAction(
 /** What a sale would leave behind that isn't worth keeping: one leaving less sells it all. */
 const SCRAP = "10";
 
+/** A part of a bank's account label that is only its number: "****5501 (Margin)", "x1234", "12345678". */
+const MASK_PART = /^(?:[*x•.…]+\s*\d{2,}|[*•.…]+|\d{4,})(?:\s*\(.+\))?$/i;
+/** Words that say what an account is, so a part holding one isn't a person's name. */
+const ACCOUNT_WORD =
+  /\b(?:account|acct|checking|savings?|brokerage|ira|roth|401|403|457|hsa|card|credit|individual|joint|trust|tod|margin|cash|money|plan|fund|retirement|investing|invest|self-directed|rewards?|spending|deposit|bank|premier|plus|select)\b/i;
+/** A first part like "Jane Doe" or "JANE Q DOE": two or three name words, nothing about an account. */
+const personName = (p: string) =>
+  /^[A-Z][A-Za-z'.-]*(?:\s+[A-Z][A-Za-z'.-]*){1,2}$/.test(p) && !ACCOUNT_WORD.test(p);
+/** Words in a bank's name that don't tell banks apart. */
+const BANK_FILLER = new Set(
+  "the bank of national financial group investments investment inc llc corp corporation co na n.a. credit union services securities company".split(
+    " ",
+  ),
+);
+
+/**
+ * "Vanguard Brokerage Account ending 5501" for "Jane Doe - Brokerage Account - ****5501 (Margin)":
+ * an account as a person names it. Banks often put the owner's own name first and the
+ * mask last; those go, the rest stays, with the bank in front unless the name already says it and
+ * the last digits from the account's mask.
+ */
+export function plainAccount(
+  name: string,
+  mask?: string | null,
+  institution?: string | null,
+): string {
+  let parts = name
+    .split(/\s+-\s+/)
+    .map((p) => p.trim())
+    .filter((p) => p && !MASK_PART.test(p));
+  if (parts.length > 1 && parts[0] && personName(parts[0])) parts = parts.slice(1);
+  const own = parts.join(" ") || name.trim();
+  // "Principal Financial Group - Participant Logon": the login page's name isn't the bank's.
+  const bankWords =
+    (institution ?? "")
+      .split(/\s+-\s+/)[0]
+      ?.trim()
+      .split(/\s+/) ?? [];
+  const filler = (w: string | undefined) => !!w && BANK_FILLER.has(w.toLowerCase());
+  // "Principal Financial Group" -> "Principal", "The Huntington National Bank" -> "Huntington";
+  // "Bank of America" stays whole.
+  const short = bankWords.filter(Boolean);
+  if (short.length > 1 && short[0]?.toLowerCase() === "the") short.shift();
+  while (short.length > 1 && filler(short.at(-1))) short.pop();
+  const bank = short.join(" ");
+  const ownWords = new Set(own.toLowerCase().split(/[^a-z0-9&]+/));
+  const said = short.some((w) => !filler(w) && ownWords.has(w.toLowerCase()));
+  const named = bank && !said ? `${bank} ${own}` : own;
+  const digits = mask?.replace(/\D/g, "").slice(-4);
+  const shown = digits && new RegExp(`(?:[*x•.…]|ending\\s)\\s*\\d*${digits}\\b`, "i").test(named);
+  return digits && !shown ? `${named} ending ${digits}` : named;
+}
+
 /** Steps for an agent's proposal, from its structured actions. */
 function stepsFromActions(actions: ActionRow[]): ActionStep[] {
   return actions.map((a) => {
     if (a.kind === "trade") {
       const side = a.side === "sell" ? "Sell" : "Buy";
-      const where = a.from_account ? ` in ${a.from_account}` : "";
+      const where = a.from_account
+        ? ` in ${plainAccount(a.from_account, a.from_mask, a.from_institution)}`
+        : "";
       const money = (s: string) => dollars(s, a.currency ?? undefined);
       // A sale of the whole position says so, at today's value: prices move after it's written.
       // One written before sell_all existed counts too when it asks for at least what the
@@ -1740,19 +1795,28 @@ function stepsFromActions(actions: ActionRow[]): ActionStep[] {
           text: `Sell all shares of ${a.symbol}${where}${held ? ` (about ${money(held.toFixed(2))} today)` : ""}`,
           by: "agent",
           needs_you: SUBMIT,
+          ...(held ? { amount: held.toFixed(2) } : {}),
         };
       }
       return {
         text: `${side} ${money(a.amount)} of ${a.symbol}${where}`,
         by: "agent",
         needs_you: SUBMIT,
+        amount: a.amount,
       };
     }
     const verb = a.kind === "payment" ? "Pay" : "Move";
+    const from = a.from_account
+      ? plainAccount(a.from_account, a.from_mask, a.from_institution)
+      : "an account";
+    const to = a.to_account
+      ? plainAccount(a.to_account, a.to_mask, a.to_institution)
+      : "an account";
     return {
-      text: `${verb} ${dollars(a.amount, a.currency ?? undefined)} from ${a.from_account ?? "an account"} to ${a.to_account ?? "an account"}`,
+      text: `${verb} ${dollars(a.amount, a.currency ?? undefined)} from ${from} to ${to}`,
       by: "agent",
       needs_you: "Two-factor code",
+      amount: a.amount,
     };
   });
 }
@@ -1773,6 +1837,11 @@ interface ActionRow {
   sell_all?: boolean;
   /** A sale: what the position is worth at the latest sync, or null when it isn't held. */
   held?: string | null;
+  /** The accounts' last digits and banks, so steps can name them the way people do. */
+  from_mask?: string | null;
+  from_institution?: string | null;
+  to_mask?: string | null;
+  to_institution?: string | null;
 }
 
 export interface Action {
@@ -1883,6 +1952,8 @@ const ACTION_SELECT = `
       select json_agg(json_build_object(
         'seq', a.seq, 'kind', a.kind, 'from_account_id', a.from_account_id,
         'from_account', fa.name, 'to_account_id', a.to_account_id, 'to_account', ta.name,
+        'from_mask', fa.mask, 'from_institution', fi.institution_name,
+        'to_mask', ta.mask, 'to_institution', ti.institution_name,
         'side', a.side, 'symbol', a.symbol, 'amount', a.amount::text,
         'currency', coalesce(fa.currency, ta.currency), 'sell_all', a.sell_all,
         -- A sale's position as the latest sync values it: its steps say what selling it means now.
@@ -1894,6 +1965,8 @@ const ACTION_SELECT = `
       from proposal_action a
       left join account fa on fa.id = a.from_account_id
       left join account ta on ta.id = a.to_account_id
+      left join item fi on fi.id = fa.item_id
+      left join item ti on ti.id = ta.item_id
       where a.proposal_id = p.id
     ), '[]') as actions,
     (select json_build_object(

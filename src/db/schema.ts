@@ -542,6 +542,8 @@ export interface ActionStep {
   text: string;
   by: "agent" | "you";
   needs_you?: string | undefined;
+  /** The money the step moves or sells, as a decimal, when it comes from a structured action. */
+  amount?: string | undefined;
 }
 /** Conditions an action can wait for besides its days (decision 0008). */
 export const proposalWaitFor = ["calm_markets"] as const;

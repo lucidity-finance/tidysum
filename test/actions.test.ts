@@ -10,6 +10,7 @@ import {
   listActivity,
   NEW_MONEY_KEY,
   numbersChange,
+  plainAccount,
   setActionOrder,
 } from "../src/actions/actions.js";
 import { connect } from "../src/db/client.js";
@@ -1192,5 +1193,51 @@ describe("approved actions follow fresh numbers", () => {
     expect(await confirmOfId(action)).toEqual({ kind: "final" });
     const finished = (await listActions(agentDb, TODAY)).finished;
     expect(finished.find((a) => a.id === venmo)?.confirm).toEqual({ kind: "final" });
+  });
+});
+
+describe("plainAccount", () => {
+  it("names an account the way people do", () => {
+    const cases: [string, string | null, string | null, string][] = [
+      [
+        "Jane Doe - Brokerage Account - ****5501 (Margin)",
+        "5501",
+        "Vanguard",
+        "Vanguard Brokerage Account ending 5501",
+      ],
+      [
+        "Self-Directed",
+        "6611",
+        "Principal Financial Group - Participant Logon",
+        "Principal Self-Directed ending 6611",
+      ],
+      ["Chase Total Checking", "1234", "Chase", "Chase Total Checking ending 1234"],
+      ["Cash Plus Account - ****2572", null, null, "Cash Plus Account"],
+      ["X Money", "9876", "X Payments LLC", "X Money ending 9876"],
+      ["Individual - TOD", "1234", "Fidelity Investments", "Fidelity Individual TOD ending 1234"],
+      ["Joint - Brokerage", null, "Chase", "Chase Joint Brokerage"],
+      [
+        "Jane Doe - Brokerage Account - 12345678",
+        "5678",
+        "Vanguard",
+        "Vanguard Brokerage Account ending 5678",
+      ],
+      [
+        "Checking - 1234",
+        "1234",
+        "The Huntington National Bank",
+        "Huntington Checking ending 1234",
+      ],
+      [
+        "Adv Plus Banking",
+        "4444",
+        "Bank of America",
+        "Bank of America Adv Plus Banking ending 4444",
+      ],
+      ["Schwab One Account", "2222", "Charles Schwab", "Schwab One Account ending 2222"],
+      ["Target Retirement 2045", "2045", "Vanguard", "Vanguard Target Retirement 2045 ending 2045"],
+      ["Brokerage ...7788", "7788", "Robinhood", "Robinhood Brokerage ...7788"],
+    ];
+    for (const [name, mask, bank, said] of cases) expect(plainAccount(name, mask, bank)).toBe(said);
   });
 });

@@ -4753,6 +4753,40 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   color: var(--brand);
 }
 
+/* A long plan opens on one line (its total and the owner's part); the steps fold under it. */
+.action-card .action-plan .fold {
+  margin: 6px 0 0;
+}
+
+.action-plan .fold > summary {
+  display: flex;
+  align-items: flex-start;
+  color: var(--text);
+  font-weight: 450;
+  font-size: 14.5px;
+}
+
+.action-plan .fold > summary svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--muted);
+}
+
+.action-plan .fold > summary:hover .plan-sum {
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.action-plan .says-ask .step-you {
+  display: none;
+}
+
+.action-card .action-plan .fold-body {
+  display: block;
+  padding-top: 2px;
+}
+
 .action-steps {
   margin: 8px 0 0;
   padding: 0;

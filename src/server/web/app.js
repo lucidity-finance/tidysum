@@ -237,8 +237,11 @@ const groups = (n) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
  * in it: the server leaves accounts in other currencies out of totals.
  */
 let moneySign = "$";
+/** The user's own currency code, so a sum is only shown in the money the page speaks. */
+let moneyCode = "USD";
 const SIGNS = { USD: "$", CAD: "$", GBP: "£", EUR: "€" };
 function setCurrency(code) {
+  moneyCode = code;
   moneySign = SIGNS[code] ?? `${code} `;
 }
 
@@ -2292,7 +2295,7 @@ function actionCard(a, position, count) {
             h("span", { class: "todo-label" }, "The plan"),
             planNote(a) ? h("span", { class: "plan-note" }, icon("sparkle"), planNote(a)) : null,
           ),
-          actionSteps(a),
+          foldsPlan(a) ? planFold(a) : actionSteps(a),
           whoDoesIt(a),
         )
       : null,
@@ -2367,6 +2370,72 @@ function actionCard(a, position, count) {
         )
       : null,
   );
+}
+
+/** Plans longer than this open on one line that says what they add up to (owner, 2026-12-11). */
+const PLAN_OPEN_MAX = 3;
+
+/** A long plan nobody has started: its steps fold under one line. */
+const foldsPlan = (a) => a.steps.length > PLAN_OPEN_MAX && !a.progress;
+
+/** The long plan's line, opening to its steps; an ask the line already says isn't repeated. */
+function planFold(a) {
+  const { text, saysAsk } = planSummary(a);
+  const d = fold(`plan-${a.id}`, h("span", { class: "plan-sum" }, text), actionSteps(a));
+  if (saysAsk) d.classList.add("says-ask");
+  return d;
+}
+
+/**
+ * "5 sales · you press submit on each", "3 transfers, about $4,200 in all · each needs you: two-factor
+ * code": what kind the steps are when they're all one kind, what moves of cash add up to, and the
+ * part that needs the owner.
+ */
+function planSummary(a) {
+  const { steps } = a;
+  // Only steps written from the agent's own orders say what kind they are: each opens with its verb.
+  const VERB = { sell: /^Sell\b/, buy: /^Buy\b/, transfer: /^Move\b/, payment: /^Pay\b/ };
+  const verbOf = (r) => (r.kind === "trade" ? r.side : r.kind);
+  const rows =
+    a.actions?.length === steps.length &&
+    a.actions.every((r, i) => VERB[verbOf(r)]?.test(steps[i].text))
+      ? a.actions
+      : [];
+  const kinds = new Set(rows.map(verbOf));
+  const kind = kinds.size === 1 ? [...kinds][0] : null;
+  const noun =
+    { sell: "sale", buy: "purchase", transfer: "transfer", payment: "payment" }[kind] || "step";
+  // A sum only of like moves of cash, all in the page's own currency. Never of trades:
+  // investments show no dollar amounts unless the owner asks for them.
+  const total =
+    (kind === "transfer" || kind === "payment") &&
+    rows.every((r) => !r.currency || r.currency === moneyCode) &&
+    steps.every((s) => s.amount)
+      ? steps.reduce((t, s) => t + cents(s.amount), 0n)
+      : null;
+  // Trades across accounts say so: "Sell four picks" over 5 sales reads right with "in 2 accounts".
+  const places =
+    kind === "sell" || kind === "buy" ? new Set(rows.map((r) => r.from_account_id)) : null;
+  const head = `${plural(steps.length, noun)}${
+    places && places.size > 1 ? ` in ${places.size} accounts` : ""
+  }${total ? `, about ${usd0(total)} in all` : ""}`;
+  const yours = steps.filter((s) => s.by === "you").length;
+  const theirs = steps.length - yours;
+  const asks = steps.filter((s) => s.by !== "you" && s.needs_you).map((s) => s.needs_you);
+  const same = !yours && asks.length === steps.length && asks.every((x) => x === asks[0]);
+  const ask = same ? asks[0].toLowerCase().replace(/\.$/, "") : "";
+  const you = same
+    ? /press submit/.test(ask)
+      ? "you press submit on each"
+      : `each needs you: ${ask}`
+    : yours === steps.length
+      ? "all yours"
+      : yours
+        ? `you do ${yours}, ${carriedBy(a) === "tidysum" ? "Tidysum" : "your agent"} ${theirs}`
+        : asks.length
+          ? `${asks.length} need you along the way`
+          : "";
+  return { text: you ? `${head} · ${you}` : head, saysAsk: same };
 }
 
 /** Who carries the plan out, in the plan's own heading, before anything has started. */

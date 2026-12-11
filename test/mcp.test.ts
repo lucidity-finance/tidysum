@@ -5,7 +5,7 @@ import Big from "big.js";
 import { eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { listActions } from "../src/actions/actions.js";
+import { listActions, plainAccount } from "../src/actions/actions.js";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
 import { connect } from "../src/db/client.js";
 import {
@@ -731,11 +731,19 @@ describe("policy and proposals", () => {
     });
     // A price that rose a little since: the sale still means all of it.
     const scrap = await sell("3145");
-    const { rows } = await agentDb.query<{ id: string; name: string }>(
-      "select id, name from account where id = $1",
+    const { rows } = await agentDb.query<{
+      name: string;
+      mask: string | null;
+      institution: string | null;
+    }>(
+      `select a.name, a.mask, i.institution_name as institution
+         from account a join item i on i.id = a.item_id where a.id = $1`,
       [ids.brokerage],
     );
-    const where = rows[0]?.name;
+    const at = rows[0];
+    // Named the way people say it: no owner's name or mask decoration, the bank and last digits.
+    const where = at ? plainAccount(at.name, at.mask, at.institution) : "";
+    expect(where).not.toContain(" - ");
     const listed = await listActions(agentDb, "2026-03-01");
     const steps = (id: string) =>
       [...listed.queue, ...listed.in_progress, ...listed.scheduled]
