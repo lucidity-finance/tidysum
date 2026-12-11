@@ -240,6 +240,11 @@ h3 {
   border-radius: 6px;
 }
 
+/* The ring is for keyboard use: a click on a fold or button draws no box (html.kbd, app.js). */
+html:not(.kbd) :is(summary, button, a):focus-visible {
+  outline: none;
+}
+
 /* Top bar ---------------------------------------------------------------------------------- */
 
 .top {
@@ -1720,26 +1725,59 @@ a.task:hover .task-cta svg {
   padding-top: 8px;
 }
 
-/* The page's own folds sit side by side on one line under a rule; an open one takes the row. */
-.fineprint {
+/* A row of folds (foldRow): the toggles stay on one line and open text shows below them. */
+.fold-toggles {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
   gap: 0 var(--sp-6);
+}
+
+.fold-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 560;
+  font-size: var(--fs-md);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.fold-toggle:hover {
+  color: var(--text);
+}
+
+.fold-toggle svg {
+  width: 16px;
+  height: 16px;
+  margin-left: -5px;
+  transform: rotate(-90deg);
+  transition: transform 0.2s var(--ease);
+}
+
+.fold-toggle[aria-expanded="true"] svg {
+  transform: none;
+}
+
+.fold-row > .fold-body[hidden] {
+  display: none;
+}
+
+.fold-row > .fold-body:not([hidden]) ~ .fold-body:not([hidden]) {
+  padding-top: var(--sp-4);
+}
+
+/* The page's own folds: toggles side by side on one line under a rule (see foldRow). */
+.fineprint {
   margin-top: var(--sp-7);
   padding-top: var(--sp-2);
   border-top: 1px solid var(--line);
 }
 
-.fineprint .fold {
-  margin-top: 0;
-}
-
-.fineprint .fold[open] {
-  flex-basis: 100%;
-}
-
-.fineprint .fold > summary {
+.fineprint .fold-toggle {
   font-size: var(--fs-sm);
 }
 
@@ -6022,22 +6060,10 @@ body.is-sorting * {
   align-items: center;
 }
 
-/* "What it can do" and "Connect another agent" side by side; an open one takes the full width. */
+/* "What it can do" and "Connect another agent" side by side, under the agent's name. */
 .agent-folds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 22px;
   margin-top: 8px;
   padding-left: 52px;
-}
-
-.agent-folds .fold {
-  margin-top: 0;
-}
-
-.agent-folds .fold[open] {
-  flex-basis: 100%;
-  order: 1;
 }
 
 .agent-folds .agent-can {

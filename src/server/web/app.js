@@ -187,6 +187,16 @@ function icon(name) {
   return svg;
 }
 
+// Focus rings show only while the keyboard is in use (html.kbd), never after a click.
+addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key === "Tab" || e.key.startsWith("Arrow")) document.documentElement.classList.add("kbd");
+  },
+  true,
+);
+addEventListener("pointerdown", () => document.documentElement.classList.remove("kbd"), true);
+
 function h(tag, props, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -984,6 +994,43 @@ function fold(key, summary, ...content) {
   return d;
 }
 
+/**
+ * Folds that sit side by side. Their toggles stay put in one row and an open one's text shows
+ * under the row, so opening one never moves a toggle: with folds that each wrapped onto their own
+ * line when open, the owner's next click landed on the wrong one.
+ */
+function foldRow(cls, items) {
+  const list = items.filter(Boolean);
+  const bodies = list.map(({ key, content }) =>
+    h("div", { class: "fold-body", hidden: !openFolds.has(key) }, content),
+  );
+  const toggles = list.map(({ key, summary }, i) =>
+    h(
+      "button",
+      {
+        type: "button",
+        class: "fold-toggle",
+        "aria-expanded": String(openFolds.has(key)),
+        onclick: (ev) => {
+          const open = bodies[i].hidden;
+          bodies[i].hidden = !open;
+          ev.currentTarget.setAttribute("aria-expanded", String(open));
+          if (open) openFolds.add(key);
+          else openFolds.delete(key);
+        },
+      },
+      icon("chevron"),
+      summary,
+    ),
+  );
+  return h(
+    "div",
+    { class: `fold-row ${cls}` },
+    h("div", { class: "fold-toggles" }, toggles),
+    bodies,
+  );
+}
+
 function bullets(list) {
   return list.length
     ? h(
@@ -1000,19 +1047,23 @@ function fineprint({ notes = [], assumptions = [], notCovered = [] }) {
   return h(
     "footer",
     { class: "fineprint" },
-    notes.length
-      ? fold(`notes-${location.hash}`, `Worth knowing (${notes.length})`, bullets(notes))
-      : null,
-    assumptions.length
-      ? fold(
-          `assumptions-${location.hash}`,
-          "How these numbers are worked out",
-          bullets(assumptions),
-        )
-      : null,
-    notCovered.length
-      ? fold("not-covered", "What Tidysum doesn't check yet", bullets(notCovered))
-      : null,
+    foldRow("", [
+      notes.length && {
+        key: `notes-${location.hash}`,
+        summary: `Worth knowing (${notes.length})`,
+        content: bullets(notes),
+      },
+      assumptions.length && {
+        key: `assumptions-${location.hash}`,
+        summary: "How these numbers are worked out",
+        content: bullets(assumptions),
+      },
+      notCovered.length && {
+        key: "not-covered",
+        summary: "What Tidysum doesn't check yet",
+        content: bullets(notCovered),
+      },
+    ]),
   );
 }
 
@@ -5165,16 +5216,15 @@ function agentPanel() {
         ),
       ),
       seen
-        ? h(
-            "div",
-            { class: "agent-folds" },
-            fold("agent-can", "What it can do", can),
-            fold(
-              "agent-connect",
-              st?.set_up || st?.own_schedule ? "Connect another agent" : "Connect an agent",
-              connect,
-            ),
-          )
+        ? foldRow("agent-folds", [
+            { key: "agent-can", summary: "What it can do", content: can },
+            {
+              key: "agent-connect",
+              summary:
+                st?.set_up || st?.own_schedule ? "Connect another agent" : "Connect an agent",
+              content: connect,
+            },
+          ])
         : [can, h("div", { class: "agent-connect" }, connect)],
     ),
   );
