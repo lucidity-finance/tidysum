@@ -5529,68 +5529,114 @@ async function approvePlan(button, waiting) {
   );
 }
 
-/** One bar for all the cash: the part earning a good rate, and the part that could earn more. */
-function cashSplit(rows) {
+/**
+ * One bar for all the cash, against the buffer: a segment per account (green when it earns a good
+ * rate, soft cost colour when it could earn more), a line where the buffer ends, and a hatched gap
+ * when today's cash falls short of it. Without a buffer it shows only when the two kinds mix.
+ */
+function cashChart(rows, c) {
   const held = rows.filter((x) => x.st.kind !== "empty");
+  const idleKind = (st) => st.kind === "move" || st.kind === "spare";
   let total = 0n;
   let idle = 0n;
   for (const { a, st } of held) {
     total += cents(a.today);
-    if (st.kind === "move" || st.kind === "spare") idle += cents(a.today);
+    if (idleKind(st)) idle += cents(a.today);
   }
-  // One part only (all of it earning well, or none) says nothing the rows don't.
-  if (total <= 0n || idle === 0n || idle === total) return null;
+  const buffer = c?.buffer ? cents(c.buffer) : 0n;
+  if (total <= 0n || (!buffer && (idle === 0n || idle === total))) return null;
+  const short = buffer && c.state === "short" ? cents(c.short) : 0n;
+  const scale = total + short > buffer ? total + short : buffer;
+  const at = buffer ? Number((buffer * 10000n) / scale) / 100 : null;
+  const label = [
+    `${usd0(total)} of cash`,
+    idle > 0n && idle < total ? `${usd0(idle)} of it could earn more` : null,
+    buffer ? `buffer ${usd0(c.buffer)}` : null,
+    short ? `${usd0(c.short)} short of it` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
   return h(
     "div",
     { class: "cash-split" },
-    // Two parts, not one per account: a tiny balance would only show as a sliver.
     h(
       "div",
-      {
-        class: "cash-bar",
-        role: "img",
-        "aria-label": `${usd0(total - idle)} earning a good rate, ${usd0(idle)} could earn more`,
-      },
-      [
-        [
-          "is-good",
-          total - idle,
-          held.filter(({ st }) => st.kind !== "move" && st.kind !== "spare"),
-        ],
-        ["is-move", idle, held.filter(({ st }) => st.kind === "move" || st.kind === "spare")],
-      ].map(([cls, amount, part]) =>
-        amount > 0n
+      { class: "cash-bar-wrap", role: "img", "aria-label": label },
+      h(
+        "div",
+        { class: "cash-bar" },
+        held.map(({ a, st }) =>
+          h("i", {
+            class: idleKind(st) ? "is-move" : "is-good",
+            title: `${cashName(a)}: ${usd(a.today)} at ${pct(a.current.effective_apy)}`,
+            style: { flexGrow: String(Number(cents(a.today))) },
+          }),
+        ),
+        short
           ? h("i", {
-              class: cls,
-              title: part
-                .map(
-                  ({ a }) => `${cashName(a)}: ${usd0(a.today)} at ${pct(a.current.effective_apy)}`,
-                )
-                .join("\n"),
-              style: { flexGrow: String(Number(amount)) },
+              class: "is-short",
+              title: `${usd0(c.short)} short of your ${usd0(c.buffer)} buffer`,
+              style: { flexGrow: String(Number(short)) },
             })
           : null,
       ),
+      at !== null ? h("span", { class: "cash-mark", style: { left: `${at}%` } }) : null,
     ),
     h(
       "ul",
       { class: "cash-key" },
-      total - idle > 0n
+      // One kind only: the rows below say which it is, so the key just names the total.
+      idle > 0n && idle < total
+        ? [
+            h(
+              "li",
+              { class: "is-good" },
+              h("span", { class: "swatch" }),
+              "Earning a good rate ",
+              h("span", { class: "num" }, usd0(total - idle)),
+            ),
+            h(
+              "li",
+              { class: "is-move" },
+              h("span", { class: "swatch" }),
+              "Could earn more ",
+              h("span", { class: "num" }, usd0(idle)),
+            ),
+          ]
+        : h(
+            "li",
+            { class: idle > 0n ? "is-move" : "is-good" },
+            h("span", { class: "swatch" }),
+            "Your cash ",
+            h("span", { class: "num" }, usd0(total)),
+          ),
+      short
         ? h(
             "li",
-            { class: "is-good" },
+            { class: "is-short" },
             h("span", { class: "swatch" }),
-            "Earning a good rate ",
-            h("span", { class: "num" }, usd0(total - idle)),
+            h(
+              "span",
+              null,
+              h("b", { class: "num" }, usd0(c.short)),
+              " short, so nothing goes to investing",
+            ),
           )
         : null,
-      idle > 0n
+      buffer
         ? h(
             "li",
-            { class: "is-move" },
+            { class: "is-mark" },
             h("span", { class: "swatch" }),
-            "Could earn more ",
-            h("span", { class: "num" }, usd0(idle)),
+            h(
+              "span",
+              null,
+              "Buffer ",
+              h("b", { class: "num" }, usd0(c.buffer)),
+              c.state === "above"
+                ? `, ${usd0(total - buffer > 0n ? total - buffer : 0n)} above it`
+                : "",
+            ),
           )
         : null,
     ),
@@ -5875,13 +5921,15 @@ function cashBuffer(c, leaving) {
     ok("allocation")?.buckets.find((b) => b.key === c.bucket)?.label ?? "cash"
   ).toLowerCase();
   const standing =
-    c.state !== "above"
-      ? bufferStanding(c)
-      : !c.bucket
-        ? `The ${usd0(above > 0n ? above : 0n)} above it stays outside your investment mix.`
-        : leaving
-          ? `The ${usd0(c.counted)} above it counts as ${label} in your investment mix until the moves below are made.`
-          : `The ${usd0(c.counted)} above it counts as ${label} in your investment mix.`;
+    c.state === "short" && c.today_only
+      ? null
+      : c.state !== "above"
+        ? bufferStanding(c)
+        : !c.bucket
+          ? `The ${usd0(above > 0n ? above : 0n)} above it stays outside your investment mix.`
+          : leaving
+            ? `The ${usd0(c.counted)} above it counts as ${label} in your investment mix until the moves below are made.`
+            : `The ${usd0(c.counted)} above it counts as ${label} in your investment mix.`;
   return h(
     "div",
     { class: "cash-row cash-buffer" },
@@ -5986,7 +6034,7 @@ function renderCash() {
       h(
         "article",
         { class: "panel cash-panel" },
-        cashSplit(rows),
+        cashChart(rows, bank),
         h(
           "div",
           { class: "cash-head", "aria-hidden": "true" },

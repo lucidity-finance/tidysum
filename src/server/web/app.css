@@ -1969,11 +1969,44 @@ a.task:hover .task-cta svg {
   font: 500 var(--fs-title) / 1.2 var(--font-display);
 }
 
+.cash-bar-wrap {
+  position: relative;
+  margin: 10px 0 12px;
+}
+
 .cash-bar {
   display: flex;
-  gap: 3px;
-  height: 10px;
-  margin: 10px 0 10px;
+  gap: 2px;
+  height: 14px;
+}
+
+/* Where the buffer ends: a thin rule through the bar, in the text ink. */
+.cash-mark {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text);
+}
+
+/* Short of the buffer: an outlined, hatched gap, so it reads as missing rather than held. */
+.cash-bar .is-short,
+.cash-key .is-short .swatch {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cost) 50%, transparent) 0 2px,
+    transparent 2px 5px
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cost) 50%, transparent);
+}
+
+.cash-key .is-mark .swatch {
+  width: 2px;
+  height: 14px;
+  border-radius: 1px;
+  background: var(--text);
 }
 
 .cash-bar i {
@@ -2011,7 +2044,8 @@ a.task:hover .task-cta svg {
   gap: 7px;
 }
 
-.cash-key .num {
+.cash-key .num,
+.cash-key b {
   color: var(--text);
   font-weight: 560;
 }
