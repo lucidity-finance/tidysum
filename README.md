@@ -356,11 +356,11 @@ request in `$TIDYSUM_AGENT_PROMPT` (`.env.example` has examples for several agen
 
 ### On your phone
 
-Open Tidysum on your phone, at home or away, without putting it on the internet: press **Set up**
-under _On your phone_ on the Accounts page, or run `tidysum phone`. Tidysum joins your own private
-[Tailscale](https://tailscale.com) network (free), so you sign in to Tailscale once, install its app
-on your phone and sign in there too, then scan the code Tidysum shows and add it to your home
-screen. Only your own devices get in, and `tidysum phone off` turns it off again
+Open Tidysum on your phone, at home or away, without putting it on the internet: run
+`tidysum phone`, and the Accounts page then shows the steps under _On your phone_. Tidysum joins
+your own private [Tailscale](https://tailscale.com) network (free), so you sign in to Tailscale
+once, install its app on your phone and sign in there too, then scan the code Tidysum shows and
+add it to your home screen. Only your own devices get in, and `tidysum phone off` turns it off again
 ([decision 0018](docs/decisions/0018-phone.md)).
 
 ### Make it yours

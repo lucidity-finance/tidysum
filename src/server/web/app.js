@@ -4765,7 +4765,9 @@ function phoneStep(n, title, ...body) {
  */
 function phoneAccessSection() {
   const p = ok("phone");
-  if (!p?.available) return null;
+  // Kept off the page until it is set up, so a new owner's Accounts page stays short: `tidysum
+  // phone` starts it, and from then on this section shows its steps, address and Turn off.
+  if (!p?.available || p.state === "off") return null;
   watchPhone(p.state);
   const off = h(
     "button",

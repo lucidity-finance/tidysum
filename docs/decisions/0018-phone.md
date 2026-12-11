@@ -12,7 +12,8 @@ internet and without manual setup beyond a sign-in.
 
 ## Decision
 
-- **`tidysum phone`** (or **Set up** under On your phone on the Accounts page) downloads a small
+- **`tidysum phone`** (the Accounts page shows On your phone only once it is set up, since
+  2026-12-11, so a new owner's page stays short) downloads a small
   helper of Tidysum's own, `tidysum-phone` (`phone/`, Go, built on Tailscale's
   [tsnet](https://pkg.go.dev/tailscale.com/tsnet)), and runs it as a background service
   (launchd `com.tidysum.phone`, systemd `tidysum-phone.service`, else a plain process). The helper
