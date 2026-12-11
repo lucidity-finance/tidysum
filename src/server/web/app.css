@@ -1677,8 +1677,9 @@ a.task:hover .task-cta svg {
 
 /* Folds and fine print --------------------------------------------------------------------- */
 
+/* A fold sits one small step under what it belongs to. */
 .fold {
-  margin-top: 14px;
+  margin-top: var(--sp-2);
 }
 
 .fold > summary {
@@ -1704,6 +1705,9 @@ a.task:hover .task-cta svg {
 .fold > summary svg {
   width: 16px;
   height: 16px;
+  /* The arrow's own drawing starts 6px into its box: pull it back so it lines up with the text
+     edge above, like the heading it sits under. */
+  margin-left: -5px;
   transform: rotate(-90deg);
   transition: transform 0.2s var(--ease);
 }
@@ -2260,7 +2264,7 @@ a.task:hover .task-cta svg {
 }
 
 .cash-bench {
-  margin: 12px 4px 0;
+  margin: var(--sp-3) 0 0;
 }
 
 .cash-act + .cash-move {
@@ -2290,7 +2294,7 @@ a.task:hover .task-cta svg {
 .hist-panel {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  gap: var(--sp-2);
   padding: var(--sp-5) var(--panel-pad);
 }
 
@@ -2308,6 +2312,10 @@ a.task:hover .task-cta svg {
   margin: 0;
   font: 500 var(--fs-lead) / 1.25 var(--font-display);
   letter-spacing: -0.01em;
+}
+
+.hist-panel > .fold {
+  margin-top: 0;
 }
 
 .hist-panel .cost {
@@ -2513,7 +2521,8 @@ a.task:hover .task-cta svg {
 }
 
 .instructions-toggle {
-  margin-top: 10px;
+  margin: var(--sp-2) 0 0 -17px;
+  /* The arrow lines up with the panel edge above, not the button's padding. */
 }
 
 .instructions-toggle svg {
@@ -3023,6 +3032,7 @@ a.task:hover .task-cta svg {
   align-self: center;
   width: 18px;
   height: 18px;
+  margin-left: -6px;
   color: var(--muted);
   transform: rotate(-90deg);
   transition: transform 0.2s var(--ease);
