@@ -2025,17 +2025,21 @@ a.task:hover .task-cta svg {
 .cash-head,
 .cash-row {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) 130px 110px;
-  column-gap: 16px;
+  grid-template-columns: 40px minmax(0, 1fr) 150px 140px;
+  column-gap: var(--sp-4);
 }
 
 .cash-head {
-  margin-top: 22px;
+  margin-top: var(--sp-4);
   padding: 0 0 8px;
   border-bottom: 1px solid var(--line);
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--muted);
+}
+
+.cash-panel > .cash-head:first-child {
+  margin-top: 0;
 }
 
 .cash-head span:first-child {
@@ -2046,10 +2050,15 @@ a.task:hover .task-cta svg {
   text-align: right;
 }
 
+/* Every cell's first line sits on one baseline: name, amount and rate read straight across. */
 .cash-row {
-  align-items: center;
-  row-gap: 6px;
-  padding: 14px 0;
+  align-items: baseline;
+  row-gap: var(--sp-1);
+  padding: var(--row-pad) 0;
+}
+
+.cash-row > .avatar {
+  align-self: center;
 }
 
 .cash-row + .cash-row {
@@ -2080,29 +2089,28 @@ a.task:hover .task-cta svg {
   font: 500 var(--fs-sub) / 1.2 var(--font-display);
 }
 
-.cash-balance small {
-  font: 400 var(--fs-xs) / 1.4 var(--font);
+.cash-balance small,
+.cash-rate small {
+  font: 400 var(--fs-xs) / 1.5 var(--font);
   color: var(--muted);
+  white-space: nowrap;
 }
 
+/* The rate reads like the amount beside it: same serif figure, same line, right-aligned. */
 .cash-rate {
   display: grid;
   justify-items: end;
+  text-align: right;
 }
 
 .cash-rate .num {
-  font-weight: 650;
+  font: 500 var(--fs-sub) / 1.2 var(--font-display);
   color: var(--gain);
 }
 
 .cash-row.is-move .cash-rate .num,
 .cash-row.is-spare .cash-rate .num {
   color: var(--cost);
-}
-
-.cash-rate small {
-  font-size: var(--fs-xs);
-  color: var(--muted);
 }
 
 .cash-note {
@@ -2329,6 +2337,13 @@ a.task:hover .task-cta svg {
 .hist-table th:first-child,
 .hist-table td:first-child {
   text-align: left;
+  padding-left: 0;
+}
+
+/* The table's edges line up with the panel's text, not 8px in from it. */
+.hist-table th:last-child,
+.hist-table td:last-child {
+  padding-right: 0;
 }
 
 .hist-table td small {
@@ -2643,11 +2658,20 @@ a.task:hover .task-cta svg {
   overflow: hidden;
 }
 
+/* Figures sit on the card's name line, like every other ledger row; the card face stays centred. */
 .held {
   display: flex;
-  align-items: center;
-  gap: 16px;
+  align-items: flex-start;
+  gap: var(--sp-4);
   padding: var(--sp-4) var(--panel-pad);
+}
+
+.held > .card-art {
+  align-self: center;
+}
+
+.held > .btn-icon {
+  margin-top: -5px;
 }
 
 .held + .held {
@@ -4402,13 +4426,18 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   .cash-balance {
     grid-row: 1;
     grid-column: 3;
-    font-size: 16px;
+  }
+
+  /* Narrow screens: a long account name wraps rather than losing its end. */
+  .cash-name {
+    white-space: normal;
   }
 
   .cash-rate {
     grid-column: 2 / -1;
     grid-auto-flow: column;
     justify-content: start;
+    text-align: left;
     align-items: baseline;
     gap: 8px;
   }
@@ -6615,9 +6644,9 @@ body.is-sorting * {
 .story-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 9rem;
-  align-items: center;
-  gap: 16px;
-  padding: 14px 0;
+  align-items: start;
+  gap: var(--sp-4);
+  padding: var(--row-pad) 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -6672,8 +6701,9 @@ body.is-sorting * {
   gap: 3px;
 }
 
+/* Same line box as the part's name, so the figure sits on that line rather than mid-row. */
 .story-pct {
-  font: 500 var(--fs-lead) / 1 var(--font-display);
+  font: 500 var(--fs-lead) / calc(var(--fs-base) * 1.55) var(--font-display);
   letter-spacing: -0.01em;
 }
 
