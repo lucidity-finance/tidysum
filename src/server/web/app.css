@@ -2067,6 +2067,58 @@ a.task:hover .task-cta svg {
   border-top: 1px solid var(--line);
 }
 
+/* The buffer: the last line of the accounts it sits in, set apart by a firmer rule. */
+.cash-buffer {
+  border-top: 1px solid var(--line-strong);
+}
+
+.cash-rows + .cash-buffer {
+  margin-top: -1px;
+}
+
+.buffer-mark {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.buffer-mark svg {
+  width: 18px;
+  height: 18px;
+}
+
+.cash-buffer .cash-kind {
+  white-space: normal;
+}
+
+/* Better options: the plan (when there is one) and the accounts your agent watches. */
+.cash-plan-panel {
+  padding-bottom: 20px;
+}
+
+.cash-plan-panel > :first-child {
+  margin-top: 0;
+}
+
+.cash-plan-panel + .watch-panel {
+  margin-top: 14px;
+}
+
+.watch-panel > .watch-lead:first-of-type {
+  margin-top: 0;
+}
+
+.cash-bench {
+  margin: 12px 4px 0;
+}
+
+.cash-act + .cash-move {
+  margin-top: 14px;
+}
+
+.cash-buffer .cash-balance .num {
+  color: var(--text-2);
+}
+
 .cash-foot p {
   margin: 4px 0;
 }

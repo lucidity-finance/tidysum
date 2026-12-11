@@ -1223,7 +1223,7 @@ function registerProductTools(
         "catalog account the owner doesn't hold, priced on the bank cash that stays in the bank " +
         "after the plan's moves (on_balance), with annual_gain against what it earns now, what " +
         "the rate requires and its catches (a sign-up bonus under way, an old rate). It is what " +
-        "the Cash page shows under 'What your agent is watching'; use it when the owner asks how " +
+        "the Cash page shows under 'Better options'; use it when the owner asks how " +
         "another bank compares, even beside their own pick. " +
         UNTRUSTED,
       annotations: readOnly,

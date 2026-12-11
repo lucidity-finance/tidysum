@@ -5295,36 +5295,53 @@ function spareFinding() {
 const cashName = (a) => accountLabel(a.account_name, a.institution_name);
 const altName = (alt) => productName(alt.provider, alt.name);
 
-/** The one move that helps most, in a sentence, and where its action stands. */
-function cashMove(rows) {
-  const moves = rows
+/** The bank moves that would earn more, best first (cash leaving for the brokerage aside). */
+function cashMoves(rows) {
+  return rows
     .filter((x) => x.st.kind === "move")
     .sort((x, y) => (cents(y.st.best.annual_gain) > cents(x.st.best.annual_gain) ? 1 : -1));
-  const top = moves[0];
-  // The cash that could earn more is heading to the brokerage: spareMove tells that story.
-  if (!top && rows.some((x) => x.st.kind === "spare")) return null;
-  if (!top) {
-    return h(
-      "p",
-      { class: "muted" },
-      "Every account already earns about the best rate Tidysum knows.",
-    );
-  }
-  const { a, st } = top;
-  const act = cashAction(a);
-  const more = moves.length - 1;
+}
+
+/** What a better account needs or might have changed, as quiet tags beside its gain. */
+function altTags(best) {
+  if (!best) return null;
   return [
+    best.requires
+      ? h(
+          "span",
+          {
+            class: "tag-cond",
+            title: `Needs: ${best.requires}. Without that, +${usd0(best.annual_gain_without_conditions)} a year.`,
+          },
+          "conditions",
+        )
+      : null,
+    best.stale
+      ? h(
+          "span",
+          {
+            class: "tag-cond",
+            title: `Last checked ${day(best.verified_on)}. Confirm before you move money.`,
+          },
+          "rate may be old",
+        )
+      : null,
+  ];
+}
+
+/** With no plan: each move one line, with what it adds and where its action stands. */
+function cashMove(moves) {
+  if (!moves.length) return null;
+  return moves.map(({ a, st }) => [
     h(
       "p",
       { class: "cash-move" },
-      `${usd0(a.today)} sits in ${cashName(a)} at ${pct(a.current.effective_apy)}. `,
-      `${altName(st.best)}${st.picked ? ", your pick," : ""} pays ${pct(st.best.apy)}.`,
-      more > 0
-        ? ` ${more === 1 ? "One more account" : `${more} more accounts`} could earn more too.`
-        : null,
+      `${usd0(a.today)} in ${cashName(a)} earns ${pct(a.current.effective_apy)}; ${altName(st.best)}${st.picked ? ", your pick," : ""} pays ${pct(st.best.apy)}: `,
+      h("b", { class: "gain" }, `+${usd0(st.best.annual_gain)} a year`),
+      altTags(st.best),
     ),
-    actLink(act),
-  ];
+    actLink(cashAction(a)),
+  ]);
 }
 
 /** Where an action stands, as a link to it on the Actions page. */
@@ -5433,7 +5450,13 @@ function cashPlanView(plan, buffer) {
                 null,
                 m.why,
                 m.annual_gain && cents(m.annual_gain) >= 100n
-                  ? [" ", h("b", { class: "gain" }, `+${usd0(m.annual_gain)} a year`)]
+                  ? [
+                      " ",
+                      h("b", { class: "gain" }, `+${usd0(m.annual_gain)} a year`),
+                      m.finding_key.startsWith("deposit_rate:")
+                        ? altTags(cashAccount(m.from_id)?.alternatives?.[0])
+                        : null,
+                    ]
                   : null,
                 a
                   ? [" (", h("a", { class: "inline-link", href: actionHref(a.id) }, status(a)), ")"]
@@ -5625,47 +5648,16 @@ function cashRow({ a, st }) {
     ),
     h(
       "div",
-      { class: "cash-rate", title: a.current.basis },
+      {
+        class: "cash-rate",
+        title:
+          st.kind === "move" || st.kind === "spare"
+            ? `${a.current.basis}\nIt could earn more: see Better options below.`
+            : a.current.basis,
+      },
       h("div", { class: "num" }, pct(a.current.effective_apy)),
       h("small", null, `${usd0(a.current.annual_interest)} a year`),
     ),
-    st.kind === "move"
-      ? h(
-          "div",
-          { class: "cash-note" },
-          `Could earn ${pct(st.best.apy)} in ${altName(st.best)}${st.picked ? ", your pick" : ""}: `,
-          h("b", { class: "gain" }, `+${usd0(st.best.annual_gain)} a year`),
-          st.best.requires
-            ? h(
-                "span",
-                {
-                  class: "tag-cond",
-                  title: `Needs: ${st.best.requires}. Without that, +${usd0(st.best.annual_gain_without_conditions)} a year.`,
-                },
-                "conditions",
-              )
-            : null,
-          st.best.stale
-            ? h(
-                "span",
-                {
-                  class: "tag-cond",
-                  title: `Last checked ${day(st.best.verified_on)}. Confirm before you move money.`,
-                },
-                "rate may be old",
-              )
-            : null,
-        )
-      : null,
-    st.kind === "spare"
-      ? h(
-          "div",
-          { class: "cash-note" },
-          `About ${usd0(st.spare.amount)} above your buffer goes to ${st.spare.to || "your brokerage"}, to be invested`,
-          a.keep ? `; ${usd0(a.keep)} stays here` : "",
-          ".",
-        )
-      : null,
     st.kind === "skipped"
       ? h("div", { class: "cash-note muted" }, `Not compared: ${prose(a.skipped)}.`)
       : null,
@@ -5682,9 +5674,10 @@ function cashRow({ a, st }) {
 /**
  * What your agent is watching: every cash account in the catalog against the bank cash that stays
  * in the bank, in dollars a year, with what its rate needs and its catches. The one home for
- * products beside the owner's pick: theirs to look at, never counted as money lost.
+ * products beside the owner's pick: theirs to look at, never counted as money lost. Below the
+ * plan, when there is one, it says it's about what stays after the plan's moves.
  */
-function watchingSection(w) {
+function watchingPanel(w, planned) {
   if (!w?.products?.length) return null;
   const none = cents(w.on_balance) <= 0n;
   // Worth listing when it pays more at least once its conditions are met.
@@ -5695,66 +5688,65 @@ function watchingSection(w) {
     cents(w.current_apy) === 0n && cents(w.current_interest) > 0n
       ? "under 0.01%"
       : pct(w.current_apy);
+  const where = held.length ? ` at ${held.join(" and ")}` : "";
   return h(
-    "section",
-    { class: "section", id: "cash-watching" },
-    sectionHead("What your agent is watching"),
+    "article",
+    { class: "panel cash-panel watch-panel", id: "cash-watching" },
+    h("h3", { class: "cash-plan-head" }, "Accounts your agent watches"),
     h(
-      "article",
-      { class: "panel cash-panel watch-panel" },
-      h(
-        "p",
-        { class: "watch-lead muted" },
-        none
-          ? "No bank cash is left to move after your plan's moves, so another account wouldn't add anything right now."
-          : `Priced on the ${usd0(w.on_balance)} in your bank that could move, which earns ${nowRate}${held.length ? ` at ${held.join(" and ")}` : ""} now (${usd0(w.current_interest)} a year).`,
-      ),
+      "p",
+      { class: "watch-lead muted" },
       none
-        ? null
-        : [
-            // A bonus under way holds for any move of this cash, so it is said once, above the list.
-            (w.bonuses ?? []).map((b) =>
-              h(
+        ? planned
+          ? "Your plan's moves leave no bank cash to move, so another account wouldn't add anything right now."
+          : "No bank cash is free to move, so another account wouldn't add anything right now."
+        : `What each would add on your ${usd0(w.on_balance)}, which earns ${nowRate}${where} now.`,
+    ),
+    none
+      ? null
+      : [
+          // A bonus under way holds for any move of this cash, so it is said once, above the list.
+          (w.bonuses ?? []).map((b) =>
+            h(
+              "p",
+              { class: "watch-lead cash-note cost" },
+              `Your sign-up bonus${b.account_name ? ` at ${b.account_name}` : ""} runs${b.until ? ` until ${day(b.until)}` : " a while yet"}: moving its money or your paycheck before then could cost it.`,
+            ),
+          ),
+          better.length
+            ? [
+                h(
+                  "div",
+                  { class: "cash-head", "aria-hidden": "true" },
+                  h("span", null, "Account"),
+                  h("span", null, "More a year"),
+                  h("span", null, "Pays"),
+                ),
+                h("div", { class: "cash-rows" }, better.map(watchRow)),
+              ]
+            : h(
                 "p",
-                { class: "watch-lead cash-note cost" },
-                `A sign-up bonus is under way${b.account_name ? ` at ${b.account_name}` : ""}${b.until ? ` until ${day(b.until)}` : ""}: moving its money or your paycheck before then could cost it.`,
+                { class: "watch-lead" },
+                "Nothing your agent watches pays more than where your cash is now.",
+              ),
+        ],
+    worse.length && !none
+      ? h(
+          "div",
+          { class: "cash-foot muted small" },
+          fold(
+            "cash-watching-less",
+            `${plural(worse.length, "other")} ${worse.length === 1 ? "pays" : "pay"} less than what you have`,
+            h(
+              "ul",
+              { class: "bullets" },
+              worse.map((p) =>
+                h("li", null, `${productName(p.provider, p.name)}, ${pct(p.base_apy)}`),
               ),
             ),
-            better.length
-              ? [
-                  h(
-                    "div",
-                    { class: "cash-head", "aria-hidden": "true" },
-                    h("span", null, "Account"),
-                    h("span", null, "More a year"),
-                    h("span", null, "Pays"),
-                  ),
-                  h("div", { class: "cash-rows" }, better.map(watchRow)),
-                ]
-              : h(
-                  "p",
-                  { class: "watch-lead" },
-                  "Nothing your agent watches pays more than where your cash is now.",
-                ),
-            worse.length
-              ? h(
-                  "div",
-                  { class: "cash-foot muted small" },
-                  fold(
-                    "cash-watching-less",
-                    `${plural(worse.length, "other")} ${worse.length === 1 ? "pays" : "pay"} less than what you have`,
-                    h(
-                      "ul",
-                      { class: "bullets" },
-                      worse.map((p) =>
-                        h("li", null, `${productName(p.provider, p.name)}, ${pct(p.base_apy)}`),
-                      ),
-                    ),
-                  ),
-                )
-              : null,
-          ],
-    ),
+          ),
+        )
+      : null,
   );
 }
 
@@ -5846,7 +5838,7 @@ function bufferStanding(c) {
   // A bills-until-payday buffer already holds what the next bills take, so only today counts.
   if (c.today_only)
     return c.state === "short"
-      ? `You have ${usd0(c.today)} today, about ${usd0(c.short)} short of it.`
+      ? `Today you have ${usd0(c.short)} less than that, so nothing goes to investing.`
       : "Your bank cash is all buffer right now, so none of it counts as invested cash.";
   if (c.state === "short")
     return `You have ${usd0(c.today)} today and ${usd0(c.average)} on a usual day, about ${usd0(c.short)} short of it.`;
@@ -5857,48 +5849,78 @@ function bufferStanding(c) {
   return "Your bank cash is all buffer right now, so none of it counts as invested cash.";
 }
 
-/** Where the buffer and the cash above it fit the investment mix, when there is one. */
-function cashInMix(planned = false) {
-  const r = ok("allocation");
-  const c = r?.state === "ready" ? r.bank_cash : null;
-  if (!c?.bucket || !c.buffer) return null;
-  const label = (r.buckets.find((b) => b.key === c.bucket)?.label ?? "cash").toLowerCase();
-  const bills = c.buffer_basis?.bills_until ? c.buffer_basis : null;
+/**
+ * The buffer, as the last line of the accounts it sits in: how big, what it's for, and how today's
+ * cash stands against it (decision 0028). The same figures and sentence the Investments page uses.
+ * `leaving`: a planned move takes cash out of the bank, so the mix changes once it's made.
+ */
+function cashBuffer(c, leaving) {
+  if (!c?.buffer) return null;
+  const basis = c.buffer_basis;
+  const bills = basis?.bills_until ? basis : null;
+  const n = bills ? bills.bills.length : 0;
+  const until = bills?.payday
+    ? `by your ${dayShort(bills.payday)} paycheck`
+    : `by ${dayShort(bills?.bills_until)}`;
+  const why = bufferWhy(basis).replace(/^ \((.*)\)$/, "$1");
+  const what = bills
+    ? n
+      ? `${plural(n, "bill")} due ${until}, plus ${usd0(bills.plus)} for anything else`
+      : `No bills due ${until}, just ${usd0(bills.plus)} for anything else`
+    : why
+      ? why.charAt(0).toUpperCase() + why.slice(1)
+      : "For emergencies";
+  const above = cents(c.today) - cents(c.buffer);
+  const label = (
+    ok("allocation")?.buckets.find((b) => b.key === c.bucket)?.label ?? "cash"
+  ).toLowerCase();
+  const standing =
+    c.state !== "above"
+      ? bufferStanding(c)
+      : !c.bucket
+        ? `The ${usd0(above > 0n ? above : 0n)} above it stays outside your investment mix.`
+        : leaving
+          ? `The ${usd0(c.counted)} above it counts as ${label} in your investment mix until the moves below are made.`
+          : `The ${usd0(c.counted)} above it counts as ${label} in your investment mix.`;
   return h(
     "div",
-    null,
+    { class: "cash-row cash-buffer" },
+    h("div", { class: "avatar buffer-mark", "aria-hidden": "true" }, icon("shield")),
     h(
-      "p",
-      { class: "cash-move muted" },
-      c.state === "above"
-        ? planned
-          ? `Until these moves are made, the ${usd0(c.counted)} above your buffer counts in your investment mix as ${label}. `
-          : `The ${usd0(c.counted)} above your buffer counts in your investment mix as ${label}. `
-        : `${bufferStanding(c) ?? ""} `,
-      h("a", { class: "inline-link", href: "#investments" }, "See Investments"),
+      "div",
+      { class: "cash-id" },
+      h("div", { class: "cash-name" }, "Buffer"),
+      h("div", { class: "cash-kind", title: bills ? billsBasis(bills) : null }, what),
     ),
-    bills ? billsFold(bills) : null,
+    // A target, not money held: it says so, so it doesn't read as a third balance.
+    h(
+      "div",
+      { class: "cash-balance" },
+      h("span", { class: "num" }, usd0(c.buffer)),
+      h("small", { class: "muted" }, "to keep"),
+    ),
+    h("div", { class: "cash-rate" }),
+    standing ? h("div", { class: "cash-note" }, standing) : null,
+    n ? h("div", { class: "cash-note" }, billsFold(bills)) : null,
   );
+}
+
+/** Which bills a bills-until-payday buffer counts, in a sentence. */
+function billsBasis(b) {
+  return `Autopays and bills you pay by hand from the bank, and card statements, due by ${b.payday ? `your ${dayShort(b.payday)} paycheck` : dayShort(b.bills_until)}${b.payday && b.late_days > 0 ? `, or ${plural(b.late_days, "day")} after it in case the paycheck is late` : ""}.`;
 }
 
 /** The bills a bills-until-payday buffer holds, one line each (decision 0028). */
 function billsFold(b) {
-  const n = b.bills.length;
   return fold(
     "cash-buffer-bills",
-    n ? `What it covers: ${plural(n, "bill")}, ${usd0(b.bills_total)}` : "No bills due before then",
-    n
-      ? h(
-          "ul",
-          { class: "bullets" },
-          b.bills.map((x) => h("li", null, `${dayShort(x.date)}: ${x.payee}, ${usd0(x.amount)}`)),
-        )
-      : null,
+    `The bills, ${usd0(b.bills_total)}`,
     h(
-      "p",
-      { class: "muted small" },
-      `Plus ${usd0(b.plus)} for anything else. Autopays and bills you pay by hand from the bank, and card statements, due by ${dayShort(b.bills_until)}${b.payday && b.late_days > 0 ? `, ${plural(b.late_days, "day")} past payday in case the paycheck is late` : ""}.`,
+      "ul",
+      { class: "bullets" },
+      b.bills.map((x) => h("li", null, `${dayShort(x.date)}: ${x.payee}, ${usd0(x.amount)}`)),
     ),
+    h("p", { class: "muted small" }, billsBasis(b)),
   );
 }
 
@@ -5934,63 +5956,33 @@ function renderCash() {
   const shown = rows.filter((x) => x.st.kind !== "empty");
   const empties = rows.filter((x) => x.st.kind === "empty");
   const spare = spareFinding();
-  const loss = cents(r.annual_loss) + (spare ? cents(spare.annual_cost) : 0n);
   const total = shown.reduce((t, { a }) => t + cents(a.today), 0n);
   const alloc = ok("allocation");
   const bank = alloc?.state === "ready" ? alloc.bank_cash : null;
-  const basis = bank?.buffer_basis;
+  const planned = r.plan?.moves?.length > 0;
+  const moves = planned ? [] : cashMoves(rows);
+  // The section's total is what its rows add up to: the plan's moves, or each move listed.
+  const worth = planned
+    ? r.plan.moves.reduce((t, m) => t + (m.annual_gain ? cents(m.annual_gain) : 0n), 0n)
+    : moves.reduce((t, { st }) => t + cents(st.best.annual_gain), 0n) +
+      (spare ? cents(spare.annual_cost) : 0n);
+  // Bank moves keep the money bank cash; only a move out of the bank changes the mix.
+  const leaving = planned && r.plan.moves.some((m) => !m.within_bank);
+  const watch = watchingPanel(r.watching, planned);
+  const benchmark = r.benchmark
+    ? h(
+        "p",
+        { class: "cash-bench muted small", title: r.benchmark.note },
+        `For comparison, a 3-month US Treasury bill pays ${r.benchmark.yield}% (${day(r.benchmark.as_of)}).`,
+      )
+    : null;
   fill(
     root,
+    // Where it stands: every account, its balance and rate, and the buffer, in one place.
     h(
       "section",
-      { class: "panel statement cash-summary" },
-      h(
-        "div",
-        { class: "stats" },
-        stat({
-          label: "Your cash",
-          figure: usd0(total),
-          sub: `in ${plural(shown.length, "account")}`,
-        }),
-        bank?.buffer
-          ? stat({
-              label: "Kept as a buffer",
-              figure: usd0(bank.buffer),
-              sub: basis?.bills_until
-                ? `Bills ${basis.payday ? `to your ${dayShort(basis.payday)} paycheck` : "for a month"}, plus ${usd0(basis.plus)}`
-                : bufferWhy(basis).replace(/^ \((.*)\)$/, "$1") || "For emergencies",
-            })
-          : null,
-        // Under a dollar a year is nothing worth a figure ("+<$1").
-        loss >= 100n
-          ? stat({
-              label: "Could earn more",
-              figure: `+${usd0(loss)}`,
-              unit: "a year",
-              sub: `About ${usd0(loss / 12n)} a month`,
-              tone: "lead",
-            })
-          : stat({
-              label: "Could earn more",
-              figure: "Nothing",
-              sub: "It's in good places",
-              tone: "quiet",
-            }),
-      ),
-      h(
-        "div",
-        { class: "statement-body" },
-        // One plan when the suggestions move cash; the single-move sentences otherwise.
-        r.plan?.moves?.length
-          ? cashPlanView(r.plan, bank?.buffer)
-          : [cashMove(rows), spareMove(spare)],
-        cashInMix(r.plan?.moves?.length > 0),
-      ),
-    ),
-    h(
-      "section",
-      { class: "section" },
-      sectionHead("Where your cash sits"),
+      { class: "section", id: "cash-now" },
+      sectionHead("Your cash", `${usd0(total)} in ${plural(shown.length, "account")}`),
       h(
         "article",
         { class: "panel cash-panel" },
@@ -6003,25 +5995,45 @@ function renderCash() {
           h("span", null, "Earns"),
         ),
         h("div", { class: "cash-rows" }, shown.map(cashRow)),
-        empties.length || r.benchmark
+        cashBuffer(bank, leaving),
+        empties.length
           ? h(
               "div",
               { class: "cash-foot muted small" },
-              empties.length
-                ? h("p", null, `No balance: ${empties.map((x) => cashName(x.a)).join(", ")}.`)
-                : null,
-              r.benchmark
-                ? h(
-                    "p",
-                    { title: r.benchmark.note },
-                    `For comparison, a 3-month US Treasury bill pays ${r.benchmark.yield}% (${day(r.benchmark.as_of)}).`,
-                  )
-                : null,
+              h("p", null, `No balance: ${empties.map((x) => cashName(x.a)).join(", ")}.`),
             )
           : null,
       ),
     ),
-    watchingSection(r.watching),
+    // What else it could do: the moves suggested, then every account your agent watches.
+    h(
+      "section",
+      { class: "section", id: "cash-options" },
+      sectionHead("Better options", worth >= 100n ? sectionWorth(worth, "more") : null),
+      planned
+        ? h(
+            "article",
+            { class: "panel cash-panel cash-plan-panel" },
+            cashPlanView(r.plan, bank?.buffer),
+          )
+        : moves.length || spare
+          ? h(
+              "article",
+              { class: "panel cash-panel cash-plan-panel" },
+              cashMove(moves),
+              spareMove(spare),
+            )
+          : null,
+      watch,
+      !watch && !planned && !moves.length && !spare
+        ? h(
+            "p",
+            { class: "muted" },
+            "Every account already earns about the best rate Tidysum knows.",
+          )
+        : null,
+      benchmark,
+    ),
     cashHistorySection(),
     fineprint(notes),
   );
@@ -6744,7 +6756,7 @@ function bufferWhy(basis) {
   if (basis?.bills_until)
     return !basis.payday
       ? ` (the bills due over the next month, plus ${usd0(basis.plus)})`
-      : ` (the bills due around your ${dayShort(basis.payday)} paycheck, plus ${usd0(basis.plus)})`;
+      : ` (the bills due by your ${dayShort(basis.payday)} paycheck, plus ${usd0(basis.plus)})`;
   if (basis?.months_of_spending)
     return ` (${basis.months_of_spending} month${basis.months_of_spending === 1 ? "" : "s"} of your spending)`;
   if (basis?.while_in_debt) return " (kept small while you pay off debt)";
