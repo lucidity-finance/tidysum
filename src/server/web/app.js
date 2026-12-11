@@ -8873,12 +8873,14 @@ function cardSection(c) {
   const best = recs[0];
   // The action that reads the credit report fills in what's missing: it shows by the note.
   const reportAct = cr?.action ? actionById(cr.action.id) : null;
+  // Adding a card you already have sits in your own list, so it can't be read as one of the
+  // new cards below it.
   const add = c.catalog_cards?.length
     ? h(
         "button",
-        { class: "btn btn-sm", type: "button", onclick: () => addCardDialog(c) },
-        icon("plus"),
-        "Add card",
+        { class: "held held-add", type: "button", onclick: () => addCardDialog(c) },
+        h("span", { class: "held-add-art", "aria-hidden": "true" }, icon("plus")),
+        h("span", null, "Add a card you have"),
       )
     : null;
   const headline = [
@@ -8913,28 +8915,13 @@ function cardSection(c) {
           { class: "panel list" },
           held.map((card) => heldCardRow(card, held, byAccount.get(card.account_id))),
           reportOnly.map(reportCardRow),
+          add,
         )
-      : empty("card", "No cards yet", "Add the cards you have, or link them on Accounts."),
-    creditNote(cr),
-    reportAct
-      ? h(
-          "div",
-          { class: "credit-act" },
-          h(
-            "a",
-            { class: `rc-act is-${reportAct.list}`, href: actionHref(reportAct.id) },
-            icon(
-              reportAct.list === "queue"
-                ? "arrow"
-                : reportAct.list === "scheduled"
-                  ? "clock"
-                  : "check",
-            ),
-            `${cr.action.title.replace(/\.$/, "")} · ${moveState(reportAct).toLowerCase()}`,
-          ),
-        )
-      : null,
-    add ? h("div", { class: "sp-fold-foot" }, add) : null,
+      : [
+          empty("card", "No cards yet", "Add the cards you have, or link them on Accounts."),
+          add ? h("div", { class: "panel list" }, add) : null,
+        ],
+    creditFoot(cr, reportAct),
     h(
       "div",
       { class: "cards-new" },
@@ -9015,9 +9002,10 @@ function reportCardRow(line) {
 
 /**
  * Under the cards, one quiet paragraph: limits still missing, what the newest credit report says
- * (score, ages, inquiries) and where it came from. Your agent reads the report.
+ * (score, ages, inquiries) and where it came from, with the action that reads the report while
+ * one is open. Your agent reads the report.
  */
-function creditNote(cr) {
+function creditFoot(cr, act) {
   if (!cr || (!cr.cards.length && !cr.report)) return null;
   const r = cr.report;
   const hist = cr.history;
@@ -9061,7 +9049,20 @@ function creditNote(cr) {
               ? `Your agent fills ${missing.length === 1 ? "it" : "them"} in from your free credit report, with card ages and your score.`
               : "Your agent can read your free credit report for card ages and your score.",
   );
-  return h("p", { class: "muted small credit-note" }, parts.join(" "));
+  const state = act ? moveState(act) : "";
+  return h(
+    "div",
+    { class: "credit-foot" },
+    h("p", { class: "muted small" }, parts.join(" ")),
+    act
+      ? h(
+          "a",
+          { class: `rc-act is-${act.list}`, href: actionHref(act.id) },
+          icon(act.list === "queue" ? "arrow" : act.list === "scheduled" ? "clock" : "check"),
+          `${cr.action.title.replace(/\.$/, "")} · ${state.charAt(0).toLowerCase()}${state.slice(1)}`,
+        )
+      : null,
+  );
 }
 
 /** Where a finding's action stands, in a few words, for the moves at the top of Spending. */

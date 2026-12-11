@@ -2807,12 +2807,50 @@ a.task:hover .task-cta svg {
   width: 32px;
 }
 
-.credit-note {
-  margin: 12px 0 0;
+/* What the credit report adds, and the action that reads it, quietly under the cards. */
+.credit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
 }
 
-.credit-act {
-  margin-top: 8px;
+.credit-foot p {
+  flex: 1 1 380px;
+  margin: 0;
+}
+
+/* The last row of your cards: add one you already have. */
+.held-add {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--brand);
+  text-align: left;
+  cursor: pointer;
+}
+
+.held-add:hover {
+  background: var(--surface-2);
+}
+
+.held-add-art {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 34px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: 7px;
+}
+
+.held-add-art svg {
+  width: 16px;
+  height: 16px;
 }
 
 /* On a phone a card's limit and use go on their own line under its name. */
