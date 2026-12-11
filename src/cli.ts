@@ -220,7 +220,7 @@ const USAGE = `tidysum <command>
   upgrade                          installed: update to the newest Tidysum now and restart
   auto-update [on | off]           installed: whether Tidysum updates itself (on unless turned off)
   uninstall                        installed: remove Tidysum but keep your data (TIDYSUM_HOME)
-  agent setup [agent ...] [--dry-run] [--no-daily] [--daily <agent>]
+  agent setup [agent ...] [--dry-run] [--no-daily] [--daily <agent>] [--no-browser]
                                    connect your own agent to Tidysum, once: every agent found on
                                    this computer, or the ones named (claude-code, codex, gemini,
                                    antigravity, claude-desktop, cursor). Adds Tidysum's MCP server,
@@ -229,7 +229,9 @@ const USAGE = `tidysum <command>
                                    can move money). Unless TIDYSUM_AGENT_COMMAND is set, the first
                                    that can run without a window becomes the agent Tidysum starts
                                    once a day on what you approved (--daily picks it, --no-daily
-                                   leaves that out)
+                                   leaves that out). The Claude app and Antigravity also get
+                                   Playwright's browser for your own Chrome, unless they have a
+                                   browser (--no-browser leaves it out)
   agent list                       which agents setup knows, which are here and connected, and
                                    the MCP settings for any other client
   agent wake [<address> | off | test]
@@ -2086,7 +2088,8 @@ async function main(argv: string[]) {
     }
     // A typo'd option must not set up every agent found.
     const unknown = rest.find(
-      (a) => a.startsWith("-") && !["--dry-run", "--no-daily", "--daily"].includes(a),
+      (a) =>
+        a.startsWith("-") && !["--dry-run", "--no-daily", "--daily", "--no-browser"].includes(a),
     );
     if (unknown) throw new Error(`Unknown option ${unknown}. tidysum help lists the options.`);
     const dailyAt = rest.indexOf("--daily");
@@ -2104,6 +2107,7 @@ async function main(argv: string[]) {
             agents,
             dryRun: rest.includes("--dry-run"),
             daily: rest.includes("--no-daily") ? false : (daily ?? true),
+            browser: !rest.includes("--no-browser"),
           });
     for (const line of lines) console.log(line);
     return;

@@ -274,18 +274,36 @@ change often):
 
 | Agent                      | How it uses websites                                                      | Cost                                 |
 | -------------------------- | ------------------------------------------------------------------------- | ------------------------------------ |
+| Claude app, free plan      | Playwright in your own Chrome, which `tidysum agent setup` adds           | Free, with usage limits              |
+| Antigravity (Google)       | Playwright in your own Chrome, which setup adds (or its built-in browser) | Free, with weekly limits             |
 | Claude                     | Claude in Chrome, in your own Chrome (with Claude Code or the Claude app) | Pro, $20 a month ($17 billed yearly) |
 | Codex (ChatGPT)            | Computer use and its Chrome extension, where they're offered              | Plus, $20 a month                    |
-| Antigravity (Google)       | Its own built-in browser, where you sign in to each site                  | Free, with weekly limits             |
 | Any agent, with Playwright | Playwright's MCP server and its Chrome extension, in your own Chrome      | Free                                 |
 
-To use Playwright, add `npx @playwright/mcp@latest --extension` to your agent as an MCP server
-and install its [Chrome extension](https://playwright.dev/mcp/configuration/browser-extension).
+**Completely free:** with Tidysum [installed](#install):
 
-All of them connect to Tidysum the same way (below), and so do the free tiers of the Claude app
-and Codex (with tight limits), for the first level. The ChatGPT and Gemini chat apps reach only MCP
-servers on the internet, and Tidysum stays on your computer, so use Codex or Antigravity from those
-makers instead. Whichever you pick, Tidysum's rules tell it to work only on actions you approved,
+1. Install the [Claude app](https://claude.ai/download) (its free plan is enough) or
+   [Antigravity](https://antigravity.google), and open it once.
+2. Run `tidysum agent setup`. It connects the app to Tidysum and gives it Playwright's MCP server
+   in extension mode, so your agent works in your own Chrome, where you are already signed in to
+   your banks.
+3. Add the
+   [Playwright extension](https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm)
+   to Chrome, then quit and reopen the app (on a Mac, Cmd+Q).
+
+When the extension asks which tab to share, pick one. When the Claude app asks to use a tool,
+choose Always allow: for Playwright, that lets your agent click in your signed-in Chrome without
+asking each time, and Tidysum's rules tell it to work only on moves you approved. Free plans have
+usage limits (the Claude app's reset every five hours and every week, Antigravity's every week),
+and websites use them up fastest, so expect a bank task or two at a time.
+
+For any other agent, add `npx @playwright/mcp@latest --extension` to it as an MCP server and
+install the same extension.
+
+All of them connect to Tidysum the same way (below), and so does Codex's free tier (with tight
+limits), for the first level. The ChatGPT and Gemini chat apps reach only MCP servers on the
+internet, and Tidysum stays on your computer, so use Codex or Antigravity from those makers
+instead. Whichever you pick, Tidysum's rules tell it to work only on actions you approved,
 and to stop at the review screen of a trade for you to press Submit.
 
 ### Connect your agent
@@ -309,11 +327,13 @@ It finds the agents on your computer and connects each one, in its own settings:
 | Claude Desktop | its `claude_desktop_config.json`   |                           | you allow it once             |           |
 | Cursor         | `~/.cursor/mcp.json`               |                           | you allow it once             |           |
 
-Name one to connect only that one (`tidysum agent setup codex`). The
+The Claude app and Antigravity also get Playwright's browser for your own Chrome
+([pick your agent](#pick-your-agent)), unless one of their servers is a browser already;
+`--no-browser` leaves it out (do that if you use Claude in Chrome in the Claude app). Name one to connect only that one (`tidysum agent setup codex`). The
 [tidysum-actions skill](skills/tidysum-actions/SKILL.md) is the workflow and rules your agent
 follows; agents that don't read skills get the same text from the server's `carry_out_action`
 prompt. Letting it use Tidysum's tools without asking means it isn't stopped at every step. None
-of that lets it move money: approvals stay with you.
+of Tidysum's tools lets it move money: approvals stay with you.
 
 Anything else (Windsurf, VS Code, Zed, Goose, LM Studio, your own): `tidysum agent list` prints the
 server settings to paste in, and which agents are connected. Or set `TIDYSUM_MCP_TOKEN` and use the

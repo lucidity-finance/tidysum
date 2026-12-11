@@ -50,8 +50,9 @@ export interface KnownTool {
 
 const ROBINHOOD_TRADING = "https://agent.robinhood.com/mcp/trading";
 
+// A package's name or scope: @playwright/mcp, @browsermcp/mcp, server-puppeteer, mcp-playwright.
 const BROWSER_PROGRAMS =
-  /(^|\/)(playwright|mcp-playwright|chrome-devtools-mcp|puppeteer|browsermcp|browser-use)/i;
+  /(^|[/@-])(playwright|chrome-devtools-mcp|puppeteer|browsermcp|browser-use)/i;
 const BROWSER_NAMES = /playwright|chrome|browser|puppeteer|computer[-_ ]?use/i;
 
 export const KNOWN_TOOLS: KnownTool[] = [
@@ -357,6 +358,19 @@ export interface BrowserAgent {
 export const BROWSER_AGENTS_CHECKED = "December 2026";
 export const BROWSER_AGENTS: BrowserAgent[] = [
   {
+    // https://claude.com/pricing: Free has connectors and desktop extensions (local MCP servers),
+    // not Claude in Chrome. Setup gives the app Playwright (SETUP_ADDS_BROWSER).
+    name: "Claude app, free plan",
+    browser: "Playwright in your own Chrome, which setup adds",
+    cost: "Free, with usage limits",
+  },
+  {
+    // https://antigravity.google/docs/plans
+    name: "Antigravity (Google)",
+    browser: "Playwright in your own Chrome, which setup adds (or its own built-in browser)",
+    cost: "Free, with weekly limits",
+  },
+  {
     // https://support.claude.com/en/articles/12012173 (paid plans), https://claude.com/pricing
     name: "Claude",
     browser: "Claude in Chrome works in your own Chrome, for Claude Code and the Claude app",
@@ -367,12 +381,6 @@ export const BROWSER_AGENTS: BrowserAgent[] = [
     name: "Codex (ChatGPT)",
     browser: "Computer use and its Chrome extension, where they're offered",
     cost: "Plus, $20 a month",
-  },
-  {
-    // https://antigravity.google/docs/plans
-    name: "Antigravity (Google)",
-    browser: "Its own built-in browser: you sign in to each site there",
-    cost: "Free, with weekly limits",
   },
   {
     // https://playwright.dev/mcp/configuration/browser-extension
@@ -386,9 +394,16 @@ export const BROWSER_AGENTS: BrowserAgent[] = [
 export const PLAYWRIGHT_EXTENSION = {
   name: "playwright",
   command: "npx @playwright/mcp@latest --extension",
+  args: ["@playwright/mcp@latest", "--extension"],
   extension:
     "https://chromewebstore.google.com/detail/playwright-extension/mmlmfjhmonkocbjadbfplnigmagldckm",
 };
+
+/**
+ * Apps whose free plan reaches local MCP servers but has no browser in the owner's own Chrome:
+ * `tidysum agent setup` gives them Playwright's (agentSetup.ts, jsonAgent's browser).
+ */
+export const SETUP_ADDS_BROWSER = new Set(["claude-desktop", "antigravity"]);
 
 /** What a browser adds, and the ways to get one, when none of the owner's agents has one. */
 export interface BrowserNeed {
@@ -549,7 +564,9 @@ export function connections(
               command: PLAYWRIGHT_EXTENSION.command,
               extension: PLAYWRIGHT_EXTENSION.extension,
               how: connected.map((a) => {
-                const command = addLocalCommand(a.agent, PLAYWRIGHT_EXTENSION);
+                const command = SETUP_ADDS_BROWSER.has(a.agent)
+                  ? `tidysum agent setup ${a.agent} --no-daily`
+                  : addLocalCommand(a.agent, PLAYWRIGHT_EXTENSION);
                 return { agent: a.name, ...(command ? { command } : {}) };
               }),
             },

@@ -274,6 +274,11 @@ describe("one picture of the tools", () => {
         command: "codex mcp add playwright -- npx @playwright/mcp@latest --extension",
       },
     ]);
+    // The Claude app and Antigravity get theirs from setup.
+    const desktop = { ...claude, agent: "claude-desktop", name: "Claude Desktop", servers: [] };
+    expect(connections([desktop], []).browser?.playwright.how).toEqual([
+      { agent: "Claude Desktop", command: "tidysum agent setup claude-desktop --no-daily" },
+    ]);
   });
 
   it("names a reporting agent the way the Agent page does", () => {

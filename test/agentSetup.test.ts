@@ -1,6 +1,6 @@
 import { lstat, mkdir, mkdtemp, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parseEnv } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -257,10 +257,125 @@ describe("agent setup", () => {
     const agy = JSON.parse(
       await readFile(join(home, ".gemini", "config", "mcp_config.json"), "utf8"),
     );
-    expect(Object.keys(agy.mcpServers)).toEqual(["tidysum"]);
+    expect(Object.keys(agy.mcpServers)).toEqual(["tidysum", "playwright"]);
     expect(await readlink(join(home, ".gemini", "config", "skills", "tidysum-actions"))).toBe(
       "/opt/tidysum/skills/tidysum-actions",
     );
+  });
+
+  it("gives the Claude app and Antigravity Playwright's browser, once, unless they have one", async () => {
+    const home = await newHome();
+    const file = join(
+      home,
+      "Library",
+      "Application Support",
+      "Claude",
+      "claude_desktop_config.json",
+    );
+    const run = fakeClaude(["pnpm", "npx"]).run;
+    const opts = { agents: ["claude-desktop"], repo: REPO, home, run, platform: "darwin" as const };
+    const out = await setupAgent({ ...opts, daily: false });
+    expect(out[2]).toMatch(/^ {2}Browser: added Playwright to .+claude_desktop_config\.json/);
+    expect(out[2]).toContain("chromewebstore.google.com");
+    const config = JSON.parse(await readFile(file, "utf8"));
+    expect(Object.keys(config.mcpServers)).toEqual(["tidysum", "playwright"]);
+    // The npx beside the Node running setup, else the shell's.
+    expect(config.mcpServers.playwright.command).toMatch(/\/npx$/);
+    expect(config.mcpServers.playwright.args).toEqual([
+      "-y",
+      "@playwright/mcp@latest",
+      "--extension",
+    ]);
+    expect(config.mcpServers.playwright.env.PATH).toContain("/usr/bin");
+    // Again: nothing changes.
+    const text = await readFile(file, "utf8");
+    const again = await setupAgent({ ...opts, daily: false });
+    expect(again.slice(1)).toEqual([
+      `  MCP server: already in ${file}`,
+      `  Browser: playwright already in ${file}`,
+    ]);
+    expect(await readFile(file, "utf8")).toBe(text);
+
+    // A browser the owner gave it stays its browser, and --no-browser adds none.
+    const own = await newHome();
+    const agyFile = join(own, ".gemini", "config", "mcp_config.json");
+    await mkdir(dirname(agyFile), { recursive: true });
+    await writeFile(
+      agyFile,
+      '{"mcpServers":{"chrome-devtools":{"command":"npx","args":["chrome-devtools-mcp@latest"]}}}',
+    );
+    const kept = await setupAgent({
+      agents: ["antigravity"],
+      repo: REPO,
+      home: own,
+      run,
+      daily: false,
+    });
+    expect(kept).toContain(`  Browser: chrome-devtools already in ${agyFile}`);
+    expect(Object.keys(JSON.parse(await readFile(agyFile, "utf8")).mcpServers)).toEqual([
+      "chrome-devtools",
+      "tidysum",
+    ]);
+    const bare = await newHome();
+    const off = await setupAgent({ ...opts, home: bare, daily: false, browser: false });
+    expect(off.some((l) => l.includes("Browser"))).toBe(false);
+    const bareFile = file.replace(home, bare);
+    expect(Object.keys(JSON.parse(await readFile(bareFile, "utf8")).mcpServers)).toEqual([
+      "tidysum",
+    ]);
+  });
+
+  it("adds Playwright to an app connected before, finds a browser by its package, and a dry run writes nothing", async () => {
+    const run = fakeClaude([]).run;
+    const opts = { agents: ["claude-desktop"], repo: REPO, run, platform: "linux" as const };
+    const at = (home: string) => join(home, ".config", "Claude", "claude_desktop_config.json");
+    const before = await newHome();
+    await mkdir(dirname(at(before)), { recursive: true });
+    await writeFile(at(before), '{"mcpServers":{"tidysum":{"command":"t"}}}');
+    const out = await setupAgent({ ...opts, home: before, daily: false });
+    expect(out[2]).toMatch(/Browser: added Playwright/);
+    expect(out[2]).toMatch(/quit and reopen Claude Desktop/);
+    expect(Object.keys(JSON.parse(await readFile(at(before), "utf8")).mcpServers)).toEqual([
+      "tidysum",
+      "playwright",
+    ]);
+
+    const scoped = await newHome();
+    await mkdir(dirname(at(scoped)), { recursive: true });
+    const pw =
+      '{"mcpServers":{"pw":{"command":"npx","args":["@playwright/mcp@latest","--extension"]}}}';
+    await writeFile(at(scoped), pw);
+    expect(await setupAgent({ ...opts, home: scoped, daily: false })).toContain(
+      `  Browser: pw already in ${at(scoped)}`,
+    );
+
+    const dry = await newHome();
+    await mkdir(dirname(at(dry)), { recursive: true });
+    await writeFile(at(dry), '{"mcpServers":{"tidysum":{"command":"t"}}}');
+    await setupAgent({ ...opts, home: dry, daily: false, dryRun: true });
+    expect(await readFile(at(dry), "utf8")).toBe('{"mcpServers":{"tidysum":{"command":"t"}}}');
+  });
+
+  it("starts an installed Tidysum's Playwright with its own Node", async () => {
+    const home = await newHome();
+    const tidysumHome = join(home, ".tidysum");
+    await setupAgent({
+      agents: ["claude-desktop"],
+      installed: { home: tidysumHome, launcher: join(home, ".local", "bin", "tidysum") },
+      home,
+      run: fakeClaude([]).run,
+      platform: "linux",
+      daily: false,
+    });
+    const config = JSON.parse(
+      await readFile(join(home, ".config", "Claude", "claude_desktop_config.json"), "utf8"),
+    );
+    const bin = join(tidysumHome, "node", "current", "bin");
+    expect(config.mcpServers.playwright).toEqual({
+      command: join(bin, "npx"),
+      args: ["-y", "@playwright/mcp@latest", "--extension"],
+      env: { PATH: `${bin}:/usr/bin:/bin` },
+    });
   });
 
   it("sets up a named agent even when it isn't found, and refuses one it doesn't know", async () => {

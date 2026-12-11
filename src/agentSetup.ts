@@ -8,6 +8,8 @@ import { agentPath } from "./actions/schedule.js";
 import { isAgentCommandOff } from "./config.js";
 import {
   type AgentServers,
+  PLAYWRIGHT_EXTENSION,
+  SETUP_ADDS_BROWSER,
   serversFromClaudeJson,
   serversFromCodexToml,
   serversFromJson,
@@ -24,8 +26,11 @@ import {
 // With no agent named, setup connects every one it finds on this computer. Any other MCP client
 // gets the same server by hand: `tidysum agent list` prints the settings to paste in.
 //
-// None of it can move money: approving an action stays on the Actions page, and trades wait for
-// the owner to press Submit.
+// The Claude app and Antigravity also get Playwright's browser, in the owner's own Chrome, when
+// they have none (SETUP_ADDS_BROWSER; --no-browser leaves it out). None of Tidysum's tools can
+// move money: approving an action stays on the Actions page, and trades wait for the owner to
+// press Submit. A browser does what the agent asks on sites the owner is signed in to, and
+// Tidysum's rules tell it to work only on approved actions.
 //
 // It also picks the agent Tidysum starts once a day on what the owner approved (decision 0006),
 // among the ones it connected that can run without a window, unless the owner already set one in
@@ -164,6 +169,10 @@ interface Context {
   server: ServerSpec;
   /** The server with full paths, for apps started outside a terminal. */
   appServer: () => Promise<ServerSpec>;
+  /** Playwright's MCP server in extension mode, with full paths, for apps outside a terminal. */
+  browserServer: () => Promise<ServerSpec>;
+  /** Whether setup gives an agent that has no browser Playwright's (SetupOptions.browser). */
+  browser: boolean;
   run: Run;
   dry: boolean;
 }
@@ -239,13 +248,44 @@ function jsonAgent(
     },
     async connect(c) {
       const file = a.file(c);
-      const spec = await c.appServer();
-      const next = withMcpServer(await readJson(file), { ...spec, ...a.extra });
-      if (!next) return [`MCP server: already in ${file}`];
-      await writeText(c, file, `${JSON.stringify(next, null, 2)}\n`);
-      return [`MCP server: added tidysum to ${file}${a.note ? `. ${a.note}` : ""}`];
+      let config = await readJson(file);
+      const withTidysum = withMcpServer(config, { ...(await c.appServer()), ...a.extra });
+      const out = [
+        withTidysum
+          ? `MCP server: added tidysum to ${file}${a.note ? `. ${a.note}` : ""}`
+          : `MCP server: already in ${file}`,
+      ];
+      let changed = withTidysum !== null;
+      if (withTidysum) config = withTidysum;
+      // An app whose free plan has no browser in the owner's own Chrome gets Playwright's.
+      if (SETUP_ADDS_BROWSER.has(a.id) && c.browser) {
+        // Any browser the owner gave it already stays its browser.
+        const has = serversFromJson(config).find((s) => s.known === "browser");
+        const withIt = has ? null : withBrowserServer(config, await c.browserServer());
+        if (withIt) {
+          config = withIt;
+          changed = true;
+          out.push(
+            `Browser: added Playwright to ${file}, for your own Chrome. Add its extension to Chrome once (${PLAYWRIGHT_EXTENSION.extension}), then quit and reopen ${a.name}. Use another browser already, like Claude in Chrome? Remove playwright there, or set up with --no-browser`,
+          );
+        } else out.push(`Browser: ${has?.name ?? PLAYWRIGHT_EXTENSION.name} already in ${file}`);
+      }
+      if (changed) await writeText(c, file, `${JSON.stringify(config, null, 2)}\n`);
+      return out;
     },
   };
+}
+
+/**
+ * Adds Playwright's MCP server in extension mode to an `mcpServers` config, as `playwright`,
+ * keeping everything else. Null when a server by that name is there already (the owner's own).
+ */
+export function withBrowserServer(config: unknown, entry: ServerSpec): Json | null {
+  if (!isObject(config)) throw new Error("the settings file isn't a JSON object");
+  const servers = config.mcpServers ?? {};
+  if (!isObject(servers)) throw new Error("mcpServers in the settings file isn't an object");
+  if (PLAYWRIGHT_EXTENSION.name in servers) return null;
+  return { ...config, mcpServers: { ...servers, [PLAYWRIGHT_EXTENSION.name]: entry } };
 }
 
 const claudeDesktopConfig = (c: Context) =>
@@ -419,6 +459,11 @@ export interface SetupOptions {
    * becomes the one Tidysum starts once a day, unless one is set. An id picks that agent.
    */
   daily?: boolean | string;
+  /**
+   * Playwright's browser (default true) for the apps that have none in the owner's own Chrome on
+   * a free plan (the Claude app, Antigravity), unless one of their servers is a browser already.
+   */
+  browser?: boolean;
   run?: Run;
 }
 
@@ -438,6 +483,24 @@ function context(opts: SetupOptions): Context {
     server,
     run,
     dry: opts.dryRun ?? false,
+    browser: opts.browser ?? true,
+    // npx is a Node script: it runs with the Node beside it, on a PATH of its own. An install's
+    // `node/current` moves to the new Node on upgrade.
+    browserServer: async () => {
+      const args = ["-y", ...PLAYWRIGHT_EXTENSION.args];
+      if (installed) {
+        const bin = join(installed.home, "node", "current", "bin");
+        return { command: join(bin, "npx"), args, env: { PATH: `${bin}:/usr/bin:/bin` } };
+      }
+      // The npx beside the Node running this, which comes first on that PATH too; a shell's npx
+      // can be a version manager's temporary link.
+      const beside = join(dirname(process.execPath), "npx");
+      return {
+        command: (await exists(beside)) ? beside : ((await which(run, "npx")) ?? "npx"),
+        args,
+        env: { PATH: agentPath(undefined) },
+      };
+    },
     // The launcher is a full path and brings its own Node. A checkout needs pnpm's full path, and
     // Node on a PATH of its own (not this shell's, which may hold temporary folders).
     appServer: async () =>

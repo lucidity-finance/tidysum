@@ -98,7 +98,10 @@ two rules in `~/.claude/settings.json`, `mcp__tidysum` (Tidysum's MCP tools) and
 `Bash(pnpm -C <repo> -s tidysum:*)` (its command line); for Codex,
 `default_tools_approval_mode = "approve"` on Tidysum's server; for Gemini CLI, `trust: true`.
 Without them, an agent's permission checks stop it at each step, and an agent can't grant itself
-permissions, so the owner runs this themselves. None of it can move money: only the owner approves
+permissions, so the owner runs this themselves. The Claude app and Antigravity also get Playwright's
+MCP server in extension mode (`npx @playwright/mcp@latest --extension`, started with Tidysum's own
+Node), a browser in the owner's own Chrome, unless one of their servers is a browser already
+(`--no-browser` leaves it out). None of Tidysum's tools can move money: only the owner approves
 actions, on the Actions page, and the owner presses Submit on every trade. Claude Code runs
 Tidysum commands in exactly that form, `pnpm -C <repo> -s tidysum <command>`. Setup also sets
 `TIDYSUM_AGENT_COMMAND` in `.env`, when it isn't set, to the first connected agent that can run

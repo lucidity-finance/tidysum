@@ -4609,7 +4609,7 @@ function browserNeed(b) {
             { href: b.playwright.extension, target: "_blank", rel: "noopener" },
             "Chrome Web Store",
           ),
-          ". Already has a browser? It shows here after your agent's next check-in.",
+          ", then quit and reopen your agent's app. Already has a browser? It shows here after your agent's next check-in.",
         ),
       ),
     ),
@@ -5027,7 +5027,7 @@ function agentPanel() {
     h(
       "p",
       { class: "muted small" },
-      `Run it once in your terminal (in a git checkout: pnpm tidysum agent setup). It finds the agents on this computer and connects each one: Claude Code, Codex, Gemini CLI, Antigravity, Claude Desktop and Cursor, and has Tidysum wake one each day${st?.own_schedule ? " (not while TIDYSUM_AGENT_COMMAND=off: yours checks in on its own schedule)" : ""}. Name one to connect only that one, like tidysum agent setup codex. Each gets Tidysum's MCP server, its skill where the agent reads skills, and permission to use Tidysum's tools without asking. None of it can move money.`,
+      `Run it once in your terminal (in a git checkout: pnpm tidysum agent setup). It finds the agents on this computer and connects each one: Claude Code, Codex, Gemini CLI, Antigravity, Claude Desktop and Cursor, and has Tidysum wake one each day${st?.own_schedule ? " (not while TIDYSUM_AGENT_COMMAND=off: yours checks in on its own schedule)" : ""}. Name one to connect only that one, like tidysum agent setup codex. Each gets Tidysum's MCP server, its skill where the agent reads skills, and permission to use Tidysum's tools without asking; the Claude app and Antigravity also get Playwright's browser for your own Chrome when they have none. None of Tidysum's tools can move money, and only you approve moves.`,
     ),
     st?.own_schedule || st?.wakes_on_approval
       ? [
