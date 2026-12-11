@@ -111,7 +111,7 @@ settings for any other MCP client.
 
 ### Your agent's other tools
 
-The Agent page lists every MCP server the owner's agents have besides Tidysum's
+The Agent page lists the MCP servers for money the owner's agents have besides Tidysum's
 ([decision 0023](decisions/0023-agent-tools.md)): browsers (one row), Robinhood's trading server,
 and so on, with each agent that has it, any problem it reported, and, for a tool that can trade or pay,
 whether the service itself makes the owner confirm each order (Robinhood's Trade approvals).

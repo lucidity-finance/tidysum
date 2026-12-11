@@ -4712,20 +4712,17 @@ function toolsSection() {
   if (!r) return null;
   // Offer a known tool only where it fits: its institution is linked.
   const offers = r.suggestions.filter((sg) => !sg.institution || toolBank(sg));
-  // Tools that touch money (read an account, trade, pay, browse for it) lead; the rest of what
-  // the agent has (notes apps, code tools) folds away, since it doesn't act on money.
+  // Only tools that touch money (read an account, trade, pay, browse for it) show; the rest of
+  // what the agent has (notes apps, code tools) isn't Tidysum's business, so it is left out.
   const money = r.tools.filter(
     (t) => t.powers.length || t.institution || t.holders.some((hd) => hd.works === false),
   );
   const browsers = money.filter((t) => t.powers.length === 1 && t.powers[0] === "browse");
-  const others = [...new Set(r.tools.filter((t) => !money.includes(t)).map((t) => t.name))].sort(
-    (a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }),
-  );
   return h(
     "section",
     { class: "section tools" },
     sectionHead("Your agent's tools", "Besides Tidysum, from your agents' settings and check-ins"),
-    r.tools.length || offers.length || r.browser
+    money.length || offers.length || r.browser
       ? h(
           "div",
           { class: "panel list" },
@@ -4733,26 +4730,11 @@ function toolsSection() {
           browsers.length ? browserRow(browsers) : null,
           r.browser ? browserNeed(r.browser) : null,
           offers.map(toolSuggestion),
-          others.length
-            ? h(
-                "div",
-                { class: "tools-other" },
-                fold(
-                  "tools-other",
-                  plural(others.length, "other tool"),
-                  h(
-                    "p",
-                    { class: "muted small" },
-                    `${andList(others)}. Tidysum doesn't know of any that work with your accounts.`,
-                  ),
-                ),
-              )
-            : null,
         )
       : h(
           "p",
           { class: "muted small" },
-          "Your agent has no tools besides Tidysum yet. A browser, or Robinhood's trading server, shows here once you add it.",
+          "Your agent has no tools for your money besides Tidysum yet. A browser, or Robinhood's trading server, shows here once you add it.",
         ),
   );
 }

@@ -7272,20 +7272,6 @@ body.is-sorting * {
   }
 }
 
-/* Agent tools that don't touch money: one quiet fold at the foot of the list. */
-.tools-other {
-  padding: 4px 14px;
-  border-top: 1px solid var(--line);
-}
-
-.tools-other .fold > summary {
-  font-weight: 400;
-}
-
-.tools-other .fold-body {
-  padding: 0 0 8px;
-}
-
 /* Sign-up bonuses (Cash page) */
 .bonus-panel {
   display: grid;

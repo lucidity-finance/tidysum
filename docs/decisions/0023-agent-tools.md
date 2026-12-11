@@ -68,4 +68,4 @@ and mail tools) have nothing to do with a linked account. Accounts keeps only th
 broker ("Your agent can trade here"). Browsers show as one row, "Can use websites", saying which
 ones each agent has; a tool the settings name by host and a report by name shows once; an agent's
 word carries a date only when something went wrong or it is older than two weeks and the settings
-here don't show the tool; tools that don't touch money fold to one quiet line.
+here don't show the tool. Tools that don't touch money (notes, mail, code tools) aren't shown at all.
