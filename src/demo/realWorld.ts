@@ -7,7 +7,7 @@
  * CHECKED_ON to the day you looked. The products Tidysum recommends instead come from catalog/,
  * which has its own verified_on dates; refresh those at the same time.
  */
-export const CHECKED_ON = "2026-11-20";
+export const CHECKED_ON = "2026-12-11";
 
 export const CHASE = {
   institution: "Chase",
@@ -21,7 +21,7 @@ export const CHASE = {
   },
   savings: {
     name: "Chase Savings",
-    /** Every balance tier, standard rate (rate sheet in effect 2026-11-13). */
+    /** Every balance tier, standard rate (rate sheet in effect 2026-11-27). */
     apy: "0.01",
     /** $5 a month, $0 with a $300+ daily balance or $25+ in automatic transfers. */
     monthlyFee: "5.00",
@@ -43,12 +43,12 @@ export const CITI = {
   },
 } as const;
 
-/** Closing prices on 2026-11-19. */
+/** Closing prices on 2026-12-10. */
 export const PRICES = {
-  VTI: "352.41",
-  VXUS: "77.93",
-  BND: "70.91",
-  FDEEX: "19.12",
+  VTI: "347.49",
+  VXUS: "78.13",
+  BND: "71.25",
+  FDEEX: "19.10",
 } as const;
 
 export const VANGUARD = {
@@ -69,10 +69,10 @@ export const ROBINHOOD = {
 } as const;
 
 /**
- * The 13-week Treasury bill yield (coupon equivalent) Treasury published for 2026-11-19, the
+ * The 13-week Treasury bill yield (coupon equivalent) Treasury published for 2026-12-10, the
  * yardstick a Treasury bill fund earns about.
  */
-export const TBILL_13W = { day: "2026-11-19", yield: "4.26" } as const;
+export const TBILL_13W = { day: "2026-12-10", yield: "4.36" } as const;
 
 /**
  * A 401(k) kept by Fidelity (NetBenefits) with an ordinary Fidelity lineup: the actively run

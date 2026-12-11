@@ -2522,6 +2522,12 @@ async function main(argv: string[]) {
   }
 }
 
+// `tidysum status | grep -q ...` closes the pipe at the first match: that's a reader done, not an
+// error. The command still finishes and keeps its own exit code.
+process.stdout.on("error", (err: NodeJS.ErrnoException) => {
+  if (err.code !== "EPIPE" && err.code !== "ERR_STREAM_DESTROYED") throw err;
+});
+
 main(process.argv.slice(2)).catch((err) => {
   console.error(err instanceof Error ? err.message : err);
   process.exitCode = 1;

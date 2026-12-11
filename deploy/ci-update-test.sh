@@ -29,9 +29,11 @@ answers() {
 }
 status_field() { sed -n "s/^$1=//p" "$home/update/status" 2>/dev/null || true; }
 
+# Read status whole: `tidysum status | grep -q` stops reading at the first match.
+status="$(tidysum status)" || fail "tidysum status failed: $status"
 manager="process"
-tidysum status | grep -q "launchd agent" && manager="launchd"
-tidysum status | grep -q "systemd user service" && manager="systemd"
+grep -q "launchd agent" <<<"$status" && manager="launchd"
+grep -q "systemd user service" <<<"$status" && manager="systemd"
 if [ "$manager" != "$want" ]; then
   printf '::warning::Tidysum runs as a plain background process here, not under %s; testing that instead.\n' "$want"
 fi
@@ -77,7 +79,7 @@ esac
 [ "$(status_field commit)" != "$before" ] || fail "Tidysum didn't update itself within 3 minutes"
 [ "$(status_field result)" = ok ] || fail "the update by itself didn't finish: $(cat "$home/update/status")"
 answers || fail "Tidysum doesn't answer after updating itself"
-tidysum status | grep -q "${manager/process/background process}" ||
+grep -q "${manager/process/background process}" <<<"$(tidysum status)" ||
   fail "Tidysum no longer runs under $manager after updating itself"
 tidysum status
 say "Both updates finished, and Tidysum answers"

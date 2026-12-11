@@ -1088,7 +1088,7 @@ function describe(m) {
           : null,
         i.balance_basis ? `Balance is the ${i.balance_basis}.` : null,
       ],
-      todo: `Open a ${altName} and move the cash you don't need day to day.`,
+      todo: `Open ${/^(?:U(?![A-Z.]|ni|s[aeu]|t)|E(?!u)|A|I|O(?!ne|nce)|[FHLMNRSX](?:\b|[A-Z0-9]))/.test(altName) ? "an" : "a"} ${altName} and move the cash you don't need day to day.`,
       primary: { label: "Compare accounts", href: "#cash" },
       secondary: { label: `${tidyName(alt.provider).split(" ")[0]} rates`, href: alt.source_url },
     };

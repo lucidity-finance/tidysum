@@ -37,6 +37,12 @@ import {
   RUN_RESET,
 } from "./progress.js";
 
+/** "an" before a vowel sound ("an Ally Savings", "an X Money account"), else "a". */
+export const aOrAn = (name: string) =>
+  /^(?:U(?![A-Z.]|ni|s[aeu]|t)|E(?!u)|A|I|O(?!ne|nce)|[FHLMNRSX](?:\b|[A-Z0-9]))/.test(name)
+    ? "an"
+    : "a";
+
 // The Actions queue (decision 0005). Every open finding gets an action Tidysum drafts for it,
 // with the steps that fix it; an agent's own proposal for the same finding replaces the draft.
 // The owner decides one action at a time: approve, not now, or don't suggest again. Approved
@@ -176,7 +182,7 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
       }
       return [
         {
-          text: `Open a ${product}`,
+          text: `Open ${aOrAn(product)} ${product}`,
           by: "agent",
           needs_you: "Identity check and signature",
         },
