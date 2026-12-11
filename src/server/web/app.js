@@ -4006,8 +4006,7 @@ function historyLink() {
   if (!ok("activity")?.events?.length) return null;
   return h(
     "p",
-    { class: "muted small history-link" },
-    "What Tidysum, your agent and you did lately is in the ",
+    { class: "small history-link" },
     h(
       "a",
       {
@@ -4018,9 +4017,8 @@ function historyLink() {
           scrollToLog = true;
         },
       },
-      "history on the Agent page",
+      "See full history →",
     ),
-    ".",
   );
 }
 
