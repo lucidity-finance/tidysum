@@ -2878,10 +2878,6 @@ a.task:hover .task-cta svg {
 }
 
 /* New cards that would pay you more, under your own in the same section. */
-.cards-new {
-  margin-top: 30px;
-}
-
 /* Where a card earns the most of your spending, under its name. */
 .held-use {
   margin-top: 3px;
@@ -2971,7 +2967,34 @@ a.task:hover .task-cta svg {
   border-bottom: 1px solid var(--line);
 }
 
-.sp-folds + .fineprint {
+/* Two halves (owner, 2026-12-11): your spending, then your cards, each with its own figure. */
+.sp-part + .sp-part {
+  margin-top: var(--sp-8);
+}
+
+.sp-part-head {
+  margin: 0 0 var(--sp-4);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.sp-part .sp-folds {
+  margin-top: var(--sp-6);
+}
+
+.sp-part > .notice,
+.sp-part > .sp-cards {
+  margin-top: var(--sp-6);
+}
+
+.sp-part > .notice + .notice,
+.sp-part > .notice + .sp-cards {
+  margin-top: var(--sp-3);
+}
+
+.sp-folds + .fineprint,
+#pay-cards + .fineprint {
   margin-top: 0;
   border-top: 0;
 }
@@ -3009,7 +3032,7 @@ a.task:hover .task-cta svg {
   transform: none;
 }
 
-.sp-fold-head h2 {
+.sp-fold-head h3 {
   margin: 0;
   font-size: var(--fs-section);
   font-weight: 600;
@@ -3023,7 +3046,7 @@ a.task:hover .task-cta svg {
   font-variant-numeric: tabular-nums;
 }
 
-.sp-fold-head:hover h2 {
+.sp-fold-head:hover h3 {
   color: var(--brand);
 }
 

@@ -22,7 +22,8 @@ card. Tidysum is meant to be one picture of the owner's money, not pages that ea
   and card findings, the same ones the Actions page counts, and leads with the biggest of
   either kind. It names what the cards earn back now in its second line; the old Cards summary
   and its "Spent on cards" figure are gone, since Where you spend already splits every category
-  between cards and bank.
+  between cards and bank. (Replaced 2026-12-11, decision 0027: each half of the page, Your
+  spending and Your cards, has its own You could keep.)
 - **Which card where.** Each card in the section says what to use it for: the spending it earns
   the most on among the cards held, biggest first, with its rate ("Use it for Groceries 5% ·
   Everything else 1.5%"). `compare_cards` and `GET /api/cards` carry it as `use_for` on each

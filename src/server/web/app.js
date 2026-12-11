@@ -8834,13 +8834,13 @@ function spendFold(key, title, headline, needsYou, ...content) {
     {
       class: "sp-fold",
       open,
-      id: key === "cards" ? "pay-cards" : `sp-${key}`,
+      id: `sp-${key}`,
     },
     h(
       "summary",
       { class: "sp-fold-head" },
       icon("chevron"),
-      h("h2", null, title),
+      h("h3", null, title),
       h("span", { class: "sp-fold-line" }, headline),
     ),
     h("div", { class: "sp-fold-body" }, ...content),
@@ -8853,12 +8853,12 @@ function spendFold(key, title, headline, needsYou, ...content) {
 }
 
 /**
- * Cards, on the Spending page (decisions 0025, 0034): one section for everything about cards.
- * Your cards, each with where it earns the most, where its balance is paid off from, its limit
- * and how much of it you use; what your credit report adds; then new cards that would pay you
- * more. Card findings are among the moves at the top of the page.
+ * Your cards, the second half of the Spending page (decisions 0025, 0034): what they earn back
+ * and the card moves, then each card with where it earns the most, where its balance is paid off
+ * from, its limit and how much of it you use; what your credit report adds; then new cards that
+ * would pay you more, folded to one line.
  */
-function cardSection(c) {
+function cardPart(c, cardFinds) {
   if (!c) return h("section", { class: "section", id: "pay-cards" }, skeleton(1));
   if (c.error)
     return h("section", { class: "section", id: "pay-cards" }, failed("Credit cards", c));
@@ -8885,25 +8885,17 @@ function cardSection(c) {
         h("span", null, "Add a card you have"),
       )
     : null;
-  const headline = [
-    held.length
-      ? `${plural(held.length, "card")} · ${usd0(c.rewards.current)} a year back`
-      : "None yet",
-    u ? `${share(u.percent)} of limits used` : null,
-    best ? `best new card adds ${usd0(best.annual_gain)}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  return spendFold(
-    "cards",
-    "Cards",
-    headline,
-    interest.length > 0 ||
-      !held.length ||
-      high ||
-      !!cr?.waiting ||
-      reportAct?.list === "queue" ||
-      recs.some((x) => actionFor(`card_wallet:${x.card_id}`)?.list === "queue"),
+  return h(
+    "section",
+    { class: "sp-part", id: "pay-cards" },
+    h("h2", { class: "sp-part-head" }, "Your cards"),
+    statement(
+      held.length
+        ? stat({ label: "Your cards earn back", figure: usd0(c.rewards.current), unit: "a year" })
+        : stat({ label: "Your cards", figure: "None yet", tone: "quiet" }),
+      cardFinds,
+      held.length ? "Your cards are the right ones" : null,
+    ),
     interest.map((w) => notice("danger", prose(w))),
     high
       ? notice(
@@ -8914,27 +8906,34 @@ function cardSection(c) {
     held.length || reportOnly.length
       ? h(
           "div",
-          { class: "panel list" },
+          { class: "panel list sp-cards" },
           held.map((card) => heldCardRow(card, held, byAccount.get(card.account_id))),
           reportOnly.map(reportCardRow),
           add,
         )
       : [
           empty("card", "No cards yet", "Add the cards you have, or link them on Accounts."),
-          add ? h("div", { class: "panel list" }, add) : null,
+          add ? h("div", { class: "panel list sp-cards" }, add) : null,
         ],
     creditFoot(cr, reportAct),
     h(
       "div",
-      { class: "cards-new" },
-      subHead("Cards that would pay you more"),
-      recs.length
-        ? h("div", { class: "rec-grid" }, recs.map(recCard))
-        : h(
-            "p",
-            { class: "muted small" },
-            "No card Tidysum knows would pay for itself on your spending.",
-          ),
+      { class: "sp-folds" },
+      spendFold(
+        "new-cards",
+        "Cards that would pay you more",
+        best
+          ? `Best: ${best.name} adds ${usd0(best.annual_gain)} a year`
+          : "None would pay for itself",
+        recs.some((x) => actionFor(`card_wallet:${x.card_id}`)?.list === "queue"),
+        recs.length
+          ? h("div", { class: "rec-grid" }, recs.map(recCard))
+          : h(
+              "p",
+              { class: "muted small" },
+              "No card Tidysum knows would pay for itself on your spending.",
+            ),
+      ),
     ),
   );
 }
@@ -9542,14 +9541,48 @@ function spendCategory(c, max, window) {
   return d;
 }
 
+/**
+ * A half of the Spending page's figure, what it could keep a year and the moves that get there,
+ * biggest first. Each move links to its action.
+ */
+function statement(first, moves, allClear) {
+  const sorted = [...moves].sort((a, b) => (cents(b.annual_cost) > cents(a.annual_cost) ? 1 : -1));
+  let save = 0n;
+  for (const m of sorted) save += cents(m.annual_cost);
+  return h(
+    "div",
+    { class: "panel statement spend-summary" },
+    h(
+      "div",
+      { class: "stats" },
+      first,
+      save > 0n
+        ? stat({
+            label: "You could keep",
+            figure: `+${usd0(save)}`,
+            unit: "a year",
+            sub: `About ${usd0(save / 12n)} a month`,
+            tone: "lead",
+          })
+        : allClear
+          ? stat({ label: "You could keep", figure: "Nothing more", sub: allClear, tone: "quiet" })
+          : null,
+    ),
+    sorted.length ? h("div", { class: "statement-body" }, spendMoves(sorted)) : null,
+  );
+}
+
 function renderSpending() {
   const root = $("#spending-body");
   const r = data.spending;
   if (!r) return fill(root, skeleton(2));
   if (r.error) return fill(root, failed("Spending", r));
   const c = data.cards;
+  const cardFinds = (ok("mis")?.items || []).filter(
+    (m) => m.category === "card" && m.state !== "dismissed" && !isBonusKey(m.key),
+  );
   if (!r.by_category.length) {
-    if (c?.held_cards?.length) return fill(root, cardSection(c));
+    if (c?.held_cards?.length) return fill(root, cardPart(c, cardFinds));
     return fill(
       root,
       empty(
@@ -9568,15 +9601,9 @@ function renderSpending() {
     );
   }
   const finds = spendingFinds();
-  // What you pay for and how you pay for it: one total, like the Actions page's.
-  const cardFinds = (ok("mis")?.items || []).filter(
-    (m) => m.category === "card" && m.state !== "dismissed" && !isBonusKey(m.key),
-  );
-  const all = [...finds.values(), cardFinds]
-    .flat()
-    .sort((a, b) => (cents(b.annual_cost) > cents(a.annual_cost) ? 1 : -1));
-  let save = 0n;
-  for (const m of all) save += cents(m.annual_cost);
+  // Two halves (owner, 2026-12-11): what you spend, with what repeats as part of it, then your
+  // cards. Each half has its own figure and its own moves.
+  const spendFinds = [...finds.values()].flat();
   const n = r.recurring.length;
   const unreviewed = r.recurring.filter((x) => !x.review || x.review.stale).length;
   /** Something in a section needs the owner: a finding with no action yet, or one to approve. */
@@ -9591,37 +9618,10 @@ function renderSpending() {
     return t;
   };
 
-  // What you could save and the moves that get you there; everything else folds below.
-  const summary = h(
-    "section",
-    { class: "panel statement spend-summary" },
-    h(
-      "div",
-      { class: "stats" },
-      stat({ label: "You spend", figure: usd0(r.monthly), unit: "a month" }),
-      c && !c.error && c.held_cards.length
-        ? stat({
-            label: "Your cards earn back",
-            figure: usd0(c.rewards.current),
-            unit: "a year",
-          })
-        : null,
-      save > 0n
-        ? stat({
-            label: "You could keep",
-            figure: `+${usd0(save)}`,
-            unit: "a year",
-            sub: `About ${usd0(save / 12n)} a month`,
-            tone: "lead",
-          })
-        : stat({
-            label: "You could keep",
-            figure: "Nothing more",
-            sub: "Your spending looks right",
-            tone: "quiet",
-          }),
-    ),
-    all.length ? h("div", { class: "statement-body" }, spendMoves(all)) : null,
+  const summary = statement(
+    stat({ label: "You spend", figure: usd0(r.monthly), unit: "a month" }),
+    spendFinds,
+    "Your spending looks right",
   );
 
   // Every payment that repeats, and the account it's paid from (decisions 0021, 0026): what keeps
@@ -9647,7 +9647,11 @@ function renderSpending() {
     ? spendFold(
         "recurring",
         "Recurring payments",
-        `${howMany} · ${usd0(yearly(payments))} a year`,
+        // Under Your spending, the sum is what's spent: loans and investing aren't, so they're
+        // counted in the rows but not in it.
+        payments.some((x) => x.kind === "loan" || x.kind === "investing")
+          ? `${howMany} · ${usd0(yearly(payments.filter((x) => x.kind === "subscription" || x.kind === "bill")))} a year in bills and subscriptions`
+          : `${howMany} · ${usd0(yearly(payments))} a year`,
         needsYou(payments.flatMap((x) => finds.get(x.key) || [])) || proposed,
         h(
           "div",
@@ -9700,7 +9704,15 @@ function renderSpending() {
   const where = spendFold(
     "where",
     "Where you spend",
-    `About ${usd0(r.monthly)} a month${moved ? ` · ${plural(moved, "category", "categories")} moved lately` : ""}`,
+    [
+      `Most on ${r.by_category
+        .slice(0, 2)
+        .map((x) => x.label.toLowerCase())
+        .join(" and ")}`,
+      moved ? `${plural(moved, "category", "categories")} moved lately` : null,
+    ]
+      .filter(Boolean)
+      .join(" · "),
     false,
     h(
       "div",
@@ -9719,8 +9731,14 @@ function renderSpending() {
   const cardNotes = c?.warnings?.filter((w) => !isCardQuestion(w) && !isInterestWarning(w)) || [];
   fill(
     root,
-    summary,
-    h("div", { class: "sp-folds" }, recurring, where, cardSection(c)),
+    h(
+      "section",
+      { class: "sp-part", id: "sp-spending" },
+      h("h2", { class: "sp-part-head" }, "Your spending"),
+      summary,
+      h("div", { class: "sp-folds" }, where, recurring),
+    ),
+    cardPart(c, cardFinds),
     fineprint({ notes: cardNotes, assumptions: [...r.assumptions, ...(c?.assumptions || [])] }),
   );
   if (jumpToCards && c) {
@@ -9833,10 +9851,8 @@ function route() {
   const asked = location.hash.slice(1);
   const hash = VIEW_ALIASES[asked] ?? asked;
   if (asked === "cards" || asked === "credit") {
-    // The address says where the page is; cards and their credit are one section of it.
+    // The address says where the page is; cards and their credit are its second half.
     history.replaceState(null, "", "#spending");
-    // The section opens, folded or not.
-    spendOpen.set("cards", true);
     const target = "#pay-cards";
     if (currentView === "spending") {
       renderSpending();
