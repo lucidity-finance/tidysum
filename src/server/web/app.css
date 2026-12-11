@@ -1980,6 +1980,55 @@ a.task:hover .task-cta svg {
   height: 14px;
 }
 
+/* Each part answers a hover: a taller hit area than the 14px mark, a lift on the part itself. */
+.cash-bar i {
+  position: relative;
+  transition: opacity 0.12s;
+}
+
+.cash-bar i::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0;
+}
+
+.cash-bar:hover i:not(.is-hover) {
+  opacity: 0.55;
+}
+
+.cash-tip {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  z-index: 5;
+  display: grid;
+  gap: 2px;
+  padding: 7px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--surface);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+}
+
+.cash-tip.is-on {
+  opacity: 1;
+}
+
+.cash-tip b {
+  font-weight: 620;
+}
+
+.cash-row.is-lit {
+  background: color-mix(in srgb, var(--brand-soft) 60%, transparent);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--brand-soft) 60%, transparent);
+  border-radius: 2px;
+}
+
 /* Where the buffer ends: a thin rule through the bar, in the text ink. */
 .cash-mark {
   position: absolute;

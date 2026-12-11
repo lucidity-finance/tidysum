@@ -5556,31 +5556,63 @@ function cashChart(rows, c) {
   ]
     .filter(Boolean)
     .join(", ");
+  // Hovering a part names it in a label above the bar and lights its row in the list below.
+  const tip = h("div", { class: "cash-tip", "aria-hidden": "true" });
+  const lit = (id, on) => {
+    if (id) $(`.cash-row[data-account="${id}"]`)?.classList.toggle("is-lit", on);
+  };
+  const hover = (title, line, id) => ({
+    onmouseenter: (ev) => {
+      const seg = ev.currentTarget;
+      const wrap = seg.closest(".cash-bar-wrap");
+      fill(tip, h("b", null, title), h("span", null, line));
+      tip.classList.add("is-on");
+      // Over the part's middle, kept inside the bar's ends.
+      const mid = seg.offsetLeft + seg.offsetWidth / 2;
+      const half = tip.offsetWidth / 2;
+      tip.style.left = `${Math.min(Math.max(mid, half), wrap.offsetWidth - half)}px`;
+      seg.classList.add("is-hover");
+      lit(id, true);
+    },
+    onmouseleave: (ev) => {
+      tip.classList.remove("is-on");
+      ev.currentTarget.classList.remove("is-hover");
+      lit(id, false);
+    },
+  });
   return h(
     "div",
     { class: "cash-split" },
     h(
       "div",
-      { class: "cash-bar-wrap", role: "img", "aria-label": label },
+      { class: "cash-bar-wrap" },
       h(
         "div",
-        { class: "cash-bar" },
+        { class: "cash-bar", role: "img", "aria-label": label },
         held.map(({ a, st }) =>
           h("i", {
             class: idleKind(st) ? "is-move" : "is-good",
-            title: `${cashName(a)}: ${usd(a.today)} at ${pct(a.current.effective_apy)}`,
             style: { flexGrow: String(Number(cents(a.today))) },
+            ...hover(
+              cashName(a),
+              `${usd(a.today)} · earns ${pct(a.current.effective_apy)}${idleKind(st) ? ", could earn more" : ""}`,
+              a.account_id,
+            ),
           }),
         ),
         short
           ? h("i", {
               class: "is-short",
-              title: `${usd0(c.short)} short of your ${usd0(c.buffer)} buffer`,
               style: { flexGrow: String(Number(short)) },
+              ...hover(
+                "Short of your buffer",
+                `${usd0(c.short)} more would cover the ${usd0(c.buffer)}`,
+              ),
             })
           : null,
       ),
       at !== null ? h("span", { class: "cash-mark", style: { left: `${at}%` } }) : null,
+      tip,
     ),
     h(
       "ul",
@@ -5648,7 +5680,7 @@ function cashRow({ a, st }) {
   const fees = cents(a.current.annual_fees);
   return h(
     "div",
-    { class: `cash-row is-${st.kind}` },
+    { class: `cash-row is-${st.kind}`, "data-account": a.account_id },
     h(
       "div",
       { class: "avatar", style: { "--hue": hue(a.institution_name || name) } },
