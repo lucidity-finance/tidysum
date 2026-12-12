@@ -6211,14 +6211,11 @@ function cashBuffer(c, leaving) {
   const basis = c.buffer_basis;
   const bills = basis?.bills_until ? basis : null;
   const n = bills ? bills.bills.length : 0;
-  const until = bills?.payday
-    ? `by your ${dayShort(bills.payday)} paycheck`
-    : `by ${dayShort(bills?.bills_until)}`;
   const why = bufferWhy(basis).replace(/^ \((.*)\)$/, "$1");
   const what = bills
     ? n
-      ? `${plural(n, "bill")} due ${until}, plus ${usd0(bills.plus)} for anything else`
-      : `No bills due ${until}, just ${usd0(bills.plus)} for anything else`
+      ? `${plural(n, "upcoming bill")}, plus a ${usd0(bills.plus)} cushion`
+      : `No upcoming bills, just a ${usd0(bills.plus)} cushion`
     : why
       ? why.charAt(0).toUpperCase() + why.slice(1)
       : "For emergencies";
@@ -7111,10 +7108,7 @@ function amountsSwitch(on) {
 
 /** Why the buffer is what it is, as a short aside: " (3 months of your spending)". */
 function bufferWhy(basis) {
-  if (basis?.bills_until)
-    return !basis.payday
-      ? ` (the bills due over the next month, plus ${usd0(basis.plus)})`
-      : ` (the bills due by your ${dayShort(basis.payday)} paycheck, plus ${usd0(basis.plus)})`;
+  if (basis?.bills_until) return ` (upcoming bills, plus a ${usd0(basis.plus)} cushion)`;
   if (basis?.months_of_spending)
     return ` (${basis.months_of_spending} month${basis.months_of_spending === 1 ? "" : "s"} of your spending)`;
   if (basis?.while_in_debt) return " (kept small while you pay off debt)";

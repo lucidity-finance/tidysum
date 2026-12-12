@@ -460,7 +460,7 @@ The cash buffer is a fixed amount, months of spending, or the bills due before y
 plus a margin (decision 0028), and you can change it alone, keeping the rest of your rules:
 
 ```sh
-pnpm tidysum policy buffer bills --plus 1000  # bills until payday, plus $1,000
+pnpm tidysum policy buffer bills --plus 1000  # upcoming bills + $1,000 cushion
 pnpm tidysum policy buffer months 3           # three months of spending
 pnpm tidysum policy spare-to <account_id>     # where cash above it goes (default: biggest taxable brokerage)
 ```

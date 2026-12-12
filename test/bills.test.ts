@@ -297,8 +297,8 @@ describe("a bills-until-payday buffer", () => {
   });
 
   it("reads as the owner's own buffer wherever the rules are listed", () => {
-    expect(describeBuffer(policy.cash.buffer)).toBe("bills until payday + $1,000");
-    expect(glance(policy).cash).toBe("Bills until payday + $1,000");
+    expect(describeBuffer(policy.cash.buffer)).toBe("upcoming bills + $1,000 cushion");
+    expect(glance(policy).cash).toBe("Upcoming bills + $1,000 cushion");
   });
 
   it("needs a margin written as money", () => {

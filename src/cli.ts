@@ -976,7 +976,7 @@ async function runUpcoming(h: DbHandle, args: string[]) {
     }
     console.log(
       `Bank cash today ${ledger.bank_cash_today}; buffer ${ledger.buffer.amount ?? "none"}` +
-        `${ledger.buffer.payday ? ` (bills until the ${ledger.buffer.payday} paycheck)` : ""}; ` +
+        `${ledger.buffer.payday ? ` (upcoming bills through the ${ledger.buffer.payday} paycheck + cushion)` : ""}; ` +
         `lowest ${ledger.low_point.balance} on ${ledger.low_point.date}.`,
     );
     for (const e of ledger.entries) {
