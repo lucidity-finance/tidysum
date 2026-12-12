@@ -189,7 +189,7 @@ export function screensDigest(
     pages: {
       actions: {
         waiting_for_owner: i.actions.queue.map(brief),
-        // Sign-up bonuses wait on the Extras page, never in the Actions queue (decision 0029).
+        // Sign-up bonuses wait on the Bonuses page, never in the Actions queue (decision 0029).
         extras_waiting: (i.actions.extras ?? []).map(brief),
         in_progress: i.actions.in_progress.map(brief),
         scheduled: i.actions.scheduled.map(brief),

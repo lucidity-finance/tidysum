@@ -41,3 +41,11 @@ card an account is: the agent could only read it. Generic bank names ("CREDIT CA
 Findings and actions follow a change made on the page at once; a change made by the agent shows
 in card answers at once and in findings on Tidysum's next refresh. The localStorage memory of
 "it's not on this list" answers is gone with the dropdown.
+
+## Update (2026-12-12): no Add card on the page
+
+The owner asked why the Spending page offered "Add a card you have" when accounts are added on
+the Accounts page: two ways in for a card read as duplication. The page no longer has it (and
+`/api/cards/add` is gone): cards come in through Accounts, and a card no bank link can show is
+added by the owner's agent with `add_card` (or `card-add` from a terminal), which also brings back
+a linked card the owner removed. Removing a card on the page is unchanged.

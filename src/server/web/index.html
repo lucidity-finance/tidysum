@@ -46,8 +46,8 @@
           <a href="#spending" data-nav="spending"
             ><span data-icon="receipt"></span><span class="tab-label">Spending</span></a
           >
-          <a href="#extras" data-nav="extras" id="nav-extras" hidden
-            ><span data-icon="gift"></span><span class="tab-label">Extras</span></a
+          <a href="#bonuses" data-nav="bonuses" id="nav-bonuses" hidden
+            ><span data-icon="gift"></span><span class="tab-label">Bonuses</span></a
           >
           <a href="#accounts" data-nav="accounts"
             ><span data-icon="bank"></span><span class="tab-label">Accounts</span
@@ -86,12 +86,12 @@
         <div id="investments-body"></div>
       </section>
 
-      <section class="view" data-view="extras" data-title="Extras" hidden>
+      <section class="view" data-view="bonuses" data-title="Bonuses" hidden>
         <header class="page-head">
-          <h1>Extras</h1>
+          <h1>Bonuses</h1>
           <p class="page-sub">Optional ways to earn a bit more.</p>
         </header>
-        <div id="extras-body"></div>
+        <div id="bonuses-body"></div>
       </section>
 
       <section class="view" data-view="accounts" data-title="Accounts" hidden>
@@ -137,15 +137,6 @@
       <div class="bank-list" id="banks-list"></div>
       <div class="dialog-actions">
         <button class="btn" type="button" id="banks-cancel">Cancel</button>
-      </div>
-    </dialog>
-    <dialog class="dialog" id="add-card">
-      <h2>Add a card</h2>
-      <p class="muted small">Pick a card you have. Tidysum counts it when it compares cards; nothing gets linked.</p>
-      <input class="input" type="search" id="add-card-search" placeholder="Search cards" autocomplete="off" aria-label="Search cards" />
-      <div class="bank-list" id="add-card-list"></div>
-      <div class="dialog-actions">
-        <button class="btn" type="button" id="add-card-cancel">Cancel</button>
       </div>
     </dialog>
     <dialog class="dialog" id="autopay">

@@ -20,6 +20,12 @@ import { PAGES } from "./checks.js";
 export const PROBLEM_PAGES = [...PAGES, "other"] as const;
 export type ProblemPage = (typeof PROBLEM_PAGES)[number];
 
+/** A stored problem's page; the Bonuses page was called Extras, so its old problems say so. */
+function problemPage(page: string): ProblemPage {
+  const p = page === "extras" ? "bonuses" : page;
+  return (PROBLEM_PAGES as readonly string[]).includes(p) ? (p as ProblemPage) : "other";
+}
+
 export const PROBLEM_KINDS = ["code", "data"] as const;
 export type ProblemKind = (typeof PROBLEM_KINDS)[number];
 
@@ -91,7 +97,7 @@ export async function listProblems(
     id: Number(r.id),
     at: new Date(r.at).toISOString(),
     reported_by: r.actor,
-    page: (PROBLEM_PAGES as readonly string[]).includes(r.page) ? (r.page as ProblemPage) : "other",
+    page: problemPage(r.page),
     kind: r.kind === "data" ? "data" : "code",
     text: r.text,
     expected: r.expected,

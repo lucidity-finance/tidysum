@@ -1086,7 +1086,7 @@ function registerPolicyTools(
       title: "List actions",
       description:
         "The owner's Actions queue: what waits for a decision (queue), optional sign-up bonuses " +
-        "waiting on the owner's Extras page (extras: never mix them into queue or its order), " +
+        "waiting on the owner's Bonuses page (extras: never mix them into queue or its order), " +
         "what is approved and " +
         "being carried out (in_progress), both in the owner's own order (any they haven't " +
         "placed come first, biggest yearly value first), what is approved but " +

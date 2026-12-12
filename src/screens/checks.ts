@@ -20,7 +20,7 @@ export const PAGES = [
   "cash",
   "investments",
   "spending",
-  "extras",
+  "bonuses",
   "accounts",
   "agent",
 ] as const;

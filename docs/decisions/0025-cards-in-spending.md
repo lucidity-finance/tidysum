@@ -30,7 +30,7 @@ card. Tidysum is meant to be one picture of the owner's money, not pages that ea
   held card, from the same allocation the rewards are priced with.
 - **Paid off from.** A card's payoff (decision 0024) stays on its row, with Change.
 - **Your cards, then new ones.** The owner's cards sit under their own small head, "Your cards"
-  with their count and Add card, so they never read as suggestions (the owner: "it's not clear
+  with their count (and Add card, until 2026-12-12: see decision 0017), so they never read as suggestions (the owner: "it's not clear
   that those are my cards"). **New cards that would pay you more** follow the owner's cards, each with a link to its action when
   one is waiting. Other card findings (bills paid from the bank, foreign fees) show as one line
   each above the cards, unless the summary already leads with it. Interest charged shows first.

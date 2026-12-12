@@ -63,7 +63,7 @@ import {
   readSpending,
   totalInterest,
 } from "../products/cards.js";
-import { addCard, ownerCards, removeCard } from "../products/cardWallet.js";
+import { ownerCards, removeCard } from "../products/cardWallet.js";
 import { readCashHistoryReport } from "../products/cashHistory.js";
 import { setDepositChoice } from "../products/depositChoices.js";
 import { plaidCountries } from "../region.js";
@@ -195,7 +195,6 @@ const StyleBody = z
   })
   .strict();
 
-const AddCardBody = z.object({ cardId: z.string().regex(/^[a-z0-9-]{1,60}$/) }).strict();
 const PhoneBody = z.object({ phone: z.string().max(40).nullable() }).strict();
 /** The longest reason an owner gives with "No thanks", in characters. */
 const REASON_MAX = 300;
@@ -774,12 +773,6 @@ export function createApp(deps: AppDeps) {
         totalInterest(await readCardFees(deps.agentDb, today)),
         await readPaidMemberships(deps.agentDb, today),
       ),
-      catalog_cards: catalog.cards.map((k) => ({
-        id: k.id,
-        name: k.name,
-        issuer: k.issuer,
-        kind: k.kind,
-      })),
       // How much of their limits the owner uses, and their credit report (decision 0034).
       credit: await readCreditPicture(deps.agentDb, today, catalog).catch(() => null),
     });
@@ -860,21 +853,6 @@ export function createApp(deps: AppDeps) {
     );
     await draftActions(deps.db, deps.userId);
   };
-
-  app.post("/api/cards/add", async (c) => {
-    const loadCards = deps.products?.loadCardCatalog;
-    if (!loadCards) return c.json({ error: "no card catalog configured" }, 404);
-    const body = AddCardBody.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "invalid request" }, 400);
-    let done: Awaited<ReturnType<typeof addCard>>;
-    try {
-      done = await addCard(ownerCards(deps.db, deps.userId), await loadCards(), body.data.cardId);
-    } catch (err) {
-      return c.json({ error: (err as Error).message }, 400);
-    }
-    await cardsChanged();
-    return c.json(done);
-  });
 
   app.post("/api/cards/:id/remove", async (c) => {
     const id = z.uuid().safeParse(c.req.param("id"));

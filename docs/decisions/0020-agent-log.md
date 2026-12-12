@@ -54,6 +54,8 @@ Tidysum's own drafts pushed the agent out of it and it read days old.
   show under Everything. API responses carry the page's build (`X-Tidysum-Page`); a tab open
   across a deploy reloads itself at its next view change or when it comes back into focus, unless
   something is being typed.
+- **Called "Audit log"** (2026-12-12). The owner asked to rename "You and your agent": the
+  section is the record of what was asked and what the agent did, and "Audit log" says so.
 - "Last used Tidysum" on the agent card is the newest event any agent wrote, reads included.
 - **No "Your agent / Everything" toggle** (2026-12-11). The owner found the filter unnecessary: the
   history always shows everything (Tidysum's and the owner's changes, and sessions that only

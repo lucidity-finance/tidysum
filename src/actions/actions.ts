@@ -2301,7 +2301,7 @@ export interface ActionQueue {
   queue: Action[];
   /**
    * Optional extras waiting for approval, kept out of `queue` (decision 0029): sign-up bonuses,
-   * which the owner finds and approves on the Extras page, soonest start first.
+   * which the owner finds and approves on the Bonuses page, soonest start first.
    */
   extras: Action[];
   /** How many waiting actions "Not now" is holding back. */
@@ -2317,7 +2317,7 @@ export interface ActionQueue {
   finished: Action[];
 }
 
-/** An optional extra (decision 0029): a sign-up bonus, approved on the Extras page. */
+/** An optional extra (decision 0029): a sign-up bonus, approved on the Bonuses page. */
 export const isExtra = (a: Pick<Action, "finding_key">) =>
   !!a.finding_key?.startsWith("welcome_bonus:");
 

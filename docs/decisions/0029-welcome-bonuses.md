@@ -59,7 +59,7 @@ once, and never mixed into a card's yearly rewards.
   the agent opens the account or fills the application, the owner does identity checks and presses
   submit, the agent splits the paycheck, sweeps deposits back, undoes the split, checks the payout
   and, after the keep-open day, moves the money back and closes the account with the owner's OK.
-  The rest wait on Extras.
+  The rest wait on the Bonuses page.
 - **Following each bonus**: table `bonus_claim` (started, met, paid, forfeited, closed, and
   `had_before` for accounts the owner had), written by the owner (`tidysum bonus record`) or the
   agent (`record_bonus`, always marked as the agent's). Tidysum watches the bonus account for
@@ -75,7 +75,8 @@ once, and never mixed into a card's yearly rewards.
   balances through the bank feed, so paychecks landing there can't be relied on to tell. A bonus
   the owner is already working on is recorded as a claim and shows as in progress, and other bank
   bonuses wait until its requirement is met, so its paychecks aren't split elsewhere.
-- **Where it shows**: its own page, **Extras** ("Optional ways to earn a bit more"), a tab
+- **Where it shows**: its own page, **Bonuses** ("Optional ways to earn a bit more"; called Extras
+  until 2026-12-12, when the owner asked for the plainer name: it only holds bonuses), a tab
   between Spending and Accounts that shows once there is a bonus plan. An early user (2026-12-04) found
   bonuses noise among the regular actions and wanted sign-up bonuses and similar optional
   "gaming the system" plays on a page of their own; later plays of that kind (card churning, say)
@@ -85,11 +86,11 @@ once, and never mixed into a card's yearly rewards.
   fold away, and a fold with the ones that don't fit and why. Bonus actions waiting for approval
   stay out of the main queue, its headline total, the tab badge and Spending's total, and
   Actions doesn't mention them at all (a pointer line there still read as noise, the same early
-  user said): the Extras tab is how they're found. The actions API, `list_actions` and
+  user said): the Bonuses tab is how they're found. The actions API, `list_actions` and
   `tidysum actions` keep them in their own `extras` list, never in `queue` or its order. Once
   approved, a bonus's steps show
-  under In progress or Scheduled like any other action. Links to a bonus go to `#extras` (old
-  `#bonuses` links too). `list_bonuses` gives agents the same plan; `tidysum bonuses` prints it.
+  under In progress or Scheduled like any other action. Links to a bonus go to `#bonuses` (old
+  `#extras` links too). `list_bonuses` gives agents the same plan; `tidysum bonuses` prints it.
 - **Kept current** by the weekly catalog research job: it checks each offer's page, adds new
   offers from the providers' pages, and reads forums for new offers and gotchas.
 

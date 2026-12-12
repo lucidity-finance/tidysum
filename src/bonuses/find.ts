@@ -3,7 +3,7 @@ import type { BonusCatalog, BonusKind, BonusOffer } from "./catalog.js";
 
 // Which welcome bonuses fit this owner, what each is worth after tax and costs, every downside in
 // plain words, and when each can start (decision 0029). Pure: facts in, plan out, so the same
-// plan feeds the findings, the Extras page and the agent's list_bonuses.
+// plan feeds the findings, the Bonuses page and the agent's list_bonuses.
 
 const DAY_MS = 86_400_000;
 const addDays = (d: string, n: number) =>

@@ -142,14 +142,17 @@ function themeMenu(open) {
   if (open) $("#theme-pop [aria-checked='true']")?.focus();
 }
 
-const VIEWS = ["actions", "cash", "investments", "spending", "extras", "accounts", "agent"];
-/** Old addresses still land somewhere sensible. Cards is a section of Spending (decision 0025). */
+const VIEWS = ["actions", "cash", "investments", "spending", "bonuses", "accounts", "agent"];
+/**
+ * Old addresses still land somewhere sensible. Cards is a section of Spending (decision 0025); the
+ * Bonuses page was called Extras.
+ */
 const VIEW_ALIASES = {
   plan: "agent",
   connections: "accounts",
   cards: "spending",
   credit: "spending",
-  bonuses: "extras",
+  extras: "bonuses",
 };
 /** Set by a #cards or #credit link: the section the Spending page scrolls to once it's drawn. */
 let jumpToCards = null;
@@ -615,7 +618,7 @@ const isBonusKey = (key) => !!key?.startsWith("welcome_bonus:");
 
 /**
  * Sign-up bonuses waiting for approval come in their own list (extras) and never join the main
- * queue (its count, the headline or the tab badge): they're approved on Extras. Once approved they
+ * queue (its count, the headline or the tab badge): they're approved on Bonuses. Once approved they
  * show under In progress or Scheduled like any other action.
  */
 function splitBonuses(r) {
@@ -6325,8 +6328,8 @@ function bonusWhen(i, asOf) {
  * Sign-up bonuses (decision 0029): the ones that fit, each with what's left after tax and costs,
  * and every downside one fold away; the ones that don't fit, and why, in a fold of their own.
  */
-/** Every sign-up bonus has one home: the Extras page (decision 0029). */
-const BONUS_HOME = { label: "Extras", href: "#extras" };
+/** Every sign-up bonus has one home: the Bonuses page (decision 0029). */
+const BONUS_HOME = { label: "Bonuses", href: "#bonuses" };
 
 /** The bonus plan, or null when there is none. */
 function bonusPlan() {
@@ -6360,13 +6363,13 @@ function bonusControl(i) {
   );
 }
 
-/** Extras: optional ways to earn a bit more, starting with sign-up bonuses (decision 0029). */
-function renderExtras() {
-  const root = $("#extras-body");
+/** Bonuses: optional sign-up bonuses, a bit more money for little work (decision 0029). */
+function renderBonuses() {
+  const root = $("#bonuses-body");
   const plan = bonusPlan();
-  $("#nav-extras").hidden = !plan;
+  $("#nav-bonuses").hidden = !plan;
   if (!data.mis) return fill(root, skeleton(2));
-  if (data.mis.error) return fill(root, failed("Extras", data.mis));
+  if (data.mis.error) return fill(root, failed("Bonuses", data.mis));
   if (!plan)
     return fill(root, empty("gift", "Nothing here yet", "Sign-up bonuses that fit you show here."));
   const fit = plan.items.filter((i) => i.status !== "not_for_you");
@@ -6391,9 +6394,9 @@ function renderExtras() {
     root,
     h(
       "section",
-      { class: "section", id: "bonuses" },
+      { class: "section", id: "sign-up-bonuses" },
       sectionHead("Sign-up bonuses", "bank, card and brokerage"),
-      h("p", { class: "extras-headline" }, headline),
+      h("p", { class: "bonus-headline" }, headline),
       bonusPanel(plan),
     ),
     fineprint({ assumptions: plan.assumptions || [] }),
@@ -8030,6 +8033,9 @@ const PROBLEM_PAGE = {
   cash: "Cash",
   investments: "Investments",
   spending: "Spending",
+  bonuses: "Bonuses",
+  // The Bonuses page was called Extras: problems reported before the rename say so.
+  extras: "Bonuses",
   accounts: "Accounts",
   agent: "the Agent page",
   other: "a page",
@@ -8625,7 +8631,7 @@ function agentLogPanel() {
         title:
           "What you told your agent and what it did about it, every check-in, and every change with the reason it gave. Its work on other websites shows as it reported it.",
       },
-      "You and your agent",
+      "Audit log",
     ),
   );
   if (!r) return h("section", { class: "section", id: "agent-log" }, head, skeleton(3));
@@ -8808,8 +8814,8 @@ function heldCardRow(card, held, credit) {
           const yes = await confirmDialog(
             `Remove ${name}?`,
             linked
-              ? `Tidysum stops counting it as one of your cards. ${issuer} stays linked, and its spending still counts. Add it back any time.`
-              : "Tidysum stops counting it as one of your cards. Add it back any time.",
+              ? `Tidysum stops counting it as one of your cards. ${issuer} stays linked, and its spending still counts. Your agent can add it back.`
+              : "Tidysum stops counting it as one of your cards. Your agent can add it back.",
             "Remove",
           );
           if (yes) {
@@ -8824,70 +8830,6 @@ function heldCardRow(card, held, credit) {
       icon("trash"),
     ),
   );
-}
-
-/** Picks a catalog card to add, in a dialog: the cards the owner doesn't have yet. */
-function addCardDialog(r) {
-  const dialog = $("#add-card");
-  const list = $("#add-card-list");
-  const search = $("#add-card-search");
-  const have = new Set(r.held_cards.map((c) => c.card_id).filter(Boolean));
-  const choices = r.catalog_cards.filter((k) => !have.has(k.id));
-  search.value = "";
-  $("#add-card-cancel").onclick = () => dialog.close();
-  const show = () => {
-    const q = search.value.trim().toLowerCase();
-    const hits = choices.filter((k) => !q || `${k.name} ${k.issuer}`.toLowerCase().includes(q));
-    fill(
-      list,
-      hits.length
-        ? hits.map((k) =>
-            h(
-              "button",
-              {
-                class: "bank-choice",
-                type: "button",
-                onclick: async (ev) => {
-                  ev.currentTarget.disabled = true;
-                  try {
-                    await api("/api/cards/add", { cardId: k.id });
-                    dialog.close();
-                    toast(`Added ${k.name}. Your numbers are updated.`, "ok");
-                    await load("cards", "mis", "actions");
-                  } catch (e) {
-                    dialog.close();
-                    toast(e.message, "error");
-                  }
-                },
-              },
-              h(
-                "span",
-                { class: "card-art", style: { "--hue": hue(k.issuer) } },
-                h("span", null, initials(k.issuer)),
-              ),
-              h(
-                "span",
-                { class: "add-card-text" },
-                h("span", null, k.name),
-                h(
-                  "small",
-                  { class: "muted" },
-                  k.kind === "debit" ? `${k.issuer} · debit card` : k.issuer,
-                ),
-              ),
-            ),
-          )
-        : h(
-            "p",
-            { class: "muted small" },
-            choices.length ? "No card by that name." : "You have every card Tidysum knows.",
-          ),
-    );
-  };
-  search.oninput = show;
-  show();
-  dialog.showModal();
-  search.focus();
 }
 
 /** "Groceries 5% · Dining 3% · Everything else 1.5%": where a card earns the most of yours. */
@@ -9012,16 +8954,6 @@ function cardPart(c, cardFinds) {
   const best = recs[0];
   // The action that reads the credit report fills in what's missing: it shows by the note.
   const reportAct = cr?.action ? actionById(cr.action.id) : null;
-  // Adding a card you already have sits in your own list, so it can't be read as one of the
-  // new cards below it.
-  const add = c.catalog_cards?.length
-    ? h(
-        "button",
-        { class: "held held-add", type: "button", onclick: () => addCardDialog(c) },
-        h("span", { class: "held-add-art", "aria-hidden": "true" }, icon("plus")),
-        h("span", null, "Add a card you have"),
-      )
-    : null;
   return h(
     "section",
     { class: "sp-part", id: "pay-cards" },
@@ -9046,12 +8978,8 @@ function cardPart(c, cardFinds) {
           { class: "panel list sp-cards" },
           held.map((card) => heldCardRow(card, held, byAccount.get(card.account_id))),
           reportOnly.map(reportCardRow),
-          add,
         )
-      : [
-          empty("card", "No cards yet", "Add the cards you have, or link them on Accounts."),
-          add ? h("div", { class: "panel list sp-cards" }, add) : null,
-        ],
+      : empty("card", "No cards yet", toConnections("Link the cards you use.")),
     creditFoot(cr, reportAct),
     h(
       "div",
@@ -9497,7 +9425,7 @@ function autopayDialog(x) {
         ),
         h(
           "span",
-          { class: "add-card-text" },
+          { class: "choice-text" },
           h("span", null, label),
           h("small", { class: "muted" }, note(a)),
         ),
@@ -9726,14 +9654,6 @@ function renderSpending() {
         "receipt",
         "No spending yet",
         toConnections("Link your cards and bank accounts to see where your money goes."),
-        c?.catalog_cards?.length
-          ? h(
-              "button",
-              { class: "btn", type: "button", onclick: () => addCardDialog(c) },
-              icon("plus"),
-              "Add card",
-            )
-          : null,
       ),
     );
   }
@@ -9961,7 +9881,7 @@ function render() {
   renderCash();
   renderSpending();
   renderInvestments();
-  renderExtras();
+  renderBonuses();
   renderAgent();
   renderBadges();
   renderAgentNudge();
@@ -10009,7 +9929,7 @@ function route() {
   for (const s of document.querySelectorAll("[data-view]")) s.hidden = s.dataset.view !== view;
   // The no-referral disclosure is about ranking products, so it sits under the pages that rank
   // them. The not-advice line under it shows on every page.
-  const ranks = ["actions", "cash", "spending", "extras"].includes(view);
+  const ranks = ["actions", "cash", "spending", "bonuses"].includes(view);
   $("#disclosure").hidden = !ranks;
   $("#disclosure-short").hidden = !ranks;
   for (const a of document.querySelectorAll("[data-nav]")) {

@@ -51,5 +51,5 @@ page is two halves, each with its own heading, figure and moves:
 - **Your spending**: You spend $X a month, You could keep (spending findings only) with their
   moves, then Where you spend ("Most on rent and groceries") and Recurring payments.
 - **Your cards**: Your cards earn back $X a year, You could keep (card findings only) with their
-  moves, then your card list with Add a card you have as its last row, the credit line, and
+  moves, then your card list (no Add row since 2026-12-12, see decision 0017), the credit line, and
   **Cards that would pay you more** folded to one line under it.

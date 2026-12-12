@@ -248,7 +248,7 @@ fact that matters later ("my rent goes up in March"), the agent saves it to Tidy
 tool `save_owner_note`, because the daily check-in is a fresh session that remembers nothing of
 that chat. Each check-in works on the open notes (`owner_notes`) and records what it did with
 `update_owner_note`. The owner talks to the agent in its own app, so Tidysum shows no separate list
-of notes: the Agent page's timeline, "You and your agent", shows each note the agent saved with its
+of notes: the Agent page's timeline, "Audit log", shows each note the agent saved with its
 replies beneath it, among the check-ins and the agent's other work.
 Work an agent does outside Tidysum's tools (a check in the owner's browser, a setting changed at a
 bank) shows there too once it reports it: the MCP tool `log_work`, or `tidysum agent did "<what
@@ -578,13 +578,13 @@ past purchases at that merchant, or pass `--category`.
   `identify_card` records it in `card_assignment`; `pnpm tidysum card-set <account_id> <card_id>`
   does the same from a terminal). `--card <account_id>=<card_id>` (or `cards` over MCP)
   overrides it for one run.
-- Add a card you have that no linked account shows with **Add card** on the Spending page, `pnpm
-  tidysum card-add <card_id>` or your agent's `add_card`. It counts for which card to use and
-  which new cards would pay for themselves, but brings no transactions. Remove any card with its
-  trash button, `pnpm tidysum card-remove <id>` or `remove_card`: a card added by hand is
-  deleted, and a linked one stops counting as a card while the bank stays linked and its
-  spending still counts. Nobody edits a card in place; a wrong one is removed and the right one
-  added (adding a linked card you removed brings it back).
+- Cards come in on the Accounts page, like every account. A card no bank link can show is added
+  by your agent (`add_card`, or `pnpm tidysum card-add <card_id>` from a terminal): tell it which
+  card you have. It counts for which card to use and which new cards would pay for themselves,
+  but brings no transactions. Remove any card with its trash button, `pnpm tidysum card-remove
+  <id>` or `remove_card`: a card added by hand is deleted, and a linked one stops counting as a
+  card while the bank stays linked and its spending still counts. Nobody edits a card in place; a
+  wrong one is removed and the right one added (adding a linked card you removed brings it back).
 - Purchases on cards that aren't linked can't be seen, so link every card you use.
 - When cards charged interest in the last year, the report says so first: interest on a carried
   balance outweighs any rewards.
