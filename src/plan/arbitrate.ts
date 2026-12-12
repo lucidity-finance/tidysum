@@ -33,6 +33,11 @@ export interface PlanItem {
   claims: Claim[];
   /** Already under way (approved, or a bonus in progress): it keeps its claims. */
   committed?: boolean;
+  /**
+   * Waiting for the owner but not this pass's to hold back (an agent's own suggestion, the
+   * new-money action): it goes before the other suggestions, which make room for it.
+   */
+  first?: boolean;
   /** Already done on this day (a card applied for lately): it still holds its claims for a while. */
   done_on?: string;
 }
@@ -46,9 +51,69 @@ export interface Held {
   behind: string | null;
 }
 
+/** A suggestion that stands without some of its pieces, which something else already settles. */
+export interface Trimmed {
+  key: string;
+  label: string;
+  /** The pieces it drops: its `part` claims that collide with something else. */
+  parts: Change[];
+  /** To the owner: why, a sentence per piece. */
+  reason: string;
+  behind: string | null;
+}
+
+/** A change to how something is paid or invested: a payee, or a workplace plan's elections. */
+export type Change = Extract<Claim, { kind: "payee" } | { kind: "elections" }>;
+const isChange = (c: Claim): c is Change => c.kind === "payee" || c.kind === "elections";
+/**
+ * A piece that can still give way: one of a suggestion, or one an approved action gained since
+ * the owner approved it (they approved it without that piece).
+ */
+const loose = (item: PlanItem, c: Change) => !!c.part && (!item.committed || !!c.pending);
+
+/**
+ * Whether two changes can't both happen: anything beside a cancel of the same charge (cancelling
+ * settles it), two moves of one charge (it is paid from one place), two elections for one plan
+ * (the last one set wins). Getting a charge cheaper and paying it from a card go together.
+ */
+function collide(a: Change, b: Change): boolean {
+  if (a.kind === "elections" || b.kind === "elections") {
+    // Two pieces that each only stop paychecks to a fund they swap out go together.
+    return (
+      a.kind === "elections" && b.kind === "elections" && a.plan === b.plan && !(a.part && b.part)
+    );
+  }
+  return (
+    a.payee === b.payee &&
+    (a.change === "cancel" || b.change === "cancel" || (a.change === "move" && b.change === "move"))
+  );
+}
+
+function changeReason(mine: Change, other: { item: PlanItem; claim: Change }): string {
+  const by = `"${other.item.label.replace(/\.$/, "")}"`;
+  if (mine.kind === "elections")
+    return `${by} already sets how ${mine.name} invests each paycheck.`;
+  const theirs = other.claim;
+  if (theirs.kind === "payee" && theirs.change === "cancel") {
+    return `${by} cancels ${mine.name}, so nothing else needs to change about it.`;
+  }
+  if (mine.change === "cancel") {
+    return theirs.kind === "payee" && theirs.change === "price"
+      ? `${by} is already working on ${mine.name}'s price; cancelling it waits until that's done or dropped.`
+      : `${by} is already changing how you pay ${mine.name}; cancelling it waits until that's done or dropped.`;
+  }
+  if (mine.change === "move") return `${by} already moves ${mine.name} to another account.`;
+  return `${by} is already changing ${mine.name}.`;
+}
+
 export interface Arbitration {
   /** Suggestions held back, with why. */
   held: Held[];
+  /**
+   * Suggestions that stand without a piece another one settles (a bill on the way to being
+   * cancelled no longer moves to a card): the caller drops those pieces.
+   */
+  trimmed: Trimmed[];
   /** Two things already under way that reach for the same thing: only the owner's agent or a fix can untangle them. */
   clashes: Held[];
 }
@@ -82,6 +147,19 @@ const movesWithin = (i: PlanItem) => i.claims.some((c) => c.kind === "cash" && c
 export function arbitrate(h: PlanHousehold, items: PlanItem[]): Arbitration {
   const held: Held[] = [];
   const clashes: Held[] = [];
+  const trimmed: Trimmed[] = [];
+  // Changes to a payee or a plan's elections already settled. A suggestion's pieces (`part`) only
+  // join once every whole suggestion had its turn: a whole one never gives way to a piece of
+  // another that could simply drop it.
+  const changes: { item: PlanItem; claim: Change }[] = [];
+  const settles = (item: PlanItem, c: Change) =>
+    changes.find(
+      (x) =>
+        x.item.key !== item.key &&
+        collide(c, x.claim) &&
+        // A bill cancelled on done_on that charged again since isn't settled by that cancel.
+        !(x.item.done_on && c.kind === "payee" && c.last_date && c.last_date > x.item.done_on),
+    );
   const room = new Map(h.cash.map((c) => [c.account_id, new Big(c.room)]));
   const free = new Map(h.cash.map((c) => [c.account_id, new Big(c.free)]));
   // What can still leave the bank from an account: above the buffer, and not moved away already.
@@ -111,6 +189,7 @@ export function arbitrate(h: PlanHousehold, items: PlanItem[]): Arbitration {
         (a, b) =>
           // A move between bank accounts takes what is left once money leaving the bank (to a
           // brokerage, an IRA) has what it needs: it is about where the rest earns most.
+          Number(!!b.first) - Number(!!a.first) ||
           Number(movesWithin(a)) - Number(movesWithin(b)) ||
           new Big(b.value).cmp(a.value) ||
           a.key.localeCompare(b.key),
@@ -126,7 +205,27 @@ export function arbitrate(h: PlanHousehold, items: PlanItem[]): Arbitration {
     }
     take(item);
   }
-  return { held, clashes };
+  const out = new Set(held.map((x) => x.key));
+  for (const item of order) {
+    if (out.has(item.key)) continue;
+    const dropped: { part: Change; reason: string; behind: string }[] = [];
+    for (const c of item.claims) {
+      if (!isChange(c) || !loose(item, c)) continue;
+      const other = settles(item, c);
+      if (other) dropped.push({ part: c, reason: changeReason(c, other), behind: other.item.key });
+      else changes.push({ item, claim: c });
+    }
+    if (dropped.length) {
+      trimmed.push({
+        key: item.key,
+        label: item.label,
+        parts: dropped.map((d) => d.part),
+        reason: [...new Set(dropped.map((d) => d.reason))].join(" "),
+        behind: dropped[0]?.behind ?? null,
+      });
+    }
+  }
+  return { held, clashes, trimmed };
 
   function check(item: PlanItem): { reason: string; behind: string | null } | null {
     // Totals per account, so two claims on one account in the same item add up.
@@ -173,6 +272,11 @@ export function arbitrate(h: PlanHousehold, items: PlanItem[]): Arbitration {
           behind: before[0]?.key ?? null,
         };
       }
+    }
+    for (const c of item.claims) {
+      if (!isChange(c) || loose(item, c)) continue;
+      const other = settles(item, c);
+      if (other) return { reason: changeReason(c, other), behind: other.item.key };
     }
     for (const c of item.claims) {
       if (c.kind === "credit_check" && creditCheck && creditCheck.key !== item.key) {
@@ -273,6 +377,8 @@ export function arbitrate(h: PlanHousehold, items: PlanItem[]): Arbitration {
         });
       } else if (c.kind === "credit_check") {
         creditCheck ??= item;
+      } else if (isChange(c)) {
+        if (!loose(item, c)) changes.push({ item, claim: c });
       } else if (c.kind === "opens") {
         opening.push({
           item,

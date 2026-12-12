@@ -38,7 +38,9 @@ so the two never name the same dollars.
 
 **2. Claims.** `src/plan/claims.ts` says what each suggestion uses up: cash out of an account (to
 another bank, or out of the bank), cash above the buffer from wherever it is, a share of each
-paycheck between two dates, a hard credit check, a new account at a provider. A new detector adds
+paycheck between two dates, a hard credit check, a new account at a provider, a change to a
+repeating charge (cancel it, pay it from somewhere else, get it cheaper), and setting how a
+workplace plan invests each paycheck (its fund elections). A new detector adds
 its claims here; one that claims nothing can't be weighed, so it says why in its own code.
 
 **3. The planner.** `src/plan/arbitrate.ts` (pure) runs at the end of `detectMisallocations`,
@@ -56,7 +58,22 @@ Rules, all in one place: one new card application at a time, and none within 90 
 one; paycheck splits that overlap must fit in one paycheck; nothing splits a paycheck a bonus
 under way still needs; cash leaving the bank
 only from above the buffer and what each account keeps; a move between banks only while there is
-something left to move; no account at a provider the owner already uses.
+something left to move; no account at a provider the owner already uses; a cancel settles its
+bill (nothing else changes it, and for a year after a cancel is done, unless it charges again);
+one bill moves to one place at a time; one action at a time sets a plan's paycheck elections, and
+the new-money action is the one that does (a fund swap only stops paychecks to the fund it swaps
+out, and the new-money action leaves a plan alone while an approved swap does that).
+
+Pieces (added 2026-12-12, after a cancel showed beside a plan moving the same bill to a card, and
+a fund swap and the new-money action named different funds for the same paychecks): a claim can
+be one piece of a bigger suggestion, one bill among those moving to a card, or a fund swap's
+paycheck step. A piece that collides with something else is dropped, not the whole suggestion:
+the card plan loses that bill and its share of the rewards, the swap keeps its exchange. An
+approved action keeps the shape the owner approved (`drafted_from`): a piece it was approved
+without stays out while what settles it is there, so it isn't sent back to them for that.
+Suggestions with no finding behind them (an agent's autopay move, the new-money action) can't be
+held back by this pass, so the findings make room for them. A finding the owner dismissed
+changes nothing.
 
 **4. The coherence check.** Screen check `actions.fit_together` (decision 0026) runs the same
 arbitration over the open action list: approved and under way first, then everything waiting for
@@ -87,9 +104,11 @@ doesn't ship until that review passes.
 
 ## Not done
 
-- The planner holds a suggestion back rather than shrinking it: a suggestion's numbers come from
-  its detector. Where two suggestions should share (the Roth and the spare-cash move), the
-  detectors take from the household's rooms in turn, as above.
+- Beyond dropping pieces (above), the planner holds a suggestion back rather than shrinking it: a
+  suggestion's numbers come from its detector. Where two suggestions should share (the Roth and
+  the spare-cash move), the detectors take from the household's rooms in turn, as above.
+- A bill dropped from the card plan is priced alone (what the rewards come to without it); with
+  several dropped under a card's category cap, the sum is close, not exact.
 - Agents' free-text proposals without listed transfers claim nothing the planner can weigh; the
   agent's own review covers them.
 - A Roth IRA contribution names one account; when no single account has room for it, it is held

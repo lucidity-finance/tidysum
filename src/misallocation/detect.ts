@@ -5,6 +5,7 @@ import { readBonusFacts } from "../bonuses/facts.js";
 import { type BonusPlan, type BonusPlanItem, categoryOf, planBonuses } from "../bonuses/find.js";
 import { readFundFees, readTreasuryBenchmark } from "../facts/read.js";
 import type { AgentDb } from "../mcp/agentDb.js";
+import type { Trimmed } from "../plan/arbitrate.js";
 import { cashPlan, type PlanSource, rothTakes } from "../plan/cashPlan.js";
 import { cashRooms, readKeeps } from "../plan/household.js";
 import { type Held, planFindings } from "../plan/plan.js";
@@ -41,7 +42,7 @@ import { features, formatPrice } from "../region.js";
 import { type RothIraInputs, readIraYears, rothIraFindings } from "../retirement/ira.js";
 import { readWorkplacePlans, workplaceFindings } from "../retirement/workplace.js";
 import { spendingFindings } from "../spending/findings.js";
-import { readSpendingReport } from "../spending/spending.js";
+import { cleanPayee, merchantKey, readSpendingReport } from "../spending/spending.js";
 import { readAgentRegion } from "../users.js";
 
 // Decision 0003: find money in the wrong place and price it per year. Each detector turns one
@@ -403,8 +404,9 @@ export async function detectMisallocations(
   let clashes: Held[] = [];
   try {
     const plan = await planFindings(db, today, found, catalogs, holdings.card_ids);
-    planned = plan.items;
-    held = plan.held;
+    const trimmed = withoutParts(plan.items, plan.trimmed, region.currency);
+    planned = trimmed.items;
+    held = [...plan.held, ...trimmed.held];
     clashes = plan.clashes;
   } catch (err) {
     warnings.push(`The planner couldn't weigh the findings together: ${String(err)}`);
@@ -919,6 +921,80 @@ function depositFindings(
   });
 }
 
+const cardUsageSummary = (amount: string, payees: number, currency: string) =>
+  `${formatPrice(amount, currency)} a year paid from a bank account to ` +
+  `${payees === 1 ? "a payee that takes" : `${payees} payees that take`} your cards, earning no rewards.`;
+
+/**
+ * Findings without the pieces the planner found settled elsewhere (decision 0030): a bill being
+ * cancelled no longer moves to a card, and a fund swap leaves the paycheck elections to the
+ * new-money action that already sets them. One left with nothing to do, or worth too little, is
+ * held back instead.
+ */
+export function withoutParts(
+  items: Misallocation[],
+  trimmed: Trimmed[],
+  currency: string,
+): { items: Misallocation[]; held: Held[] } {
+  const byKey = new Map(trimmed.map((t) => [t.key, t]));
+  const held: Held[] = [];
+  const out = items.flatMap((f): Misallocation[] => {
+    const t = byKey.get(f.key);
+    if (!t) return [f];
+    const hold = () => {
+      held.push({ key: t.key, label: t.label, reason: t.reason, behind: t.behind });
+      return [];
+    };
+    if (f.detector === "card_usage") {
+      const drop = new Set(t.parts.flatMap((p) => (p.kind === "payee" ? [p.payee] : [])));
+      type Payee = { payee: string; merchant?: string; amount: string; reward?: string | null };
+      const payees = ((f.inputs.payees ?? []) as Payee[]).filter(
+        (p) => !drop.has(p.merchant ?? merchantKey(cleanPayee(p.payee))),
+      );
+      const gone = ((f.inputs.payees ?? []) as Payee[]).filter((p) => !payees.includes(p));
+      const all = gone.every((p) => p.reward != null);
+      // Without each payee's own reward (an older finding), leave the value as it was.
+      const value = all
+        ? gone.reduce((v, p) => v.minus(p.reward ?? 0), new Big(f.annual_cost))
+        : new Big(f.annual_cost);
+      if (!payees.length || value.lt(MIN_ANNUAL_COST)) return hold();
+      const amount = payees.reduce((v, p) => v.plus(p.amount), new Big(0)).toFixed(2);
+      const rewards = f.inputs.rewards as { current: string; with_bank_spending_on_cards: string };
+      const less = new Big(f.annual_cost).minus(value);
+      return [
+        {
+          ...f,
+          annual_cost: value.toFixed(2),
+          summary: cardUsageSummary(amount, payees.length, currency),
+          inputs: {
+            ...f.inputs,
+            payees,
+            from_bank_card_payable: amount,
+            ...(rewards?.with_bank_spending_on_cards
+              ? {
+                  rewards: {
+                    ...rewards,
+                    with_bank_spending_on_cards: new Big(rewards.with_bank_spending_on_cards)
+                      .minus(less)
+                      .toFixed(2),
+                  },
+                }
+              : {}),
+            left_out: gone.map((p) => p.payee),
+          },
+        },
+      ];
+    }
+    if (f.detector === "fund_fee" || f.detector === "brokerage_window") {
+      // Its exchange still stands; where paychecks go is already being set.
+      return [{ ...f, inputs: { ...f.inputs, paychecks_too: false } }];
+    }
+    // A finding with no way to drop a piece waits whole, like any other held finding.
+    return hold();
+  });
+  return { items: out, held };
+}
+
 function cardFindings(
   report: ReturnType<typeof compareCards>,
   catalog: CardCatalog,
@@ -938,10 +1014,7 @@ function cardFindings(
       key: "card_usage",
       category: "card",
       detector: "card_usage",
-      summary:
-        `${say(report.spending.from_bank_card_payable)} a year paid from a bank account to ` +
-        `${movable.length === 1 ? "a payee" : `${movable.length} payees`} that take your cards, ` +
-        "earning no rewards.",
+      summary: cardUsageSummary(report.spending.from_bank_card_payable, movable.length, currency),
       annual_cost: money(usage),
       currency,
       account_ids: report.held_cards.flatMap((h) => (h.account_id ? [h.account_id] : [])),
@@ -954,6 +1027,9 @@ function cardFindings(
         from_bank_card_payable: report.spending.from_bank_card_payable,
         payees: movable.map((p) => ({
           payee: p.payee,
+          // Keyed the way Spending keys repeating charges, so a cancel there finds it here.
+          merchant: merchantKey(cleanPayee(p.payee)),
+          reward: p.reward ?? null,
           categories: p.categories,
           amount: p.amount,
           payments: p.payments,

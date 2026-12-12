@@ -1,4 +1,5 @@
 import Big from "big.js";
+import { cleanPayee, merchantKey } from "../spending/spending.js";
 
 // What a suggestion uses up (decision 0030). Every finding and every action reads from one
 // household: the same dollars in an account, the same paycheck, the same room for a new credit
@@ -31,7 +32,31 @@ export type Claim =
       institutions: string[];
       /** A card's catalog id, to tell the same card from another one by the same bank. */
       card_id?: string | null;
-    };
+    }
+  /**
+   * Changes a repeating charge: `cancel` ends it, `move` pays it from another account or card,
+   * `price` gets it cheaper. A cancel leaves nothing else to change about it, and one payee moves
+   * to one place at a time. `payee` is the spending key (merchantKey), `name` how the owner knows it.
+   * `part`: one piece of a bigger suggestion (one bill of many moving to a card), which can drop
+   * it and still stand, rather than give way whole.
+   */
+  | {
+      kind: "payee";
+      payee: string;
+      name: string;
+      change: "cancel" | "move" | "price";
+      part?: boolean;
+      /** A piece the owner hasn't approved yet, of an action they approved without it. */
+      pending?: boolean;
+      /** Its last charge, when known: a cancel done before it didn't stop it. */
+      last_date?: string;
+    }
+  /**
+   * Sets how a workplace plan invests each paycheck (its fund elections). One election at a time:
+   * two suggestions that each set it would leave the owner with whichever went last. `plan` is
+   * the plan's name, lowercase; `part` as for payee.
+   */
+  | { kind: "elections"; plan: string; name: string; part?: boolean; pending?: boolean };
 
 /** What a finding (or the finding behind an action) is: enough to read its claims. */
 export interface ClaimSource {
@@ -146,6 +171,43 @@ export function claimsOf(f: ClaimSource, institutions: Institutions, today: stri
     }
     case "welcome_bonus":
       return bonusClaims(f, institutions, today);
+    case "recurring_cancel":
+    case "recurring_cheaper":
+    case "price_increase":
+    case "duplicate_recurring": {
+      const payee = str(i.merchant);
+      if (!payee) return [];
+      const change = f.detector === "recurring_cancel" ? "cancel" : "price";
+      return [{ kind: "payee", payee, name: str(i.payee) ?? payee, change }];
+    }
+    case "card_usage": {
+      const payees = Array.isArray(i.payees) ? i.payees : [];
+      return payees.flatMap((x): Claim[] => {
+        const p = obj(x);
+        const name = str(p?.payee);
+        const payee = str(p?.merchant) ?? (name ? merchantKey(cleanPayee(name)) : null);
+        const last = str(p?.last_date);
+        return payee && name
+          ? [
+              {
+                kind: "payee",
+                payee,
+                name,
+                change: "move",
+                part: true,
+                ...(last ? { last_date: last } : {}),
+              },
+            ]
+          : [];
+      });
+    }
+    case "fund_fee":
+    case "brokerage_window": {
+      const plan = str(i.plan_name);
+      return plan && i.paychecks_too === true
+        ? [{ kind: "elections", plan: plan.toLowerCase(), name: plan, part: true }]
+        : [];
+    }
     default:
       return [];
   }

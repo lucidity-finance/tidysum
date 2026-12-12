@@ -444,7 +444,7 @@ export const CHECKS: ScreenCheck[] = [
   {
     id: "actions.fit_together",
     page: "actions",
-    rule: "The open actions are one plan: none reaches for cash, a paycheck or a credit check another already has, or opens an account the owner already has.",
+    rule: "The open actions are one plan: none reaches for cash, a paycheck or a credit check another already has, opens an account the owner already has, or changes a bill or a plan's paycheck elections another already changes.",
     run: (i) => [
       ...(i.fit?.held ?? []).map((h) => ({
         key: `actions.fit_together:${h.key}`,
@@ -453,6 +453,14 @@ export const CHECKS: ScreenCheck[] = [
         text: `"${h.label}" doesn't fit with the rest of your plan: ${h.reason}`,
         // The planner holds these back before they're drafted; one that got through anyway (an
         // agent's own proposal, or a rule the planner lacks) is Tidysum's to fix for everyone.
+        fix: "code" as const,
+      })),
+      // Two open actions that change the same bill or the same paycheck elections.
+      ...(i.fit?.trimmed ?? []).map((h) => ({
+        key: `actions.fit_together:${h.key}`,
+        check: "actions.fit_together",
+        page: "actions" as const,
+        text: `"${h.label}" doesn't fit with the rest of your plan: ${h.reason}`,
         fix: "code" as const,
       })),
       ...(i.fit?.clashes ?? []).map((h) => ({

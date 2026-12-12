@@ -620,6 +620,11 @@ export interface BankPayee {
   status: "could_go_on_card" | "stopped" | "card_not_accepted";
   /** Why it can't, for card_not_accepted. */
   note: string | null;
+  /**
+   * For could_go_on_card: what moving it to your best card adds to the rewards a year, so a plan
+   * that leaves it out (it's being cancelled) knows what it's worth without it.
+   */
+  reward?: string;
 }
 
 export interface CardReport {
@@ -822,19 +827,16 @@ export function compareCards(
     if (status === "card_not_accepted") p.note = r.acceptanceNote;
     payees.set(key, p);
   }
-  const bankPayees: BankPayee[] = [...payees.values()]
-    .sort((a, b) => b.amount.cmp(a.amount))
-    .map((p) => ({
-      payee: p.payee,
-      categories: [...p.byCategory.entries()]
-        .sort(([, a], [, b]) => b.cmp(a))
-        .map(([k]) => label(k)),
-      amount: money(p.amount),
-      payments: p.payments,
-      last_date: p.last,
-      status: p.status,
-      note: p.status === "card_not_accepted" ? p.note : null,
-    }));
+  const sortedPayees = [...payees.entries()].sort(([, a], [, b]) => b.amount.cmp(a.amount));
+  const bankPayees: BankPayee[] = sortedPayees.map(([, p]) => ({
+    payee: p.payee,
+    categories: [...p.byCategory.entries()].sort(([, a], [, b]) => b.cmp(a)).map(([k]) => label(k)),
+    amount: money(p.amount),
+    payments: p.payments,
+    last_date: p.last,
+    status: p.status,
+    note: p.status === "card_not_accepted" ? p.note : null,
+  }));
 
   // Bank spending a held card could take from now on.
   const movable = rows.filter(
@@ -856,6 +858,14 @@ export function compareCards(
   const allRows = asRows(rows.filter((r) => !r.stopped));
   const current = bestRewards(catalog, heldCards, cardRows).total;
   const withBank = bestRewards(catalog, heldCards, [...cardRows, ...asRows(movable)]).total;
+  // Each movable payee's share of that: what the rewards come to without it.
+  for (const [i, [key]] of sortedPayees.entries()) {
+    const p = bankPayees[i];
+    if (p?.status !== "could_go_on_card") continue;
+    const rest = movable.filter((r) => (r.merchant ?? "") !== key);
+    const without = bestRewards(catalog, heldCards, [...cardRows, ...asRows(rest)]).total;
+    p.reward = money(withBank.minus(without));
+  }
   // What the cards you hold earn on allRows, so a new card is credited only for what it adds.
   const base = bestRewards(catalog, heldCards, allRows);
   const baseline = base.total;

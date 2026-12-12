@@ -1,8 +1,9 @@
-import { type Action, listActions } from "../actions/actions.js";
+import { type Action, listActions, NEW_MONEY_KEY, plansElected } from "../actions/actions.js";
 import type { BonusCatalog } from "../bonuses/catalog.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import type { CardCatalog } from "../products/cardCatalog.js";
 import type { Catalog } from "../products/catalog.js";
+import { parseSwitchKey } from "../spending/spending.js";
 import {
   type Arbitration,
   addDays,
@@ -65,9 +66,51 @@ function findingClaims(f: ClaimSource, h: Household, inst: Institutions, today: 
   return claims.filter((c) => c.kind !== "opens" || !held(h, c.institutions));
 }
 
+/**
+ * What an action with no finding behind it changes about a payee or a plan: an autopay moving to
+ * another account, the new-money action setting a workplace plan's paycheck elections.
+ */
+function ownChanges(a: Pick<Action, "finding_key" | "steps" | "title">): Claim[] {
+  const move = parseSwitchKey(a.finding_key);
+  if (move) {
+    return [
+      { kind: "payee", payee: move.merchant, name: nameOfKey(move.merchant), change: "move" },
+    ];
+  }
+  if (a.finding_key === NEW_MONEY_KEY) {
+    return plansElected(a.steps ?? []).map((plan) => ({
+      kind: "elections",
+      plan: plan.toLowerCase(),
+      name: plan,
+    }));
+  }
+  return [];
+}
+
+/** Suggestions waiting for the owner with no finding behind them, snoozed or not. */
+async function waitingWithoutFinding(
+  db: AgentDb,
+): Promise<Pick<Action, "id" | "title" | "finding_key" | "steps" | "expected_annual_value">[]> {
+  const { rows } = await db.query<
+    Pick<Action, "id" | "title" | "finding_key" | "steps" | "expected_annual_value">
+  >(
+    `select id, title, finding_key, steps,
+       expected_annual_value::numeric(19,2)::text as expected_annual_value
+     from proposal
+     where state in ('proposed', 'blocked')
+       and (finding_key = $1 or finding_key like 'autopay\\_switch:%')`,
+    [NEW_MONEY_KEY],
+  );
+  return rows;
+}
+
+/** The claims that change a payee or a plan's elections, or with `others`, all but those. */
+const changesOnly = (claims: Claim[], others = false) =>
+  claims.filter((c) => (c.kind === "payee" || c.kind === "elections") !== others);
+
 /** What an open action holds or reaches for: its finding's numbers, else the transfers it lists. */
 export function actionClaims(
-  a: Pick<Action, "finding" | "actions">,
+  a: Pick<Action, "finding_key" | "steps" | "title"> & Partial<Pick<Action, "finding" | "actions">>,
   h: Household,
   inst: Institutions,
   today: string,
@@ -86,7 +129,7 @@ export function actionClaims(
       today,
     );
   }
-  return claimsOfRows(a.actions ?? []);
+  return [...ownChanges(a), ...claimsOfRows(a.actions ?? [])];
 }
 
 /**
@@ -117,6 +160,54 @@ function recentApplications(
   });
 }
 
+/**
+ * Bills cancelled within the card report's year of spending: it keeps counting a bill paid
+ * fewer than three times, or charged in the last 90 days, as one that could move to a card, so a
+ * done cancel keeps its bill out of other plans meanwhile, unless it charged again since.
+ */
+async function recentCancels(db: AgentDb, today: string): Promise<PlanItem[]> {
+  const { rows } = await db.query<{ finding_key: string; title: string; done_on: string }>(
+    `select finding_key, title, to_char(decided_at, 'YYYY-MM-DD') as done_on
+     from proposal
+     where state in ('done', 'confirmed') and finding_key like 'recurring\\_cancel:%'
+       and decided_at >= $1::date - ${CANCEL_DAYS}`,
+    [today],
+  );
+  return rows.map((r) => {
+    const payee = r.finding_key.slice("recurring_cancel:".length);
+    return {
+      key: r.finding_key,
+      label: r.title,
+      value: "0",
+      committed: true,
+      done_on: r.done_on,
+      claims: [{ kind: "payee", payee, name: nameOfKey(payee), change: "cancel" }],
+    };
+  });
+}
+/** The card report's window of spending (cards.ts WINDOW_DAYS). */
+const CANCEL_DAYS = 365;
+
+/** A spending key as a name, when nothing names it better: "anytime-fitness" is "Anytime Fitness". */
+const nameOfKey = (key: string) =>
+  key.replace(/-/g, " ").replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
+
+/**
+ * An approved action's claims from its fresh finding, with any piece the owner approved it
+ * without (one a run since then dropped, like a bill being cancelled) marked pending: it can still
+ * give way, so the approved action keeps the shape it was approved in.
+ */
+function approvedClaims(fresh: Claim[], approved: Claim[]): Claim[] {
+  const id = (c: Claim) =>
+    c.kind === "payee" ? `payee:${c.payee}` : c.kind === "elections" ? `elections:${c.plan}` : null;
+  const had = new Set(approved.map(id).filter((x) => x !== null));
+  return fresh.map((c) =>
+    (c.kind === "payee" || c.kind === "elections") && c.part && !had.has(id(c) ?? "")
+      ? { ...c, pending: true }
+      : c,
+  );
+}
+
 const inProgress = (f: Pick<ClaimSource, "detector" | "inputs">) =>
   f.detector === "welcome_bonus" && (f.inputs as { status?: string }).status === "in_progress";
 
@@ -140,9 +231,42 @@ export async function planFindings<T extends PlanFinding>(
   const approved = [...in_progress, ...scheduled];
   const byKey = new Map(findings.map((f) => [f.key, f]));
 
+  // What the owner approved each action as: the finding as it stood then.
+  const { rows: drafted } = await db.query<{
+    id: string;
+    drafted_from: { inputs?: Record<string, unknown>; account_ids?: string[] } | null;
+  }>("select id, drafted_from from proposal where state = 'approved' and drafted_from is not null");
+  const asApproved = new Map(
+    drafted.flatMap((r) =>
+      r.drafted_from?.inputs
+        ? [
+            [
+              r.id,
+              {
+                inputs: r.drafted_from.inputs,
+                ...(r.drafted_from.account_ids ? { account_ids: r.drafted_from.account_ids } : {}),
+              },
+            ] as const,
+          ]
+        : [],
+    ),
+  );
+  // What the owner said no to changes nothing: a cancel they dismissed doesn't settle the bill.
+  const { rows: dismissed } = await db.query<{ key: string }>(
+    "select key from misallocation where state = 'dismissed'",
+  );
+  const saidNo = new Set(dismissed.map((r) => r.key));
+  const own = (f: T) => {
+    const claims = findingClaims(f, household, inst, today);
+    return saidNo.has(f.key) ? changesOnly(claims, true) : claims;
+  };
+
   const items: PlanItem[] = [];
   const committed = new Set<string>();
-  for (const r of recentApplications(finished, household, inst, today)) {
+  for (const r of [
+    ...recentApplications(finished, household, inst, today),
+    ...(await recentCancels(db, today)),
+  ]) {
     if (committed.has(r.key) || byKey.has(r.key)) continue;
     committed.add(r.key);
     items.push(r);
@@ -158,9 +282,31 @@ export async function planFindings<T extends PlanFinding>(
       value: a.expected_annual_value ?? "0",
       committed: true,
       claims: now
-        ? findingClaims(now, household, inst, today)
+        ? approvedClaims(
+            findingClaims(now, household, inst, today),
+            asApproved.get(a.id)
+              ? findingClaims(
+                  { ...now, ...(asApproved.get(a.id) as Partial<ClaimSource>) },
+                  household,
+                  inst,
+                  today,
+                )
+              : actionClaims(a, household, inst, today),
+          )
         : actionClaims(a, household, inst, today),
     });
+  }
+  // Suggestions with no finding behind them (an autopay move the agent suggested, the new-money
+  // action), snoozed ones too: this pass can't withdraw them, but the findings weigh against what
+  // they change like any other suggestion's.
+  const theirs = new Set<string>();
+  for (const a of await waitingWithoutFinding(db)) {
+    const key = a.finding_key ?? a.id;
+    if (byKey.has(key) || committed.has(key)) continue;
+    const claims = changesOnly(actionClaims(a, household, inst, today));
+    if (!claims.length) continue;
+    theirs.add(key);
+    items.push({ key, label: a.title, value: a.expected_annual_value ?? "0", claims, first: true });
   }
   const names = new Map((catalogs.bonuses?.offers ?? []).map((o) => [o.id, o.name]));
   for (const u of household.under_way) {
@@ -182,11 +328,16 @@ export async function planFindings<T extends PlanFinding>(
       label: f.action,
       value: f.annual_cost,
       committed: progress,
-      claims: findingClaims(f, household, inst, today),
+      claims: own(f),
     });
   }
 
-  const result = arbitrate(household, items);
+  const all = arbitrate(household, items);
+  const result = {
+    ...all,
+    held: all.held.filter((h) => !theirs.has(h.key)),
+    trimmed: all.trimmed.filter((t) => !theirs.has(t.key)),
+  };
   const out = new Set(result.held.map((h) => h.key));
   return {
     ...result,
@@ -240,11 +391,17 @@ export async function arbitrateActions(
       value: a.expected_annual_value ?? "0",
       committed:
         committed || (!!a.finding && inProgress({ ...a.finding, inputs: a.finding.inputs ?? {} })),
+      // As in planFindings: what an agent's own suggestion or the new-money action changes comes
+      // first, so a finding that changes the same thing is the one called out.
+      first: !committed && !a.finding && ownChanges(a).length > 0,
       claims: actionClaims(a, household, inst, today),
     });
   };
   for (const a of [...in_progress, ...scheduled]) add(a, true);
-  for (const r of recentApplications(finished, household, inst, today)) {
+  for (const r of [
+    ...recentApplications(finished, household, inst, today),
+    ...(await recentCancels(db, today)),
+  ]) {
     if (seen.has(r.key)) continue;
     seen.add(r.key);
     items.push(r);

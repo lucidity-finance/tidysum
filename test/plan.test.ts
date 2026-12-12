@@ -337,3 +337,179 @@ describe("planner details (decision 0030)", () => {
     expect(r.held[0]?.reason).toContain("was done on 2026-12-01, so this waits until 2027-03-01");
   });
 });
+
+describe("changes to one bill or one plan's paycheck elections (decision 0030)", () => {
+  const cancel = (committed = false) =>
+    item(
+      "recurring_cancel:anytime-fitness",
+      "540",
+      claimsOf(
+        {
+          detector: "recurring_cancel",
+          key: "recurring_cancel:anytime-fitness",
+          account_ids: [],
+          product_id: null,
+          inputs: { merchant: "anytime-fitness", payee: "Anytime Fitness" },
+        },
+        inst,
+        "2026-12-12",
+      ),
+      committed,
+    );
+  const toCard = (committed = false) =>
+    item(
+      "card_usage",
+      "80",
+      claimsOf(
+        {
+          detector: "card_usage",
+          key: "card_usage",
+          account_ids: [],
+          product_id: null,
+          inputs: {
+            payees: [
+              { payee: "GEICO", merchant: "geico", amount: "1692.00" },
+              // An older finding without the key: it is worked out from the name.
+              { payee: "Anytime Fitness", amount: "539.88" },
+            ],
+          },
+        },
+        inst,
+        "2026-12-12",
+      ),
+      committed,
+    );
+  const swap = (paychecks_too: boolean) =>
+    item(
+      "fund_fee:plan:freedom-2055",
+      "370",
+      claimsOf(
+        {
+          detector: "fund_fee",
+          key: "fund_fee:plan:freedom-2055",
+          account_ids: [],
+          product_id: null,
+          inputs: { plan_name: "Larkspur 401(k) Plan", paychecks_too },
+        },
+        inst,
+        "2026-12-12",
+      ),
+    );
+
+  it("drops a bill being cancelled from the bills moving to a card, whichever is worth more", () => {
+    for (const [a, b] of [
+      [cancel(), toCard()],
+      [toCard(), cancel()],
+    ] as const) {
+      const r = arbitrate(household, [{ ...a, value: "10" }, b]);
+      expect(r.held).toEqual([]);
+      expect(r.trimmed).toHaveLength(1);
+      expect(r.trimmed[0]?.key).toBe("card_usage");
+      expect(r.trimmed[0]?.parts).toMatchObject([{ payee: "anytime-fitness" }]);
+      expect(r.trimmed[0]?.reason).toBe(
+        '"recurring_cancel:anytime-fitness" cancels Anytime Fitness, so nothing else needs to change about it.',
+      );
+    }
+  });
+
+  it("keeps a cancel waiting while an approved move of the same bill is under way", () => {
+    const r = arbitrate(household, [toCard(true), cancel()]);
+    expect(r.trimmed).toEqual([]);
+    expect(r.held.map((h) => [h.key, h.behind])).toEqual([
+      ["recurring_cancel:anytime-fitness", "card_usage"],
+    ]);
+    expect(r.held[0]?.reason).toContain("cancelling it waits until that's done or dropped");
+  });
+
+  it("keeps an approved plan as approved: a bill it was approved without stays out", () => {
+    // Approved with GEICO only; the fresh finding has the gym again, as a piece not yet approved.
+    const approved = toCard(true);
+    approved.claims = approved.claims.map((c) =>
+      c.kind === "payee" && c.payee === "anytime-fitness" ? { ...c, pending: true } : c,
+    );
+    const r = arbitrate(household, [approved, cancel()]);
+    expect(r.held).toEqual([]);
+    expect(r.clashes).toEqual([]);
+    expect(
+      r.trimmed.map((t) => [t.key, t.parts.map((p) => p.kind === "payee" && p.payee)]),
+    ).toEqual([["card_usage", ["anytime-fitness"]]]);
+  });
+
+  it("says a cancel waits for a price ask under way, without the label's full stop", () => {
+    const ask = item(
+      "price_increase:anytime-fitness",
+      "60",
+      [{ kind: "payee", payee: "anytime-fitness", name: "Anytime Fitness", change: "price" }],
+      true,
+    );
+    const r = arbitrate(household, [{ ...ask, label: "Ask for the old price back." }, cancel()]);
+    expect(r.held[0]?.reason).toBe(
+      "\"Ask for the old price back\" is already working on Anytime Fitness's price; cancelling it waits until that's done or dropped.",
+    );
+  });
+
+  it("lets two fund swaps in one plan each stop paychecks to their own fund", () => {
+    const other = { ...swap(true), key: "fund_fee:plan:other-fund" };
+    expect(arbitrate(household, [swap(true), other]).trimmed).toEqual([]);
+  });
+
+  it("puts a suggestion this pass can't hold back first: a cancel waits for the agent's move", () => {
+    const move = {
+      ...item("autopay_switch:anytime-fitness:x", "0", [
+        { kind: "payee", payee: "anytime-fitness", name: "Anytime Fitness", change: "move" },
+      ]),
+      first: true,
+    };
+    const r = arbitrate(household, [cancel(), move]);
+    expect(r.held.map((h) => [h.key, h.behind])).toEqual([
+      ["recurring_cancel:anytime-fitness", "autopay_switch:anytime-fitness:x"],
+    ]);
+  });
+
+  it("keeps a done cancel's bill out of the card plan, unless it charged again since", () => {
+    const done = { ...cancel(true), done_on: "2026-11-01" };
+    const plan = (last: string) => {
+      const p = toCard();
+      p.claims = p.claims.map((c) => (c.kind === "payee" ? { ...c, last_date: last } : c));
+      return p;
+    };
+    expect(arbitrate(household, [done, plan("2026-10-28")]).trimmed).toHaveLength(1);
+    expect(arbitrate(household, [done, plan("2026-12-03")]).trimmed).toEqual([]);
+  });
+
+  it("moves one bill to one place at a time, and lets a cheaper price go with a move", () => {
+    const move = (key: string, committed = false) =>
+      item(key, "5", [{ kind: "payee", payee: "geico", name: "GEICO", change: "move" }], committed);
+    const r = arbitrate(household, [
+      move("autopay_switch:geico:x", true),
+      toCard(),
+      item("price_increase:anytime-fitness", "60", [
+        { kind: "payee", payee: "anytime-fitness", name: "Anytime Fitness", change: "price" },
+      ]),
+    ]);
+    expect(r.held).toEqual([]);
+    expect(
+      r.trimmed.map((t) => [t.key, t.parts.map((p) => p.kind === "payee" && p.payee)]),
+    ).toEqual([["card_usage", ["geico"]]]);
+    expect(arbitrate(household, [move("a"), move("b")]).held.map((h) => h.key)).toEqual(["b"]);
+  });
+
+  it("leaves a plan's paycheck elections to the new-money action that already sets them", () => {
+    const newMoney = item(
+      "new_money",
+      "0",
+      [{ kind: "elections", plan: "larkspur 401(k) plan", name: "Larkspur 401(k) Plan" }],
+      true,
+    );
+    const r = arbitrate(household, [newMoney, swap(true)]);
+    expect(r.held).toEqual([]);
+    expect(r.trimmed.map((t) => [t.key, t.reason])).toEqual([
+      [
+        "fund_fee:plan:freedom-2055",
+        '"new_money" already sets how Larkspur 401(k) Plan invests each paycheck.',
+      ],
+    ]);
+    // A swap that leaves paychecks alone sets nothing.
+    expect(arbitrate(household, [newMoney, swap(false)]).trimmed).toEqual([]);
+  });
+});

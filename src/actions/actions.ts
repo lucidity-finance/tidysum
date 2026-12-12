@@ -753,6 +753,21 @@ const sameValue = (a: string | null, b: string | null) =>
 /** The finding_key of the investing action, which fixes allocation drift rather than a finding. */
 export const NEW_MONEY_KEY = "new_money";
 
+/** A step that sets how a workplace plan invests each paycheck: "In <plan>, invest each paycheck ...". */
+const ELECTION_STEP = /^In (.+), invest each paycheck /;
+const electionStep = (plan: string, rest: string) => `In ${plan}, invest each paycheck ${rest}`;
+
+/**
+ * The workplace plans whose paycheck elections these steps set (the new-money action's), so the
+ * planner sees it reach for them like any suggestion (decision 0030).
+ */
+export function plansElected(steps: Pick<ActionStep, "text">[]): string[] {
+  return steps.flatMap((s) => {
+    const m = ELECTION_STEP.exec(s.text);
+    return m?.[1] ? [m[1]] : [];
+  });
+}
+
 /** The owner's part of a buy or sell: the agent fills in the order, the owner places it. */
 export const SUBMIT = "Review the order and press Submit";
 const NEW_MONEY_QUIET_DAYS = 30;
@@ -765,7 +780,16 @@ const joinWords = (words: string[]) => words.join(" + ");
  * the fund to buy, never amounts, gains or selling (the owner asked for calm, hands-off investing).
  * Null when there is nothing to steer: investing is off, or the mix is on target.
  */
-export function newMoneyDraft(allocation: AllocationResult, workplace: StoredPlan[] = []) {
+export function newMoneyDraft(
+  allocation: AllocationResult,
+  workplace: StoredPlan[] = [],
+  /**
+   * Workplace plans whose paychecks an approved action already redirects (a fund swap's "stop
+   * sending paychecks to it"): one setter of a plan's elections at a time (decision 0030), so
+   * these wait until it's done.
+   */
+  electionsSet: ReadonlySet<string> = new Set(),
+) {
   if (allocation.state !== "ready") return null;
   const m = allocation.new_money;
   if (m.basis !== "catch_up" || m.split.length === 0) return null;
@@ -787,6 +811,7 @@ export function newMoneyDraft(allocation: AllocationResult, workplace: StoredPla
   // in the plan's cheapest fund for each bucket (buckets it has no fund for are left out, and
   // the policy's cap on one bucket's share still holds once they are).
   for (const { facts } of workplace) {
+    if (electionsSet.has(facts.plan_name.toLowerCase())) continue;
     // The owner chose to have this plan's paychecks match one of its funds: they copy it, and the
     // target mix is steered with other money.
     const mirror = paycheckMirror(facts);
@@ -800,7 +825,10 @@ export function newMoneyDraft(allocation: AllocationResult, workplace: StoredPla
         );
       if (!matches) {
         steps.push({
-          text: `In ${facts.plan_name}, invest each paycheck ${describeSplit(mirror.into)}, a copy of ${mirror.fund}`,
+          text: electionStep(
+            facts.plan_name,
+            `${describeSplit(mirror.into)}, a copy of ${mirror.fund}`,
+          ),
           by: "agent",
           needs_you: "Sign-in",
         });
@@ -829,7 +857,7 @@ export function newMoneyDraft(allocation: AllocationResult, workplace: StoredPla
       );
     if (split && !same) {
       steps.push({
-        text: `In ${facts.plan_name}, invest each paycheck ${describeSplit(split)}`,
+        text: electionStep(facts.plan_name, describeSplit(split)),
         by: "agent",
         needs_you: "Sign-in",
       });
@@ -1363,7 +1391,18 @@ export async function draftActions(
       (p) => p.findingKey === NEW_MONEY_KEY && (LIVE as readonly string[]).includes(p.state),
     );
     const ref = { finding_key: NEW_MONEY_KEY };
-    const drafted = newMoneyDraft(allocation, workplace);
+    const electionsSet = new Set(
+      proposals.flatMap((p) => {
+        const i = p.draftedFrom?.inputs as { plan_name?: unknown; paychecks_too?: unknown } | null;
+        return p.state === "approved" &&
+          /^(fund_fee|brokerage_window):/.test(p.findingKey ?? "") &&
+          i?.paychecks_too === true &&
+          typeof i.plan_name === "string"
+          ? [i.plan_name.toLowerCase()]
+          : [];
+      }),
+    );
+    const drafted = newMoneyDraft(allocation, workplace, electionsSet);
     // What the drift costs (allocation_drift), when the mix is outside its band: the value of
     // steering new money back to the target.
     const drift = findings.find((f) => NEW_MONEY_FINDINGS.has(f.detector) && f.state === "open");

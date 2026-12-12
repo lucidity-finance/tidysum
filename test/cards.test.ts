@@ -369,6 +369,8 @@ describe("compareCards: which bank payments could go on a card", () => {
         last_date: "2026-10-25",
         status: "could_go_on_card",
         note: null,
+        // All the rewards from moving bank spending to a card: it's the only payee that can move.
+        reward: "4.00",
       },
       {
         payee: "PF GYM",
