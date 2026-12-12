@@ -83,7 +83,10 @@ export function registerBonusTools(
         "paycheck split undone, account closed or kept on purpose). had_before records an " +
         "account or card the owner told you they had (started_on: when they opened it, if " +
         "known), so new-customer offers aren't suggested. Leave out a date to keep what's " +
-        "recorded; deadline_on and keep_until default from the offer's terms.",
+        "recorded; deadline_on and keep_until default from the offer's terms. Paid ends every " +
+        "hold on the account's cash and paycheck unless the offer has a keep-open term. Find " +
+        "out yourself on the provider's site; what the owner tells you counts too. After a " +
+        "check that found nothing new, record the same state again so Tidysum knows you looked.",
       inputSchema: {
         offer_id: z.string().regex(/^[a-z0-9-]{1,60}$/),
         state: z.enum(bonusStates),

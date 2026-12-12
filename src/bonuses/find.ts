@@ -56,6 +56,8 @@ export interface BonusClaim {
   paid_amount: string | null;
   note: string | null;
   set_by: "owner" | "agent";
+  /** The day it was last recorded: an agent that checked and found nothing new records it again. */
+  updated_on?: string | null;
 }
 
 /** A paycheck pattern seen landing (or recorded from the workplace plan). */
@@ -110,6 +112,20 @@ export interface BonusProgress {
   paid: string | null;
   /** For an offer that starts with the first direct deposit: the day it landed. */
   first_deposit_on: string | null;
+  /**
+   * A sign the bonus may have landed that isn't named as one: a credit of about a tier's amount,
+   * or a balance that rose by about that much with no transaction to explain it (a link that
+   * shares balances only). Its agent confirms it on the provider's site before recording it.
+   */
+  hint?: PayoutHint | null;
+}
+
+/** A payout that looks like the bonus, seen on one of the provider's accounts. */
+export interface PayoutHint {
+  how: "credit" | "balance";
+  amount: string;
+  on: string;
+  account_name: string;
 }
 
 export type PlanStatus = "in_progress" | "next" | "later" | "not_for_you";

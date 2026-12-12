@@ -4,13 +4,14 @@ import { depositPaydays, workplacePaydays } from "../policy/bills.js";
 import { readWorkplacePlans } from "../retirement/workplace.js";
 import { PAYCHECK_SQL, payerKey } from "../spending/paychecks.js";
 import { readAgentRegion } from "../users.js";
-import type { BonusCatalog } from "./catalog.js";
+import type { BonusCatalog, BonusOffer } from "./catalog.js";
 import {
   ASSUMED_TAX_RATE,
   type BonusClaim,
   type BonusFacts,
   type BonusProgress,
   type PayFacts,
+  type PayoutHint,
 } from "./find.js";
 
 // What the welcome-bonus plan needs to know about the owner, read through the agent's own
@@ -29,7 +30,8 @@ export async function readBonusClaims(db: AgentDb): Promise<BonusClaim[]> {
        to_char(deadline_on, 'YYYY-MM-DD') as deadline_on,
        to_char(keep_until, 'YYYY-MM-DD') as keep_until,
        to_char(paid_on, 'YYYY-MM-DD') as paid_on,
-       paid_amount::numeric(19,2)::text as paid_amount, note, set_by
+       paid_amount::numeric(19,2)::text as paid_amount, note, set_by,
+       to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD') as updated_on
      from bonus_claim order by offer_id`,
   );
   return rows;
@@ -123,46 +125,183 @@ export function payFrom(
 const FIRST_DEPOSIT_SLACK_DAYS = 7;
 
 /** Each recorded bonus with what its account shows since it started, for the agent's follow-ups. */
-export async function readBonusProgress(db: AgentDb, catalog?: BonusCatalog) {
+export type ClaimProgress = BonusClaim & {
+  deposited?: string;
+  first_deposit_on?: string | null;
+  paid_seen?: string | null;
+  hint?: PayoutHint | null;
+};
+
+export async function readBonusProgress(
+  db: AgentDb,
+  catalog?: BonusCatalog,
+): Promise<ClaimProgress[]> {
   const claims = await readBonusClaims(db);
-  const progress = await readProgress(db, claims, catalog);
+  const progress = await readProgress(db, claims, catalog, true);
   return claims.map((c) => {
     const p = progress.get(c.offer_id);
     return p
-      ? { ...c, deposited: p.deposited, first_deposit_on: p.first_deposit_on, paid_seen: p.paid }
+      ? {
+          ...c,
+          deposited: p.deposited,
+          first_deposit_on: p.first_deposit_on,
+          paid_seen: p.paid,
+          hint: p.hint ?? null,
+        }
       : c;
   });
 }
 
-async function readProgress(db: AgentDb, claims: BonusClaim[], catalog?: BonusCatalog) {
+/** A credit within this much of a tier's amount, or a balance rise this close above it, looks like it. */
+const CREDIT_SLACK = "1.00";
+/** A balance rise may carry a little interest on top of the bonus. */
+const RISE_SLACK = "25.00";
+/** A transaction this many days either side of a balance rise explains it. */
+const RISE_TX_DAYS = 3;
+
+async function readProgress(
+  db: AgentDb,
+  claims: BonusClaim[],
+  catalog: BonusCatalog | undefined,
+  hints: boolean,
+) {
   const progress = new Map<string, BonusProgress>();
   for (const c of claims) {
-    if (!c.account_id || !c.started_on) continue;
-    const req = catalog?.offers.find((o) => o.id === c.offer_id)?.requirement;
+    if (!c.started_on) continue;
+    const offer = catalog?.offers.find((o) => o.id === c.offer_id);
+    const req = offer?.requirement;
     const fromFirst = req?.starts === "first_deposit";
-    // Counted from the start, or from the first paycheck for an offer that starts with it.
-    const { rows } = await db.query<BonusProgress>(
-      `with first as (
-         select min(t.date) as day from transaction t
-         where $5 and t.account_id = $1 and t.removed_at is null and not t.pending
-           and t.amount < 0 and ${PAYCHECK_SQL} and t.date >= $2::date - $4::int
-       )
-       select coalesce(sum(-t.amount) filter (where ${PAYCHECK_SQL}), 0)::numeric(19,2)::text
-           as deposited,
-         (count(*) filter (where ${PAYCHECK_SQL}))::int as deposits,
-         (max(-t.amount) filter (where t.name ~* $3 or t.merchant_name ~* $3))::numeric(19,2)::text
-           as paid,
-         to_char((select day from first), 'YYYY-MM-DD') as first_deposit_on
-       from transaction t
-       where t.account_id = $1 and t.removed_at is null and not t.pending and t.amount < 0
-         and t.date >= least($2::date, coalesce((select day from first), $2::date))`,
-      [c.account_id, c.started_on, PAYOUT_NAME, FIRST_DEPOSIT_SLACK_DAYS, fromFirst],
-    );
-    const r = rows[0];
-    if (r) progress.set(c.offer_id, r);
+    let row: BonusProgress = { deposited: "0.00", deposits: 0, paid: null, first_deposit_on: null };
+    if (c.account_id) {
+      // Counted from the start, or from the first paycheck for an offer that starts with it.
+      const { rows } = await db.query<BonusProgress>(
+        `with first as (
+           select min(t.date) as day from transaction t
+           where $4 and t.account_id = $1 and t.removed_at is null and not t.pending
+             and t.amount < 0 and ${PAYCHECK_SQL} and t.date >= $2::date - $3::int
+         )
+         select coalesce(sum(-t.amount) filter (where ${PAYCHECK_SQL}), 0)::numeric(19,2)::text
+             as deposited,
+           (count(*) filter (where ${PAYCHECK_SQL}))::int as deposits,
+           null as paid,
+           to_char((select day from first), 'YYYY-MM-DD') as first_deposit_on
+         from transaction t
+         where t.account_id = $1 and t.removed_at is null and not t.pending and t.amount < 0
+           and t.date >= least($2::date, coalesce((select day from first), $2::date))`,
+        [c.account_id, c.started_on, FIRST_DEPOSIT_SLACK_DAYS, fromFirst],
+      );
+      if (rows[0]) row = rows[0];
+    }
+    // Only a bonus still on its way can show up paid.
+    const seen =
+      c.state === "started" || c.state === "met"
+        ? await readPayout(
+            db,
+            c,
+            offer,
+            // Accounts another live bonus is followed on; a finished one's account is fair game.
+            claims.flatMap((o) =>
+              o !== c && o.account_id && (o.state === "started" || o.state === "met")
+                ? [o.account_id]
+                : [],
+            ),
+            hints,
+          )
+        : { paid: null, hint: null };
+    if (!c.account_id && !seen.paid && !seen.hint) continue;
+    progress.set(c.offer_id, { ...row, paid: seen.paid, hint: seen.hint });
   }
   return progress;
 }
+
+/**
+ * Whether the bonus shows as paid. A card bonus is looked for on the card alone. A bank or
+ * brokerage bonus is looked for on every account of that kind at the provider (a bank often pays
+ * it into the checking account beside the one the paycheck goes to), leaving out accounts another
+ * bonus is followed on: a credit named as a bonus, else, for a bank, a hint for the agent to
+ * confirm (a credit of about a tier's amount that isn't a paycheck or a transfer, or a balance
+ * that rose by about that much with no transaction of that size beside it: balances are the
+ * only sign some links give). Only what happened after the claim was last recorded counts as a
+ * hint, so a hint the agent already looked into doesn't come back.
+ */
+async function readPayout(
+  db: AgentDb,
+  c: BonusClaim,
+  offer: BonusOffer | undefined,
+  others: string[],
+  hints: boolean,
+): Promise<{ paid: string | null; hint: PayoutHint | null }> {
+  const fragments =
+    offer?.kind === "card"
+      ? []
+      : (offer?.institutions ?? []).map((i) => `%${i.replace(/[%_\\]/g, "")}%`);
+  const types = offer?.kind === "brokerage" ? ["depository", "investment"] : ["depository"];
+  const accounts = `select a.id, a.name, a.type from account a join item i on i.id = a.item_id
+     where a.id = $1::uuid or (lower(coalesce(i.institution_name, '')) like any($2::text[])
+       and a.type = any($4::text[]) and not a.id = any($5::uuid[]))`;
+  const args = [c.account_id, fragments, c.started_on, types, others];
+  const { rows: named } = await db.query<{ paid: string | null }>(
+    `select (max(-t.amount))::numeric(19,2)::text as paid
+     from transaction t join (${accounts}) a on a.id = t.account_id
+     where t.removed_at is null and not t.pending and t.amount < 0 and t.date >= $3::date
+       and (t.name ~* $6 or t.merchant_name ~* $6)`,
+    [...args, PAYOUT_NAME],
+  );
+  const paid = named[0]?.paid ?? null;
+  const tiers = (offer?.bonus ?? []).map((t) => new Big(t.amount));
+  if (paid || !hints || !tiers.length || offer?.kind !== "bank") return { paid, hint: null };
+  // Hints start after the claim was last recorded (and never before it started).
+  const since = c.updated_on && c.updated_on > (c.started_on ?? "") ? c.updated_on : c.started_on;
+  const hintArgs = [...args, since];
+  const near = (amount: string, slack: string, above: boolean) =>
+    tiers.some((t) => {
+      const d = new Big(amount).minus(t);
+      return above ? d.gte(new Big(CREDIT_SLACK).neg()) && d.lte(slack) : d.abs().lte(slack);
+    });
+  // A credit of about a tier's amount that isn't a paycheck or a transfer: named some other way.
+  const { rows: credits } = await db.query<PayoutHint>(
+    `select 'credit' as how, (-t.amount)::numeric(19,2)::text as amount,
+       to_char(t.date, 'YYYY-MM-DD') as "on", a.name as account_name
+     from transaction t join (${accounts}) a on a.id = t.account_id
+     where t.removed_at is null and not t.pending and t.amount < 0
+       and t.date >= $3::date and t.date > $6::date
+       and not coalesce(${PAYCHECK_SQL}, false)
+       and coalesce(t.category_primary, '') not in ('TRANSFER_IN', 'TRANSFER_OUT', 'LOAN_PAYMENTS')
+       and -t.amount <= $7::numeric
+     order by t.date desc`,
+    [...hintArgs, BigMax(tiers).plus(RISE_SLACK).toFixed(2)],
+  );
+  const credit = credits.find((r) => near(r.amount, CREDIT_SLACK, false));
+  if (credit) return { paid: null, hint: credit };
+  // A bank account's balance that rose by about a tier's amount between two readings, with no
+  // transaction of that size beside it.
+  const { rows: rises } = await db.query<PayoutHint>(
+    `select 'balance' as how, (s.current - s.prev)::numeric(19,2)::text as amount,
+       to_char(s.as_of at time zone 'UTC', 'YYYY-MM-DD') as "on", s.name as account_name
+     from (
+       select b.account_id, a.name, b.as_of, b.current,
+         lag(b.current) over (partition by b.account_id order by b.as_of) as prev
+       from balance_snapshot b join (${accounts}) a on a.id = b.account_id
+       where b.as_of >= greatest($3::date, $6::date) - 1
+     ) s
+     where s.prev is not null and s.current > s.prev
+       and (s.as_of at time zone 'UTC')::date > $6::date
+       and s.current - s.prev <= $7::numeric
+       and not exists (
+         select 1 from transaction t
+         where t.account_id = s.account_id and t.removed_at is null
+           and t.date between (s.as_of at time zone 'UTC')::date - ${RISE_TX_DAYS}
+             and (s.as_of at time zone 'UTC')::date + ${RISE_TX_DAYS}
+           and abs(abs(t.amount) - (s.current - s.prev)) <= ${RISE_SLACK}
+       )
+     order by s.as_of desc`,
+    [...hintArgs, BigMax(tiers).plus(RISE_SLACK).toFixed(2)],
+  );
+  const rise = rises.find((r) => near(r.amount, RISE_SLACK, true));
+  return { paid: null, hint: rise ?? null };
+}
+
+const BigMax = (xs: Big[]) => xs.reduce((m, x) => (x.gt(m) ? x : m), new Big(0));
 
 export interface BonusDbFacts
   extends Pick<
@@ -235,7 +374,8 @@ export async function readBonusFacts(
   const rates = plans.map((p) => new Big(p.facts.marginal_tax_rate));
   const rate = rates.reduce<Big | null>((a, b) => (a?.gte(b) ? a : b), null);
 
-  const progress = await readProgress(db, claims, catalog);
+  // The detection pass needs paychecks and a named payout, not the agent's hints.
+  const progress = await readProgress(db, claims, catalog, false);
 
   return {
     country: region.country,

@@ -1141,12 +1141,17 @@ export async function compareWithSpare(db: AgentDb, catalog: Catalog, today: str
     leaving.set(f.account_id, (leaving.get(f.account_id) ?? new Big(0)).plus(f.amount));
   }
   // Sign-up bonuses earned in one of these cash accounts whose money has to stay there a while
-  // (met or even paid ones can still need it kept): moving the cash could cost them.
+  // (met ones, and paid ones with a keep-open term, can still need it kept): moving the cash could
+  // cost them. A paid bonus holds only by its keep-open day: its deadline no longer matters.
   const cashIds = comparison.accounts.map((a) => a.account_id);
   const { rows: bonuses } = await db.query<{ account_id: string; until: string | null }>(
-    `select account_id, coalesce(keep_until, deadline_on)::text as until from bonus_claim
-     where state in ('started', 'met', 'paid') and account_id = any($2::uuid[])
-       and coalesce(keep_until, deadline_on) >= $1::date
+    `select account_id, until::text as until from (
+       select account_id,
+         case when state = 'paid' then keep_until else coalesce(keep_until, deadline_on) end as until
+       from bonus_claim
+       where state in ('started', 'met', 'paid') and account_id = any($2::uuid[])
+     ) b
+     where until >= $1::date
      order by account_id`,
     [today, cashIds],
   );

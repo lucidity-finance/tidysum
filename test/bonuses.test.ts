@@ -12,6 +12,7 @@ import { type BonusFacts, planBonuses } from "../src/bonuses/find.js";
 import { connect } from "../src/db/client.js";
 import {
   account,
+  balanceSnapshot,
   bonusClaim,
   item,
   misallocation,
@@ -20,7 +21,11 @@ import {
 } from "../src/db/schema.js";
 import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
 import { createTidysumMcpServer } from "../src/mcp/server.js";
-import { type Catalogs, detectMisallocations } from "../src/misallocation/detect.js";
+import {
+  type Catalogs,
+  compareWithSpare,
+  detectMisallocations,
+} from "../src/misallocation/detect.js";
 import { refreshMisallocations } from "../src/misallocation/ledger.js";
 import { loadPolicyFile } from "../src/policy/policy.js";
 import { activatePolicy } from "../src/policy/store.js";
@@ -487,6 +492,60 @@ describe("bonus follow-ups", () => {
   });
 });
 
+describe("checking on a bonus without the owner", () => {
+  const claim = {
+    offer_id: "test-bank-300",
+    account_id: "a",
+    started_on: "2026-09-01",
+    deadline_on: "2026-11-30",
+    keep_until: null,
+    paid_on: null,
+    paid_amount: null,
+    note: null,
+    set_by: "owner" as const,
+  };
+
+  it("looks on the provider's site near the deadline, every few days, and asks the owner last", () => {
+    const [up] = bonusFollowUps(
+      [{ ...claim, state: "started", deposited: "800.00", updated_on: "2026-11-10" }],
+      catalog,
+      "2026-11-20",
+    );
+    expect(up?.next).toMatch(/ends 2026-11-30 \(\$800.00 of direct deposits seen so far\)/);
+    expect(up?.next).toMatch(/Sign in to Test Bank, N.A.'s site/);
+    expect(up?.next).toMatch(/Ask the owner only if you can't get in/);
+    // Recorded two days ago: it looked then, so not again yet.
+    expect(
+      bonusFollowUps([{ ...claim, state: "met", updated_on: "2026-11-18" }], catalog, "2026-11-20"),
+    ).toEqual([]);
+    // Long before the deadline, nothing to look at.
+    expect(
+      bonusFollowUps([{ ...claim, state: "started", updated_on: null }], catalog, "2026-10-01"),
+    ).toEqual([]);
+  });
+
+  it("calls a payout late after its paid-by day, and winds down a paid one", () => {
+    // Paid by Dec 30 (120 days); late two weeks after.
+    const [late] = bonusFollowUps(
+      [{ ...claim, state: "met", updated_on: "2027-01-02" }],
+      catalog,
+      "2027-01-20",
+    );
+    expect(late?.next).toMatch(/due by 2026-12-30 and hasn't shown.*ask the provider/);
+    // Paid early: nothing to wind down at the payout, only from the paid-by day the action's
+    // steps name, with the offer's terms checked first.
+    const paidEarly = {
+      ...claim,
+      state: "paid" as const,
+      paid_on: "2026-11-25",
+      paid_amount: "300.00",
+    };
+    expect(bonusFollowUps([paidEarly], catalog, "2026-11-26")).toEqual([]);
+    const [paid] = bonusFollowUps([paidEarly], catalog, "2026-12-23");
+    expect(paid?.next).toMatch(/wound down from 2026-12-30.*where the owner banks.*clawback/);
+  });
+});
+
 describe("welcome bonuses end to end", () => {
   const TODAY = "2026-12-04";
   const owner = connect(inject("databaseUrl"));
@@ -661,6 +720,13 @@ describe("welcome bonuses end to end", () => {
       paid_on: "2027-02-01",
       paid_amount: "300.00",
     });
+    // The offer has no keep-open term: once paid, nothing holds the money there any more (the
+    // paid-by day it was held to before doesn't matter after the payout).
+    const [paid] = await owner.db
+      .select()
+      .from(bonusClaim)
+      .where(eq(bonusClaim.offerId, "test-bank-300"));
+    expect(paid).toMatchObject({ state: "paid", keepUntil: null, deadlineOn: "2027-03-05" });
     await refreshMisallocations(
       owner.db,
       agentDb,
@@ -675,6 +741,48 @@ describe("welcome bonuses end to end", () => {
       .where(eq(misallocation.key, "welcome_bonus:test-bank-300"));
     expect(m?.state).toBe("resolved");
     expect(new Big(m?.realizedAnnualValue ?? 0).toFixed(2)).toBe("234.00");
+  });
+
+  it("stops holding the account's cash once the bonus is paid", async () => {
+    const w = ownerBonuses(owner.db, userId);
+    await recordBonus(w, only, {
+      offer_id: "test-bank-300",
+      state: "met",
+      account_id: checking,
+      started_on: "2026-11-26",
+    });
+    const held = await compareWithSpare(agentDb, deposits, TODAY);
+    expect(held.watching.bonuses).toEqual([
+      { account_name: expect.any(String), until: "2027-03-26" },
+    ]);
+    // Paid before its deadline: the deadline and the paid-by day no longer hold anything.
+    await recordBonus(w, only, {
+      offer_id: "test-bank-300",
+      state: "paid",
+      paid_on: "2026-12-11",
+      paid_amount: "300.00",
+    });
+    const free = await compareWithSpare(agentDb, deposits, TODAY);
+    expect(free.watching.bonuses).toEqual([]);
+    expect(free.watching.catches).toEqual([]);
+    // A keep-open day recorded by hand (a term the catalog lacks) still holds once paid.
+    await recordBonus(w, only, {
+      offer_id: "test-bank-300",
+      state: "paid",
+      keep_until: "2027-06-01",
+      paid_on: "2026-12-11",
+      paid_amount: "300.00",
+    });
+    await recordBonus(w, only, {
+      offer_id: "test-bank-300",
+      state: "paid",
+      paid_on: "2026-12-11",
+      paid_amount: "300.00",
+    });
+    const kept = await compareWithSpare(agentDb, deposits, TODAY);
+    expect(kept.watching.bonuses).toEqual([
+      { account_name: expect.any(String), until: "2027-06-01" },
+    ]);
   });
 
   it("keeps sign-up bonuses waiting for approval out of the Actions queue", async () => {
@@ -746,6 +854,121 @@ describe("welcome bonuses end to end", () => {
       expect(opening).toMatchObject({ deposited: "0.00", deadline_on: "2026-12-17" });
     } finally {
       await owner.db.delete(bonusClaim).where(eq(bonusClaim.offerId, "first-deposit-test"));
+    }
+  });
+
+  it("sees a payout on any of the provider's accounts, from a balance alone if that's all", async () => {
+    const [bank] = await owner.db
+      .insert(item)
+      .values({
+        userId,
+        source: "plaid",
+        plaidItemId: "payout-item",
+        institutionName: "Test Bank",
+        lastSyncedAt: new Date("2026-12-04T08:00:00Z"),
+      })
+      .returning();
+    if (!bank) throw new Error("no item");
+    const [savings, check] = await owner.db
+      .insert(account)
+      .values([
+        { userId, itemId: bank.id, name: "Test Savings", type: "depository", subtype: "savings" },
+        { userId, itemId: bank.id, name: "Test Checking", type: "depository", subtype: "checking" },
+      ])
+      .returning();
+    if (!savings || !check) throw new Error("no accounts");
+    try {
+      await recordBonus(ownerBonuses(owner.db, userId), catalog, {
+        offer_id: "test-bank-300",
+        state: "started",
+        account_id: savings.id,
+        started_on: "2026-11-01",
+      });
+      const recorded = (day: string) =>
+        owner.db
+          .update(bonusClaim)
+          .set({ updatedAt: new Date(`${day}T12:00:00Z`) })
+          .where(eq(bonusClaim.offerId, "test-bank-300"));
+      await recorded("2026-11-01");
+      const progress = async () =>
+        (await readBonusProgress(agentDb, catalog)).find((c) => c.offer_id === "test-bank-300");
+      // The checking account beside it shares balances only: a $40 rise is something else, a
+      // rise of about the bonus (with a little interest) is a hint.
+      await owner.db.insert(balanceSnapshot).values(
+        [
+          ["2026-11-20T10:00:00Z", "0.00"],
+          ["2026-11-25T10:00:00Z", "40.00"],
+          ["2026-12-02T10:00:00Z", "340.41"],
+        ].map(([at, current]) => ({
+          userId,
+          accountId: check.id,
+          current,
+          available: current,
+          asOf: new Date(at as string),
+        })),
+      );
+      expect((await progress())?.hint).toEqual({
+        how: "balance",
+        amount: "300.41",
+        on: "2026-12-02",
+        account_name: "Test Checking",
+      });
+      const seen = await progress();
+      if (!seen) throw new Error("no claim");
+      const [hinted] = bonusFollowUps([seen], catalog, TODAY);
+      expect(hinted?.next).toMatch(/Test Checking's balance rose \$300.41 on 2026-12-02/);
+      expect(hinted?.next).toMatch(/Test Bank, N.A.'s site/);
+      // Once the agent looked and recorded the bonus again, that rise is no longer a hint.
+      await recorded("2026-12-03");
+      expect((await progress())?.hint).toBeNull();
+      await recorded("2026-11-01");
+      // A transaction of that size explains the rise: a credit of about the bonus is the hint.
+      await owner.db.insert(transaction).values({
+        userId,
+        accountId: check.id,
+        plaidTransactionId: "payout-zelle",
+        date: "2026-12-02",
+        amount: "-300.41",
+        name: "ZELLE FROM SOMEONE",
+        pending: false,
+      });
+      expect((await progress())?.hint).toMatchObject({ how: "credit", amount: "300.41" });
+      // A card at the same bank is another offer's business: its rewards are no bank bonus.
+      const [card] = await owner.db
+        .insert(account)
+        .values({
+          userId,
+          itemId: bank.id,
+          name: "Test Card",
+          type: "credit",
+          subtype: "credit card",
+        })
+        .returning();
+      if (!card) throw new Error("no card");
+      await owner.db.insert(transaction).values({
+        userId,
+        accountId: card.id,
+        plaidTransactionId: "payout-card-reward",
+        date: "2026-12-03",
+        amount: "-300.00",
+        name: "REWARD BONUS CREDIT",
+        pending: false,
+      });
+      expect((await progress())?.paid_seen ?? null).toBeNull();
+      // A credit named as a bonus, on the account beside the claim's, is the payout itself.
+      await owner.db.insert(transaction).values({
+        userId,
+        accountId: check.id,
+        plaidTransactionId: "payout-bonus",
+        date: "2026-12-03",
+        amount: "-300.00",
+        name: "NEW ACCOUNT BONUS",
+        pending: false,
+      });
+      expect(await progress()).toMatchObject({ paid_seen: "300.00", hint: null });
+    } finally {
+      await owner.db.delete(bonusClaim).where(eq(bonusClaim.offerId, "test-bank-300"));
+      await owner.db.delete(item).where(eq(item.id, bank.id));
     }
   });
 

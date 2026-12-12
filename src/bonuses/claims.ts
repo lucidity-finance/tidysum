@@ -2,7 +2,13 @@ import Big from "big.js";
 import type pg from "pg";
 import type { Db } from "../db/client.js";
 import type { BonusCatalog } from "./catalog.js";
-import { type BonusClaim, type BonusState, bonusStates, datesFrom } from "./find.js";
+import {
+  type BonusClaim,
+  type BonusState,
+  bonusStates,
+  datesFrom,
+  type PayoutHint,
+} from "./find.js";
 
 // Recording welcome bonuses (decision 0029): the owner (CLI) and their agent (MCP) go through the
 // same functions, each marked as theirs, like the cards (decision 0017). A claim follows one bonus
@@ -86,6 +92,28 @@ export async function recordBonus(
     if (!rows.length) throw new Error(`no account ${input.account_id}; list_accounts has the ids`);
   }
   const implied = input.started_on ? datesFrom(offer, input.started_on) : null;
+  let keepUntil =
+    input.keep_until ?? (input.state === "had_before" ? null : (implied?.keep_until ?? null));
+  if (input.state === "paid" && !input.keep_until) {
+    // Once paid, only a keep-open day still holds the money there. Before that, keep_until falls
+    // back to the paid-by day, which a payout makes moot: left in place, it held the account's
+    // cash and paycheck until a day that no longer meant anything. A keep-open day from the
+    // offer's terms, or one recorded by hand (a term the catalog doesn't have), stays.
+    const { rows } = await w.pool.query<{ started_on: string | null; keep_until: string | null }>(
+      `select to_char(started_on, 'YYYY-MM-DD') as started_on,
+         to_char(keep_until, 'YYYY-MM-DD') as keep_until
+       from bonus_claim where user_id = $1 and offer_id = $2`,
+      [w.userId, offer.id],
+    );
+    const start = input.started_on ?? rows[0]?.started_on ?? null;
+    const kept = rows[0]?.keep_until ?? null;
+    const paidBy = start ? datesFrom(offer, start).paid_by : null;
+    keepUntil = offer.keep_open_days
+      ? (kept ?? (start ? datesFrom(offer, start).keep_until : null))
+      : kept && kept !== paidBy
+        ? kept
+        : null;
+  }
   const { rows } = await w.pool.query<BonusClaim>(
     `insert into bonus_claim (user_id, offer_id, state, account_id, started_on, deadline_on,
        keep_until, paid_on, paid_amount, note, set_by, updated_at)
@@ -95,7 +123,8 @@ export async function recordBonus(
        account_id = coalesce(excluded.account_id, bonus_claim.account_id),
        started_on = coalesce(excluded.started_on, bonus_claim.started_on),
        deadline_on = coalesce(excluded.deadline_on, bonus_claim.deadline_on),
-       keep_until = coalesce(excluded.keep_until, bonus_claim.keep_until),
+       keep_until = case when excluded.state = 'paid' then excluded.keep_until
+         else coalesce(excluded.keep_until, bonus_claim.keep_until) end,
        paid_on = coalesce(excluded.paid_on, bonus_claim.paid_on),
        paid_amount = coalesce(excluded.paid_amount, bonus_claim.paid_amount),
        note = coalesce(excluded.note, bonus_claim.note),
@@ -113,7 +142,7 @@ export async function recordBonus(
       input.account_id ?? null,
       input.started_on ?? null,
       input.deadline_on ?? (input.state === "had_before" ? null : (implied?.meet_by ?? null)),
-      input.keep_until ?? (input.state === "had_before" ? null : (implied?.keep_until ?? null)),
+      keepUntil,
       input.paid_on ?? null,
       input.paid_amount ?? null,
       input.note ?? null,
@@ -165,49 +194,80 @@ export interface BonusFollowUp {
   next: string;
 }
 
+/** From this many days before the requirement ends, the agent looks on the provider's site. */
+const CHECK_FROM_DAYS = 14;
+/** ...at most this often, counted from the last time it recorded the bonus. */
+const CHECK_EVERY_DAYS = 3;
+/** A bonus this long past its paid-by day is late: the provider is asked. */
+const LATE_AFTER_DAYS = 14;
+
+const DAY_MS = 86_400_000;
+const addDays = (d: string, n: number) =>
+  new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+
 /**
- * The bonuses that need the agent today: a requirement whose deadline is near, a payout due or
- * seen on the account, an account whose keep-open day has come.
+ * The bonuses that need the agent today: a payout seen on the provider's accounts or a hint of
+ * one, a requirement whose deadline is near or past, a payout due or late, an account whose
+ * keep-open day has come. The agent finds out itself, on the provider's site, and asks the owner
+ * only when it can't get in: the owner never has to report a bonus.
  */
 export function bonusFollowUps(
-  claims: (BonusClaim & { paid_seen?: string | null; deposited?: string })[],
+  claims: (BonusClaim & {
+    paid_seen?: string | null;
+    deposited?: string;
+    hint?: PayoutHint | null;
+  })[],
   catalog: BonusCatalog | undefined,
   today: string,
 ): BonusFollowUp[] {
-  const name = (id: string) => catalog?.offers.find((o) => o.id === id)?.name ?? id;
-  const soon = (d: string | null, days: number) =>
-    !!d && Date.parse(d) - Date.parse(today) <= days * 86_400_000;
   const out: BonusFollowUp[] = [];
   for (const c of claims) {
-    const n = name(c.offer_id);
-    if ((c.state === "started" || c.state === "met") && c.paid_seen) {
-      out.push({
-        offer_id: c.offer_id,
-        name: n,
-        state: c.state,
-        next: `A ${new Big(c.paid_seen).toFixed(2)} credit named as a bonus shows on the account: check it is the bonus and record_bonus it as paid.`,
-      });
-    } else if (c.state === "started" && soon(c.deadline_on, 14)) {
-      out.push({
-        offer_id: c.offer_id,
-        name: n,
-        state: c.state,
-        next: `The requirement ends ${c.deadline_on}${c.deposited ? ` (${c.deposited} of direct deposits seen so far)` : ""}: check it will be met, and record_bonus met once it is.`,
-      });
-    } else if (c.state === "met" && soon(c.deadline_on, -45)) {
-      out.push({
-        offer_id: c.offer_id,
-        name: n,
-        state: c.state,
-        next: "The bonus is late: check the account, and ask the provider if it hasn't posted.",
-      });
-    } else if (c.state === "paid" && soon(c.keep_until, 7)) {
-      out.push({
-        offer_id: c.offer_id,
-        name: n,
-        state: c.state,
-        next: `It can be closed from ${c.keep_until}: move the money back, undo any paycheck split, then close it (or keep it if it's free and useful) and record_bonus closed. Ask the owner first if closing needs them.`,
-      });
+    const offer = catalog?.offers.find((o) => o.id === c.offer_id);
+    const n = offer?.name ?? c.offer_id;
+    const site = offer ? `${offer.provider}'s site` : "the provider's site";
+    const look = `Sign in to ${site} in your browser and look (activity, or a bonus tracker if it has one).`;
+    const record =
+      "record_bonus what you find: paid with paid_on and paid_amount, met, forfeited with why, or " +
+      "the same state again so Tidysum knows you looked. Ask the owner only if you can't get in.";
+    const push = (next: string) =>
+      out.push({ offer_id: c.offer_id, name: n, state: c.state, next });
+    if (c.state === "started" || c.state === "met") {
+      const paidBy = c.started_on && offer ? addDays(c.started_on, offer.paid_by_day) : null;
+      const checked = !!c.updated_on && addDays(c.updated_on, CHECK_EVERY_DAYS) > today;
+      const money = (x: string) => `$${new Big(x).toFixed(2)}`;
+      if (c.paid_seen && !checked) {
+        push(
+          `A ${money(c.paid_seen)} credit named as a bonus shows at the provider: check it is the bonus and record_bonus it as paid (or record the same state again if it isn't).`,
+        );
+      } else if (c.hint) {
+        // A hint only counts what happened after the claim was last recorded: once looked into, it's gone.
+        const what =
+          c.hint.how === "credit"
+            ? `A ${money(c.hint.amount)} credit on ${c.hint.account_name} on ${c.hint.on}`
+            : `${c.hint.account_name}'s balance rose ${money(c.hint.amount)} on ${c.hint.on}, with no transaction of that size beside it`;
+        push(`${what} looks like the bonus. ${look} Then ${record}`);
+      } else if (!offer || checked) {
+        // Nothing to look at: an offer no longer in the catalog has no dates to go by.
+      } else if (paidBy && today > addDays(paidBy, LATE_AFTER_DAYS)) {
+        push(
+          `The bonus was due by ${paidBy} and hasn't shown. ${look} If it hasn't posted, ask the provider (chat or secure message), then ${record}`,
+        );
+      } else if (c.deadline_on && today >= addDays(c.deadline_on, -CHECK_FROM_DAYS)) {
+        const ends = today > c.deadline_on ? "ended" : "ends";
+        push(
+          `The requirement ${ends} ${c.deadline_on}${c.state === "started" && c.deposited ? ` (${money(c.deposited)} of direct deposits seen so far)` : ""}, and the bonus is paid by ${paidBy ?? "the offer's paid-by day"}. ${look} Then ${record}`,
+        );
+      }
+    } else if (c.state === "paid") {
+      // Wound down once the offer no longer needs the account: its keep-open day, else its
+      // paid-by day (the day the action's steps name too).
+      const from =
+        c.keep_until ??
+        (offer && c.started_on ? addDays(c.started_on, offer.paid_by_day) : c.paid_on);
+      if (from && addDays(from, -7) <= today)
+        push(
+          `It can be wound down from ${from}. If paychecks or bills still go there because it's where the owner banks, keep it and record_bonus closed with a note that it's kept. Otherwise check the offer's terms${offer ? ` (${offer.source_url})` : ""} for a fee or clawback on closing early, then move the money back, undo any paycheck split, close it with the owner's OK and record_bonus closed.`,
+        );
     }
   }
   return out;

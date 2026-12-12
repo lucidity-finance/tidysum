@@ -63,8 +63,18 @@ once, and never mixed into a card's yearly rewards.
 - **Following each bonus**: table `bonus_claim` (started, met, paid, forfeited, closed, and
   `had_before` for accounts the owner had), written by the owner (`tidysum bonus record`) or the
   agent (`record_bonus`, always marked as the agent's). Tidysum watches the bonus account for
-  paychecks and for a credit named as a bonus; `todays_work` lists the bonuses that need the agent
-  (a deadline near, a payout seen, a late payout, an account that can be closed). A paid bonus
+  paychecks, and every account at the provider for the payout: a credit named as a bonus, else a
+  hint for a bank bonus, for the agent to confirm (a credit of about a tier's amount that isn't a
+  paycheck or a transfer, or a bank balance that rose by about that much with no transaction of
+  that size beside it, which is the only sign a link that shares balances alone gives).
+  `todays_work` lists the bonuses that need the agent: a payout seen or hinted, the requirement's last two weeks and the payout window (every few days, counted from
+  the last time the agent recorded the bonus), a late payout, an account that can be wound down.
+  A hint covers only what happened after the bonus was last recorded, so one the agent looked
+  into doesn't come back. A card bonus is looked for on the card alone, and accounts another bonus
+  is followed on are left out. The agent finds out on the provider's own site and asks the owner
+  only when it can't get in: the owner never has to report a bonus. Recording a bonus as paid ends
+  every hold on that account's cash and paycheck, unless the offer has a keep-open term or one was
+  recorded by hand (the paid-by day it held to before no longer means anything). A paid bonus
   resolves the finding as acted on, with the amount paid, after the same tax and costs, as its
   realized value. The owner's US state lives in `bonus_profile` (`tidysum bonus state`, or the
   agent's `set_home_state`, which can't override the owner's); when neither set it, it's the state

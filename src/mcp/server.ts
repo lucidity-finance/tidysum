@@ -1185,7 +1185,7 @@ function registerPolicyTools(
           ? {
               bonuses_to_follow: bonuses,
               bonuses_to_follow_next:
-                "Welcome bonuses under way that need you today: do what each says, and record what you find with record_bonus.",
+                "Welcome bonuses under way that need you today: do what each says, checking the provider's site yourself, and record what you find with record_bonus. The owner never has to tell you a bonus landed; ask them only when you can't get in.",
             }
           : {}),
         ...(credit
