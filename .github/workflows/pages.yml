@@ -3,9 +3,20 @@ name: pages
 # The website at https://lucidity-finance.github.io/tidysum/: site/, the installer (so
 # `curl -fsSL https://lucidity-finance.github.io/tidysum/install.sh | sh` installs Tidysum) and the
 # online demo, built fresh from the made-up household (`tidysum demo --static`, in a Postgres of
-# its own). Weekly too, so the demo's dates stay
-# current. Free on GitHub-hosted runners for this public repository.
+# its own). Free on GitHub-hosted runners for this public repository.
+#
+# The page and the demo follow dev: every dev commit whose ci passed redeploys them, so the demo
+# shows a change minutes after it lands. The installer is always main's, the released one, so
+# nobody installs a script that hasn't been released. Pushes to main, the weekly run (which keeps
+# the demo's dates current) and "Run workflow" build the newest dev commit.
+#
+# workflow_run always runs this file as it is on main and deploys from main's ref, which the
+# github-pages environment allows, so a change to this file takes effect once it is released.
 on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [dev]
   push:
     branches: [main]
   schedule:
@@ -21,12 +32,15 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'lucidity-finance/tidysum'
+    if: >-
+      github.repository == 'lucidity-finance/tidysum' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ github.event.workflow_run.head_sha || 'dev' }}
           persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v7
@@ -40,7 +54,8 @@ jobs:
           mkdir -p _site/assets
           cp site/index.html _site/
           cp site/bank-callback.html _site/
-          cp install.sh _site/
+          git fetch --quiet --depth=1 origin main
+          git show FETCH_HEAD:install.sh > _site/install.sh
           cp docs/assets/* _site/assets/
           cp src/server/web/source-serif-4.woff2 _site/assets/
           pnpm tsx src/cli.ts demo --static _site/demo
