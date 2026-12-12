@@ -173,6 +173,85 @@ describe("syncItem", () => {
     expect(await scheduler.retryFailed()).toBe(0);
   });
 
+  it("syncs by the clock: stale Items, failures after a growing wait, and offline ones on waking", async () => {
+    const { plaid, itemId } = await setup();
+    plaid.onSync(null, page({ nextCursor: "c" }));
+    for (let i = 0; i < 8; i++) plaid.onSync("c", page({ nextCursor: "c" }));
+    const scheduler = new SyncScheduler(db, plaid, cipher);
+    const every = { everyMs: 6 * 3_600_000, retryMs: 30 * 60_000 };
+    // Time passes: the last sync and every try move back by `minutes`.
+    const pass = async (minutes: number) => {
+      const by = sql`${`${minutes} minutes`}::interval`;
+      await db.update(item).set({ lastSyncedAt: sql`${item.lastSyncedAt} - ${by}` });
+      await db.update(syncRun).set({ startedAt: sql`${syncRun.startedAt} - ${by}` });
+    };
+    // Never synced: due.
+    expect(await scheduler.syncDue(every)).toBe(1);
+    // Synced just now: not due again until the interval passes.
+    expect(await scheduler.syncDue(every)).toBe(0);
+    await pass(5 * 60);
+    expect(await scheduler.syncDue(every)).toBe(0);
+    await pass(2 * 60);
+    expect(await scheduler.syncDue(every)).toBe(1);
+
+    // A sync with no network (a dark wake) fails without marking the Item, which stays stale.
+    await pass(7 * 60);
+    plaid.accountsError = new Error("getaddrinfo ENOTFOUND production.plaid.com");
+    expect(await scheduler.syncDue(every)).toBe(1);
+    const [offline] = await db.select().from(item).where(eq(item.id, itemId));
+    expect(offline?.status).toBe("active");
+    // It isn't tried again at every check, only after the retry wait...
+    expect(await scheduler.syncDue(every)).toBe(0);
+    plaid.accountsError = undefined;
+    await pass(31);
+    expect(await scheduler.syncDue(every)).toBe(1);
+    // ...or right away when the computer wakes up.
+    await pass(7 * 60);
+    plaid.accountsError = new Error("getaddrinfo ENOTFOUND production.plaid.com");
+    expect(await scheduler.syncDue(every)).toBe(1);
+    plaid.accountsError = undefined;
+    expect(await scheduler.syncDue(every)).toBe(0);
+    expect(await scheduler.syncDue({ ...every, waking: true })).toBe(1);
+    const [synced] = await db.select().from(item).where(eq(item.id, itemId));
+    expect(synced?.lastSyncedAt?.getTime()).toBeGreaterThan(Date.now() - 60_000);
+
+    // Failures in a row wait twice as long each time, up to the interval.
+    await pass(7 * 60);
+    plaid.accountsError = new PlaidApiError("API_ERROR", "INTERNAL_SERVER_ERROR", "unexpected");
+    expect(await scheduler.syncDue(every)).toBe(1);
+    await pass(31);
+    expect(await scheduler.syncDue(every)).toBe(1);
+    await pass(31);
+    expect(await scheduler.syncDue(every)).toBe(0);
+    // ...and waking doesn't lift that wait for an Item in error: its network was fine.
+    expect(await scheduler.syncDue({ ...every, waking: true })).toBe(0);
+    await pass(30);
+    plaid.accountsError = undefined;
+    expect(await scheduler.syncDue(every)).toBe(1);
+    const [recovered] = await db.select().from(item).where(eq(item.id, itemId));
+    expect(recovered?.status).toBe("active");
+
+    // An Item in error is due after the retry wait even if it synced recently; another Item
+    // that synced recently waits for the interval.
+    const otherId = await linkItem(db, plaid, cipher, userId, "public-2");
+    await db
+      .update(item)
+      .set({ lastSyncedAt: sql`now()`, status: "error", statusDetail: "INSTITUTION_DOWN" })
+      .where(eq(item.id, itemId));
+    await db.update(item).set({ lastSyncedAt: sql`now()` }).where(eq(item.id, otherId));
+    await db.insert(syncRun).values({ itemId, userId, status: "failed" });
+    expect(await scheduler.syncDue(every)).toBe(0);
+    await pass(31);
+    const due = await scheduler.syncDue(every);
+    expect(due).toBe(1);
+    const [errored] = await db.select().from(item).where(eq(item.id, itemId));
+    expect(errored?.status).toBe("active");
+
+    // An Item that needs the owner to reconnect is never tried.
+    await db.update(item).set({ status: "relink_required", lastSyncedAt: null });
+    expect(await scheduler.syncDue({ ...every, waking: true })).toBe(0);
+  });
+
   it("replaces holdings with the latest snapshot and stores liabilities", async () => {
     const { plaid, itemId } = await setup();
     plaid.accounts = [

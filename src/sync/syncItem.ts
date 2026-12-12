@@ -52,7 +52,11 @@ export async function syncItem(
   const [row] = await db.select().from(item).where(eq(item.id, itemId));
   if (!row) throw new Error(`unknown item ${itemId}`);
   const { userId } = row;
-  const [run] = await db.insert(syncRun).values({ itemId, userId }).returning({ id: syncRun.id });
+  const [run] = await db
+    .insert(syncRun)
+    // The same clock as lastSyncedAt and the scheduler's retry wait (the database's can drift).
+    .values({ itemId, userId, startedAt: now() })
+    .returning({ id: syncRun.id });
   if (!run) throw new Error("sync_run insert returned no row");
 
   try {

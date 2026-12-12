@@ -24,7 +24,7 @@ export class FakePlaid implements PlaidGateway {
     "NO_LIABILITY_ACCOUNTS",
     "none",
   );
-  accountsError: PlaidApiError | undefined;
+  accountsError: Error | undefined;
   syncCalls: (string | null)[] = [];
   removed: string[] = [];
 

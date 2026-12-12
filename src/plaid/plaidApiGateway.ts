@@ -99,6 +99,9 @@ export class PlaidApiGateway implements PlaidGateway {
       new Configuration({
         basePath: PlaidEnvironments[config.PLAID_ENV],
         baseOptions: {
+          // A request left hanging (the computer slept mid-call, the network changed) would hold
+          // its Item's sync, and every scheduled sync behind it, forever. Balance calls can be slow.
+          timeout: 120_000,
           headers: {
             "PLAID-CLIENT-ID": config.PLAID_CLIENT_ID,
             "PLAID-SECRET": config.PLAID_SECRET,

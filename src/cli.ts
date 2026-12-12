@@ -597,20 +597,32 @@ async function runServer(h: DbHandle) {
       })
       .catch((err) => console.error("screen checks failed:", err));
   };
-  const tick = async () => {
-    await scheduler.syncAll().catch((err) => console.error("sync pass failed:", err));
-    await reassess();
+  // Syncs go by the clock, checked every minute: each connection every SYNC_INTERVAL_MINUTES,
+  // and one whose sync failed (the bank or Plaid having a bad hour, or no network in a dark
+  // wake) again after SYNC_RETRY_MINUTES. Timers alone stop counting while a Mac sleeps.
+  const syncEvery = {
+    everyMs: server.SYNC_INTERVAL_MINUTES * 60_000,
+    retryMs: server.SYNC_RETRY_MINUTES * 60_000,
   };
-  void tick();
-  setInterval(tick, server.SYNC_INTERVAL_MINUTES * 60_000);
-  // A bank or Plaid having a bad hour shouldn't leave its accounts stale until the next full pass.
+  const syncPass = async (opts: { waking?: boolean; always?: boolean } = {}) => {
+    const synced = await scheduler
+      .syncDue({ ...syncEvery, ...(opts.waking ? { waking: true } : {}) })
+      .catch((err) => {
+        console.error("sync pass failed:", err);
+        return 0;
+      });
+    if (synced > 0 || opts.always)
+      await reassess().catch((err) => console.error("checks after sync failed:", err));
+  };
+  void syncPass({ always: true });
+  let syncChecking = false;
   setInterval(async () => {
-    const tried = await scheduler.retryFailed().catch((err) => {
-      console.error("sync retry failed:", err);
-      return 0;
+    if (syncChecking) return;
+    syncChecking = true;
+    await syncPass().finally(() => {
+      syncChecking = false;
     });
-    if (tried > 0) await reassess();
-  }, server.SYNC_RETRY_MINUTES * 60_000);
+  }, 60_000);
   // Scheduled actions (decision 0006): every hour, see what came due and tell the owner. Data
   // recorded by hand (a workplace plan, an IRA year) and agents' finished actions count then too,
   // without waiting for the next sync.
@@ -633,7 +645,13 @@ async function runServer(h: DbHandle) {
     if (!slept()) return;
     console.log("schedule: the computer was asleep; checking now");
     void catchUpScan?.();
-    void reassess().then(schedule);
+    // Whatever went stale while asleep syncs now, and once more shortly in case the network
+    // wasn't back yet (a paycheck that landed overnight shows when the lid opens).
+    void reassess()
+      .then(schedule)
+      .catch((err) => console.error("wake checks failed:", err));
+    void syncPass({ waking: true });
+    setTimeout(() => void syncPass({ waking: true }), 3 * 60_000);
   }, 60_000);
   // Public product facts (SEC fund fees, CFPB card terms, the Treasury yield): each source
   // fetches itself when it's due, so checking every hour costs a few queries.
