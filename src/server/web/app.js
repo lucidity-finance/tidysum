@@ -2665,7 +2665,6 @@ function queueList(queue, current) {
                 $("#decide")?.scrollIntoView({ behavior: "smooth", block: "start" });
             },
           },
-          h("span", { class: "queue-dot" }),
           h(
             "span",
             { class: "queue-title" },

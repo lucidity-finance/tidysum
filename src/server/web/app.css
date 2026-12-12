@@ -5505,6 +5505,8 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   background: var(--surface);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-hover);
+  /* Square rows meet the rounded panel cleanly; clip (unlike hidden) keeps the list sticky. */
+  overflow: clip;
 }
 
 .decide.has-queue > .action-card {
@@ -5515,7 +5517,7 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
 }
 
 .decide.has-queue > .queue {
-  padding: 10px 0 10px 10px;
+  padding: 0;
   border: 0;
   border-right: 1px solid var(--line);
   border-radius: var(--radius) 0 0 var(--radius);
@@ -5528,21 +5530,39 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   top: 84px;
 }
 
+/* A ledger, not a menu: square rows on hairlines, flush with the panel's edges. */
 .decide.has-queue .queue-item {
-  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
-  padding-right: 14px;
+  border-radius: 0;
+  padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--panel-pad);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-md);
 }
 
-/* The open action's row: the card's own colour, over the list's edge, so the two read as one. */
+/* Room for the drag grip before the title; a visible hover; a focus ring inside the clip. */
+.decide.has-queue .is-sortable .queue-item {
+  padding-left: 30px;
+}
+
+.decide.has-queue .queue-item:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.decide.has-queue .queue-item:focus-visible {
+  outline-offset: -3px;
+}
+
+.decide.has-queue .is-sortable > li.is-dragging {
+  border-radius: 0;
+}
+
+/* The open action's row: the card's own colour, over the list's edge, so the two read as one;
+   one straight brand rule marks it. */
 .decide.has-queue .queue-item[aria-current="true"] {
   position: relative;
   z-index: 1;
   width: calc(100% + 1px);
   background: var(--surface);
-  box-shadow:
-    inset 3px 0 0 var(--c),
-    0 1px 0 var(--line),
-    0 -1px 0 var(--line);
+  box-shadow: inset 2px 0 0 var(--brand);
 }
 
 .action-card.is-new {
@@ -5649,16 +5669,8 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
 }
 
 .queue-item[aria-current="true"] {
-  background: color-mix(in srgb, var(--c) 10%, var(--surface));
-  box-shadow: inset 2px 0 0 var(--c);
-}
-
-.queue-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--c);
+  background: var(--surface);
+  box-shadow: inset 2px 0 0 var(--brand);
 }
 
 .queue-title {
@@ -5673,15 +5685,25 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   font-weight: 600;
 }
 
-.queue-value {
-  flex: none;
-  color: var(--gain);
-  font-weight: 650;
+/* Amounts in the serif figure style, on the title's first line; dates and words stay quiet. */
+.queue-item {
+  align-items: baseline;
 }
 
-.queue-value.is-small {
+.queue-value {
+  flex: none;
   color: var(--muted);
-  font-weight: 500;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-value.num {
+  font: 500 var(--fs-sub) / 1.2 var(--font-display);
+  color: var(--gain);
+}
+
+.queue-value.num.is-small {
+  color: var(--muted);
 }
 
 /* Drag to reorder: a grip shows on hover (always, on touch screens); the dragged row lifts. */
@@ -5729,11 +5751,6 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   opacity: 1;
 }
 
-.is-sortable > li:hover .queue-dot,
-.is-sortable > li:has(.grip:focus-visible) .queue-dot {
-  opacity: 0;
-}
-
 .grip:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
@@ -5768,10 +5785,6 @@ body.is-sorting * {
 @media (hover: none) {
   .grip {
     opacity: 1;
-  }
-
-  .is-sortable .queue-dot {
-    opacity: 0;
   }
 
   .is-sortable > .finding > .finding-head {
@@ -5909,7 +5922,7 @@ body.is-sorting * {
 
   /* Phones: the list sits on top of the card, inside the same panel. */
   .decide.has-queue > .queue {
-    padding: 8px;
+    padding: 0;
     border-right: 0;
     border-bottom: 1px solid var(--line);
     border-radius: var(--radius) var(--radius) 0 0;
@@ -5919,15 +5932,12 @@ body.is-sorting * {
     position: static;
   }
 
-  .decide.has-queue .queue-item {
-    border-radius: var(--radius-sm);
-  }
-
   .decide.has-queue .queue-item[aria-current="true"] {
     width: 100%;
-    box-shadow:
-      inset 3px 0 0 var(--c),
-      0 0 0 1px var(--line);
+  }
+
+  .decide.has-queue .queue li:last-child .queue-item {
+    border-bottom: 0;
   }
 
   .decide.has-queue > .action-card {
