@@ -3175,6 +3175,10 @@ a.task:hover .task-cta svg {
   margin-bottom: 12px;
 }
 
+.sp-fold-note {
+  margin: 0 0 var(--sp-3);
+}
+
 .sp-fold-tools {
   display: flex;
   justify-content: flex-end;

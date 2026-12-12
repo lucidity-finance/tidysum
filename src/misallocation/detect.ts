@@ -813,7 +813,7 @@ const POLICY_ACTIONS: Partial<Record<KeyedFinding["check"], string>> = {
  * the card has actually charged interest: a statement that is simply due isn't money lost yet.
  */
 /** Whether the active policy asks Tidysum to steer away from credit cards. */
-async function avoidsCreditCards(db: AgentDb): Promise<boolean> {
+export async function avoidsCreditCards(db: AgentDb): Promise<boolean> {
   const { rows } = await db.query("select 1 from policy_version limit 1");
   if (rows.length === 0) return false;
   return (await loadActivePolicy(db)).policy.cards.avoid_credit_cards === true;

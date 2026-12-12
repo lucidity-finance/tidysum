@@ -53,8 +53,21 @@ cards has a heading, see below):
   moves, then Where you spend ("Most on rent and groceries") and Recurring payments.
 - **Your cards**: Your cards earn back $X a year, You could keep (card findings only) with their
   moves, then your card list (no Add row since 2026-12-12, see decision 0017), the credit line, and
-  **Cards that would pay you more** folded to one line under it.
+  **Cards that would pay you more** under it (open since 2026-12-12, see below).
 - **One head, not two** (2026-12-12). The owner asked whether the page needs both "Spending" and
   "Your spending": it doesn't. The first half starts right under the page title with its figures;
   only Your cards has a head. When a half has nothing to keep, a quiet line with a check ("Your
   spending looks right") stands where a big grey "Nothing more" used to.
+
+## Update (2026-12-12)
+
+The owner, looking at a bare "Cards that would pay you more" heading: "why isn't it expanded?".
+The fold was closed, and its summary sat at the far right of the row, out of sight. So:
+
+- **Cards that would pay you more shows open** whenever a card Tidysum knows would add at least a
+  dollar a year. The owner can still fold it. One quiet line says each figure is that card on its
+  own, so the figures don't add up.
+- **With none, the section isn't there**, and the Your cards figure says "Your cards are the right
+  ones". It no longer says that beside a list of cards that would pay more.
+- **The list follows the owner's choices** like the findings do: a style that steers away from
+  credit cards shows no list, and with crypto left out a crypto-reward card earns nothing.

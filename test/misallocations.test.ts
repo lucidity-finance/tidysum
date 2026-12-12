@@ -608,6 +608,97 @@ describe("crypto left out", () => {
   });
 });
 
+describe("cards that would pay you more (/api/cards)", () => {
+  it("follow the owner's choices: crypto left out and a style that avoids credit cards", async () => {
+    const { db } = owner;
+    const [user] = await db
+      .insert(appUser)
+      .values({ displayName: "Card list test" })
+      .returning({ id: appUser.id });
+    if (!user) throw new Error("no user");
+    const agent = connectAgent(inject("databaseUrl"), user.id);
+    try {
+      const [it] = await db
+        .insert(item)
+        .values({
+          userId: user.id,
+          source: "plaid",
+          plaidItemId: "card-list-item",
+          institutionName: "Big Bank",
+        })
+        .returning();
+      if (!it) throw new Error("no item");
+      const [checking] = await db
+        .insert(account)
+        .values({
+          userId: user.id,
+          itemId: it.id,
+          name: "Checking",
+          type: "depository",
+          subtype: "checking",
+        })
+        .returning();
+      if (!checking) throw new Error("no account");
+      await db.insert(transaction).values({
+        userId: user.id,
+        accountId: checking.id,
+        plaidTransactionId: "card-list-1",
+        date: "2026-04-01",
+        amount: "1000.00",
+        name: "FOOD_AND_DRINK_RESTAURANT",
+        categoryPrimary: "FOOD_AND_DRINK",
+        categoryDetailed: "FOOD_AND_DRINK_RESTAURANT",
+        pending: false,
+      });
+      const coinCards = parseCardCatalog({
+        ...cards,
+        cards: [
+          ...cards.cards,
+          card({
+            id: "coin-4",
+            name: "Coin Four",
+            crypto_rewards: true,
+            rates: [{ category: "dining", label: "dining", rate: "4" }],
+          }),
+        ],
+      });
+      const plaid = new FakePlaid();
+      const cipher = new TokenCipher(randomBytes(32).toString("base64"));
+      const app = createApp({
+        db,
+        plaid,
+        cipher,
+        scheduler: new SyncScheduler(db, plaid, cipher),
+        verifier: new PlaidWebhookVerifier(plaid),
+        daysRequested: 730,
+        userId: user.id,
+        agentDb: agent,
+        products: {
+          loadCatalog: async () => deposits,
+          loadCardCatalog: async () => coinCards,
+          today: () => TODAY,
+        },
+      });
+      const listed = async () => {
+        const res = await app.request("/api/cards", { headers: { host: "127.0.0.1" } });
+        expect(res.status).toBe(200);
+        return ((await res.json()) as CardReport).recommendations.map((r) => r.card_id);
+      };
+
+      await activatePolicy(db, user.id, await loadPolicyFile("policy.example.json"));
+      expect(await listed()).toContain("coin-4");
+      await setPreferences(db, user.id, { no_crypto: true });
+      const noCoin = await listed();
+      expect(noCoin).not.toContain("coin-4");
+      expect(noCoin).toContain("diner-3");
+      await setStyle(db, user.id, "debt_free_first");
+      expect(await listed()).toEqual([]);
+    } finally {
+      await agent.end();
+    }
+  });
+});
+
 describe("money styles", () => {
   it("drops card suggestions for a style that avoids credit cards, and withdraws open ones", async () => {
     // A user of its own, so the owner's active policy (which other files use) never changes.

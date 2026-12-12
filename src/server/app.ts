@@ -40,7 +40,12 @@ import {
 } from "../instructions/instructions.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { createTidysumMcpServer, type PolicyTools, type ProductTools } from "../mcp/server.js";
-import { compareWithSpare, loadCatalogs, misallocationReport } from "../misallocation/detect.js";
+import {
+  avoidsCreditCards,
+  compareWithSpare,
+  loadCatalogs,
+  misallocationReport,
+} from "../misallocation/detect.js";
 import {
   listMisallocations,
   refreshMisallocations,
@@ -52,9 +57,10 @@ import { handlePlaidWebhook } from "../plaid/webhooks.js";
 import { type PlaidWebhookVerifier, WebhookVerificationError } from "../plaid/webhookVerifier.js";
 import { STYLE_IDS } from "../policy/policy.js";
 import { approveProposal, listProposals } from "../policy/proposals.js";
-import { readOwnerPolicy, setStyle } from "../policy/store.js";
+import { readOwnerPolicy, readPreferences, setStyle } from "../policy/store.js";
 import { listStyles } from "../policy/styles.js";
 import { allocationForPage, readAllocation } from "../portfolio/allocation.js";
+import { withoutCryptoRewards } from "../products/cardCatalog.js";
 import {
   compareCards,
   readCardFees,
@@ -767,16 +773,24 @@ export function createApp(deps: AppDeps) {
     if (!loadCards) return c.json({ error: "no card catalog configured" }, 404);
     const today = (deps.products?.today ?? (() => new Date().toISOString().slice(0, 10)))();
     const catalog = await loadCards();
+    // The owner's choices count here as in the findings: with crypto left out a crypto-reward
+    // card earns nothing, and a style that steers away from credit cards suggests none.
+    const noCrypto = (await readPreferences(deps.agentDb)).no_crypto === true;
+    const report = compareCards(
+      noCrypto ? withoutCryptoRewards(catalog) : catalog,
+      await readSpending(deps.agentDb, today),
+      await readHeldCards(deps.agentDb),
+      today,
+      {},
+      totalInterest(await readCardFees(deps.agentDb, today)),
+      await readPaidMemberships(deps.agentDb, today),
+    );
+    if (await avoidsCreditCards(deps.agentDb)) {
+      report.recommendations = [];
+      report.recommended_wallet = { card_ids: [], cards: [], annual_gain: "0.00" };
+    }
     return c.json({
-      ...compareCards(
-        catalog,
-        await readSpending(deps.agentDb, today),
-        await readHeldCards(deps.agentDb),
-        today,
-        {},
-        totalInterest(await readCardFees(deps.agentDb, today)),
-        await readPaidMemberships(deps.agentDb, today),
-      ),
+      ...report,
       // How much of their limits the owner uses, and their credit report (decision 0034).
       credit: await readCreditPicture(deps.agentDb, today, catalog).catch(() => null),
     });

@@ -9054,7 +9054,8 @@ function spendFold(key, title, headline, needsYou, ...content) {
  * Your cards, the second half of the Spending page (decisions 0025, 0034): what they earn back
  * and the card moves, then each card with where it earns the most, where its balance is paid off
  * from, its limit and how much of it you use; what your credit report adds; then new cards that
- * would pay you more, folded to one line.
+ * would pay you more, shown open (the owner can fold them). With none, the section isn't there and
+ * the figure says your cards are the right ones.
  */
 function cardPart(c, cardFinds) {
   if (!c) return h("section", { class: "section", id: "pay-cards" }, skeleton(1));
@@ -9069,7 +9070,8 @@ function cardPart(c, cardFinds) {
   const reportOnly = lines.filter((x) => x.source === "report");
   const u = cr?.utilization;
   const high = !!u && Number(u.percent) > 30;
-  const recs = c.recommendations.slice(0, 6);
+  // Under a dollar a year reads as "adds $0": not worth a card.
+  const recs = c.recommendations.filter((x) => Number(x.annual_gain) >= 1).slice(0, 6);
   const best = recs[0];
   // The action that reads the credit report fills in what's missing: it shows by the note.
   const reportAct = cr?.action ? actionById(cr.action.id) : null;
@@ -9082,7 +9084,8 @@ function cardPart(c, cardFinds) {
         ? stat({ label: "Your cards earn back", figure: usd0(c.rewards.current), unit: "a year" })
         : stat({ label: "Your cards", figure: "None yet", tone: "quiet" }),
       cardFinds,
-      held.length ? "Your cards are the right ones" : null,
+      // Only when no card Tidysum knows would add money: never beside a list that says one would.
+      held.length && !recs.length ? "Your cards are the right ones" : null,
     ),
     interest.map((w) => notice("danger", prose(w))),
     high
@@ -9100,25 +9103,27 @@ function cardPart(c, cardFinds) {
         )
       : empty("card", "No cards yet", toConnections("Link the cards you use.")),
     creditFoot(cr, reportAct),
-    h(
-      "div",
-      { class: "sp-folds" },
-      spendFold(
-        "new-cards",
-        "Cards that would pay you more",
-        best
-          ? `Best: ${best.name} adds ${usd0(best.annual_gain)} a year`
-          : "None would pay for itself",
-        recs.some((x) => actionFor(`card_wallet:${x.card_id}`)?.list === "queue"),
-        recs.length
-          ? h("div", { class: "rec-grid" }, recs.map(recCard))
-          : h(
-              "p",
-              { class: "muted small" },
-              "No card Tidysum knows would pay for itself on your spending.",
-            ),
-      ),
-    ),
+    recs.length
+      ? h(
+          "div",
+          { class: "sp-folds" },
+          // Open by itself (owner, 2026-12-12: a closed fold read as an empty heading).
+          spendFold(
+            "new-cards",
+            "Cards that would pay you more",
+            `Best: ${best.name} adds ${usd0(best.annual_gain)} a year`,
+            true,
+            recs.length > 1
+              ? h(
+                  "p",
+                  { class: "muted small sp-fold-note" },
+                  "Each figure is that card added on its own, so they don't add up.",
+                )
+              : null,
+            h("div", { class: "rec-grid" }, recs.map(recCard)),
+          ),
+        )
+      : null,
   );
 }
 

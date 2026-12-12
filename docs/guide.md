@@ -636,7 +636,8 @@ page, and `#cards` and `#credit` links land there).
 The page has two halves, your spending (right under the page title) and Your cards; each starts
 with its figure, what you could save and the moves that get you there, or one quiet line when
 there's nothing to change. Each section below folds to one line with its
-headline and opens by itself only when something in it needs you (decision 0027). It reads synced purchases on cards and bank accounts alike; transfers, card and
+headline and opens by itself only when something in it needs you (decision 0027). Cards that
+would pay you more shows open whenever a card would add money, and isn't there when none would. It reads synced purchases on cards and bank accounts alike; transfers, card and
 loan payments, pay and bank fees aren't spending.
 
 - **Where you spend**: the year by category (rent apart from bills, groceries apart from eating
