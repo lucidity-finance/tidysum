@@ -34,7 +34,7 @@ import {
   setManualHolding,
 } from "../src/portfolio/manualHoldings.js";
 import { loadSecurityCatalogFile } from "../src/portfolio/securityCatalog.js";
-import { createApp } from "../src/server/app.js";
+import { type AppDeps, createApp } from "../src/server/app.js";
 import { SyncScheduler } from "../src/sync/scheduler.js";
 import { createUser, setShowInvestmentAmounts } from "../src/users.js";
 import { FakePlaid } from "./fakePlaid.js";
@@ -998,6 +998,43 @@ describe("HTTP /mcp", () => {
   it("the MCP token doesn't open the admin API", async () => {
     const res = await app.request("/api/items", { headers: { Authorization: `Bearer ${MCP}` } });
     expect(res.status).toBe(401);
+  });
+
+  it("offers investment-miner's research only when the owner runs it", async () => {
+    const toolsWith = async (research: AppDeps["research"]) => {
+      const withProducts = createApp({
+        db: owner.db,
+        plaid,
+        cipher,
+        scheduler: new SyncScheduler(owner.db, plaid, cipher),
+        verifier: new PlaidWebhookVerifier(plaid),
+        adminToken: ADMIN,
+        daysRequested: 730,
+        userId,
+        agentDb,
+        mcp: { token: MCP, products: { loadCatalog: async () => ({ version: 1, products: [] }) } },
+        ...(research ? { research } : {}),
+      });
+      const res = await withProducts.request("/mcp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          Authorization: `Bearer ${MCP}`,
+        },
+        body: JSON.stringify(listTools),
+      });
+      const body = (await res.json()) as { result: { tools: { name: string }[] } };
+      return body.result.tools.map((t) => t.name);
+    };
+    const miner = {
+      status: async () => ({ state: "idle" as const, last: null }),
+      start: async () => ({ state: "running" as const }),
+    } as unknown as NonNullable<AppDeps["research"]>;
+    const without = await toolsWith(undefined);
+    expect(without).toContain("compare_products");
+    expect(without).not.toContain("get_research_candidates");
+    expect(await toolsWith(miner)).toContain("get_research_candidates");
   });
 
   it("serves tools to an authenticated agent", async () => {

@@ -1082,7 +1082,7 @@ async function runMcp() {
   const userId = await currentUser(url);
   const db = connectAgent(url, userId);
   const policy = policyTools(url, userId, db);
-  const server = createTidysumMcpServer(db, policy, productTools(db));
+  const server = createTidysumMcpServer(db, policy, productTools(db), { research: !!minerDir() });
   server.server.onclose = () => {
     void db.end();
     void policy.proposer.end();

@@ -76,8 +76,8 @@ money out, so pass `--flip-sign` for exports where purchases are negative (most 
 Tidysum's MCP server gives agents read-only tools: `list_accounts`, `query_transactions`,
 `get_holdings`, `get_liabilities`, `cash_flow_summary`, `net_worth_history`,
 `compare_products`, `compare_cards`, `best_card_for_purchase`, `get_allocation`,
-`get_research_candidates`, `fund_fees`, `card_terms`, `benchmark_rates`, `get_credit` and
-`list_stale_facts`
+`fund_fees`, `card_terms`, `benchmark_rates`, `get_credit` and `list_stale_facts` (and
+`get_research_candidates` when `TIDYSUM_MINER_DIR` is set)
 (see [Where the numbers come from](#where-the-numbers-come-from)). Every query
 runs as the `tidysum_agent` role in a read-only session, so agents never see Plaid tokens or
 cursors and cannot write. Money comes back as decimal strings.
@@ -412,6 +412,9 @@ institutional watchlist, signing in with the `AUTH_PASSWORD` in the miner's `.en
 one scan per product at a time, so a press during a scheduled scan just shows that scan's
 progress. When no scan is left running, Tidysum imports the new runs. Scans take about 15
 minutes; `tidysum research scan assets` scans the asset watchlist instead.
+
+Without `TIDYSUM_MINER_DIR` none of this shows: the Investments page has no research section, and
+agents get neither `get_research_candidates` nor the research part of the server's instructions.
 
 `tidysum research`, the MCP tool `get_research_candidates` and the Investments page show the
 sleeve against its cap and the ranked candidates, with the run's age and a warning when the newest

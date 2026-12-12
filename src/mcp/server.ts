@@ -191,9 +191,10 @@ For investments, get_allocation compares holdings with the target allocation. Le
 how to split each new contribution so the mix reaches its target without selling. The owner keeps
 holdings he believes in, so suggest selling (moves) only when he asks or when a holding really
 doesn't fit. Keep it calm: percentages, no talk of what is up or down, and dollar amounts only when
-show_amounts is true (the owner turned amounts on in Investments).
+show_amounts is true (the owner turned amounts on in Investments).`;
 
-The owner may keep a small research sleeve, capped as a share of investable assets, for picks from
+/** Only for owners who run investment-miner: everyone else never hears of it. */
+const RESEARCH_INSTRUCTIONS = `The owner may keep a small research sleeve, capped as a share of investable assets, for picks from
 investment-miner, a research tool he runs. get_research_candidates returns its latest current
 runs' ranked candidates with their evidence and the run's age; institutional lists also have
 biggest_drops, the funds' conviction picks furthest below their 52-week high. A miner score is research evidence,
@@ -304,6 +305,11 @@ export interface McpOptions {
    * false leaves out create_proposal and the action tools, for a read-only server. Default true.
    */
   proposals?: boolean;
+  /**
+   * true when the owner runs investment-miner (TIDYSUM_MINER_DIR): adds get_research_candidates
+   * and the research-sleeve instructions. Without it the agent never hears of the miner.
+   */
+  research?: boolean;
 }
 
 /**
@@ -318,7 +324,9 @@ export function createTidysumMcpServer(
 ): McpServer {
   const server = new McpServer(
     { name: "tidysum", version: "0.2.0" },
-    { instructions: INSTRUCTIONS },
+    {
+      instructions: options.research ? `${INSTRUCTIONS}\n\n${RESEARCH_INSTRUCTIONS}` : INSTRUCTIONS,
+    },
   );
   // A server that may write keeps the agent's activity log: every read and refusal, not just writes.
   const writer = policy && (options.proposals ?? true) ? policy.proposer : undefined;
@@ -490,6 +498,7 @@ export function createTidysumMcpServer(
   if (policy) registerPolicyTools(server, db, policy, products, options.proposals ?? true);
   if (products) {
     registerProductTools(server, db, products, writer);
+    if (options.research) registerResearchTool(server, db, products.today ?? today);
     registerFactTools(server, db, { ...products, today: products.today ?? today }, writer);
     registerSpendingTools(server, db, products.today ?? today, writer);
     registerScreenTools(server, db, products, products.today ?? today, writer);
@@ -1206,6 +1215,37 @@ function registerPolicyTools(
   );
 }
 
+/** investment-miner's research, only for owners who run it (TIDYSUM_MINER_DIR). */
+function registerResearchTool(server: McpServer, db: AgentDb, now: () => string) {
+  server.registerTool(
+    "get_research_candidates",
+    {
+      title: "Get research candidates",
+      description:
+        "investment-miner's latest current research runs, one ranked list per watchlist " +
+        "(institutional picks ranked by conviction, the asset watchlist by price dislocation), " +
+        "each with the run's id, as-of time, age in days, status, scoring version and " +
+        "limitations, and each candidate's score, score_coverage (share of inputs observed, not " +
+        "a probability), a one-line evidence summary and the evidence behind it. held says the " +
+        "owner already holds it: 'sleeve' (a research-sleeve position) or 'core'. sleeve is the " +
+        "research sleeve against its cap, in percent of investable assets (null when the policy " +
+        "has none, and then nothing may be bought from these lists). stale: true means the " +
+        "newest run is over two weeks old. A run is current when completed, or partial with at " +
+        "least 90% of its sources fetched (run.status and run.fetched_pct say which); failed " +
+        "runs are never used. Institutional lists also give biggest_drops: the run's top " +
+        "conviction picks furthest below their 52-week high (drop_pct). Scores are " +
+        "research evidence, not target weights or instructions to trade. state 'off' means the " +
+        "user doesn't have investing enabled. " +
+        UNTRUSTED,
+      inputSchema: {
+        limit: z.number().int().min(1).max(50).default(10).describe("candidates per list"),
+      },
+      annotations: readOnly,
+    },
+    async (a) => json(await readResearchReport(db, now(), a.limit)),
+  );
+}
+
 function registerProductTools(
   server: McpServer,
   db: AgentDb,
@@ -1259,34 +1299,6 @@ function registerProductTools(
       annotations: readOnly,
     },
     async () => json(await readAllocation(db, await p.loadSecurityCatalog?.(), now())),
-  );
-
-  server.registerTool(
-    "get_research_candidates",
-    {
-      title: "Get research candidates",
-      description:
-        "investment-miner's latest current research runs, one ranked list per watchlist " +
-        "(institutional picks ranked by conviction, the asset watchlist by price dislocation), " +
-        "each with the run's id, as-of time, age in days, status, scoring version and " +
-        "limitations, and each candidate's score, score_coverage (share of inputs observed, not " +
-        "a probability), a one-line evidence summary and the evidence behind it. held says the " +
-        "owner already holds it: 'sleeve' (a research-sleeve position) or 'core'. sleeve is the " +
-        "research sleeve against its cap, in percent of investable assets (null when the policy " +
-        "has none, and then nothing may be bought from these lists). stale: true means the " +
-        "newest run is over two weeks old. A run is current when completed, or partial with at " +
-        "least 90% of its sources fetched (run.status and run.fetched_pct say which); failed " +
-        "runs are never used. Institutional lists also give biggest_drops: the run's top " +
-        "conviction picks furthest below their 52-week high (drop_pct). Scores are " +
-        "research evidence, not target weights or instructions to trade. state 'off' means the " +
-        "user doesn't have investing enabled. " +
-        UNTRUSTED,
-      inputSchema: {
-        limit: z.number().int().min(1).max(50).default(10).describe("candidates per list"),
-      },
-      annotations: readOnly,
-    },
-    async (a) => json(await readResearchReport(db, now(), a.limit)),
   );
 
   server.registerTool(

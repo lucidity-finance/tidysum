@@ -7241,7 +7241,7 @@ async function useStyle(button, style) {
   const lines = style.changes.map((c) => `${c.rule}: ${c.to}`).join("\n");
   const yes = await confirmDialog(
     `Use ${style.name}?`,
-    `${lines}\n\nYour accounts, limits and research sleeve stay as they are. You can change any rule later.`,
+    `${lines}\n\nYour accounts and limits stay as they are. You can change any rule later.`,
     "Use this style",
     "primary",
   );

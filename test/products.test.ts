@@ -222,6 +222,39 @@ async function compare(): Promise<Comparison> {
   return JSON.parse(first?.text ?? "null");
 }
 
+describe("investment-miner research", () => {
+  it("is offered to the agent only when the owner runs investment-miner", async () => {
+    const connectWith = async (research: boolean) => {
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      await createTidysumMcpServer(
+        agentDb,
+        undefined,
+        { loadCatalog: async () => catalog, today: () => TODAY },
+        { research },
+      ).connect(serverTransport);
+      const c = new Client({ name: "test", version: "0" });
+      await c.connect(clientTransport);
+      return c;
+    };
+    for (const research of [false, true]) {
+      const c = await connectWith(research);
+      try {
+        const { tools } = await c.listTools();
+        expect(
+          tools.some((t) => t.name === "get_research_candidates"),
+          String(research),
+        ).toBe(research);
+        expect(c.getInstructions()?.includes("investment-miner"), String(research)).toBe(research);
+      } finally {
+        await c.close();
+      }
+    }
+    // The default server, as other owners get it, never mentions the miner.
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).not.toContain("get_research_candidates");
+  });
+});
+
 describe("compare_products", () => {
   it("is a read-only tool", async () => {
     const { tools } = await client.listTools();

@@ -54,6 +54,7 @@ function setup({
   plaidEurope = false,
   agentRuns = undefined as AppDeps["agentRuns"],
   phone = undefined as AppDeps["phone"],
+  research = undefined as AppDeps["research"],
 } = {}) {
   const plaid = new FakePlaid();
   plaid.accounts = [checking("100.00")];
@@ -75,6 +76,7 @@ function setup({
     agentDb: agent,
     ...(agentRuns ? { agentRuns } : {}),
     ...(phone ? { phone } : {}),
+    ...(research ? { research } : {}),
   });
   return { plaid, app, scheduler, signer };
 }
@@ -110,13 +112,28 @@ describe("admin auth", () => {
   });
 
   it("serves the research sleeve behind the admin password, with no dollar amounts", async () => {
-    const { app } = setup();
+    const research = {
+      status: async () => ({ state: "idle" as const, last: null }),
+      start: async () => ({ state: "running" as const }),
+    } as unknown as NonNullable<AppDeps["research"]>;
+    const { app } = setup({ research });
     expect((await app.request("/api/research")).status).toBe(401);
     const body = (await (await app.request("/api/research", { headers: auth })).json()) as {
       note: string;
     };
     expect(body).toMatchObject({ state: "no_runs", lists: [], read: false, stale: true });
     expect(body.note).toMatch(/research evidence, not target weights/);
+    expect(body).toHaveProperty("scan.state", "idle");
+  });
+
+  it("leaves the research section out for owners without investment-miner", async () => {
+    const { app } = setup();
+    const res = await app.request("/api/research", { headers: auth });
+    expect(await res.json()).toEqual({ state: "off", as_of: expect.any(String) });
+    expect(
+      (await app.request("/api/research/scan", { method: "POST", headers: json, body: "{}" }))
+        .status,
+    ).toBe(404);
   });
 
   it("serves and saves the owner's instructions as the text they wrote", async () => {

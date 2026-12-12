@@ -278,7 +278,9 @@ export function createApp(deps: AppDeps) {
         c.header("WWW-Authenticate", 'Bearer realm="Tidysum MCP"');
         return c.text("unauthorized", 401);
       }
-      const server = createTidysumMcpServer(deps.agentDb, mcp.policy, mcp.products);
+      const server = createTidysumMcpServer(deps.agentDb, mcp.policy, mcp.products, {
+        research: !!deps.research,
+      });
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
@@ -738,11 +740,13 @@ export function createApp(deps: AppDeps) {
   });
 
   // The research sleeve and investment-miner's candidates: percentages and evidence, no dollars.
+  // Only for owners who run investment-miner: without it the page shows no research section.
   app.get("/api/research", async (c) => {
     const today = (deps.products?.today ?? (() => new Date().toISOString().slice(0, 10)))();
+    if (!deps.research) return c.json({ state: "off", as_of: today });
     const page = researchForPage(await readResearchReport(deps.agentDb, today));
     if (page.state === "off") return c.json(page);
-    return c.json({ ...page, scan: deps.research ? await deps.research.status() : null });
+    return c.json({ ...page, scan: await deps.research.status() });
   });
 
   // Asks investment-miner to scan now; Tidysum imports the result when the scan finishes.
