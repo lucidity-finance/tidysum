@@ -66,6 +66,9 @@
      Serif: page title > section head > a panel's own title > a lead sentence > a small serif head.
      Sans: base (body, row titles in 600) > md (notes, lists, folds, buttons) > sm (the line under
      a title, hints) > xs (uppercase labels, table heads, chips). */
+  /* Tags read as a statement's stamps, three tones only: neutral (surface-2), good (brand-soft),
+     needs a look (warn-soft). */
+  --radius-tag: 4px;
   --fs-page: 32px;
   --fs-section: 22px;
   --fs-title: 20px;
@@ -141,8 +144,8 @@
   --shadow-hover: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 20px -10px rgb(0 0 0 / 0.6);
   --shadow-lg: 0 20px 44px -14px rgb(0 0 0 / 0.7);
   --hero-glow: none;
-  --bar: #0e1412;
-  --bar-line: #26302b;
+  --bar: #11241d;
+  --bar-line: #1d342b;
   --bar-text: #9aa59f;
   --bar-text-on: #eef1ee;
   --bar-accent: #cfb27c;
@@ -574,6 +577,29 @@ html:not(.kbd) :is(summary, button, a):focus-visible {
   flex-wrap: wrap;
 }
 
+/* "As of 9:24 AM": a statement's date, quiet at the right of the title line. */
+.page-asof {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.acct-mask {
+  margin-left: 0.4em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.page-asof .asof-behind {
+  color: var(--warn);
+  text-decoration: none;
+}
+
+.page-asof .asof-behind:hover {
+  text-decoration: underline;
+}
+
 .page-sub-row:not([hidden]) {
   display: flex;
   align-items: center;
@@ -824,7 +850,7 @@ html:not(.kbd) :is(summary, button, a):focus-visible {
   align-items: center;
   gap: 6px;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-tag);
   font-size: var(--fs-sm);
   font-weight: 600;
   background: var(--surface-2);
@@ -866,13 +892,14 @@ html:not(.kbd) :is(summary, button, a):focus-visible {
 
 .tag-new {
   display: inline-block;
+  white-space: nowrap;
   margin-left: 8px;
   padding: 1px 7px;
-  border-radius: 999px;
-  vertical-align: 2px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  border-radius: var(--radius-tag);
+  vertical-align: 1px;
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   background: var(--brand-soft);
   color: var(--brand);
@@ -881,18 +908,18 @@ html:not(.kbd) :is(summary, button, a):focus-visible {
 /* Something that says "not yet": a bonus under way that a move would cost. */
 .tag-hold {
   padding: 1px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-tag);
   font-size: var(--fs-xs);
   font-weight: 600;
-  background: color-mix(in srgb, var(--cost) 12%, var(--surface));
-  color: var(--cost);
+  background: var(--warn-soft);
+  color: var(--warn);
   cursor: help;
 }
 
 .tag-cond {
   margin-left: 6px;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-tag);
   font-size: var(--fs-xs);
   background: var(--surface-2);
   color: var(--muted);
@@ -1347,9 +1374,13 @@ a.task:hover .task-cta svg {
   width: 40px;
   height: 40px;
   border-radius: 8px;
-  font: 600 14px / 1 var(--font);
-  color: hsl(var(--hue) 55% 32%);
-  background: hsl(var(--hue) 60% 92%);
+  /* An institution's mark reads like a seal on a statement: serif letters on a toned paper
+     tile with a hairline edge, the hue only a hint of the bank's colour. */
+  font: 600 var(--fs-md) / 1 var(--font-display);
+  letter-spacing: 0.02em;
+  color: hsl(var(--hue) 32% 28%);
+  background: hsl(var(--hue) 22% 95%);
+  box-shadow: inset 0 0 0 1px hsl(var(--hue) 18% 85%);
 }
 
 .avatar-lg {
@@ -1398,8 +1429,9 @@ a.task:hover .task-cta svg {
 }
 
 [data-theme="dark"] .avatar {
-  color: hsl(var(--hue) 30% 78%);
-  background: hsl(var(--hue) 18% 20%);
+  color: hsl(var(--hue) 24% 80%);
+  background: hsl(var(--hue) 12% 17%);
+  box-shadow: inset 0 0 0 1px hsl(var(--hue) 10% 27%);
 }
 
 /* Findings --------------------------------------------------------------------------------- */
@@ -2239,8 +2271,17 @@ a.task:hover .task-cta svg {
 }
 
 .cash-kind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 0.4em;
   font-size: var(--fs-sm);
   color: var(--muted);
+}
+
+.cash-kind .acct-mask,
+.cash-kind .tag-pick {
+  margin-left: 0;
 }
 
 .cash-balance {
@@ -2354,13 +2395,14 @@ a.task:hover .task-cta svg {
 }
 
 .tag-pick {
+  white-space: nowrap;
   margin-left: 6px;
   padding: 0 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-tag);
   font-size: var(--fs-xs);
   font-weight: 650;
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--brand-soft);
+  color: var(--brand);
 }
 
 /* Idle cash history ------------------------------------------------------------------------ */
@@ -2832,6 +2874,23 @@ a.task:hover .task-cta svg {
   padding: var(--sp-4) var(--panel-pad);
 }
 
+/* Remove stays out of sight until the row is pointed at, so a list of money doesn't read as a
+   list of delete buttons. Touch screens keep it showing. */
+@media (hover: hover) {
+  .held > .btn-icon,
+  .phone-panel .btn-icon {
+    opacity: 0;
+    transition: opacity 0.15s var(--ease);
+  }
+
+  .held:hover > .btn-icon,
+  .held:focus-within > .btn-icon,
+  .phone-panel:hover .btn-icon,
+  .phone-panel:focus-within .btn-icon {
+    opacity: 1;
+  }
+}
+
 .held > .card-art {
   align-self: center;
 }
@@ -2992,14 +3051,19 @@ a.task:hover .task-cta svg {
 .sp-move-cost {
   flex: none;
   text-align: right;
-  font-weight: 650;
+  font: 500 var(--fs-lead) / 1.2 var(--font-display);
   color: var(--gain);
 }
 
 .sp-move-cost small {
   display: inline;
   margin-left: 4px;
-  font-weight: 400;
+  font: 400 var(--fs-sm) var(--font);
+  color: var(--muted);
+}
+
+.sp-move:last-child {
+  border-bottom: 0;
 }
 
 .sp-move-more {
@@ -3060,7 +3124,7 @@ a.task:hover .task-cta svg {
   align-items: baseline;
   gap: 4px 12px;
   flex-wrap: wrap;
-  padding: var(--sp-4) 2px;
+  padding: var(--sp-4) 0;
   list-style: none;
   cursor: pointer;
 }
@@ -3069,29 +3133,30 @@ a.task:hover .task-cta svg {
   display: none;
 }
 
+/* The heading sits on the column edge like every other heading; the chevron closes the row. */
 .sp-fold-head > svg {
   flex: none;
+  order: 2;
   align-self: center;
   width: 18px;
   height: 18px;
-  margin-left: -6px;
   color: var(--muted);
-  transform: rotate(-90deg);
   transition: transform 0.2s var(--ease);
 }
 
 .sp-fold[open] > .sp-fold-head > svg {
-  transform: none;
+  transform: rotate(180deg);
 }
 
 .sp-fold-head h3 {
   margin: 0;
-  font-size: var(--fs-section);
+  font-size: var(--fs-title);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .sp-fold-line {
+  order: 1;
   margin-left: auto;
   color: var(--muted);
   font-size: var(--fs-md);
@@ -3124,9 +3189,15 @@ a.task:hover .task-cta svg {
 }
 
 @media (max-width: 700px) {
+  .sp-fold-head > svg {
+    order: 1;
+    margin-left: auto;
+  }
+
   .sp-fold-line {
+    order: 2;
     flex-basis: 100%;
-    margin-left: 30px;
+    margin-left: 0;
   }
 
   .sp-fold-tools {
@@ -3675,8 +3746,8 @@ a.task:hover .task-cta svg {
 }
 
 .tag-ready {
-  background: var(--brand);
-  color: var(--surface);
+  background: var(--brand-soft);
+  color: var(--brand);
 }
 
 .tag-done {
@@ -3860,12 +3931,6 @@ a.task:hover .task-cta svg {
   opacity: 0.75;
 }
 
-.accounts-tip {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
 .acct-job:disabled {
   cursor: default;
 }
@@ -3884,8 +3949,25 @@ a.task:hover .task-cta svg {
   border-radius: 6px;
 }
 
-.accounts-tip {
-  margin: -10px 0 16px;
+/* Under a bank's open accounts: how jobs work, and Remove, kept away from the everyday row. */
+.acct-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) 18px var(--sp-2) 76px;
+  border-top: 1px dashed color-mix(in srgb, var(--line) 80%, transparent);
+  font-size: var(--fs-sm);
+}
+
+.acct-remove {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.acct-remove:hover {
+  color: var(--danger);
 }
 
 @media (hover: none) {
@@ -3898,6 +3980,10 @@ a.task:hover .task-cta svg {
   .acct {
     grid-template-columns: 1fr;
     padding: 10px 16px;
+  }
+
+  .acct-foot {
+    padding: var(--sp-2) 16px;
   }
 
   .job-edit {
@@ -5698,10 +5784,11 @@ body.is-sorting * {
   align-items: center;
   gap: 14px;
   margin-bottom: 10px;
-  padding: 14px 16px;
+  padding: var(--sp-4) var(--panel-pad);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--brand-soft) 40%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--brand) 25%, var(--line));
+  /* A plain panel like every other: the agent's monogram is mark enough. */
+  background: var(--surface);
+  border: 1px solid var(--line);
 }
 
 .handoff-icon {
@@ -6241,8 +6328,6 @@ body.is-sorting * {
   gap: 18px 28px;
   margin-bottom: 14px;
   padding: var(--sp-4) var(--panel-pad);
-  border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
-  background: color-mix(in srgb, var(--brand-soft) 40%, var(--surface));
 }
 
 .style-now-name {
@@ -7339,6 +7424,11 @@ body.is-sorting * {
   gap: 2px;
   text-align: right;
 }
+.bonus-worth .num {
+  font: 500 var(--fs-title) / 1.1 var(--font-display);
+  letter-spacing: -0.01em;
+}
+
 .bonus-worth small {
   font-size: var(--fs-sm);
 }
@@ -7359,9 +7449,6 @@ body.is-sorting * {
   display: grid;
   gap: 4px;
   font-size: var(--fs-md);
-}
-.bonus-row.is-later .bonus-name {
-  color: var(--muted);
 }
 @media (max-width: 640px) {
   .bonus-row {

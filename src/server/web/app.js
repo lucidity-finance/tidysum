@@ -436,6 +436,68 @@ function hue(text) {
   return HUES[x % HUES.length];
 }
 
+/**
+ * One face per institution, the same on every page whatever name a page has for it ("SoFi",
+ * "SoFi Bank", "SoFi Checking and Savings"): the mark a bank's own statement would use, and a
+ * hue near its colour, kept quiet by the CSS.
+ */
+const INSTITUTION_MARKS = [
+  [/\bsofi\b/i, "S", 190],
+  [/schwab/i, "CS", 205],
+  [/\bchase\b|jpmorgan|sapphire|freedom (flex|unlimited)/i, "C", 214],
+  [/bank of america|\bbofa\b|merrill/i, "BA", 355],
+  [/capital one/i, "CO", 350],
+  [/wells fargo/i, "WF", 10],
+  [/huntington/i, "H", 140],
+  [/\bciti(bank)?\b/i, "CI", 202],
+  [/american express|\bamex\b/i, "AX", 208],
+  [/vanguard/i, "V", 355],
+  [/fidelity/i, "F", 140],
+  [/robinhood/i, "R", 150],
+  [/morgan stanley|e\*trade/i, "MS", 215],
+  [/\bprincipal\b/i, "PF", 205],
+  [/paypal|venmo/i, "P", 210],
+  [/wealthfront/i, "W", 262],
+  [/\bx (money|payments)\b/i, "X", 0],
+  [/\bally\b/i, "A", 290],
+  [/discover/i, "D", 25],
+  [/treasury ?direct/i, "TD", 200],
+  [/marcus|goldman/i, "M", 210],
+  [/interactive brokers|\bibkr\b/i, "IB", 0],
+  [/webull/i, "WB", 200],
+  [/\bpnc\b/i, "PNC", 25],
+  [/\bu\.?\s?s\.?\s?bank\b/i, "US", 225],
+];
+// Words that name a product, not the institution ("Huntington Perks Checking" is Huntington).
+const PRODUCT_WORDS =
+  /\b(the|bank|banking|checking|savings|account|accounts|cash|plus|perks|everyday|advantage|financial|group|inc|n\.?a\.?|card|credit|debit|high|yield|money|market|management|360)\b/gi;
+
+/** The institution's mark and hue for a tile: { text, hue }. */
+function institutionMark(name) {
+  const text = String(name ?? "");
+  const known = INSTITUTION_MARKS.find(([re]) => re.test(text));
+  if (known) return { text: known[1], hue: known[2] };
+  const core = text.replace(PRODUCT_WORDS, " ").trim();
+  return { text: initials(core || text), hue: hue(core || text) };
+}
+
+/** An institution's tile: the same mark for it on every page. */
+function instTile(name, cls = "avatar") {
+  const m = institutionMark(name);
+  return h("span", { class: cls, style: { "--hue": m.hue }, "aria-hidden": "true" }, m.text);
+}
+
+/** The last digits of an account number, as a statement prints them: "••6112". */
+const masked = (mask) => (mask ? `••${mask}` : "");
+
+/** An account's printed last digits from the linked accounts, or "" when the bank sent none. */
+function maskOf(accountId) {
+  if (!accountId) return "";
+  for (const it of ok("items")?.items || [])
+    for (const a of it.accounts || []) if (a.id === accountId) return masked(a.mask);
+  return "";
+}
+
 function initials(name) {
   const words = String(name)
     .replace(/[^\p{L}\p{N} ]/gu, " ")
@@ -748,7 +810,7 @@ async function pickBank() {
                   });
                 },
               },
-              h("span", { class: "avatar", style: { "--hue": hue(b.name) } }, initials(b.name)),
+              instTile(b.name),
               b.name,
             ),
           )
@@ -1756,7 +1818,7 @@ function stuckRows() {
       const name = institutionName(it.institutionName) || "A connection";
       return needsYouRow(
         "#accounts",
-        h("span", { class: "avatar", style: { "--hue": hue(name) } }, initials(name)),
+        instTile(name),
         it.status === "relink_required" ? `Reconnect ${name}` : `${name} isn't syncing`,
         `Last synced ${ago(it.lastSyncedAt)}`,
         "Fix",
@@ -4189,6 +4251,14 @@ function institutionRow(it, open, onToggle) {
   const detail = itemDetail(it, name);
   const synced = it.lastSyncedAt ? `Synced ${ago(it.lastSyncedAt)}` : "Not synced yet";
   const fresh = !!it.lastSyncedAt && Date.now() - toDate(it.lastSyncedAt).getTime() < 6 * 3600e3;
+  const fix =
+    it.source === "plaid" && broken && it.status !== "disconnected"
+      ? linkButton("Reconnect", { itemId: it.id, small: true })
+      : it.source === "enable_banking" && broken && ebBank(it.institutionId)
+        ? linkButton("Reconnect", { itemId: it.id, small: true, bank: ebBank(it.institutionId) })
+        : it.source === "simplefin" && broken
+          ? simplefinFix(it)
+          : null;
   return h(
     "div",
     { class: `conn ${broken ? "is-attention" : ""}` },
@@ -4206,7 +4276,7 @@ function institutionRow(it, open, onToggle) {
             }
           : {}),
       },
-      h("div", { class: "avatar avatar-lg", style: { "--hue": hue(name) } }, initials(name)),
+      instTile(name, "avatar avatar-lg"),
       h(
         "div",
         { class: "conn-id" },
@@ -4232,44 +4302,44 @@ function institutionRow(it, open, onToggle) {
       ),
       count ? h("span", { class: "conn-chev" }, icon("chevron")) : null,
     ),
-    broken || retrying
+    // One signal per state: the Reconnect button says it needs the owner, so no tag beside it.
+    (broken || retrying) && !fix
       ? h("span", { class: `pill ${cls}` }, h("span", { class: "dot" }), label)
       : null,
-    it.source === "plaid" && broken && it.status !== "disconnected"
-      ? linkButton("Reconnect", { itemId: it.id, small: true })
-      : it.source === "enable_banking" && broken && ebBank(it.institutionId)
-        ? linkButton("Reconnect", { itemId: it.id, small: true, bank: ebBank(it.institutionId) })
-        : it.source === "simplefin" && broken
-          ? simplefinFix(it)
-          : null,
-    // The demo's banks stay put: there is nothing real of yours to disconnect.
-    ok("items")?.demo
-      ? null
-      : h(
-          "button",
-          {
-            class: "btn btn-sm btn-quiet btn-icon",
-            type: "button",
-            title: `Remove ${name}`,
-            "aria-label": `Remove ${name}`,
-            onclick: async (ev) => {
-              const b = ev.currentTarget;
-              const yes = await confirmDialog(
-                `Remove ${name}?`,
-                `This disconnects it and deletes its accounts and everything synced from them. Only the audit log is kept.${
-                  it.source === "simplefin"
-                    ? " To stop SimpleFIN sharing it too, remove it at SimpleFIN Bridge."
-                    : ""
-                }`,
-                "Remove",
-              );
-              if (yes) {
-                act(b, () => api(`/api/items/${it.id}/remove`, {}), `Removed ${name}.`, ALL);
-              }
-            },
-          },
-          icon("trash"),
-        ),
+    fix,
+    // A bank with accounts keeps Remove inside its open list, away from the everyday row.
+    count ? null : removeItemButton(it, name, false),
+  );
+}
+
+/** Disconnects a bank after a yes: a quiet trash icon, or the words "Remove <bank>". */
+function removeItemButton(it, name, words) {
+  // The demo's banks stay put: there is nothing real of yours to disconnect.
+  if (ok("items")?.demo) return null;
+  return h(
+    "button",
+    {
+      class: words ? "btn btn-sm btn-quiet acct-remove" : "btn btn-sm btn-quiet btn-icon",
+      type: "button",
+      title: `Remove ${name}`,
+      "aria-label": `Remove ${name}`,
+      onclick: async (ev) => {
+        const b = ev.currentTarget;
+        const yes = await confirmDialog(
+          `Remove ${name}?`,
+          `This disconnects it and deletes its accounts and everything synced from them. Only the audit log is kept.${
+            it.source === "simplefin"
+              ? " To stop SimpleFIN sharing it too, remove it at SimpleFIN Bridge."
+              : ""
+          }`,
+          "Remove",
+        );
+        if (yes) {
+          act(b, () => api(`/api/items/${it.id}/remove`, {}), `Removed ${name}.`, ALL);
+        }
+      },
+    },
+    words ? `Remove ${name}` : icon("trash"),
   );
 }
 
@@ -4450,7 +4520,7 @@ function accountRow(a, demo) {
       "div",
       { class: "acct-id" },
       h("span", { class: "acct-name" }, tidyName(shortAccountName(a.name)) || "Account"),
-      h("span", { class: "acct-kind" }, accountKind(a), a.mask ? ` ··${a.mask}` : null),
+      h("span", { class: "acct-kind" }, accountKind(a), a.mask ? ` ${masked(a.mask)}` : null),
     ),
     editing
       ? jobEditor(a)
@@ -4504,6 +4574,13 @@ function setBankOpen(it, open) {
   } catch {}
 }
 
+/** The hint on how account jobs work shows under the first open bank only, not under each. */
+function oneAccountHint() {
+  document.querySelectorAll("#accounts-body .acct-hint").forEach((el, i) => {
+    el.hidden = i > 0;
+  });
+}
+
 function institutionBlock(it, demo) {
   const open = bankOpen(it) && !!it.accounts?.length;
   const block = h(
@@ -4512,12 +4589,29 @@ function institutionBlock(it, demo) {
     institutionRow(it, open, () => {
       setBankOpen(it, !open);
       block.replaceWith(institutionBlock(it, demo));
+      oneAccountHint();
     }),
     open
       ? h(
           "div",
           { class: "acct-list" },
           it.accounts.map((a) => accountRow(a, demo)),
+          demo
+            ? null
+            : h(
+                "div",
+                { class: "acct-foot" },
+                h(
+                  "span",
+                  { class: "muted acct-hint" },
+                  "Your agent writes what each account is for. Click one to say it in your own words.",
+                ),
+                removeItemButton(
+                  it,
+                  institutionName(it.institutionName) || "Unnamed connection",
+                  true,
+                ),
+              ),
         )
       : null,
   );
@@ -4642,7 +4736,7 @@ function toolRow(t) {
   return h(
     "div",
     { class: `conn tool ${warn ? "is-attention" : ""}` },
-    h("div", { class: "avatar avatar-lg", style: { "--hue": hue(face) } }, initials(face)),
+    instTile(face, "avatar avatar-lg"),
     h(
       "div",
       { class: "conn-id" },
@@ -4662,7 +4756,7 @@ function toolSuggestion(sg) {
   return h(
     "div",
     { class: "conn tool is-suggestion" },
-    h("div", { class: "avatar avatar-lg", style: { "--hue": hue(sg.name) } }, initials(sg.name)),
+    instTile(sg.name, "avatar avatar-lg"),
     h(
       "div",
       { class: "conn-id" },
@@ -4888,11 +4982,6 @@ function renderAccounts() {
   fill(
     root,
     h(
-      "p",
-      { class: "muted small accounts-tip" },
-      "Your agent writes what each account is for and keeps it current. Click one to put it in your own words; your agent leaves yours alone.",
-    ),
-    h(
       "div",
       { class: "inst-list" },
       sorted.map((it) => institutionBlock(it, r.demo)),
@@ -4900,6 +4989,7 @@ function renderAccounts() {
     phone,
     phoneAccessSection(),
   );
+  oneAccountHint();
 }
 
 // On your phone (decision 0018) ----------------------------------------------------------------
@@ -5860,15 +5950,12 @@ function cashChart(rows, c) {
 
 function cashRow({ a, st }) {
   const name = cashName(a);
+  const ending = maskOf(a.account_id);
   const fees = cents(a.current.annual_fees);
   return h(
     "div",
     { class: `cash-row is-${st.kind}`, "data-account": a.account_id },
-    h(
-      "div",
-      { class: "avatar", style: { "--hue": hue(a.institution_name || name) } },
-      initials(a.institution_name || name),
-    ),
+    instTile(a.institution_name || name),
     h(
       "div",
       { class: "cash-id" },
@@ -5877,6 +5964,7 @@ function cashRow({ a, st }) {
         "div",
         { class: "cash-kind" },
         titleCase(String(a.subtype || "").replace(/_/g, " ")),
+        ending ? h("span", { class: "acct-mask" }, ending) : null,
         st.kind === "pick"
           ? h(
               "span",
@@ -6036,7 +6124,7 @@ function watchRow(p) {
   return h(
     "div",
     { class: "cash-row watch-row" },
-    h("div", { class: "avatar", style: { "--hue": hue(p.provider || name) } }, initials(name)),
+    instTile(p.provider || name),
     h(
       "div",
       { class: "cash-id" },
@@ -6410,11 +6498,16 @@ function bonusPanel(plan) {
     h(
       "div",
       { class: `bonus-row is-${i.status}` },
-      h("div", { class: "avatar", style: { "--hue": hue(i.provider) } }, initials(i.provider)),
+      instTile(i.provider),
       h(
         "div",
         { class: "bonus-id" },
-        h("div", { class: "bonus-name" }, i.name),
+        h(
+          "div",
+          { class: "bonus-name" },
+          i.name,
+          i.status === "later" ? h("span", { class: "tag-new tag-done" }, "Later") : null,
+        ),
         h(
           "div",
           { class: "bonus-plan muted small" },
@@ -7771,7 +7864,21 @@ function instructionsOutline(text) {
           first = row?.includes("|") ? markdownCells(row).map(plainLine).join(" · ") : "";
           break;
         }
+        // The whole first paragraph, so the row ends on an ellipsis rather than mid-phrase where
+        // the owner happened to break the line; dates read like the rest of the page.
         first = plainLine(l);
+        // A list item goes on in its indented lines, a paragraph in every line up to a break.
+        const item = /^\s*([-*+]|\d+[.)])\s/.test(l);
+        for (let j = i + 1; j < lines.length; j++) {
+          const n = lines[j];
+          if (!n.trim() || /^\s*(#{1,6}\s|```|~~~|[-*+]\s|\d+[.)]\s)/.test(n) || n.includes("|"))
+            break;
+          if (item && !/^\s/.test(n)) break;
+          first += ` ${plainLine(n)}`;
+        }
+        first = first.replace(/\b(\d{4}-\d{2}-\d{2})(?![T\d])/g, (d) =>
+          Number.isNaN(toDate(d).getTime()) ? d : dayShort(d),
+        );
       }
       return { title: x.title, first };
     });
@@ -8776,7 +8883,10 @@ function heldCardRow(card, held, credit) {
   const linked = !!card.account_id;
   const name = known ? card.card_name : accountLabel(card.account_name, card.institution_name);
   const issuer = tidyName(card.institution_name) || name;
-  const where = linked ? `Linked at ${issuer}` : "Added by you, not linked";
+  const ending = maskOf(card.account_id);
+  const where = linked
+    ? `Linked at ${issuer}${ending ? ` · ${ending}` : ""}`
+    : "Added by you, not linked";
   return h(
     "div",
     { class: "held" },
@@ -8786,7 +8896,7 @@ function heldCardRow(card, held, credit) {
         class: "card-art",
         style: { "--hue": hue(linked ? `${card.institution_name} ${card.account_name}` : issuer) },
       },
-      h("span", null, initials(issuer)),
+      h("span", null, institutionMark(issuer).text),
     ),
     h(
       "div",
@@ -8862,7 +8972,7 @@ function recCard(c) {
       h(
         "div",
         { class: "card-art card-art-lg", style: { "--hue": hue(`${c.issuer} ${c.name}`) } },
-        h("span", null, initials(c.issuer)),
+        h("span", null, institutionMark(c.issuer).text),
       ),
       h(
         "div",
@@ -9054,7 +9164,7 @@ function reportCardRow(line) {
     h(
       "div",
       { class: "card-art", style: { "--hue": hue(issuer) } },
-      h("span", null, initials(issuer)),
+      h("span", null, institutionMark(issuer).text),
     ),
     h(
       "div",
@@ -9400,8 +9510,8 @@ function autopayDialog(x) {
           ? "Pays it now · keep it here"
           : "Pays it now"
         : a.type === "credit"
-          ? `Card${a.mask ? ` ··${a.mask}` : ""}`
-          : `${sentence(a.subtype || "bank account")}${a.mask ? ` ··${a.mask}` : ""}`;
+          ? `Card${a.mask ? ` ${masked(a.mask)}` : ""}`
+          : `${sentence(a.subtype || "bank account")}${a.mask ? ` ${masked(a.mask)}` : ""}`;
   fill(
     $("#autopay-list"),
     choices.map((a) => {
@@ -9431,7 +9541,7 @@ function autopayDialog(x) {
         h(
           "span",
           { class: "card-art", style: { "--hue": hue(a.institution_name || a.name) } },
-          h("span", null, initials(a.institution_name || a.name)),
+          h("span", null, institutionMark(a.institution_name || a.name).text),
         ),
         h(
           "span",
@@ -9885,8 +9995,48 @@ function renderDemoBar() {
   );
 }
 
+/** "9:24 AM" today, "Dec 11, 9:24 AM" before. */
+function clockTime(s) {
+  const d = new Date(s);
+  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? time : `${dayShort(s)}, ${time}`;
+}
+
+/**
+ * The quiet "As of" line on each money page, the way a bank dates a statement: when Tidysum
+ * last heard from the banks that sync, and which one is behind, if any.
+ */
+function renderAsOf() {
+  const items = ok("items")?.items || [];
+  const fresh = items.filter((it) => !needsAttention(it) && it.lastSyncedAt);
+  const behind = items.filter(needsAttention);
+  const oldest = fresh
+    .map((it) => it.lastSyncedAt)
+    .sort()
+    .shift();
+  for (const el of document.querySelectorAll("[data-asof]")) {
+    el.hidden = !oldest || !!ok("items")?.demo;
+    if (el.hidden) continue;
+    el.title = "When Tidysum last heard from your banks";
+    fill(
+      el,
+      `As of ${clockTime(oldest)}`,
+      behind.length
+        ? h(
+            "a",
+            { class: "asof-behind", href: "#accounts" },
+            behind.length === 1
+              ? ` · ${institutionName(behind[0].institutionName)}${behind[0].lastSyncedAt ? ` from ${dayShort(behind[0].lastSyncedAt)}` : " not synced"}`
+              : ` · ${behind.length} banks behind`,
+          )
+        : null,
+    );
+  }
+}
+
 function render() {
   renderDemoBar();
+  renderAsOf();
   renderDisclosure();
   renderActions();
   renderAccounts();
