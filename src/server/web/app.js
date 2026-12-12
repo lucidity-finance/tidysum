@@ -6366,8 +6366,10 @@ function bonusControl(i) {
 /** Bonuses: optional sign-up bonuses, a bit more money for little work (decision 0029). */
 function renderBonuses() {
   const root = $("#bonuses-body");
+  const sub = $("#bonuses-sub");
   const plan = bonusPlan();
   $("#nav-bonuses").hidden = !plan;
+  sub.hidden = true;
   if (!data.mis) return fill(root, skeleton(2));
   if (data.mis.error) return fill(root, failed("Bonuses", data.mis));
   if (!plan)
@@ -6375,30 +6377,24 @@ function renderBonuses() {
   const fit = plan.items.filter((i) => i.status !== "not_for_you");
   const soon = fit.filter((i) => i.status !== "later");
   const later = fit.filter((i) => i.status === "later");
-  const headline = soon.length
-    ? [
-        "About ",
-        h("span", { class: "gain num" }, usd0(bonusSum(soon))),
-        ` after tax from ${soon.length === 1 ? "one bonus" : `${soon.length} bonuses`} you can start now`,
-        later.length ? `, and ${usd0(bonusSum(later))} more later` : "",
-        ".",
-      ]
-    : later.length
+  // One line under the title says what they're worth; the list follows it, with no head of its own.
+  const worth = (items) => h("span", { class: "gain num" }, usd0(bonusSum(items)));
+  fill(
+    sub,
+    soon.length
       ? [
-          "About ",
-          h("span", { class: "gain num" }, usd0(bonusSum(later))),
-          " after tax, starting later.",
+          worth(soon),
+          ` after tax from ${plural(soon.length, "bonus", "bonuses")} you can start now`,
+          later.length ? h("span", { class: "nowrap" }, " · ", worth(later), " more later") : null,
         ]
-      : "No sign-up bonus fits you right now.";
+      : later.length
+        ? [worth(later), " after tax, starting later"]
+        : "None fits you right now",
+  );
+  sub.hidden = false;
   fill(
     root,
-    h(
-      "section",
-      { class: "section", id: "sign-up-bonuses" },
-      sectionHead("Sign-up bonuses", "bank, card and brokerage"),
-      h("p", { class: "bonus-headline" }, headline),
-      bonusPanel(plan),
-    ),
+    h("section", { class: "section", id: "sign-up-bonuses" }, bonusPanel(plan)),
     fineprint({ assumptions: plan.assumptions || [] }),
   );
 }
@@ -9630,7 +9626,8 @@ function statement(first, moves, allClear) {
             tone: "lead",
           })
         : allClear
-          ? stat({ label: "You could keep", figure: "Nothing more", sub: allClear, tone: "quiet" })
+          ? // Nothing to keep is good news, said quietly: one line, not a big grey figure.
+            h("div", { class: "stat is-clear" }, icon("check"), h("span", null, allClear))
           : null,
     ),
     sorted.length ? h("div", { class: "statement-body" }, spendMoves(sorted)) : null,
@@ -9791,7 +9788,8 @@ function renderSpending() {
     h(
       "section",
       { class: "sp-part", id: "sp-spending" },
-      h("h2", { class: "sp-part-head" }, "Your spending"),
+      // The page title says Spending already: this half starts with its figures, and only the
+      // cards half, below it, has a head of its own.
       summary,
       h("div", { class: "sp-folds" }, where, recurring),
     ),

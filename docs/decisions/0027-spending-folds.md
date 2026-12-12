@@ -46,10 +46,15 @@ be consolidated into like recurring payments". So:
 
 Later the same day, of the strip of figures at the top: "the spending part at the top relates to
 where you spend and then recurring is a part of that. the card thing is a separate thing." So the
-page is two halves, each with its own heading, figure and moves:
+page is two halves, each with its own heading, figure and moves (since 2026-12-12 only Your
+cards has a heading, see below):
 
 - **Your spending**: You spend $X a month, You could keep (spending findings only) with their
   moves, then Where you spend ("Most on rent and groceries") and Recurring payments.
 - **Your cards**: Your cards earn back $X a year, You could keep (card findings only) with their
   moves, then your card list (no Add row since 2026-12-12, see decision 0017), the credit line, and
   **Cards that would pay you more** folded to one line under it.
+- **One head, not two** (2026-12-12). The owner asked whether the page needs both "Spending" and
+  "Your spending": it doesn't. The first half starts right under the page title with its figures;
+  only Your cards has a head. When a half has nothing to keep, a quiet line with a check ("Your
+  spending looks right") stands where a big grey "Nothing more" used to.

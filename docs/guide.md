@@ -616,8 +616,9 @@ The Spending page shows where the money went over the last year, and what keeps 
 the most on, where each balance gets paid off from, its limit and how much of it you use, then
 cards that would pay you more, all in one section (decision 0025; there is no separate Cards
 page, and `#cards` and `#credit` links land there).
-The page has two halves, Your spending and Your cards; each starts with its figure, what you
-could save and the moves that get you there. Each section below folds to one line with its
+The page has two halves, your spending (right under the page title) and Your cards; each starts
+with its figure, what you could save and the moves that get you there, or one quiet line when
+there's nothing to change. Each section below folds to one line with its
 headline and opens by itself only when something in it needs you (decision 0027). It reads synced purchases on cards and bank accounts alike; transfers, card and
 loan payments, pay and bank fees aren't spending.
 

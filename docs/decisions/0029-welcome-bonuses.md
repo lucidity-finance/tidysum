@@ -75,12 +75,13 @@ once, and never mixed into a card's yearly rewards.
   balances through the bank feed, so paychecks landing there can't be relied on to tell. A bonus
   the owner is already working on is recorded as a claim and shows as in progress, and other bank
   bonuses wait until its requirement is met, so its paychecks aren't split elsewhere.
-- **Where it shows**: its own page, **Bonuses** ("Optional ways to earn a bit more"; called Extras
+- **Where it shows**: its own page, **Bonuses** (called Extras
   until 2026-12-12, when the owner asked for the plainer name: it only holds bonuses), a tab
   between Spending and Accounts that shows once there is a bonus plan. An early user (2026-12-04) found
   bonuses noise among the regular actions and wanted sign-up bonuses and similar optional
   "gaming the system" plays on a page of their own; later plays of that kind (card churning, say)
-  go there too. It starts with "Sign-up bonuses": what the ones that fit are worth after tax, then
+  go there too. Under the page title, one line says what the ones that fit are worth after tax
+  (no lead sentence or second heading since 2026-12-12, when the owner found the top unclean), then
   bank, card and brokerage bonuses together, each with what it takes and when, what's left after
   tax and costs, an Approve button while its action waits, its downsides and forum reports one
   fold away, and a fold with the ones that don't fit and why. Bonus actions waiting for approval

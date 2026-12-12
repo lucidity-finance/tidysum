@@ -591,8 +591,14 @@ html:not(.kbd) :is(summary, button, a):focus-visible {
 
 .page-sub {
   margin-top: var(--sp-1);
+  margin-bottom: 0;
   color: var(--muted);
   font-size: var(--fs-md);
+}
+
+/* A few words that read as one: they wrap together. */
+.nowrap {
+  white-space: nowrap;
 }
 
 .page-sub.warn {
@@ -1091,6 +1097,22 @@ html:not(.kbd) :is(summary, button, a):focus-visible {
 
 .stat.is-quiet .stat-figure {
   color: var(--muted);
+}
+
+/* All clear: one quiet line with a check, where a figure would go. */
+.stat.is-clear {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-2);
+  font-size: var(--fs-md);
+}
+
+.stat.is-clear svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--gain);
 }
 
 .stat:not(.is-lead) > .stat-figure {
@@ -7391,13 +7413,6 @@ body.is-sorting * {
 
 .more-row.is-open svg {
   transform: rotate(180deg);
-}
-
-/* Bonuses (decision 0029): optional ways to earn a bit more. */
-.bonus-headline {
-  margin: 0 0 var(--sp-4);
-  font: 500 var(--fs-lead) / 1.3 var(--font-display);
-  letter-spacing: -0.01em;
 }
 
 /* "More a year on your $32,682" stays on one line, reaching left into the wide name column. */
