@@ -533,7 +533,7 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     "2. Look over my pages with review_screens, the way I would, next to what you know (what I " +
     "told you, what you did in my browser): anything stale, two pages that disagree, an autopay " +
     "or account still showing what was true before, an action that no longer makes sense or " +
-    "asks me to do what you could do. Fix what your tools can (record_autopay_source, " +
+    "asks me to do what you could do. Fix what your tools can (record_autopay_source, add_upcoming_money, " +
     "reword_action, stop_action, set_account_job), report the rest with report_problem (not " +
     "what checks.failing already lists; kind code when Tidysum gets it wrong for everyone, " +
     "data when it's only my own data), and close reported problems that are fixed with " +

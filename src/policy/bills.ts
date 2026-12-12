@@ -123,6 +123,25 @@ export interface UpcomingBill {
 export interface PayCycle {
   paydays: string[];
   basis: "workplace" | "deposits";
+  /**
+   * What a paycheck usually brings and where it lands, from the paychecks seen landing; absent
+   * when none were seen (a bank that shares no transactions).
+   */
+  paycheck?: { amount: string; account_id: string | null } | null;
+}
+
+/**
+ * Money expected on a day no schedule shows (decision 0040): a trip, a tax payment, a bonus. The
+ * owner or their agent writes it (table planned_money).
+ */
+export interface PlannedMoney {
+  id: string;
+  date: string;
+  amount: string;
+  direction: "in" | "out";
+  account_id: string | null;
+  label: string;
+  added_by: "owner" | "agent";
 }
 
 /**
@@ -178,6 +197,48 @@ export function workplacePaydays(pay: Pay, today: string, count = 4): string[] {
 export interface Deposit {
   date: string;
   payee: string;
+  /** What it brought, a positive decimal string, and where it landed (when read for the ledger). */
+  amount?: string;
+  account_id?: string;
+}
+
+/**
+ * What the owner's paycheck usually brings and the account it lands in: from the payer seen on
+ * the most days (as depositPaydays picks it), deposits up to three days apart summed as one
+ * paycheck (a split one), the median of its last three. Null without three paychecks from one
+ * payer.
+ */
+export function typicalPaycheck(
+  deposits: Deposit[],
+  today: string,
+): { amount: string; account_id: string | null } | null {
+  const byPayer = new Map<string, Deposit[]>();
+  for (const d of deposits) {
+    if (d.date > today || !d.amount) continue;
+    const key = payerKey(d.payee);
+    byPayer.set(key, [...(byPayer.get(key) ?? []), d]);
+  }
+  const days = (ds: Deposit[]) => new Set(ds.map((d) => d.date)).size;
+  const best = [...byPayer.values()].sort((a, b) => days(b) - days(a))[0];
+  if (!best) return null;
+  const paychecks: { start: string; amount: Big; account_id: string | null }[] = [];
+  for (const d of [...best].sort((a, b) => a.date.localeCompare(b.date))) {
+    const last = paychecks[paychecks.length - 1];
+    if (last && daysBetween(last.start, d.date) <= 3) {
+      last.amount = last.amount.plus(d.amount ?? 0);
+      last.account_id = d.account_id ?? last.account_id;
+    } else {
+      paychecks.push({
+        start: d.date,
+        amount: new Big(d.amount ?? 0),
+        account_id: d.account_id ?? null,
+      });
+    }
+  }
+  if (paychecks.length < 3) return null;
+  const recent = paychecks.slice(-3);
+  const amounts = recent.map((p) => p.amount).sort((x, y) => x.cmp(y));
+  return { amount: money(amounts[1] as Big), account_id: recent[2]?.account_id ?? null };
 }
 
 /**
@@ -255,7 +316,7 @@ export function coverUntil(
 }
 
 /** A card statement falling due by `until`, and what's still owed on it. */
-function statementDue(l: Liability, today: string, until: string, inFull: boolean) {
+export function statementDue(l: Liability, today: string, until: string, inFull: boolean) {
   if (l.kind !== "credit" || !l.next_payment_due_date) return null;
   let due = l.next_payment_due_date;
   const current = new Big(l.current_balance ?? 0);
@@ -275,9 +336,11 @@ function statementDue(l: Liability, today: string, until: string, inFull: boolea
 }
 
 /**
- * The bills paid from the cash accounts (or by hand) from today through the next payday: autopays,
- * bills paid by hand, and card statements falling due. A card's payment the bank shows is left out
- * when the card itself is linked, since its statement says what's due.
+ * The bills paid from the cash accounts (or by hand) from today through the next payday: the
+ * upcoming-money ledger's entries (decision 0040) going out of the bank by then. Autopays, bills
+ * paid by hand, card statements falling due (a card's payment the bank shows is left out when the
+ * card itself is linked, since its statement says what's due), and one-offs written down. Money
+ * expected in isn't counted until it lands, the same as a paycheck.
  */
 export function billsUntilPayday(input: {
   today: string;
@@ -288,34 +351,133 @@ export function billsUntilPayday(input: {
   payStatementInFull: boolean;
   /** Days after payday whose bills are held too (the policy's `late_days`). */
   lateDays?: number;
+  /** One-offs the owner or their agent wrote down (decision 0040). */
+  planned?: PlannedMoney[];
 }): BillsUntilPayday {
   const { today } = input;
   const { payday, until, basis } = coverUntil(input.pay, today, input.lateDays);
-  const cards = input.liabilities.filter((l) => l.kind === "credit" && l.next_payment_due_date);
-  const statements = cards.flatMap((l) => {
-    const s = statementDue(l, today, until, input.payStatementInFull);
-    return s ? [s] : [];
+  const entries = upcomingEntries({
+    ...input,
+    planned: input.planned ?? [],
+    horizonDays: Math.max(BILLS_HORIZON_DAYS, daysBetween(today, until)),
   });
+  const bills = entries
+    .filter((e) => e.direction === "out" && e.bank_cash && e.date <= until && e.amount !== null)
+    .map((e) => ({
+      payee: e.label,
+      kind: e.bill_kind ?? e.kind,
+      date: e.date,
+      amount: e.amount as string,
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.payee.localeCompare(b.payee));
+  const total = bills.reduce((s, b) => s.plus(b.amount), ZERO);
+  return { payday, until, basis, bills, total };
+}
+
+export interface UpcomingEntry {
+  date: string;
+  direction: "in" | "out";
+  /** Null for a paycheck whose amount isn't known (its bank shares no transactions). */
+  amount: string | null;
+  label: string;
+  kind: "paycheck" | "autopay" | "bill_by_hand" | "card_statement" | "planned";
+  /** The account it leaves or lands in, when known. */
+  account_id: string | null;
+  /** Leaves or lands in the bank cash the buffer is measured on. */
+  bank_cash: boolean;
+  /** A paycheck that may already be in the account (its bank pays early): not counted again. */
+  may_have_landed?: boolean;
+  /** For autopays and bills: the Spending page's kind (bill, subscription, card_payment...). */
+  bill_kind?: string;
+  /** planned_money's id and who wrote it, for one-offs. */
+  id?: string;
+  added_by?: "owner" | "agent";
+}
+
+/** The ledger's entries from what Tidysum reads, sorted by date (money in first on a day). */
+export function upcomingEntries(input: {
+  today: string;
+  bills: UpcomingBill[];
+  liabilities: Liability[];
+  pay: PayCycle | null | undefined;
+  planned: PlannedMoney[];
+  cashAccountIds: Set<string>;
+  payStatementInFull: boolean;
+  horizonDays?: number;
+}): UpcomingEntry[] {
+  const { today, cashAccountIds } = input;
+  const until = addDays(today, input.horizonDays ?? BILLS_HORIZON_DAYS);
+  const inCash = (id: string | null) => id === null || cashAccountIds.has(id);
+  const out: UpcomingEntry[] = [];
+  const paycheck = input.pay?.paycheck ?? null;
+  for (const day of input.pay?.paydays ?? []) {
+    if (day > until) continue;
+    out.push({
+      date: day,
+      direction: "in",
+      amount: paycheck?.amount ?? null,
+      label: "Paycheck",
+      kind: "paycheck",
+      account_id: paycheck?.account_id ?? null,
+      bank_cash: inCash(paycheck?.account_id ?? null),
+      ...(earliestLanding(day) <= today ? { may_have_landed: true } : {}),
+    });
+  }
+  // A card's payment the bank shows is its statement when the card is linked: counted once, as
+  // the buffer counts it.
+  const cards = input.liabilities.filter((l) => l.kind === "credit" && l.next_payment_due_date);
   const linkedCard = (issuer: string | null | undefined) =>
     !!issuer &&
     cards.some(
       (l) =>
         lower(l.institution_name).includes(lower(issuer)) || lower(l.name).includes(lower(issuer)),
     );
-  // Paid by hand from no recorded account counts too: it most likely comes from the bank.
-  const paidFromCash = (b: UpcomingBill) =>
-    b.account_id === null ? b.by_hand : input.cashAccountIds.has(b.account_id);
-  const fromCash = input.bills.filter(
-    (b) =>
-      b.date >= today &&
-      b.date <= until &&
-      paidFromCash(b) &&
-      !(b.kind === "card_payment" && linkedCard(b.issuer)),
+  for (const b of input.bills) {
+    if (b.date < today || b.date > until) continue;
+    if (b.kind === "card_payment" && linkedCard(b.issuer)) continue;
+    out.push({
+      date: b.date,
+      direction: "out",
+      amount: b.amount,
+      label: b.payee,
+      kind: b.by_hand ? "bill_by_hand" : "autopay",
+      bill_kind: b.kind,
+      account_id: b.account_id,
+      bank_cash: b.account_id === null ? b.by_hand : cashAccountIds.has(b.account_id),
+    });
+  }
+  for (const l of input.liabilities) {
+    const s = statementDue(l, today, until, input.payStatementInFull);
+    if (!s) continue;
+    out.push({
+      date: s.date,
+      direction: "out",
+      amount: s.amount,
+      label: s.payee,
+      kind: "card_statement",
+      account_id: l.account_id,
+      // Paid from the bank: the payment leaves the cash accounts.
+      bank_cash: true,
+    });
+  }
+  for (const p of input.planned) {
+    if (p.date < today || p.date > until) continue;
+    out.push({
+      date: p.date,
+      direction: p.direction,
+      amount: p.amount,
+      label: p.label,
+      kind: "planned",
+      account_id: p.account_id,
+      bank_cash: inCash(p.account_id),
+      id: p.id,
+      added_by: p.added_by,
+    });
+  }
+  return out.sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      (a.direction === b.direction ? 0 : a.direction === "in" ? -1 : 1) ||
+      a.label.localeCompare(b.label),
   );
-  const bills = [
-    ...fromCash.map((b) => ({ payee: b.payee, kind: b.kind, date: b.date, amount: b.amount })),
-    ...statements,
-  ].sort((a, b) => a.date.localeCompare(b.date) || a.payee.localeCompare(b.payee));
-  const total = bills.reduce((s, b) => s.plus(b.amount), ZERO);
-  return { payday, until, basis, bills, total };
 }

@@ -33,6 +33,7 @@ import type { LoadedPolicy } from "../policy/policy.js";
 import { createProposal, listProposals } from "../policy/proposals.js";
 import { readSnapshot } from "../policy/snapshot.js";
 import { findStyle, listStyles, styleStatus } from "../policy/styles.js";
+import { registerUpcomingTools } from "../policy/upcomingTools.js";
 import { readAllocation } from "../portfolio/allocation.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
 import type { CardCatalog } from "../products/cardCatalog.js";
@@ -135,6 +136,11 @@ the owner told you, overlaps (two services that do the same thing) and the provi
 plans. Cancel and cheaper become actions the owner approves; nothing is cancelled before that. Every autopay has
 next_from, where its next payment comes from; when you move one as part of another action, or the
 owner pays one by hand, record it with record_autopay_source.
+
+get_upcoming_money lists every dollar expected over the next two months (paychecks, autopays,
+card statements, one-offs) and how low bank cash gets; the cash buffer is read from it. Read it
+before suggesting or carrying out any move out of the bank. When the owner mentions money on a
+day no schedule shows (a trip, a tax bill, a bonus), write it down with add_upcoming_money.
 
 Welcome bonuses are free money when they fit: list_bonuses has the bank, brokerage and card
 sign-up bonuses that fit the owner's paychecks, spending and spare cash, each priced after tax and
@@ -495,7 +501,10 @@ export function createTidysumMcpServer(
     async () => json(await readInstructions(db)),
   );
 
-  if (policy) registerPolicyTools(server, db, policy, products, options.proposals ?? true);
+  if (policy) {
+    registerPolicyTools(server, db, policy, products, options.proposals ?? true);
+    registerUpcomingTools(server, db, policy.loadPolicy, policy.today ?? today, writer);
+  }
   if (products) {
     registerProductTools(server, db, products, writer);
     if (options.research) registerResearchTool(server, db, products.today ?? today);

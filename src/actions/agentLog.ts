@@ -48,6 +48,8 @@ const OTHER_EVENTS = [
   "account.job_set",
   "recurring.reviewed",
   "autopay.source_recorded",
+  "upcoming.added",
+  "upcoming.removed",
   // Steps ticked on the Actions page, and runs marked "can't finish" there.
   "action.step_done",
   "action.step_undone",
@@ -109,7 +111,7 @@ export async function agentLog(
     `select e.id, e.at, e.actor, e.event, e.proposal_id,
         coalesce(
           p.title, m.summary, e.data->>'card_name', n.data->>'text',
-          a.name, e.data->>'merchant', e.data->>'product_id', pr.data->>'text',
+          a.name, e.data->>'merchant', e.data->>'product_id', pr.data->>'text', e.data->>'label',
           case when e.event = 'screens.problem' then e.data->>'text' end
         ) as title,
         coalesce(p.category, m.category) as category,

@@ -12,6 +12,8 @@ import {
   type Deposit,
   depositPaydays,
   type PayCycle,
+  type PlannedMoney,
+  typicalPaycheck,
   type UpcomingBill,
   upcomingBills,
   workplacePaydays,
@@ -119,6 +121,8 @@ export interface Snapshot {
   bills?: UpcomingBill[];
   /** The owner's next paydays, when a pay schedule is recorded or paychecks are seen landing. */
   pay?: PayCycle | null;
+  /** Money expected on a day no schedule shows, from today on (decision 0040, planned_money). */
+  planned?: PlannedMoney[];
   /**
    * investment-miner's newest completed run per list and the tickers it ranks: research
    * evidence for the research sleeve, shared by every user (not personal data).
@@ -190,6 +194,12 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
     today,
     plans.map((p) => p.facts),
   );
+  const planned = await db.query<PlannedMoney>(
+    `select id, to_char(date, 'YYYY-MM-DD') as date, round(amount, 2)::text as amount, direction,
+       account_id, label, added_by
+     from planned_money where removed_at is null and date >= $1::date order by date, added_at`,
+    [today],
+  );
   const runs = await db.query<ResearchSnapshot["runs"][number]>(
     `select distinct on (product, watchlist) run_id, product, watchlist,
        to_char(as_of at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as as_of
@@ -251,6 +261,7 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
     spending,
     bills,
     pay,
+    planned: planned.rows,
     research: { runs: runs.rows, tickers: ranked.rows.map((r) => r.ticker) },
   };
 }
@@ -259,7 +270,8 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
 async function readDeposits(db: AgentDb, today: string): Promise<Deposit[]> {
   const { rows } = await db.query<Deposit>(
     `select to_char(t.date, 'YYYY-MM-DD') as date,
-       coalesce(nullif(t.merchant_name, ''), t.name, 'Paycheck') as payee
+       coalesce(nullif(t.merchant_name, ''), t.name, 'Paycheck') as payee,
+       (-t.amount)::text as amount, t.account_id
      from transaction t join account a on a.id = t.account_id
      where t.removed_at is null and not t.pending and t.amount < 0
        and a.type = 'depository'
@@ -280,11 +292,13 @@ async function readPayCycle(
   today: string,
   plans: { pay?: Pay }[],
 ): Promise<PayCycle | null> {
+  const deposits = await readDeposits(db, today);
+  const paycheck = typicalPaycheck(deposits, today);
   for (const p of plans) {
     if (!p.pay) continue;
     const days = workplacePaydays(p.pay, today);
-    if (days.length) return { paydays: days, basis: "workplace" };
+    if (days.length) return { paydays: days, basis: "workplace", paycheck };
   }
-  const seen = depositPaydays(await readDeposits(db, today), today);
-  return seen ? { paydays: seen, basis: "deposits" } : null;
+  const seen = depositPaydays(deposits, today);
+  return seen ? { paydays: seen, basis: "deposits", paycheck } : null;
 }

@@ -6174,7 +6174,10 @@ function cashBuffer(c, leaving) {
 
 /** Which bills a bills-until-payday buffer counts, in a sentence. */
 function billsBasis(b) {
-  return `Autopays and bills you pay by hand from the bank, and card statements, due by ${b.payday ? `your ${dayShort(b.payday)} paycheck` : dayShort(b.bills_until)}${b.payday && b.late_days > 0 ? `, or ${plural(b.late_days, "day")} after it in case the paycheck is late` : ""}.`;
+  const oneOffs = b.bills?.some((x) => x.kind === "planned")
+    ? ", and money written down as going out"
+    : "";
+  return `Autopays and bills you pay by hand from the bank, and card statements${oneOffs}, due by ${b.payday ? `your ${dayShort(b.payday)} paycheck` : dayShort(b.bills_until)}${b.payday && b.late_days > 0 ? `, or ${plural(b.late_days, "day")} after it in case the paycheck is late` : ""}.`;
 }
 
 /** The bills a bills-until-payday buffer holds, one line each (decision 0028). */
@@ -7971,6 +7974,7 @@ const LOOK_LABELS = {
   benchmark_rates: "the Treasury rate",
   list_stale_facts: "rates to check",
   get_spending: "spending",
+  get_upcoming_money: "the money coming up",
 };
 const lookLabel = (tool) => LOOK_LABELS[tool] || String(tool || "").replace(/_/g, " ");
 
@@ -7994,6 +7998,8 @@ const TRY_LABELS = {
   review_recurring: "to review a repeating charge",
   suggest_autopay_switch: "to suggest paying an autopay from another account",
   record_autopay_source: "to note where an autopay is paid from",
+  add_upcoming_money: "to write down money coming in or going out",
+  remove_upcoming_money: "to take back money it wrote down",
 };
 const tryLabel = (tool) => TRY_LABELS[tool] || `to read ${lookLabel(tool)}`;
 
@@ -8133,6 +8139,14 @@ function logText(e) {
         text: d.by_hand
           ? `noted you pay ${e.title || "an autopay"} by hand`
           : `noted where ${e.title || "an autopay"} is paid from now`,
+      };
+    case "upcoming.added":
+      return {
+        text: `wrote down ${d.direction === "in" ? "money coming in" : "money going out"}: ${e.title || "a one-off"}${d.amount ? `, ${usd0(d.amount)}` : ""}${d.date ? ` on ${dayShort(d.date)}` : ""}`,
+      };
+    case "upcoming.removed":
+      return {
+        text: `took back money written down${e.title ? `: ${e.title}` : ""}`,
       };
     case "misallocation.dismissed":
       return { text: `set aside: ${prose(e.title || "a finding")}` };

@@ -464,6 +464,19 @@ pnpm tidysum policy buffer months 3           # three months of spending
 pnpm tidysum policy spare-to <account_id>     # where cash above it goes (default: biggest taxable brokerage)
 ```
 
+A paycheck counts as possibly in from two bank days before payday (some banks pay early), and from
+then on the buffer covers the bills until the payday after. Everything expected over the next two
+months is in one ledger ([decision 0040](decisions/0040-upcoming-money.md)): paychecks, autopays,
+bills paid by hand, card statements, and one-offs you or your agent write down (a trip, a tax bill).
+The buffer holds the one-offs going out before the next paycheck; agents read it with
+`get_upcoming_money` and write with `add_upcoming_money`.
+
+```sh
+pnpm tidysum upcoming                                         # the ledger and how low bank cash gets
+pnpm tidysum upcoming add 2027-01-05 1200 out "Flights home"  # a one-off the buffer then holds
+pnpm tidysum upcoming remove <id>
+```
+
 ### Money styles
 
 A money style fills the policy from a well-known way of running money (decision 0009): its cash

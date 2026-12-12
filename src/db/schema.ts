@@ -380,6 +380,29 @@ export const autopaySource = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.merchant] })],
 );
 
+export const plannedMoneyBy = ["owner", "agent"] as const;
+export const plannedMoneyDirection = ["in", "out"] as const;
+
+/**
+ * Money expected on a day that no schedule shows (decision 0040): a trip, a tax payment, a bonus,
+ * a gift. The owner or their agent writes it; the upcoming-money ledger lists it beside the
+ * paychecks, autopays and card statements, and the cash buffer holds money going out of the bank
+ * by the next paycheck. Removed entries keep their row (removed_at) for the record.
+ */
+export const plannedMoney = pgTable("planned_money", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: userId(),
+  date: date("date", { mode: "string" }).notNull(),
+  amount: money("amount").notNull(),
+  direction: text("direction", { enum: plannedMoneyDirection }).notNull(),
+  /** The account it leaves or lands in; null when it isn't known (counted as the bank's). */
+  accountId: uuid("account_id").references(() => account.id, { onDelete: "set null" }),
+  label: text("label").notNull(),
+  addedBy: text("added_by", { enum: plannedMoneyBy }).notNull(),
+  addedAt: tstz("added_at").notNull().defaultNow(),
+  removedAt: tstz("removed_at"),
+});
+
 /**
  * Where the owner wants a cash account's spare money to go: a deposit product from
  * catalog/deposit-products.json, when they've picked one over the highest-paying option (SoFi

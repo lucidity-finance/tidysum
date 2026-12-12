@@ -3,6 +3,8 @@ import {
   billsUntilPayday,
   depositPaydays,
   earliestLanding,
+  type PlannedMoney,
+  typicalPaycheck,
   type UpcomingBill,
   upcomingBills,
   workplacePaydays,
@@ -12,6 +14,7 @@ import { evaluatePolicy } from "../src/policy/engine.js";
 import { parsePolicy } from "../src/policy/policy.js";
 import type { Snapshot } from "../src/policy/snapshot.js";
 import { describeBuffer, glance } from "../src/policy/styles.js";
+import { upcomingMoney } from "../src/policy/upcoming.js";
 import type { Recurring } from "../src/spending/spending.js";
 
 const CHECKING = "00000000-0000-4000-8000-000000000001";
@@ -302,5 +305,135 @@ describe("a bills-until-payday buffer", () => {
     expect(() =>
       parsePolicy({ version: 1, cash: { buffer: { bills_until_payday: true, plus: 1000 } } }),
     ).toThrow();
+  });
+});
+
+describe("the upcoming-money ledger (decision 0040)", () => {
+  const planned: PlannedMoney[] = [
+    {
+      id: "p1",
+      date: "2026-12-10",
+      amount: "800.00",
+      direction: "out",
+      account_id: null,
+      label: "Trip to Zagreb",
+      added_by: "agent",
+    },
+    {
+      id: "p2",
+      date: "2026-12-12",
+      amount: "300.00",
+      direction: "in",
+      account_id: null,
+      label: "Money back from a friend",
+      added_by: "owner",
+    },
+    {
+      id: "p3",
+      date: "2026-12-20",
+      amount: "500.00",
+      direction: "out",
+      account_id: null,
+      label: "Gift after payday",
+      added_by: "owner",
+    },
+  ];
+  const pay = {
+    paydays: ["2026-12-15", "2026-12-31"],
+    basis: "workplace" as const,
+    paycheck: { amount: "4000.00", account_id: SAVINGS },
+  };
+
+  it("lists paychecks, bills, statements and one-offs in one dated list", () => {
+    const s = snapshot({ planned, pay });
+    const ledger = upcomingMoney(policy, s);
+    expect(ledger.entries.map((e) => [e.date, e.direction, e.label, e.amount, e.kind])).toEqual([
+      ["2026-12-10", "out", "Rent", "1500.00", "autopay"],
+      ["2026-12-10", "out", "Trip to Zagreb", "800.00", "planned"],
+      ["2026-12-12", "in", "Money back from a friend", "300.00", "planned"],
+      ["2026-12-12", "out", "Savor statement", "900.00", "card_statement"],
+      ["2026-12-15", "in", "Paycheck", "4000.00", "paycheck"],
+      ["2026-12-20", "out", "Gift after payday", "500.00", "planned"],
+      ["2026-12-31", "in", "Paycheck", "4000.00", "paycheck"],
+    ]);
+    // 12,000 today, lowest after the statement: 12,000 - 1,500 - 800 + 300 - 900.
+    expect(ledger.bank_cash_today).toBe("12000.00");
+    // Counted through the last payday listed, the day before the one after it could come.
+    expect(ledger.low_point).toEqual({
+      date: "2026-12-12",
+      balance: "9100.00",
+      through: "2026-12-31",
+    });
+    // The buffer holds the trip (going out before payday), not the gift after it, and doesn't
+    // count money coming in until it lands: rent 1,500 + Savor 900 + trip 800 + 1,000.
+    expect(ledger.buffer).toMatchObject({ amount: "4200.00", payday: "2026-12-15" });
+    expect(cashPosition(policy, s).buffer?.toFixed(2)).toBe("4200.00");
+  });
+
+  it("doesn't count a paycheck that may already be in, and leaves out other accounts' one-offs", () => {
+    const s = snapshot({
+      today: "2026-12-12",
+      planned: [{ ...(planned[0] as PlannedMoney), date: "2026-12-13", account_id: CARD }],
+      pay,
+    });
+    const ledger = upcomingMoney(policy, s);
+    const paychecks = ledger.entries.filter((e) => e.kind === "paycheck");
+    expect(paychecks.map((e) => [e.date, e.may_have_landed ?? false])).toEqual([
+      ["2026-12-15", true],
+      ["2026-12-31", false],
+    ]);
+    const trip = ledger.entries.find((e) => e.kind === "planned");
+    expect(trip).toMatchObject({ bank_cash: false });
+    // The buffer runs to Dec 31 and the trip on the card isn't bank money.
+    expect(ledger.buffer.payday).toBe("2026-12-31");
+    expect(ledger.buffer.bills_total).not.toContain("800");
+  });
+
+  it("stops counting bank cash where a paycheck's amount isn't known", () => {
+    const ledger = upcomingMoney(
+      policy,
+      snapshot({ planned, pay: { paydays: ["2026-12-15", "2026-12-31"], basis: "workplace" } }),
+    );
+    // Its bank shares no transactions: the walk ends the day before it, not two months of bills
+    // later with nothing coming in.
+    expect(ledger.low_point).toEqual({
+      date: "2026-12-12",
+      balance: "9100.00",
+      through: "2026-12-14",
+    });
+  });
+
+  it("reads a paycheck's usual amount and account from the ones seen landing", () => {
+    const d = (date: string, amount: string, account_id = SAVINGS) => ({
+      date,
+      payee: "AMEX PAYROLL",
+      amount,
+      account_id,
+    });
+    expect(
+      typicalPaycheck(
+        [
+          d("2026-10-15", "4300.00", CHECKING),
+          d("2026-10-31", "4500.00", CHECKING),
+          d("2026-11-15", "4360.76"),
+          d("2026-11-30", "9000.00"),
+          { date: "2026-11-20", payee: "Venmo", amount: "50.00" },
+        ],
+        "2026-12-04",
+      ),
+    ).toEqual({ amount: "4500.00", account_id: SAVINGS });
+    expect(typicalPaycheck([d("2026-11-15", "4360.76")], "2026-12-04")).toBeNull();
+    // A paycheck split across two accounts is one paycheck.
+    expect(
+      typicalPaycheck(
+        [
+          d("2026-10-31", "4000.00"),
+          d("2026-11-15", "3500.00"),
+          d("2026-11-15", "500.00", CHECKING),
+          d("2026-11-30", "4100.00"),
+        ],
+        "2026-12-04",
+      ),
+    ).toEqual({ amount: "4000.00", account_id: SAVINGS });
   });
 });

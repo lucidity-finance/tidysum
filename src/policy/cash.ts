@@ -115,6 +115,7 @@ function theBuffer(
       cashAccountIds: new Set(cashAccounts(policy, snapshot).map((a) => a.id)),
       payStatementInFull: policy.cards.pay_statement_in_full,
       ...(rule.late_days !== undefined ? { lateDays: rule.late_days } : {}),
+      planned: snapshot.planned ?? [],
     });
     return {
       buffer: due.total.plus(rule.plus),

@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import Big from "big.js";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { setAccountJob } from "./accounts.js";
 import { decideAction, draftActions, listActions } from "./actions/actions.js";
@@ -78,6 +79,7 @@ import {
   financialPlan,
   iraYear,
   item,
+  plannedMoney,
   policyVersion,
   syncRun,
   workplacePlan,
@@ -144,6 +146,8 @@ import {
   setStyle,
 } from "./policy/store.js";
 import { findStyle, listStyles, type StyleStatus, styleStatus } from "./policy/styles.js";
+import { upcomingMoney } from "./policy/upcoming.js";
+import { plannedProblem } from "./policy/upcomingTools.js";
 import { readAllocation } from "./portfolio/allocation.js";
 import {
   listManualHoldings,
@@ -222,6 +226,13 @@ const USAGE = `tidysum <command>
                                    the agent MCP endpoint at /mcp when TIDYSUM_MCP_TOKEN is set
   start [--open] | stop | restart  installed with install.sh: run serve in the background (at
                                    login too) and wait for the page; stop it and its database
+  upcoming [--json] | upcoming add <YYYY-MM-DD> <amount> <in|out> <what it is> [--account <id>]
+           | upcoming remove <id>
+                                   the money expected over the next two months (paychecks,
+                                   autopays, bills, card statements, one-offs) and how low bank
+                                   cash gets; add writes down a one-off no schedule shows (a trip,
+                                   a tax bill), which the buffer then holds if it's due before the
+                                   next paycheck; remove takes one back (decision 0040)
   status                           installed: whether the page and database run, then Items
   logs [-f]                        installed: serve's log (-f: keep following it)
   upgrade                          installed: update to the newest Tidysum now and restart
@@ -875,6 +886,114 @@ function agentToolsCache() {
 
 const agentRuns = (db: DbHandle["db"], agentDb: AgentDb, userId: string) =>
   new AgentRuns(db, agentDb, userId, agentSettings);
+
+/**
+ * `tidysum upcoming`: the upcoming-money ledger (decision 0040), and the owner's own one-offs:
+ * money expected on a day no schedule shows.
+ */
+async function runUpcoming(h: DbHandle, args: string[]) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { account: { type: "string" }, json: { type: "boolean", default: false } },
+  });
+  const [sub, ...rest] = positionals;
+  const userId = await resolveUserId(h.db);
+  if (sub === "add") {
+    const [date, amount, direction, ...label] = rest;
+    if (!date || !amount || (direction !== "in" && direction !== "out") || !label.length)
+      throw new Error(
+        `usage: tidysum upcoming add <YYYY-MM-DD> <amount> <in|out> <what it is> [--account <id>]`,
+      );
+    const input = {
+      date,
+      amount,
+      direction,
+      label: label.join(" "),
+      account_id: values.account ?? null,
+    } as const;
+    const problem =
+      plannedProblem(input, today()) ??
+      (input.account_id && !/^[0-9a-f-]{36}$/i.test(input.account_id)
+        ? "--account takes an account id (the MCP tool list_accounts shows them)"
+        : null);
+    if (problem) throw new Error(problem);
+    const [row] = await h.db
+      .insert(plannedMoney)
+      .values({
+        userId,
+        date,
+        amount: new Big(amount).toFixed(2),
+        direction,
+        accountId: input.account_id,
+        label: input.label.trim(),
+        addedBy: "owner",
+      })
+      .returning({ id: plannedMoney.id });
+    await h.db.insert(auditEvent).values({
+      userId,
+      actor: "admin",
+      event: "upcoming.added",
+      proposalId: null,
+      data: { id: row?.id, ...input, added_by: "owner" },
+    });
+    console.log(`written down: ${row?.id}`);
+    return;
+  }
+  if (sub === "remove") {
+    const id = rest[0];
+    if (!id) throw new Error("usage: tidysum upcoming remove <id>");
+    const removed = await h.db
+      .update(plannedMoney)
+      .set({ removedAt: new Date() })
+      .where(
+        and(
+          eq(plannedMoney.id, id),
+          eq(plannedMoney.userId, userId),
+          isNull(plannedMoney.removedAt),
+        ),
+      )
+      .returning({ id: plannedMoney.id, label: plannedMoney.label });
+    if (!removed.length) throw new Error(`nothing written down with id ${id}`);
+    await h.db.insert(auditEvent).values({
+      userId,
+      actor: "admin",
+      event: "upcoming.removed",
+      proposalId: null,
+      data: { id, by: "owner", label: removed[0]?.label },
+    });
+    console.log("taken back");
+    return;
+  }
+  if (sub && sub !== "show") throw new Error(`usage: tidysum upcoming [show | add | remove]`);
+  const agentDb = connectAgent(loadDbConfig().DATABASE_URL, userId);
+  try {
+    const loaded = await loadActivePolicy(agentDb);
+    const ledger = upcomingMoney(loaded.policy, await readSnapshot(agentDb, today()));
+    if (values.json) {
+      console.log(JSON.stringify(ledger, null, 2));
+      return;
+    }
+    console.log(
+      `Bank cash today ${ledger.bank_cash_today}; buffer ${ledger.buffer.amount ?? "none"}` +
+        `${ledger.buffer.payday ? ` (bills until the ${ledger.buffer.payday} paycheck)` : ""}; ` +
+        `lowest ${ledger.low_point.balance} on ${ledger.low_point.date}.`,
+    );
+    for (const e of ledger.entries) {
+      const sign = e.direction === "in" ? "+" : "-";
+      const note = [
+        e.may_have_landed ? "may be in already" : null,
+        e.bank_cash ? null : "not bank cash",
+        e.id ? `${e.added_by}, ${e.id}` : null,
+      ].filter(Boolean);
+      console.log(
+        `${e.date}  ${sign}${e.amount ?? "?"}  ${e.label}${note.length ? ` (${note.join("; ")})` : ""}`,
+      );
+    }
+  } finally {
+    await agentDb.end();
+  }
+}
 
 async function runDue(h: DbHandle) {
   const userId = await resolveUserId(h.db);
@@ -2452,6 +2571,9 @@ async function main(argv: string[]) {
       }
       case "due":
         await runDue(h);
+        break;
+      case "upcoming":
+        await runUpcoming(h, argv.slice(1));
         break;
       case "screens":
         await runScreens(h, argv.includes("--json"));
