@@ -2687,9 +2687,26 @@ function queueList(queue, current) {
     }),
   );
   sortable(list, "queue");
+  // Side by side the list scrolls inside the panel. Each render builds it afresh, so it takes back
+  // where the owner had scrolled it, then brings the open row into view if it's out of sight.
+  list.addEventListener("scroll", () => {
+    queueScroll = list.scrollTop;
+  });
+  requestAnimationFrame(() => {
+    list.scrollTop = queueScroll;
+    const row = list.querySelector('[aria-current="true"]');
+    if (!row || list.scrollHeight <= list.clientHeight) return;
+    const box = list.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    if (r.top < box.top) list.scrollTop -= box.top - r.top;
+    else if (r.bottom > box.bottom) list.scrollTop += r.bottom - box.bottom;
+  });
   // The agent puts the list in order on its check-in; the order speaks for itself (owner, 2026-12-11).
   return h("nav", { class: "queue", "aria-label": "To approve" }, list);
 }
+
+/** How far the owner scrolled the list of actions to approve, kept across renders. */
+let queueScroll = 0;
 
 /** Under this, a yearly sum is small: its row reads quieter (5000 cents is $50). */
 const SMALL_CENTS = 5000n;
@@ -2747,9 +2764,10 @@ function sortable(list, section) {
 
   function drag(ev, row, now) {
     const before = order();
+    // Where the rows' offsetTop counts from on screen, less how far a list that scrolls is scrolled.
     const origin = () => {
       const parent = row.offsetParent || document.body;
-      return parent.getBoundingClientRect().top + parent.clientTop;
+      return parent.getBoundingClientRect().top + parent.clientTop - (parent.scrollTop || 0);
     };
     const grab = ev.clientY - (origin() + row.offsetTop);
     const startY = ev.clientY;
@@ -2791,8 +2809,18 @@ function sortable(list, section) {
         window.innerHeight - (window.matchMedia("(max-width: 760px)").matches ? 96 : edge);
       const step =
         y < edge ? -Math.ceil((edge - y) / 6) : y > bottom ? Math.ceil((y - bottom) / 6) : 0;
-      if (step) {
-        window.scrollBy(0, step);
+      // A list that scrolls inside its panel (the one to approve) scrolls near its own edges.
+      let inner = 0;
+      if (list.scrollHeight > list.clientHeight) {
+        const box = list.getBoundingClientRect();
+        const near = 40;
+        if (y < box.top + near && list.scrollTop > 0) inner = -Math.ceil((box.top + near - y) / 6);
+        else if (y > box.bottom - near && list.scrollTop < list.scrollHeight - list.clientHeight)
+          inner = Math.ceil((y - box.bottom + near) / 6);
+      }
+      if (step || inner) {
+        if (step) window.scrollBy(0, step);
+        if (inner) list.scrollTop += inner;
         follow();
         reorder();
       }
@@ -3476,7 +3504,8 @@ function saveForAgent(ids) {
  * telling the agent too would start the same work twice.
  */
 function rememberForAgent(ids) {
-  if (ok("agent")?.set_up) return;
+  // Nor on the online demo, which has no agent to tell.
+  if (ok("agent")?.set_up || ok("items")?.demo === "online") return;
   saveForAgent([...new Set([...approvedForAgent(), ...ids])]);
 }
 
@@ -3600,6 +3629,30 @@ function pollAgent(st) {
  * hand the work over by hand.
  */
 function agentHandoff(going) {
+  // The online demo has no agent to send: say what would happen instead of a message to copy.
+  if (ok("items")?.demo === "online") {
+    const ready = going.filter((a) => carriedBy(a) === "agent" && !a.progress).length;
+    if (!ready) return null;
+    return h(
+      "div",
+      { class: "handoff" },
+      agentMark(),
+      h(
+        "div",
+        { class: "handoff-text" },
+        h(
+          "strong",
+          null,
+          `${ready === 1 ? "1 approved action is" : `${ready} approved actions are`} ready for an agent`,
+        ),
+        h(
+          "span",
+          null,
+          "In your own Tidysum, your AI agent picks these up and does the legwork; you only press a final Submit or type a code.",
+        ),
+      ),
+    );
+  }
   const st = ok("agent");
   pollAgent(st);
   const ready = st
@@ -9989,7 +10042,9 @@ function renderDemoBar() {
       ? `, with their public rates as of ${day(items.demo_checked_on)}. `
       : ". ",
     "Not affiliated with any institution named. ",
-    demo === "online" ? "Read-only here; run pnpm demo to approve." : "Approve and skip freely.",
+    demo === "online"
+      ? "Try Approve and No thanks: nothing is saved, and reloading starts over."
+      : "Approve and skip freely.",
   );
 }
 

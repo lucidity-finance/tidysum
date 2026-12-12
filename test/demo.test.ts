@@ -1,11 +1,12 @@
 import Big from "big.js";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { listActions } from "../src/actions/actions.js";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
 import { connect } from "../src/db/client.js";
 import { DemoPlaid } from "../src/demo/gateway.js";
 import { demoHousehold } from "../src/demo/household.js";
 import { resetDemoDatabase, seedDemo } from "../src/demo/seed.js";
-import { type AgentDb, connectAgent } from "../src/mcp/agentDb.js";
+import { type AgentDb, connectAgent, connectProposer } from "../src/mcp/agentDb.js";
 import { listMisallocations } from "../src/misallocation/ledger.js";
 import { PlaidWebhookVerifier } from "../src/plaid/webhookVerifier.js";
 import { loadSecurityCatalogFile } from "../src/portfolio/securityCatalog.js";
@@ -74,9 +75,7 @@ describe("tidysum demo", () => {
       demoHousehold(TODAY),
       products,
       (id) => connectAgent(url, id),
-      {
-        userId,
-      },
+      { userId, connectProposer: (id) => connectProposer(url, id) },
     );
     agentDb = seeded.agentDb;
   });
@@ -102,6 +101,25 @@ describe("tidysum demo", () => {
       expect(detectors, d).toContain(d);
     }
     expect(new Big(must(report.totals).open_annual_cost).gt(1000)).toBe(true);
+  });
+
+  it("has weeks of history: work under way, scheduled and done, in order", async () => {
+    const lists = await listActions(agentDb, TODAY);
+    expect(lists.queue.length).toBeGreaterThan(3);
+    expect(lists.in_progress.map((a) => a.finding_key)).toEqual(["new_money"]);
+    expect(lists.in_progress[0]?.progress?.status).toBe("your_turn");
+    expect(lists.scheduled.map((a) => a.progress?.status)).toEqual(["paused", "paused"]);
+    expect(lists.finished.map((a) => a.finding_key).sort()).toEqual([
+      "duplicate_recurring:spotify",
+      "price_increase:geico",
+    ]);
+    for (const a of [...lists.in_progress, ...lists.scheduled, ...lists.finished]) {
+      expect(String(a.decided_at) < TODAY).toBe(true);
+    }
+    // The log was written oldest first, so it reads in order.
+    const { rows } = await agentDb.query<{ at: string }>("select at from audit_event order by id");
+    const times = rows.map((r) => new Date(r.at).getTime());
+    expect(times).toEqual([...times].sort((a, b) => a - b));
   });
 
   // The gate for every change (decision 0026): the demo household goes through the real sync,

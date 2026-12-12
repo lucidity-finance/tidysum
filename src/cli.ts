@@ -759,6 +759,7 @@ async function showDemo(
     demoHousehold(today()),
     products,
     (id) => connectAgent(demoUrl, id),
+    { connectProposer: (id) => connectProposer(demoUrl, id) },
   );
   // An agent can try it too, over MCP, with a token that lasts as long as this process.
   const mcpToken = randomBytes(32).toString("base64url");

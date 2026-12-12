@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { draftActions } from "../actions/actions.js";
 import { TokenCipher } from "../crypto/tokenCipher.js";
@@ -22,6 +22,7 @@ import { syncItem } from "../sync/syncItem.js";
 import { TOOLS_REPORTED } from "../tools/reports.js";
 import { resolveUserId } from "../users.js";
 import { DemoPlaid } from "./gateway.js";
+import { playDemoHistory } from "./history.js";
 import type { DemoHousehold } from "./household.js";
 import { TBILL_13W } from "./realWorld.js";
 import { DEMO_TOOL_REPORT } from "./tools.js";
@@ -126,16 +127,26 @@ const DEMO_REVIEWS: Pick<
 /**
  * Fills a fresh demo database with the made-up household through the same path real data takes:
  * link, sync, record the 401(k) and IRA, set rules, instructions and account jobs, then find and price what's in the
- * wrong place and draft the actions.
+ * wrong place and draft the actions, and (with `connectProposer`) play a few weeks of approving
+ * and carrying them out.
  */
 export async function seedDemo(
   db: Db,
   household: DemoHousehold,
   products: ProductTools,
   connectAgentDb: (userId: string) => AgentDb,
-  opts: { userId?: string; instructionsFile?: string } = {},
+  opts: {
+    userId?: string;
+    instructionsFile?: string;
+    /** As tidysum_proposer, for the agent's reports: given, the household gets weeks of history. */
+    connectProposer?: (userId: string) => AgentDb;
+  } = {},
 ): Promise<{ userId: string; plaid: DemoPlaid; cipher: TokenCipher; agentDb: AgentDb }> {
   await runMigrations(db);
+  // Where this run's records begin, so the history can date them back.
+  const [{ seedStart }] = (await db.execute(sql`select clock_timestamp() as "seedStart"`)).rows as [
+    { seedStart: string },
+  ];
   // A fresh demo database has one user, made by the migration.
   const userId = opts.userId ?? (await resolveUserId(db, {}));
   await db
@@ -182,7 +193,40 @@ export async function seedDemo(
     await db.insert(recurringReview).values({ userId, ...r, reviewedBy: "agent" });
   }
 
-  // The tools its agent said it has on its last check-in, two hours ago.
+  // The cash yardstick, as Treasury published it, so idle cash is priced without a network fetch.
+  await db
+    .insert(marketReading)
+    .values({ series: TREASURY_SERIES, day: TBILL_13W.day, value: TBILL_13W.yield })
+    .onConflictDoNothing();
+
+  const agentDb = connectAgentDb(userId);
+  const securities = products.loadSecurityCatalog
+    ? await products.loadSecurityCatalog()
+    : undefined;
+  const findAndDraft = async () => {
+    await refreshMisallocations(db, agentDb, userId, await loadCatalogs(products), household.today);
+    await draftActions(
+      db,
+      userId,
+      now(),
+      securities ? await readAllocation(agentDb, securities, household.today) : undefined,
+      await readWorkplacePlans(agentDb),
+    );
+  };
+  await findAndDraft();
+  if (opts.connectProposer) {
+    const proposer = opts.connectProposer(userId);
+    try {
+      await playDemoHistory(db, agentDb, proposer, userId, household.today, seedStart);
+    } finally {
+      await proposer.end();
+    }
+    // Tidysum looks again after the history, as it does every hour: what the done and approved
+    // actions changed reaches the open ones.
+    await findAndDraft();
+  }
+  // The tools its agent said it has on its last check-in, two hours ago (after the history, so
+  // the log stays in order).
   await db.insert(auditEvent).values({
     userId,
     at: new Date(Date.now() - 2 * 3600_000),
@@ -191,23 +235,5 @@ export async function seedDemo(
     data: { servers: DEMO_TOOL_REPORT.servers },
   });
 
-  // The cash yardstick, as Treasury published it, so idle cash is priced without a network fetch.
-  await db
-    .insert(marketReading)
-    .values({ series: TREASURY_SERIES, day: TBILL_13W.day, value: TBILL_13W.yield })
-    .onConflictDoNothing();
-
-  const agentDb = connectAgentDb(userId);
-  await refreshMisallocations(db, agentDb, userId, await loadCatalogs(products), household.today);
-  const securities = products.loadSecurityCatalog
-    ? await products.loadSecurityCatalog()
-    : undefined;
-  await draftActions(
-    db,
-    userId,
-    now(),
-    securities ? await readAllocation(agentDb, securities, household.today) : undefined,
-    await readWorkplacePlans(agentDb),
-  );
   return { userId, plaid, cipher, agentDb };
 }
