@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -36,8 +36,10 @@ import {
   agentWork,
   checkSchedule,
   localDay,
+  macNotify,
   type Notify,
   nextRun,
+  notifierApp,
   parseSchedule,
   RUN_OUTPUT_CHARS,
   type Runner,
@@ -423,6 +425,50 @@ describe("a scheduled action", () => {
     await decideAction(owner.db, userId, r.id, "dismiss", "admin", "2026-11-29");
   });
 
+  it("never tells the owner about a sign-up bonus, waiting or approved", async () => {
+    const bonus = (title: string, offer: string) =>
+      scheduleAction(
+        owner.db,
+        userId,
+        parseSchedule({
+          ...check,
+          title,
+          category: "cash",
+          not_before: "2026-11-24",
+          due_by: "2026-11-26",
+          finding_key: `welcome_bonus:${offer}`,
+        }),
+        "owner",
+        "2026-11-14",
+      );
+    const waiting = await bonus("Open a checking account for its $400 bonus", "bank_a");
+    const approved = await bonus("Open another checking account for its bonus", "bank_b");
+    await approveProposal(owner.db, agentDb, userId, approved.id, "2026-11-14", "admin");
+    const told: string[] = [];
+    const started: string[] = [];
+    const opts = {
+      notify: async (t: string, b: string) => void told.push(`${t}: ${b}`),
+      wake: async (work: Action[]) => void started.push(...work.map((a) => a.id)),
+    };
+    for (const day of ["2026-11-24", "2026-11-25", "2026-11-27"]) {
+      const out = await checkSchedule(owner.db, agentDb, userId, day, opts);
+      for (const r of [waiting, approved]) {
+        expect(out.due).not.toContain(r.id);
+        expect(out.due_soon).not.toContain(r.id);
+        expect(out.overdue).not.toContain(r.id);
+      }
+    }
+    expect(told.filter((t) => /bonus|checking account/i.test(t))).toEqual([]);
+    expect(told.filter((t) => t.includes("your agent is on it"))).toEqual([]);
+    // The owner approved it, so their agent still carries it out.
+    expect(started).toContain(approved.id);
+    expect(started).not.toContain(waiting.id);
+    expect(await eventsOf(waiting.id)).toEqual(["proposal.created"]);
+    for (const r of [waiting, approved]) {
+      await decideAction(owner.db, userId, r.id, "dismiss", "admin", "2026-11-27");
+    }
+  });
+
   it("refuses a past last day, and investing actions for a user without investing", async () => {
     await expect(
       scheduleAction(
@@ -465,6 +511,43 @@ describe("a scheduled action", () => {
     await expect(
       proposer.query("update proposal set state = 'approved' where id = $1", [r.id]),
     ).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("a notification on a Mac", () => {
+  it("comes from Tidysum.app when the app can post one, with the text as arguments", async () => {
+    const plist = (notifies: boolean) =>
+      `<plist><dict><key>CFBundleName</key><string>Tidysum</string>${notifies ? "<key>TidysumNotify</key><true/>" : ""}</dict></plist>`;
+    const files: Record<string, string> = {
+      "/home/me/Applications/Tidysum.app/Contents/Info.plist": plist(true),
+    };
+    const read = (path: string) => {
+      const text = files[path];
+      if (text === undefined) throw new Error("ENOENT");
+      return text;
+    };
+    expect(notifierApp("/home/me", read)).toBe(
+      "/home/me/Applications/Tidysum.app/Contents/MacOS/Tidysum",
+    );
+    // An older app, from before it could notify: osascript instead.
+    files["/home/me/Applications/Tidysum.app/Contents/Info.plist"] = plist(false);
+    expect(notifierApp("/home/me", read)).toBeUndefined();
+    files["/Applications/Tidysum.app/Contents/Info.plist"] = plist(true);
+    expect(notifierApp("/home/me", read)).toBe("/Applications/Tidysum.app/Contents/MacOS/Tidysum");
+
+    const dir = await mkdtemp(join(tmpdir(), "tidysum-notify-"));
+    const app = join(dir, "Tidysum");
+    const out = join(dir, "args");
+    await writeFile(app, `#!/bin/sh\nprintf '%s\\n' "$@" > '${out}'\n`);
+    await chmod(app, 0o755);
+    await macNotify(() => app, "http://127.0.0.1:8080")(
+      "Tidysum: due now",
+      'Say "hi"; $(rm -rf /)',
+    );
+    expect(await readFile(out, "utf8")).toBe(
+      '--notify\nTidysum: due now\nSay "hi"; $(rm -rf /)\nhttp://127.0.0.1:8080\n',
+    );
+    await rm(dir, { recursive: true, force: true });
   });
 });
 

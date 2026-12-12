@@ -19,6 +19,7 @@ import {
   logNotify,
   macNotify,
   type Notify,
+  notifierApp,
   parseSchedule,
   type ScheduleCheck,
   saveRun,
@@ -805,7 +806,11 @@ async function showDemo(
 
 function notifier(): Notify | undefined {
   const mode = notifyMode();
-  return mode === "macos" ? macNotify : mode === "log" ? logNotify : undefined;
+  return mode === "macos"
+    ? macNotify(notifierApp, pageUrl())
+    : mode === "log"
+      ? logNotify
+      : undefined;
 }
 
 /**

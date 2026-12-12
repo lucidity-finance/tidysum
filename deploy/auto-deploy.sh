@@ -63,6 +63,16 @@ notify() {
   write_state notified "$key"
   log "notify: $message"
   if [[ "$NOTIFY" == osascript ]]; then
+    # Through Tidysum.app when it can (decision 0038), so it shows Tidysum's icon; exit 3 means
+    # the owner turned Tidysum's notifications off. Else osascript (Script Editor's icon).
+    local app status
+    for app in /Applications/Tidysum.app "$HOME/Applications/Tidysum.app"; do
+      grep -qs '<key>TidysumNotify</key>' "$app/Contents/Info.plist" || continue
+      status=0
+      "$app/Contents/MacOS/Tidysum" --notify "Tidysum" "$message" >/dev/null 2>&1 || status=$?
+      [[ $status == 0 || $status == 3 ]] && return 0
+      break
+    done
     command -v osascript >/dev/null || return 0
     local escaped="${message//\\/\\\\}"
     escaped="${escaped//\"/\\\"}"

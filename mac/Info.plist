@@ -32,5 +32,7 @@
   <string>MIT License, Tidysum Authors</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>TidysumNotify</key>
+  <true/>
 </dict>
 </plist>

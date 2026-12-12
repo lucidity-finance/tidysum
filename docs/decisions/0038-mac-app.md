@@ -47,6 +47,19 @@ on a first install on a Mac. A file curl downloads isn't quarantined, so macOS o
 everyone who installs with the Terminal line gets the same double-click app. `TIDYSUM_NO_APP=1`
 skips it; `tidysum uninstall` removes it.
 
+**Notifications (2026-12-12).** Tidysum's notifications went through `osascript`, so macOS showed
+them with Script Editor's icon. When Tidysum.app is installed, Tidysum now runs its program as
+`Tidysum --notify <title> <body>`: it posts the notification as Tidysum (UserNotifications), with
+its icon, and exits without a menu bar icon; a click opens the page. macOS asks once whether
+Tidysum may notify (the app asks at launch, when the owner is there). If the owner turned them off
+it exits 3 and Tidysum says nothing; any other failure, or an app from before (its Info.plist has
+no `TidysumNotify`), falls back to `osascript`. Tidysum passes its page's address, which a click
+opens. Where the app didn't install Tidysum (one run from its source), a click only opens that page
+and the app quits, and opening the app while a Tidysum answers at its address (by its manifest) opens
+that page rather than installing a second copy. Since the app doesn't update itself, an update of
+Tidysum replaces an app older than its own `mac/VERSION` with the release's newest build (tried
+once a day until the build is out).
+
 ## Consequences
 
 - Someone else can set Tidysum up with the one line once (a parent's Mac, say), and from then on

@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { and, desc, eq, gt, inArray, or, sql } from "drizzle-orm";
@@ -15,7 +16,7 @@ import {
 } from "../db/schema.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import type { LoadedPolicy } from "../policy/policy.js";
-import { type Action, type ActionQueue, listActions } from "./actions.js";
+import { type Action, type ActionQueue, isExtra, listActions } from "./actions.js";
 import { checkNote } from "./agentRun.js";
 import { PAGE_ACTOR } from "./progress.js";
 
@@ -306,12 +307,61 @@ export async function scheduleActionAsAgent(
 export type Notify = (title: string, body: string) => Promise<void>;
 
 /**
- * A macOS notification. The text goes in as arguments, never into the script, so a title with
- * quotes in it can't change what runs.
+ * Tidysum.app's own program (decision 0038), when the app can post notifications: in
+ * /Applications or ~/Applications, as the installer puts it. Older copies of the app can't; their
+ * Info.plist lacks `TidysumNotify`.
  */
-export const macNotify: Notify = (title, body) =>
-  new Promise((resolve) => {
-    execFile(
+export function notifierApp(
+  home = homedir(),
+  read: (path: string) => string = (path) => readFileSync(path, "utf8"),
+): string | undefined {
+  for (const dir of ["/Applications", join(home, "Applications")]) {
+    const app = join(dir, "Tidysum.app", "Contents");
+    try {
+      if (read(join(app, "Info.plist")).includes("<key>TidysumNotify</key>")) {
+        return join(app, "MacOS", "Tidysum");
+      }
+    } catch {
+      // Not there.
+    }
+  }
+  return undefined;
+}
+
+/** What Tidysum.app's `--notify` exits with when the owner turned its notifications off. */
+const NOTIFICATIONS_OFF = 3;
+
+const run = (file: string, args: string[], timeout: number) =>
+  new Promise<{ code: number | null; message: string } | null>((resolve) => {
+    execFile(file, args, { timeout }, (err, _stdout, stderr) => {
+      if (!err) return resolve(null);
+      const code =
+        typeof (err as { code?: unknown }).code === "number"
+          ? (err as { code: number }).code
+          : null;
+      resolve({ code, message: String(stderr).trim() || err.message });
+    });
+  });
+
+/**
+ * A macOS notification. Through Tidysum.app when it is there, so it comes from Tidysum with its
+ * icon and a click opens the page; else (or if the app can't, say before the owner answered
+ * macOS's question) through osascript, which shows Script Editor's icon. When the owner turned
+ * Tidysum's notifications off in System Settings, nothing. The text goes in as arguments, never
+ * into a script, so a title with quotes in it can't change what runs.
+ */
+export const macNotify =
+  (app: () => string | undefined = notifierApp, page?: string): Notify =>
+  async (title, body) => {
+    const program = app();
+    if (program) {
+      // The page a click opens: this Tidysum's, which the app can't always work out itself.
+      const args = ["--notify", title, body, ...(page ? [page] : [])];
+      const failed = await run(program, args, 15_000);
+      if (!failed || failed.code === NOTIFICATIONS_OFF) return;
+      console.error("notification through Tidysum.app failed:", failed.message);
+    }
+    const failed = await run(
       "osascript",
       [
         "-e",
@@ -323,13 +373,10 @@ export const macNotify: Notify = (title, body) =>
         title,
         body,
       ],
-      { timeout: 10_000 },
-      (err) => {
-        if (err) console.error("notification failed:", err.message);
-        resolve();
-      },
+      10_000,
     );
-  });
+    if (failed) console.error("notification failed:", failed.message);
+  };
 
 export const logNotify: Notify = async (title, body) => {
   console.log(`${title}: ${body}`);
@@ -647,13 +694,16 @@ export async function checkSchedule(
     woke: false,
   };
   const now = opts.now ?? new Date();
-  const { queue, extras, in_progress, scheduled } = await listActions(agentDb, today);
-  const open = [...queue, ...extras, ...in_progress].filter(
-    (a) => a.timing === "due" || a.timing === "overdue",
+  const { queue, in_progress, scheduled } = await listActions(agentDb, today);
+  // Sign-up bonuses are optional extras the owner looks at on the Bonuses page when they like
+  // (decision 0029): never a notification, waiting or approved. An approved one still goes to the
+  // owner's agent with the rest of its work.
+  const open = [...queue, ...in_progress].filter(
+    (a) => !isExtra(a) && (a.timing === "due" || a.timing === "overdue"),
   );
   // Waiting for calm markets again after being told they were calm.
-  const held = [...queue, ...extras, ...scheduled].filter(
-    (a) => a.wait_for && a.timing === "waiting",
+  const held = [...queue, ...scheduled].filter(
+    (a) => !isExtra(a) && a.wait_for && a.timing === "waiting",
   );
   const work = opts.wake ? agentWork({ in_progress }, now) : [];
   // The daily check-in (item 10): once a day the agent looks everything over, work or not.
@@ -793,11 +843,13 @@ export async function checkSchedule(
     result.dispatched = ready.map((a) => a.id);
     result.woke = true;
     // The ones that came due were named above; say once that the agent is on the rest.
-    const unnamed = ready.filter((a) => !result.due.includes(a.id)).length;
+    // Sign-up bonuses aside: they never notify.
+    const told = ready.filter((a) => !isExtra(a));
+    const unnamed = told.filter((a) => !result.due.includes(a.id)).length;
     if (unnamed > 0) {
       await opts.notify?.(
         "Tidysum: your agent is on it",
-        `It's carrying out ${ready.length === 1 ? "an approved action" : `${ready.length} approved actions`}. Anything that needs you shows on the Actions page.`,
+        `It's carrying out ${told.length === 1 ? "an approved action" : `${told.length} approved actions`}. Anything that needs you shows on the Actions page.`,
       );
     }
     await opts.wake(ready);

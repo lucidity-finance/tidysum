@@ -3357,6 +3357,10 @@ function scheduledRow(a) {
   const value = cents(a.expected_annual_value ?? "0");
   const who = carriedBy(a);
   const paused = a.progress?.status === "paused";
+  // Sign-up bonuses never notify (decision 0029): they wait on the Bonuses page.
+  const reminds = isBonusKey(a.finding_key)
+    ? "It's waiting for you on the Bonuses page then."
+    : "Tidysum reminds you then.";
   return fixRow({
     key: `action-${a.id}`,
     category: a.category,
@@ -3369,7 +3373,7 @@ function scheduledRow(a) {
     sub: withAbout(
       a.headline ? title : null,
       paused
-        ? `${who === "agent" ? "Your agent picks it up again that day." : "Tidysum reminds you that day."}${
+        ? `${who === "agent" ? "Your agent picks it up again that day." : reminds.replace("then", "that day")}${
             a.due_by ? ` Due by ${dayShort(a.due_by)}.` : ""
           }`
         : a.timing === "waiting"
@@ -3378,14 +3382,14 @@ function scheduledRow(a) {
                 ? "Your agent starts then, and you get a notification."
                 : who === "tidysum"
                   ? "Tidysum carries it out then."
-                  : "Tidysum reminds you then."
+                  : reminds
             }`
           : `${a.due_by ? `Due by ${dayShort(a.due_by)}. ` : ""}${
               who === "agent"
                 ? "Ready for your agent that day."
                 : who === "tidysum"
                   ? "Tidysum carries it out that day."
-                  : "Tidysum reminds you that day."
+                  : reminds.replace("then", "that day")
             }`,
     ),
     amount: value > 0n ? usd0(value) : null,

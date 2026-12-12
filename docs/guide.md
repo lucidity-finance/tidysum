@@ -208,7 +208,9 @@ move waits this way.
 
 While `serve` runs it checks the days every hour (`pnpm tidysum due` runs the check once): it notes
 in the audit log, and tells the owner with a notification (`TIDYSUM_NOTIFY`), when an action comes
-due, the day before its last day, and when it's past due.
+due, the day before its last day, and when it's past due. Sign-up bonuses never notify: they are
+optional, and wait on the Bonuses page until the owner looks. On a Mac the notification comes from
+Tidysum.app when it is installed (its icon, and a click opens the page), else from `osascript`.
 
 ### The daily run
 

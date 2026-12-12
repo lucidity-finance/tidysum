@@ -5,10 +5,14 @@
 // Tidysum is doing. Tidysum itself runs in the background either way (a launchd agent, at every
 // login) and keeps itself up to date (decision 0037); quitting this app changes neither.
 //
+// It is also how Tidysum's notifications reach the owner on a Mac: `Tidysum --notify <title> <body>`
+// posts one as Tidysum, with its icon, and clicking it opens the page.
+//
 // Built by mac/build.sh (no Xcode project). TIDYSUM_HOME, TIDYSUM_BIN_DIR and the installer's other
 // settings pass through from the app's environment, for tests.
 
 import AppKit
+import UserNotifications
 
 let tidysumHome: String = {
   if let home = ProcessInfo.processInfo.environment["TIDYSUM_HOME"], !home.isEmpty { return home }
@@ -103,6 +107,90 @@ func run(
   }
 }
 
+// MARK: Notifications
+
+/// What `--notify` exits with when the owner turned Tidysum's notifications off in System
+/// Settings: Tidysum then says nothing (other exits, it falls back to a plain notification).
+let notificationsOff: Int32 = 3
+
+/// What a notification's completion handlers report, read once they are done (or given up on).
+final class ExitStatus: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value: Int32 = 1
+  var code: Int32 {
+    get {
+      lock.lock()
+      defer { lock.unlock() }
+      return value
+    }
+    set {
+      lock.lock()
+      value = newValue
+      lock.unlock()
+    }
+  }
+}
+
+/// `Tidysum --notify <title> <body> [<page>]`: Tidysum (src/actions/schedule.ts) runs this app's
+/// executable to tell the owner something, so the notification comes from Tidysum, with its icon,
+/// and not from Script Editor as `osascript` does. A click opens <page> (the address the Tidysum
+/// that sent it answers at). It posts and exits, without a menu bar icon. The first time, macOS
+/// asks the owner whether Tidysum may notify them.
+func notifyAndExit(title: String, body: String, page: String?) -> Never {
+  let center = UNUserNotificationCenter.current()
+  let finished = DispatchSemaphore(value: 0)
+  let status = ExitStatus()
+  center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+    guard granted else {
+      center.getNotificationSettings { settings in
+        if settings.authorizationStatus == .denied {
+          status.code = notificationsOff
+        } else {
+          FileHandle.standardError.write(
+            Data("notifications not allowed: \(error?.localizedDescription ?? "no answer yet")\n".utf8))
+        }
+        finished.signal()
+      }
+      return
+    }
+    let content = UNMutableNotificationContent()
+    content.title = title
+    content.body = body
+    content.threadIdentifier = "tidysum"
+    content.userInfo = ["open": page ?? pageURL().absoluteString]
+    let request = UNNotificationRequest(
+      identifier: UUID().uuidString, content: content, trigger: nil)
+    center.add(request) { error in
+      if let error = error {
+        FileHandle.standardError.write(Data("notification failed: \(error.localizedDescription)\n".utf8))
+      } else {
+        status.code = 0
+      }
+      finished.signal()
+    }
+  }
+  // macOS waits for the owner's answer the first time; Tidysum doesn't wait that long.
+  if finished.wait(timeout: .now() + 8) == .timedOut {
+    FileHandle.standardError.write(Data("notifications: no answer from macOS yet\n".utf8))
+  }
+  exit(status.code)
+}
+
+/// Whether the page's address is Tidysum's, by its web app manifest (or, behind a password, the
+/// realm it asks for): not some other program on the same port.
+func tidysumAnswers(_ done: @escaping (Bool) -> Void) {
+  localSession.dataTask(with: pageURL().appendingPathComponent("manifest.webmanifest")) {
+    data, response, _ in
+    let http = response as? HTTPURLResponse
+    let body = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
+    let realm = http?.value(forHTTPHeaderField: "WWW-Authenticate") ?? ""
+    let ok =
+      (http?.statusCode == 200 && body.contains("\"Tidysum\""))
+      || (http?.statusCode == 401 && realm.contains("Tidysum"))
+    DispatchQueue.main.async { done(ok) }
+  }.resume()
+}
+
 /// The menu bar picture: the logo's sun on the horizon, as a template image.
 func menuBarImage() -> NSImage {
   let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
@@ -127,13 +215,17 @@ func menuBarImage() -> NSImage {
   return image
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
   var statusItem: NSStatusItem!
   let statusLine = NSMenuItem(title: "Checking Tidysum…", action: nil, keyEquivalent: "")
   let startStop = NSMenuItem(title: "Stop Tidysum", action: nil, keyEquivalent: "")
   var running = false
   var busy = false
   var timer: Timer?
+  let launchedAt = Date()
+  /// Not installed by this app, what the launch does a moment later, unless a click on a
+  /// notification that launched the app arrives first.
+  var pendingLaunch: DispatchWorkItem?
 
   // The first launch's window.
   var setupWindow: NSWindow?
@@ -151,6 +243,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     return files.isExecutableFile(atPath: launcher)
       && files.fileExists(atPath: tidysumHome + "/app/current/.commit")
       && files.fileExists(atPath: tidysumHome + "/.env")
+  }
+
+  func applicationWillFinishLaunching(_ notification: Notification) {
+    // Before launch ends, so a click that launched the app reaches it.
+    UNUserNotificationCenter.current().delegate = self
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -172,13 +269,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     menu.addItem(quitItem)
     statusItem.menu = menu
 
+    askToNotify()
     if installed {
       startAndOpen()
     } else {
-      install()
+      // A click on a notification can launch the app: never a reason to install. Its page opens
+      // once the click arrives (or, if it never does, the page this app would use).
+      let byClick = notification.userInfo?[NSApplication.launchUserNotificationUserInfoKey] != nil
+      let work = DispatchWorkItem { [weak self] in
+        guard let self = self else { return }
+        self.pendingLaunch = nil
+        if byClick {
+          NSWorkspace.shared.open(pageURL())
+          NSApp.terminate(nil)
+        } else {
+          self.installOrOpen()
+        }
+      }
+      pendingLaunch = work
+      DispatchQueue.main.asyncAfter(deadline: .now() + (byClick ? 5 : 1.5), execute: work)
     }
     timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
       self?.refresh()
+    }
+  }
+
+  /// Asks once, while the owner is here, whether Tidysum may notify them (it tells them when an
+  /// action comes due), so a notification later doesn't wait for the answer.
+  func askToNotify() {
+    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+  }
+
+  /// Shown even while the app is in front.
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    done([.banner, .list])
+  }
+
+  /// A click on a notification opens the page it is about.
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler done: @escaping () -> Void
+  ) {
+    let page = (response.notification.request.content.userInfo["open"] as? String)
+      .flatMap { URL(string: $0) }
+    DispatchQueue.main.async {
+      defer { done() }
+      if !self.installed {
+        // This app didn't install the Tidysum that sent it (one run from its source, say): open
+        // its page, set nothing up.
+        if self.setupWindow != nil || self.busy && self.pendingLaunch == nil { return }
+        self.pendingLaunch?.cancel()
+        self.pendingLaunch = nil
+        NSWorkspace.shared.open(page ?? pageURL())
+        NSApp.terminate(nil)
+        return
+      }
+      // A launch for the click opens the page already.
+      guard Date().timeIntervalSince(self.launchedAt) > 3, self.setupWindow == nil, !self.busy
+      else { return }
+      self.openTidysum()
     }
   }
 
@@ -212,7 +364,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   @objc func openTidysum() {
     guard !busy else { return }
-    if installed { startAndOpen() } else { install() }
+    if installed { startAndOpen() } else { installOrOpen() }
+  }
+
+  /// Not installed by this app: a Tidysum that already runs here another way (from its source,
+  /// say, when its notification launched the app) is only opened, and the app has nothing more to
+  /// do; otherwise the installer runs.
+  func installOrOpen() {
+    busy = true
+    tidysumAnswers { [weak self] ok in
+      guard let self = self else { return }
+      self.busy = false
+      if ok {
+        NSWorkspace.shared.open(pageURL())
+        NSApp.terminate(nil)
+      } else {
+        self.install()
+      }
+    }
   }
 
   /// Opens the page, starting Tidysum first if it isn't answering; then `then`.
@@ -411,6 +580,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       NSWorkspace.shared.open(URL(fileURLWithPath: log))
     }
   }
+}
+
+let arguments = CommandLine.arguments
+if arguments.count >= 2, arguments[1] == "--notify" {
+  guard arguments.count >= 4 else {
+    FileHandle.standardError.write(Data("usage: Tidysum --notify <title> <body> [<page>]\n".utf8))
+    exit(2)
+  }
+  notifyAndExit(
+    title: arguments[2], body: arguments[3], page: arguments.count >= 5 ? arguments[4] : nil)
 }
 
 let app = NSApplication.shared

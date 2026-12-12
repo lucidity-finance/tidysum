@@ -316,14 +316,65 @@ install_mac_app() {
   done
   apps=/Applications
   [ -w "$apps" ] || apps="$HOME/Applications"
-  curl -fsSL --max-time 120 "https://github.com/$REPO/releases/download/mac-app/Tidysum.zip" -o "$tmp/app.zip" 2>/dev/null ||
-    return 0
-  mkdir -p "$tmp/app" "$apps" &&
-    ditto -x -k "$tmp/app.zip" "$tmp/app" 2>/dev/null &&
-    grep -qs "$APP_ID" "$tmp/app/Tidysum.app/Contents/Info.plist" &&
-    mv "$tmp/app/Tidysum.app" "$apps/Tidysum.app" ||
-    return 0
+  download_mac_app || return 0
+  mkdir -p "$apps" && mv "$tmp/app/Tidysum.app" "$apps/Tidysum.app" || return 0
   say "Added Tidysum to $apps: double-click it to open Tidysum."
+}
+
+# The newest Tidysum.app from the mac-app release, in $tmp/app/Tidysum.app.
+download_mac_app() {
+  rm -rf "$tmp/app" "$tmp/app.zip"
+  curl -fsSL --max-time 120 "https://github.com/$REPO/releases/download/mac-app/Tidysum.zip" -o "$tmp/app.zip" 2>/dev/null &&
+    mkdir -p "$tmp/app" &&
+    ditto -x -k "$tmp/app.zip" "$tmp/app" 2>/dev/null &&
+    grep -qs "$APP_ID" "$tmp/app/Tidysum.app/Contents/Info.plist"
+}
+
+# An app's version (CFBundleVersion), empty when it has none.
+mac_app_version() {
+  plutil -extract CFBundleVersion raw "$1/Contents/Info.plist" 2>/dev/null || true
+}
+
+# Whether version $1 is older than $2 (both like 1.10.0; none counts as oldest).
+older_than() {
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    n = split(a, x, "."); m = split(b, y, "."); if (m > n) n = m
+    for (i = 1; i <= n; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 }
+    exit 1
+  }'
+}
+
+# On an update, a Tidysum.app older than the one this version comes with (its mac/VERSION) is
+# replaced by the newest build, so what a new app does (Tidysum's notifications, with its icon)
+# reaches people who installed before. The app doesn't update itself. Only an app the installer
+# could have put there (its bundle id), never a reason for the update to fail, and skipped while
+# the release still has the old build.
+# Tried at most once a day per version: the release's build can come out a while after the
+# release, and macOS can refuse the change.
+refresh_mac_app() {
+  [ "$os" = darwin ] || return 0
+  [ "${TIDYSUM_NO_APP:-}" = 1 ] && return 0
+  want="$(cat "$home/app/$commit/mac/VERSION" 2>/dev/null || true)"
+  [ -n "$want" ] || return 0
+  for dir in /Applications "$HOME/Applications"; do
+    app="$dir/Tidysum.app"
+    grep -qs "$APP_ID" "$app/Contents/Info.plist" || continue
+    older_than "$(mac_app_version "$app")" "$want" || continue
+    tried="$want $(date +%Y-%m-%d)"
+    [ "$(cat "$home/update/app-refresh" 2>/dev/null || true)" = "$tried" ] && return 0
+    mkdir -p "$home/update" && printf '%s\n' "$tried" >"$home/update/app-refresh" || true
+    download_mac_app || return 0
+    older_than "$(mac_app_version "$tmp/app/Tidysum.app")" "$want" && return 0
+    rm -rf "$tmp/app-old"
+    if mv "$app" "$tmp/app-old"; then
+      if mv "$tmp/app/Tidysum.app" "$app"; then
+        say "Updated Tidysum.app in $dir to $want."
+      else
+        mv "$tmp/app-old" "$app" || true
+      fi
+    fi
+    return 0
+  done
 }
 
 # Any agent `tidysum agent setup` knows, by its command or its settings folder.
@@ -602,6 +653,8 @@ main() {
   previous="$(readlink "$home/app/current" 2>/dev/null || true)"
   if [ "$previous" = "$commit" ] && [ -f "$home/app/$commit/.commit" ]; then
     [ -n "$prepare" ] || write_launcher
+    # The app's build can come out after this version did.
+    [ -n "$prepare" ] || refresh_mac_app
     say "Tidysum is up to date ($(short "$commit"))."
     exit 0
   fi
@@ -619,6 +672,7 @@ main() {
   # An install that already has a version: update it, with a copy of the data and a way back.
   if [ -n "$previous" ] && [ -f "$home/app/$previous/.commit" ]; then
     update_app
+    refresh_mac_app
     # An automatic update leaves the command and the shell's settings as the install made them.
     [ -n "$auto" ] || link_command
     say "Tidysum is updated to $(short "$commit")."

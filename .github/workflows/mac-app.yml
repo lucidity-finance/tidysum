@@ -76,6 +76,19 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: mac/build.sh "$RUNNER_TEMP/dist"
+      - name: Post a notification the way Tidysum does
+        run: |
+          # `--notify` posts (or, with no one to allow notifications here, gives up) and exits
+          # within seconds, without starting the app's menu bar icon or the installer.
+          app="$RUNNER_TEMP/dist/Tidysum.app"
+          grep -q '<key>TidysumNotify</key>' "$app/Contents/Info.plist"
+          start="$(date +%s)"
+          code=0
+          "$app/Contents/MacOS/Tidysum" --notify "Tidysum: a test" "From the mac-app workflow." || code=$?
+          echo "--notify exited $code after $(($(date +%s) - start))s"
+          [ "$(($(date +%s) - start))" -lt 30 ]
+          if pgrep -x Tidysum; then exit 1; fi
+          [ ! -e "$HOME/.tidysum" ]
       - name: Open the app the way a person does, on a Mac without Tidysum
         run: |
           # First launch: the app installs Tidysum, starts it and keeps a menu bar icon.
