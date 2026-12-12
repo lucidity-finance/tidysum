@@ -595,7 +595,8 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
         "for the list, in order, and carry out each one as the tidysum-actions skill (or the " +
         "carry_out_action prompt) says: start_action, report every step, finish_action. When a " +
         "step needs me (a sign-in, a code, a signature, the Submit button on a trade), report it " +
-        "with report_step status your_turn, saying exactly what to do, and go on to the next " +
+        "with report_step status your_turn, saying in plain words what is happening and the one " +
+        "thing I need to do (see the rules), and go on to the next " +
         "action instead of waiting. If one can't go on, call stop_action with why. "
       : "4. Nothing I approved is ready for you today, so there's nothing to carry out. ") +
     "5. Don't guess: if something looks wrong or you're unsure (a number that doesn't match, " +

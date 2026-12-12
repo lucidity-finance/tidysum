@@ -1792,19 +1792,37 @@ function findingRow(m) {
  * place it's answered (Reconnect on Accounts, a step in progress), so there is one way to do each
  * thing.
  */
-function needsYouRow(href, art, title, sub, cta, warn) {
+function needsYouRow(href, art, title, sub, cta, warn, site = null) {
+  // A page on another site (where a hand-over is done) opens in a new tab.
+  const away = /^https:\/\//.test(href);
   return h(
     "a",
-    { class: `task ${warn ? "task-warn" : ""}`, href },
+    {
+      class: `task ${warn ? "task-warn" : ""}`,
+      href,
+      ...(away ? { target: "_blank", rel: "noopener noreferrer" } : {}),
+    },
     art,
     h(
       "span",
       { class: "task-text" },
       h("span", { class: "task-title" }, title),
       h("span", { class: "task-sub" }, sub),
+      // Phones hide the call to action, so the site a link leaves for shows here instead.
+      site ? h("span", { class: "task-where" }, `Opens ${site}`) : null,
     ),
     h("span", { class: "task-cta" }, cta, icon("arrow")),
   );
+}
+
+/** "fidelity.com" for an https page, or null for anything else. */
+function siteOf(url) {
+  if (typeof url !== "string" || !url.startsWith("https://")) return null;
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -1841,14 +1859,18 @@ function stuckRows() {
   }
   for (const a of ok("actions")?.in_progress || []) {
     if (a.progress?.status !== "your_turn") continue;
+    // Straight to the page where it's done, when the agent said which; its site shows beside
+    // Open, so the owner sees where it goes.
+    const site = siteOf(a.progress.your_turn.url);
     rows.push(
       needsYouRow(
-        actionHref(a.id),
+        site ? a.progress.your_turn.url : actionHref(a.id),
         h("span", { class: `avatar avatar-icon cat-${a.category}` }, icon("alert")),
         actionTitle(a),
         a.progress.your_turn.note,
-        "Open",
+        site ? `Open ${site}` : "Open",
         true,
+        site,
       ),
     );
   }

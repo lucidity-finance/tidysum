@@ -108,7 +108,7 @@ function stories(today: string, last: Anchors): Story[] {
           do: {
             step: 1,
             status: "done",
-            note: "Changed on NetBenefits; Fidelity says it starts with the next paycheck.",
+            note: "Changed on Fidelity's 401(k) site; it starts with the next paycheck.",
           },
         },
         {
@@ -151,7 +151,7 @@ function stories(today: string, last: Anchors): Story[] {
         },
       ],
     },
-    // Working on it: the monthly Vanguard buy is split; the 401(k) change waits for the owner's code.
+    // Working on it: the monthly Vanguard buy is split; the agent is on the 401(k) next.
     {
       finding: (k) => k === "new_money",
       moves: [
@@ -168,14 +168,6 @@ function stories(today: string, last: Anchors): Story[] {
         {
           daysAgo: 1,
           do: { step: 2, status: "done", note: "Set the rest of the monthly buy to go into VXUS." },
-        },
-        {
-          daysAgo: 1,
-          do: {
-            step: 3,
-            status: "your_turn",
-            note: "NetBenefits wants a code it texts to your phone before it changes where paychecks go. Open NetBenefits and enter it.",
-          },
         },
       ],
     },

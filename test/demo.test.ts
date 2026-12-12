@@ -107,7 +107,8 @@ describe("tidysum demo", () => {
     const lists = await listActions(agentDb, TODAY);
     expect(lists.queue.length).toBeGreaterThan(3);
     expect(lists.in_progress.map((a) => a.finding_key)).toEqual(["new_money"]);
-    expect(lists.in_progress[0]?.progress?.status).toBe("your_turn");
+    // Under way, with nothing waiting on the owner: the demo has no "For you" list.
+    expect(lists.in_progress[0]?.progress?.status).toBe("working");
     expect(lists.scheduled.map((a) => a.progress?.status)).toEqual(["paused", "paused"]);
     expect(lists.finished.map((a) => a.finding_key).sort()).toEqual([
       "duplicate_recurring:spotify",

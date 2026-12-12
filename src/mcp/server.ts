@@ -218,7 +218,8 @@ const CARRY_OUT = `Carry out my approved Tidysum actions.
    these tools, not Tidysum's web page, even if my message names its address.
 3. Do the steps marked by: agent in order, with your browser or computer tools. Report each with
    report_step as soon as it is done. When a step needs me (needs_you, or anything identity or
-   security related), report it as your_turn with exactly what I need to do, tell me, and wait.
+   security related), report it as your_turn with what I need to do in plain words
+   (see the rules), tell me, and wait.
    When Tidysum started you on its daily run I'm not watching: report your_turn and go on to
    the next action instead of waiting, and end with a short summary of what you did on each
    action and what's left (I read it in Tidysum).
@@ -702,15 +703,29 @@ function registerPolicyTools(
         description:
           "Reports one step of the action you started: done, or your_turn when only the owner " +
           "can do it (identity check, two-factor code, signature, credit check consent). For " +
-          "your_turn, the note says exactly what they need to do; the Actions page shows it " +
-          "under Your turn at once, so only for something they can do now: when it can only " +
-          "be done from a later day, pause_action until that day instead and hand it over then. " +
-          "Never put codes, passwords, SSNs or account numbers in a note.",
+          "your_turn, the note says what is happening and the one thing they need to do, in " +
+          "plain words for someone who has never heard of the website: the account as they'd " +
+          "say it (your Fidelity 401(k)), not a site's brand name (NetBenefits). Like: " +
+          "“Fidelity texted you a code to confirm your 401(k) change. Type it into the Fidelity " +
+          "page your agent has open.” Give url only when they can do it on a page of their own " +
+          "(an agreement to sign in the bank's messages), on a site the action names: Open on " +
+          "the Actions page goes straight there. The Actions page shows it at once, so only for something " +
+          "they can do now: when it can only be done from a later day, pause_action until that " +
+          "day instead and hand it over then. Never put codes, passwords, SSNs or account " +
+          "numbers in a note.",
         inputSchema: {
           id: actionId,
           step: z.number().int().min(1).max(50).describe("the step's number, from 1"),
           status: z.enum(["done", "your_turn"]),
           note: note.optional(),
+          url: z
+            .string()
+            .max(500)
+            .optional()
+            .describe(
+              "for your_turn, only when the owner can do it on a page of their own: the https page " +
+                "on a site the action names (start_action's sites). Not for a page you have open",
+            ),
         },
         annotations: write,
       },

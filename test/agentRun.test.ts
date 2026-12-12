@@ -14,7 +14,14 @@ import {
   settleFinished,
   stepHeadline,
 } from "../src/actions/actions.js";
-import { AGENT_RULES, cantFinish, checkNote, sitesFor, tickStep } from "../src/actions/agentRun.js";
+import {
+  AGENT_RULES,
+  cantFinish,
+  checkNote,
+  checkTurnUrl,
+  sitesFor,
+  tickStep,
+} from "../src/actions/agentRun.js";
 import { PAGE_ACTOR, type ProgressEvent, progressFrom } from "../src/actions/progress.js";
 import { agentWork } from "../src/actions/schedule.js";
 import { connect } from "../src/db/client.js";
@@ -325,6 +332,52 @@ describe("an agent carrying out an approved action", () => {
     await expect(claude("report_step", { id, step: 3, status: "done" })).rejects.toThrow(
       /Another agent \(chatgpt\)/,
     );
+  });
+
+  it("hands over with a page only on a site the action names", async () => {
+    const sites = ["nb.fidelity.com", "fidelity.com"];
+    for (const url of [
+      "http://www.fidelity.com/",
+      "https://user:pw@www.fidelity.com/",
+      "javascript:alert(1)",
+      "https://www.fidelity.com/account/12345678",
+      "https://fidelity.com.verify-401k.io/",
+      "https://notfidelity.com/",
+      "https://10.0.0.1/",
+      "https://fidelity.com:8443/",
+      "not a url",
+    ]) {
+      expect(() => checkTurnUrl(url, sites), url).toThrow(/url|site/);
+    }
+    expect(checkTurnUrl("https://www.fidelity.com/messages", sites)).toBe(
+      "https://www.fidelity.com/messages",
+    );
+    expect(checkTurnUrl("https://workplaceservices.fidelity.com/x", ["fidelity.com"])).toBe(
+      "https://workplaceservices.fidelity.com/x",
+    );
+    expect(checkTurnUrl(undefined, sites)).toBeNull();
+
+    // An action that names no site takes no url; without one, the hand-over is as before.
+    const id = await action();
+    const claude = await agent("claude-code");
+    await claude("start_action", { id });
+    const note = "Chase sent an agreement to sign in your account's messages. Sign it there.";
+    await expect(
+      claude("report_step", { id, step: 1, status: "your_turn", note, url: "https://chase.com/" }),
+    ).rejects.toThrow(/names no website/);
+    const r = await claude("report_step", { id, step: 1, status: "your_turn", note });
+    expect(r.progress.your_turn).toMatchObject({ step: 1, note, url: null });
+    expect(
+      progressFrom([
+        { at: "2026-12-01T10:00:00Z", actor: "mcp:a", event: "action.started", data: {} },
+        {
+          at: "2026-12-01T10:01:00Z",
+          actor: "mcp:a",
+          event: "action.your_turn",
+          data: { step: 1, note, url: "https://www.chase.com/messages" },
+        },
+      ])?.your_turn,
+    ).toMatchObject({ url: "https://www.chase.com/messages" });
   });
 
   it("stops with a reason, which the owner sees, and keeps the approval", async () => {

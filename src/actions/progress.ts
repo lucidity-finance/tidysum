@@ -44,6 +44,8 @@ export interface ProgressEvent {
   data: {
     step?: number;
     note?: string | null;
+    /** For a hand-over: the institution's page where the owner does it. */
+    url?: string | null;
     /** For a pause: the day the agent picks it up again, and what it does then. */
     until?: string;
     next?: string;
@@ -80,7 +82,7 @@ export interface ActionProgress {
    */
   ticked: number[];
   /** What the agent needs from the owner, while status is your_turn. */
-  your_turn: { step: number; note: string; at: string } | null;
+  your_turn: { step: number; note: string; at: string; url?: string | null } | null;
   /** Why it stopped, its closing note when finished, or where things stand when paused. */
   note: string | null;
   /** While status is paused: when it goes on, and with what. */
@@ -161,7 +163,12 @@ export function progressFrom(events: ProgressEvent[] | null | undefined): Action
         if (step) ticked.delete(step);
         break;
       case "action.your_turn":
-        progress.your_turn = { step: step ?? 0, note: e.data.note ?? "", at: e.at };
+        progress.your_turn = {
+          step: step ?? 0,
+          note: e.data.note ?? "",
+          at: e.at,
+          url: e.data.url ?? null,
+        };
         progress.status = "your_turn";
         break;
       case "action.stopped":

@@ -1326,6 +1326,10 @@ a.task:hover {
   flex-direction: column;
 }
 
+.task-where {
+  display: none;
+}
+
 .task-cta {
   display: inline-flex;
   align-items: center;
@@ -4636,6 +4640,12 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
 
   .task-cta {
     display: none;
+  }
+
+  .task-where {
+    display: block;
+    font-size: var(--fs-sm);
+    color: var(--muted);
   }
 
   .finding-head {
