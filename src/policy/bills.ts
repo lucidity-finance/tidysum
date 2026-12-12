@@ -25,10 +25,70 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.p
 /** How far ahead the snapshot lists bills: past any pay period, and the month used without one. */
 export const BILLS_HORIZON_DAYS = 62;
 /**
- * Some banks pay a paycheck up to two days before payday. Within that many days of a payday the
- * paycheck may already be in the account, so the buffer covers the bills after it too.
+ * Some banks (SoFi, Chime and others) pay a paycheck up to two business days before payday, so
+ * over a weekend it can land four calendar days early. From then on the paycheck may already be
+ * in the account and the cash in it has to last until the payday after, so the buffer covers
+ * those bills too. (It counted two calendar days until a Tuesday paycheck landed on the Saturday
+ * before: the statement due two days after payday was left out and the cash for it looked spare.)
  */
 export const EARLY_PAY_DAYS = 2;
+
+/** The nth `weekday` (0 Sunday) of a month, or the last one when n is -1. */
+function nthWeekday(year: number, month: number, weekday: number, n: number): string {
+  if (n < 0) {
+    const last = new Date(Date.UTC(year, month + 1, 0));
+    last.setUTCDate(last.getUTCDate() - ((last.getUTCDay() - weekday + 7) % 7));
+    return last.toISOString().slice(0, 10);
+  }
+  const first = new Date(Date.UTC(year, month, 1));
+  first.setUTCDate(1 + ((weekday - first.getUTCDay() + 7) % 7) + (n - 1) * 7);
+  return first.toISOString().slice(0, 10);
+}
+
+/** US bank (Federal Reserve) holidays of a year: a Sunday one is kept on the Monday after. */
+export function bankHolidays(year: number): Set<string> {
+  const fixed = [
+    [0, 1],
+    [5, 19],
+    [6, 4],
+    [10, 11],
+    [11, 25],
+  ].map(([m, d]) => {
+    const day = new Date(Date.UTC(year, m as number, d as number));
+    if (day.getUTCDay() === 0) day.setUTCDate(day.getUTCDate() + 1);
+    return day.toISOString().slice(0, 10);
+  });
+  return new Set([
+    ...fixed,
+    nthWeekday(year, 0, 1, 3), // Martin Luther King Jr. Day
+    nthWeekday(year, 1, 1, 3), // Presidents Day
+    nthWeekday(year, 4, 1, -1), // Memorial Day
+    nthWeekday(year, 8, 1, 1), // Labor Day
+    nthWeekday(year, 9, 1, 2), // Columbus Day
+    nthWeekday(year, 10, 4, 4), // Thanksgiving
+  ]);
+}
+
+const isBankDay = (day: string) => {
+  const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+  return weekday !== 0 && weekday !== 6 && !bankHolidays(Number(day.slice(0, 4))).has(day);
+};
+
+/**
+ * The first day a paycheck due on `payday` may land: EARLY_PAY_DAYS bank days before it (a payday
+ * that is itself a holiday or weekend is paid the bank day before, so count from there). Paydays
+ * read from deposits are already landing days, so this errs early: the buffer may count the next
+ * period's bills a day or two before the money is in, which only holds investing back.
+ */
+export function earliestLanding(payday: string): string {
+  let day = payday;
+  while (!isBankDay(day)) day = addDays(day, -1);
+  for (let left = EARLY_PAY_DAYS; left > 0; ) {
+    day = addDays(day, -1);
+    if (isBankDay(day)) left--;
+  }
+  return day;
+}
 /**
  * Bills due this many days after payday are held too, unless the owner sets `late_days`: none by
  * default, since the paycheck lands first. (It was two days until decision 0028 was revised: a big
@@ -186,8 +246,9 @@ export function coverUntil(
   today: string,
   lateDays = LATE_PAY_DAYS,
 ) {
-  const from = addDays(today, EARLY_PAY_DAYS);
-  const next = pay?.paydays.find((d) => d > from);
+  // A payday whose paycheck may already have landed is behind us: the cash has to last until
+  // the next one.
+  const next = pay?.paydays.find((d) => earliestLanding(d) > today);
   return next && pay
     ? { payday: next, until: addDays(next, lateDays), basis: pay.basis }
     : { payday: null, until: addDays(today, NO_PAYDAY_DAYS), basis: "month" as const };

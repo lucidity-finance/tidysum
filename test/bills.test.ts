@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   billsUntilPayday,
   depositPaydays,
+  earliestLanding,
   type UpcomingBill,
   upcomingBills,
   workplacePaydays,
@@ -200,6 +201,26 @@ describe("bills until payday", () => {
   it("covers the period after a payday when the paycheck may already be in", () => {
     const due = billsUntilPayday({ ...base, today: "2026-12-13", bills: [] });
     expect(due).toMatchObject({ payday: "2026-12-31", until: "2026-12-31" });
+    // Two business days early: a Tuesday paycheck can land from the Friday before, so on the
+    // Saturday the statement due after payday has to come out of the cash already in.
+    const saturday = billsUntilPayday({
+      ...base,
+      today: "2026-12-12",
+      liabilities: [{ ...card, next_payment_due_date: "2026-12-17" }],
+      bills: [],
+    });
+    expect(saturday).toMatchObject({ payday: "2026-12-31", until: "2026-12-31" });
+    expect(saturday.bills.map((b) => [b.payee, b.date])).toEqual([
+      ["Savor statement", "2026-12-17"],
+    ]);
+    expect(billsUntilPayday({ ...base, today: "2026-12-10", bills: [] }).payday).toBe("2026-12-15");
+    expect(earliestLanding("2026-12-15")).toBe("2026-12-11");
+    expect(earliestLanding("2026-12-31")).toBe("2026-12-29");
+    // Bank holidays don't count: the Tuesday after Martin Luther King Jr. Day, the Friday after
+    // Thanksgiving, and a payday on New Year's Day (paid the bank day before).
+    expect(earliestLanding("2027-01-19")).toBe("2027-01-14");
+    expect(earliestLanding("2026-11-27")).toBe("2026-11-24");
+    expect(earliestLanding("2027-01-01")).toBe("2026-12-29");
   });
 
   it("covers a month without a known payday, and a statement already due rolls to the next", () => {
