@@ -470,6 +470,13 @@
       "when": 1797068542587,
       "tag": "0066_planned_money",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797099792764,
+      "tag": "0067_rate_never_set",
+      "breakpoints": true
     }
   ]
 }

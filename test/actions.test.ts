@@ -24,6 +24,7 @@ import {
   policyVersion,
   proposal,
   transaction,
+  workplacePlan,
 } from "../src/db/schema.js";
 import { connectAgent } from "../src/mcp/agentDb.js";
 import type { Catalogs } from "../src/misallocation/detect.js";
@@ -554,6 +555,129 @@ describe("migration 0058: confirmed while still waiting", () => {
     expect(Object.fromEntries(states.map((r) => [r.id, r.state]))).toEqual({
       [idle]: "dismissed",
       [carried]: "confirmed",
+    });
+  });
+});
+
+describe("migration 0067: a 401(k) rate confirmed though never set", () => {
+  it("withdraws a raise nobody carried out that the plan's percent still falls short of", async () => {
+    const [user] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Rate repair test" })
+      .returning({ id: appUser.id });
+    if (!user) throw new Error("no user");
+    const policy = await loadPolicyFile("policy.example.json");
+    await activatePolicy(owner.db, user.id, policy);
+    const [it0] = await owner.db
+      .insert(item)
+      .values({
+        userId: user.id,
+        source: "plaid",
+        plaidItemId: "rate-repair",
+        institutionName: "Plan Co",
+      })
+      .returning();
+    if (!it0) throw new Error("no item");
+    const [plan] = await owner.db
+      .insert(account)
+      .values({
+        userId: user.id,
+        itemId: it0.id,
+        name: "401(k)",
+        type: "investment",
+        subtype: "401k",
+      })
+      .returning();
+    if (!plan) throw new Error("no account");
+    // The plan's record now says 28% (pre-tax 26 and Roth 2).
+    await owner.db.insert(workplacePlan).values({
+      accountId: plan.id,
+      userId: user.id,
+      facts: { contributions: { base: { pretax: "26", roth: "2" } } },
+      asOf: "2026-12-01",
+    });
+    let n = 0;
+    const make = async (o: {
+      title?: string;
+      events?: { event: string; data?: object }[];
+      draft?: string;
+      kind?: "raise" | "lower";
+      detector?: string;
+    }) => {
+      const kind = o.kind ?? "raise";
+      const key = `${o.detector ?? "retirement_rate"}:${plan.id}:${2020 + n++}:${kind}`;
+      await owner.db.insert(misallocation).values({
+        userId: user.id,
+        key,
+        category: "securities",
+        detector: o.detector ?? "retirement_rate",
+        summary: "Short of the limit.",
+        annualCost: "500.00",
+        accountIds: [plan.id],
+        action: "Set your Acme 401(k) contributions",
+        inputs: { kind, current_percent: "6", new_percent: "43" },
+        state: "resolved",
+        decidedAt: new Date(),
+      });
+      const id = crypto.randomUUID();
+      await owner.db.insert(proposal).values({
+        id,
+        userId: user.id,
+        policyVersionId: policy.versionId,
+        source: "tidysum",
+        title: o.title ?? "Set your Acme 401(k) contributions to 43% for the rest of 2026",
+        rationale: "Short of the limit.",
+        state: "confirmed",
+        category: "securities",
+        findingKey: key,
+        validation: { violations: [], warnings: [], numbers: {} },
+        decidedAt: new Date(),
+        draftedFrom: o.draft
+          ? ({ action: "Set it", inputs: { kind, new_percent: o.draft } } as never)
+          : null,
+      });
+      const log = (event: string, data: object = {}) =>
+        owner.db
+          .insert(auditEvent)
+          .values({ userId: user.id, actor: "tidysum", event, proposalId: id, data });
+      await log("proposal.approved");
+      for (const e of o.events ?? []) await log(e.event, e.data);
+      await log("proposal.confirmed");
+      return id;
+    };
+    // Approved for 43% (in its title), the record says 28%, nobody did it: the incident.
+    const stray = await make({});
+    // Its draft says 30%: still short, withdrawn too.
+    const drafted = await make({ title: "Raise the 401(k)", draft: "30" });
+    // Done in some way the log shows: kept.
+    const kept = [
+      await make({ events: [{ event: "action.step_done" }] }),
+      await make({ events: [{ event: "proposal.done" }] }),
+      await make({ events: [{ event: "action.owner_did" }] }),
+      await make({ events: [{ event: "proposal.confirmed", data: { by_follow_up: "x" } }] }),
+      // Reached: the record is at or past what it was approved for.
+      await make({ title: "Set your Acme 401(k) contributions to 28% for the rest of 2026" }),
+      await make({ title: "Raise the 401(k)", draft: "20" }),
+      // No percent to compare, a lower, or another detector: left alone.
+      await make({ title: "Raise the 401(k)" }),
+      await make({ kind: "lower" }),
+      await make({ detector: "fund_fee" }),
+    ];
+    const file = await readFile("drizzle/0067_rate_never_set.sql", "utf8");
+    const scoped = file.replace(
+      "WHERE p.state = 'confirmed'",
+      `WHERE p.user_id = '${user.id}' AND p.state = 'confirmed'`,
+    );
+    expect(scoped).not.toBe(file);
+    await owner.db.execute(sql.raw(scoped));
+    const states = await owner.db
+      .select({ id: proposal.id, state: proposal.state })
+      .from(proposal)
+      .where(eq(proposal.userId, user.id));
+    expect(Object.fromEntries(states.map((r) => [r.id, r.state]))).toEqual({
+      [stray]: "dismissed",
+      [drafted]: "dismissed",
+      ...Object.fromEntries(kept.map((id) => [id, "confirmed"])),
     });
   });
 });

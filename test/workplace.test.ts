@@ -478,6 +478,27 @@ describe("plan fund fees", () => {
     );
   });
 
+  it("counts a rate change as done only once the percent reaches what it asked for", () => {
+    const raise = {
+      detector: "retirement_rate",
+      inputs: { kind: "raise", current_percent: "6", new_percent: "43" },
+      accountIds: [acct],
+      productId: null,
+    };
+    const base = { card_ids: [], cash_institutions: [] };
+    const at = (p: string) => ({ ...base, workplace_percents: { [acct]: p } });
+    expect(actedOn(raise, at("43"))).toBe(true);
+    expect(actedOn(raise, at("45"))).toBe(true);
+    // The record corrected to another percent: this change was never made.
+    expect(actedOn(raise, at("28"))).toBe(false);
+    expect(actedOn(raise, at("6"))).toBe(false);
+    const lower = { ...raise, inputs: { kind: "lower", current_percent: "29", new_percent: "13" } };
+    expect(actedOn(lower, at("13"))).toBe(true);
+    expect(actedOn(lower, at("20"))).toBe(false);
+    // A finding recorded before it carried its target: any change still counts.
+    expect(actedOn({ ...raise, inputs: { current_percent: "6" } }, at("28"))).toBe(true);
+  });
+
   it("counts a fund swap as done only once the fund is gone", () => {
     const row = {
       detector: "fund_fee",

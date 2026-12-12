@@ -57,11 +57,20 @@ export function actedOn(
     // found under rules since corrected: then it was never really there.
     case "card_usage":
       return (row.inputs as { method?: number } | null)?.method === CARD_USAGE_METHOD;
-    // The contribution percent the finding asked to change has changed.
+    // The contribution percent reached what the finding asked for (or passed it). One that moved
+    // short of it (the plan's record corrected to another percent, say) didn't carry out this
+    // change: the finding went away for another reason, and an action approved for it never shows
+    // as done. A record corrected past the target can't be told apart from the change itself.
     case "retirement_rate": {
-      const i = row.inputs as { current_percent?: string } | null;
+      const i = row.inputs as {
+        current_percent?: string;
+        new_percent?: string;
+        kind?: string;
+      } | null;
       const now = row.accountIds[0] ? holdings.workplace_percents?.[row.accountIds[0]] : undefined;
-      return !!now && !!i?.current_percent && !new Big(now).eq(i.current_percent);
+      if (!now || !i?.current_percent || new Big(now).eq(i.current_percent)) return false;
+      if (!i.new_percent) return true;
+      return i.kind === "lower" ? new Big(now).lte(i.new_percent) : new Big(now).gte(i.new_percent);
     }
     // More is recorded as put into the year's IRAs than when it was found.
     case "roth_ira": {
