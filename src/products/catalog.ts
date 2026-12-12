@@ -50,7 +50,15 @@ const Product = z
     apy: Tiers,
     /** A higher rate for meeting a condition such as direct deposit. */
     conditional_apy: z
-      .object({ apy: Tiers, requires: z.string().min(1).max(300) })
+      .object({
+        apy: Tiers,
+        requires: z.string().min(1).max(300),
+        /**
+         * The paycheck's direct deposit alone meets the condition (no subscription, no other
+         * account to fund): an owner who sends their pay there gets this rate.
+         */
+        direct_deposit_enough: z.boolean().optional(),
+      })
       .strict()
       .optional(),
     monthly_fee: amount,

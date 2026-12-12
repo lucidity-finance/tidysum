@@ -78,10 +78,25 @@ interface DepositInputs {
   /** What the account keeps (its job's floor) and the part above it, when it has a floor. */
   keep?: string;
   movable?: string;
+  /** What stays once the spare cash (or a Roth IRA contribution) leaves first (withSpareCash). */
+  stays?: string;
   chosen_by_owner?: boolean;
   /** The owner already banks there (the planner says so, decision 0030): nothing to open. */
   already_held?: boolean;
   alternative?: { provider?: string; name?: string; requires?: string | null };
+}
+
+/**
+ * The deposit move's last step: how much and from where. With other moves taking part of the
+ * account first, only what stays (the card says why); one amount, so an approved action follows
+ * it like any other number (numbersChange).
+ */
+function moveText(i: DepositInputs, from: string | null | undefined, to: string): string {
+  const where = from ? ` from ${from}` : "";
+  const amount = i.stays ?? (i.keep ? i.movable : i.balance);
+  return i.keep
+    ? `Move about ${dollars(amount)}${where} ${to}, leaving the ${dollars(i.keep)} ${from ?? "the account"} keeps`
+    : `Move about ${dollars(amount)}${where} ${to}`;
 }
 
 interface CardUsageInputs {
@@ -172,9 +187,7 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
         const to = i.alternative?.name ?? "it";
         return [
           {
-            text: i.keep
-              ? `Move about ${dollars(i.movable)}${from ? ` from ${from}` : ""} to your ${to}, leaving the ${dollars(i.keep)} ${from ?? "the account"} keeps`
-              : `Move about ${dollars(i.balance)}${from ? ` from ${from}` : ""} to your ${to}`,
+            text: moveText(i, from, `to your ${to}`),
             by: "agent",
             needs_you: "Two-factor code",
           },
@@ -202,9 +215,7 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
             ]
           : []),
         {
-          text: i.keep
-            ? `Move about ${dollars(i.movable)}${from ? ` from ${from}` : ""} into it, leaving the ${dollars(i.keep)} ${from ?? "the account"} keeps`
-            : `Move about ${dollars(i.balance)}${from ? ` from ${from}` : ""} into it`,
+          text: moveText(i, from, "into it"),
           by: "agent",
           needs_you: "Two-factor code",
         },

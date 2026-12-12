@@ -130,7 +130,8 @@ export function claimsOf(f: ClaimSource, institutions: Institutions, today: stri
     case "deposit_rate": {
       const alt = obj(i.alternative);
       const id = f.account_ids[0];
-      const amount = positive(i.movable) ?? positive(i.balance);
+      // Only what stays once the spare cash and a Roth IRA leave (withSpareCash), when they do.
+      const amount = positive(i.stays) ?? positive(i.movable) ?? positive(i.balance);
       const name = str(alt?.name) ?? "a better-paying account";
       const out: Claim[] = [];
       if (id && amount) {

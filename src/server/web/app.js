@@ -1212,11 +1212,15 @@ function describe(m) {
     return {
       ...base,
       title: earnsNothing ? `${name} earns nothing` : `${name} earns only ${pct(nowApy)}`,
-      sub: `${altName} pays ${pct(alt.apy)} on the ${usd0(i.balance)} it holds on average.`,
+      sub: i.stays
+        ? `${altName} pays ${pct(alt.apy)} on the ${usd0(i.stays)} that stays${staysAfter(i)}.`
+        : `${altName} pays ${pct(alt.apy)} on the ${usd0(i.balance)} it holds on average.`,
       notes: [
         alt.requires
           ? `${pct(alt.apy)} needs: ${alt.requires}. Without that, it's +${usd(alt.annual_gain_without_conditions)} a year.`
-          : null,
+          : alt.better_with
+            ? `It pays ${pct(alt.better_with.apy)} with ${lowerFirst(alt.better_with.requires)}. That isn't counted here, since this plan doesn't set it up.`
+            : null,
         alt.stale
           ? `This rate was last checked ${day(alt.verified_on)}. Confirm it before you move money.`
           : null,
@@ -5753,6 +5757,45 @@ function stayingForBuffer(stays) {
   }, 0n);
 }
 
+/** " once $X goes to Brokerage Account and $Y goes to your Roth IRA", for a bank move's line. */
+function staysAfter(i) {
+  const parts = [
+    i.to_brokerage &&
+      `${usd0(i.to_brokerage.amount)} goes to ${i.to_brokerage.to || "your brokerage account"}`,
+    i.also_leaving && `${usd0(i.also_leaving)} goes to your Roth IRA`,
+  ].filter(Boolean);
+  return parts.length ? ` once ${parts.join(" and ")}` : "";
+}
+
+/**
+ * "What stays": bank cash after the plan, in the accounts it stays in and in the better-paying
+ * bank accounts it moves to (those are bank cash too, and can be the buffer).
+ */
+function staysView(plan, buffer) {
+  const into = new Map();
+  for (const m of plan.moves.filter((x) => x.within_bank))
+    into.set(m.to, (into.get(m.to) || 0n) + cents(m.amount));
+  const parts = [
+    ...plan.stays
+      .filter((x) => cents(x.amount) >= 5000n)
+      .map(
+        (x) =>
+          `${usd0(x.amount)} in ${accountLabel(x.name, x.institution)}${x.keep && cents(x.keep) > 0n ? ` (it keeps ${usd0(x.keep)} on purpose, apart from the buffer)` : ""}`,
+      ),
+    ...[...into].map(([to, c]) => `${usd0(c)} in ${to}, once it's moved`),
+  ];
+  if (!parts.length) return null;
+  const total = stayingForBuffer(plan.stays) + [...into.values()].reduce((t, c) => t + c, 0n);
+  return h(
+    "p",
+    { class: "cash-move" },
+    "What stays: ",
+    parts.join(", "),
+    // What an account keeps on purpose isn't the buffer: only the rest counts toward it.
+    buffer && total + 100n >= cents(buffer) ? `. That covers your ${usd0(buffer)} buffer.` : ".",
+  );
+}
+
 function cashPlanView(plan, buffer) {
   if (!plan?.moves?.length) return null;
   const keys = [...new Set(plan.moves.map((m) => m.finding_key))];
@@ -5818,24 +5861,7 @@ function cashPlanView(plan, buffer) {
         ),
       ),
     ),
-    plan.stays.length
-      ? h(
-          "p",
-          { class: "cash-move" },
-          "What stays: ",
-          plan.stays
-            .filter((x) => cents(x.amount) >= 5000n)
-            .map(
-              (x) =>
-                `${usd0(x.amount)} in ${accountLabel(x.name, x.institution)}${x.keep && cents(x.keep) > 0n ? ` (it keeps ${usd0(x.keep)} on purpose, apart from the buffer)` : ""}`,
-            )
-            .join(", "),
-          // What an account keeps on purpose isn't the buffer: only the rest counts toward it.
-          buffer && stayingForBuffer(plan.stays) + 100n >= cents(buffer)
-            ? `. That covers your ${usd0(buffer)} buffer.`
-            : ".",
-        )
-      : null,
+    staysView(plan, buffer),
     waiting.length
       ? h(
           "div",

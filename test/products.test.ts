@@ -12,7 +12,7 @@ import { connectAgent } from "../src/mcp/agentDb.js";
 import { createTidysumMcpServer } from "../src/mcp/server.js";
 import { PlaidWebhookVerifier } from "../src/plaid/webhookVerifier.js";
 import { apyFor, loadCatalogFile, parseCatalog } from "../src/products/catalog.js";
-import type { Comparison } from "../src/products/compare.js";
+import { type Comparison, conditionMet } from "../src/products/compare.js";
 import { createApp } from "../src/server/app.js";
 import { SyncScheduler } from "../src/sync/scheduler.js";
 import { FakePlaid } from "./fakePlaid.js";
@@ -40,7 +40,11 @@ const catalog = parseCatalog({
       name: "HY Savings",
       kind: "savings",
       apy: [{ from: "0", apy: "0.50" }],
-      conditional_apy: { apy: [{ from: "0", apy: "4.00" }], requires: "direct deposit" },
+      conditional_apy: {
+        apy: [{ from: "0", apy: "4.00" }],
+        requires: "direct deposit",
+        direct_deposit_enough: true,
+      },
     }),
     product({
       id: "tiered-checking",
@@ -286,13 +290,30 @@ describe("compare_products", () => {
         a.stale,
       ]),
     ).toEqual([
-      // 7000 x 4% + the 65 in fees it doesn't charge.
-      ["hy-savings", "4.00", "345.00", "100.00", false],
       // 7000 x 2% - 60 monthly fees - the 35 overdraft it would also charge + 65.
       ["fee-checking", "2.00", "110.00", "110.00", true],
+      // 7000 x 0.5% + the 65 in fees it doesn't charge: its 4% needs direct deposit, which
+      // Tidysum's own suggestion doesn't set up, so it isn't counted.
+      ["hy-savings", "0.50", "100.00", "100.00", false],
       ["tiered-checking", "0.10", "72.00", "72.00", false],
     ]);
-    expect(checking?.alternatives[0]?.requires).toBe("direct deposit");
+    expect(checking?.alternatives[1]).toMatchObject({
+      requires: null,
+      better_with: { apy: "4.00", requires: "direct deposit", annual_gain: "345.00" },
+    });
+  });
+
+  it("counts a conditional rate only for the owner's pick, when direct deposit alone meets it", () => {
+    const dd = { direct_deposit_enough: true };
+    expect(conditionMet(dd, "hy-savings", new Set(["hy-savings"]))).toBe(true);
+    expect(conditionMet(dd, "hy-savings", new Set())).toBe(false);
+    expect(conditionMet(dd, "hy-savings", new Set(["other"]))).toBe(false);
+    // A condition the paycheck alone can't meet (fund an investing account too, or a
+    // subscription) doesn't count, even for the owner's pick.
+    expect(conditionMet({}, "hy-savings", new Set(["hy-savings"]))).toBe(false);
+    expect(
+      conditionMet({ direct_deposit_enough: false }, "hy-savings", new Set(["hy-savings"])),
+    ).toBe(false);
   });
 
   it("annualizes interest from a shorter history and leaves out pending credits", async () => {
@@ -306,15 +327,15 @@ describe("compare_products", () => {
     // Savings accounts are only compared with savings and cash management products.
     expect(savings?.alternatives.map((a) => [a.product_id, a.annual_gain])).toEqual([
       // Rebuilt: 9999.00 until the 08-31 credit, 9999.50 until 09-30, then 10000, averaging
-      // 9999.51; x 4% - 6.08 already earned.
-      ["hy-savings", "393.90"],
+      // 9999.51; x 0.5% (its 4% needs direct deposit) - 6.08 already earned.
+      ["hy-savings", "43.91"],
     ]);
   });
 
   it("totals the best gain per account and flags stale rates", async () => {
     const r = await compare();
-    expect(r.annual_loss).toBe("738.90");
-    expect(r.monthly_loss).toBe("61.58");
+    expect(r.annual_loss).toBe("153.91");
+    expect(r.monthly_loss).toBe("12.83");
     expect(r.annual_loss_without_conditions).toBe("153.91");
     expect(r.accounts.map((a) => a.account_name).sort()).toEqual([
       "Chase Savings",
@@ -347,6 +368,6 @@ describe("compare_products", () => {
     const basic = `Basic ${Buffer.from(`owner:${ADMIN}`).toString("base64")}`;
     const res = await app.request("/api/products", { headers: { Authorization: basic } });
     expect(res.status).toBe(200);
-    expect(((await res.json()) as Comparison).annual_loss).toBe("738.90");
+    expect(((await res.json()) as Comparison).annual_loss).toBe("153.91");
   });
 });

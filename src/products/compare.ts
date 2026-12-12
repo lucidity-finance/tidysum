@@ -172,15 +172,22 @@ export interface Alternative {
   name: string;
   kind: Product["kind"];
   insurance: string;
-  /** APY used for annual_gain: the conditional rate when the product has one. */
+  /**
+   * APY used for annual_gain. A higher rate with conditions counts only where the action meets
+   * them (`conditionMet`); otherwise this is the rate anyone gets, and `better_with` says what
+   * the condition would add.
+   */
   apy: string;
+  /** The conditions behind `apy`, when it is the conditional rate; null otherwise. */
   requires: string | null;
+  /** A higher rate this product pays with conditions the action doesn't meet: not counted. */
+  better_with: { apy: string; requires: string; annual_gain: string } | null;
   annual_interest: string;
   annual_fees: string;
-  /** Extra money per year over the current account, with any condition met. */
+  /** Extra money per year over the current account, at `apy`. */
   annual_gain: string;
   monthly_gain: string;
-  /** The same without meeting the condition (equals annual_gain when there is none). */
+  /** The same without meeting any condition (equals annual_gain when none counts). */
   annual_gain_without_conditions: string;
   notes: string | null;
   source_url: string;
@@ -237,6 +244,13 @@ export interface AccountComparison {
    * src/portfolio/spareCash.ts withSpareCash): alternatives cover only what stays behind.
    */
   to_brokerage?: { amount: string; to: string | null };
+  /**
+   * When other moves take part of this account's cash (spare_cash, a Roth IRA contribution), what
+   * stays for the bank move: the alternatives are priced on this, so the steps move this much.
+   */
+  stays?: string;
+  /** Cash leaving this account for a Roth IRA contribution first (decision 0030). */
+  also_leaving?: string;
   skipped?: string;
 }
 
@@ -284,6 +298,21 @@ const OWN_KIND: Record<string, Product["kind"]> = {
   "money market": "savings",
   "cash management": "cash_management",
 };
+
+/**
+ * Whether the plan meets a product's conditions for its higher rate, so the rate can count. Only
+ * a product the owner picked for their cash (on any account: their paycheck goes there), and only
+ * when the paycheck's direct deposit alone meets the condition: the owner's action moves the
+ * paycheck (stepsFor, deposit_rate), and nothing else. Tidysum's own suggestion never assumes the
+ * owner will move their pay or buy a subscription, so it counts the rate anyone gets.
+ */
+export function conditionMet(
+  condition: { direct_deposit_enough?: boolean | undefined },
+  productId: string,
+  picked: ReadonlySet<string>,
+): boolean {
+  return picked.has(productId) && condition.direct_deposit_enough === true;
+}
 
 /**
  * Whether the account probably is this product: same provider, same kind. A new account has no
@@ -431,7 +460,9 @@ export function compareProducts(
           : net;
         const gainAt = (apy: Big) => movable.times(apy).div(100).minus(annualFees).minus(lost);
         const baseApy = apyFor(p.apy, movable);
-        const bestApy = p.conditional_apy ? apyFor(p.conditional_apy.apy, movable) : baseApy;
+        const condApy = p.conditional_apy ? apyFor(p.conditional_apy.apy, movable) : null;
+        const met = !!p.conditional_apy && conditionMet(p.conditional_apy, p.id, picked);
+        const bestApy = met && condApy ? condApy : baseApy;
         const gain = gainAt(bestApy);
         return {
           product_id: p.id,
@@ -441,7 +472,15 @@ export function compareProducts(
           kind: p.kind,
           insurance: p.insurance,
           apy: bestApy.toFixed(2),
-          requires: p.conditional_apy?.requires ?? null,
+          requires: met ? (p.conditional_apy?.requires ?? null) : null,
+          better_with:
+            p.conditional_apy && !met && condApy?.gt(baseApy)
+              ? {
+                  apy: condApy.toFixed(2),
+                  requires: p.conditional_apy.requires,
+                  annual_gain: money(gainAt(condApy)),
+                }
+              : null,
           annual_interest: money(movable.times(bestApy).div(100)),
           annual_fees: money(annualFees),
           annual_gain: money(gain),

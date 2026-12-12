@@ -49,6 +49,7 @@ const deposits = parseCatalog({
       conditional_apy: {
         apy: [{ from: "0", apy: "3.50" }],
         requires: "Eligible Direct Deposit",
+        direct_deposit_enough: true,
       },
       source_url: "https://paybank.example/rates",
     }),

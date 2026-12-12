@@ -243,9 +243,12 @@ describe("spare_cash", () => {
       to: "Robinhood individual",
     });
     expect(part.annual_loss).toBe("66.00");
+    // The bank move says how much it is for: only what stays.
+    expect(part.accounts[0]?.stays).toBe("2000.00");
     const all = withSpareCash(comparison, { from: [{ account_id: CHASE, amount: "9000.00" }], to });
     expect(all.accounts[0]?.alternatives).toEqual([]);
     expect(all.annual_loss).toBe("0.00");
+    expect(all.accounts[0]?.stays).toBeUndefined();
     expect(withSpareCash(comparison, null)).toBe(comparison);
   });
 
@@ -333,5 +336,84 @@ describe("spare_cash", () => {
         needs_you: "Two-factor code",
       },
     ]);
+  });
+
+  it("drafts a bank move only for what stays once the brokerage move is made", () => {
+    const steps = stepsFor(
+      {
+        detector: "deposit_rate",
+        inputs: {
+          balance: "26477.70",
+          stays: "10000.00",
+          to_brokerage: { amount: "10391.00", to: "Brokerage Account" },
+          alternative: { provider: "X Payments LLC", name: "X Money", requires: null },
+        },
+        accountIds: [CHASE],
+      } as Parameters<typeof stepsFor>[0],
+      () => "Chase Total Checking",
+    );
+    expect(steps.at(-1)?.text).toBe("Move about $10,000 from Chase Total Checking into it");
+  });
+
+  it("says what stays after the Roth IRA too, and drops a bank move for a few dollars", () => {
+    const chase = acct(CHASE, "Everyday Checking", "First Bank", "8000.00", "0.00", {
+      today: "9000.00",
+      alternatives: [
+        {
+          ...alt("x", "X Payments LLC", "X Money", "4.00", "320.00"),
+          better_with: { apy: "6.00", requires: "direct deposit", annual_gain: "480.00" },
+        },
+      ],
+    });
+    const comparison = {
+      accounts: [chase],
+      annual_loss: "320.00",
+      monthly_loss: "26.67",
+      annual_loss_without_conditions: "320.00",
+    } as Comparison;
+    const roth = new Map([[CHASE, new Big("1000")]]);
+    const out = withSpareCash(
+      comparison,
+      { from: [{ account_id: CHASE, amount: "2000.00" }], to: { name: "Robinhood" } },
+      roth,
+    );
+    // Today $9,000 less $2,000 and $1,000 leaves $6,000 to move; priced on 6,000 / 8,000 of
+    // the usual balance.
+    expect(out.accounts[0]).toMatchObject({ stays: "6000.00", also_leaving: "1000.00" });
+    expect(out.accounts[0]?.alternatives[0]?.annual_gain).toBe("240.00");
+    expect(out.accounts[0]?.alternatives[0]?.better_with?.annual_gain).toBe("360.00");
+    // When today's balance is above the usual one, stays is what actually stays (the Cash
+    // page's move), and the gain is still priced on the usual balance.
+    const above = withSpareCash(comparison, {
+      from: [{ account_id: CHASE, amount: "500.00" }],
+      to: null,
+    });
+    expect(above.accounts[0]?.stays).toBe("8500.00");
+    expect(above.accounts[0]?.alternatives[0]?.annual_gain).toBe("320.00");
+    // $30 left behind isn't worth a new account.
+    const crumbs = withSpareCash(comparison, {
+      from: [{ account_id: CHASE, amount: "8970.00" }],
+      to: null,
+    });
+    expect(crumbs.accounts[0]?.alternatives).toEqual([]);
+    expect(crumbs.accounts[0]?.stays).toBeUndefined();
+  });
+
+  it("measures what stays on today's balances when the household's rooms size the moves", () => {
+    // A 90-day-average buffer: the move comes from today's room, so what stays is today's
+    // balance less the move, never the average less it.
+    const chase = acct(CHASE, "Everyday Checking", "First Bank", "26000.00", "0.00", {
+      today: "20000.00",
+    });
+    const f = run({
+      comparison: { accounts: [chase] } as Comparison,
+      buffer: new Big("10000"),
+      aboveBuffer: new Big("10000"),
+      rooms: new Map([[CHASE, new Big("10000")]]),
+    });
+    expect(f.item?.inputs).toMatchObject({
+      from: [{ account_id: CHASE, amount: "10000.00" }],
+      stays: [{ account_id: CHASE, amount: "10000.00" }],
+    });
   });
 });

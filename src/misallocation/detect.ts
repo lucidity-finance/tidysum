@@ -285,7 +285,13 @@ export async function detectMisallocations(
     }
   }
   if (deposits && catalogs.deposits) {
-    const after = (await spareDismissed(db)) ? deposits : withSpareCash(deposits, spareFrom(spare));
+    // The same cash the Cash page leaves for this (detect.ts cashComparison): the Roth IRA's
+    // share goes first even when the spare cash move was turned down.
+    const after = withSpareCash(
+      deposits,
+      (await spareDismissed(db)) ? null : spareFrom(spare),
+      claims.roth_from,
+    );
     items.push(...depositFindings(after, catalogs.deposits, region.currency));
   }
 
@@ -770,9 +776,10 @@ async function spareCashFindings(
     setAside: { amount: claims.roth_ira, for: "your Roth IRA" },
     setAsideFrom: claims.roth_from,
     // The same rooms the planner checks (decision 0030), less what the Roth IRA takes from each.
+    // Always today's: the planner measures every move against today's balances, so a spare move
+    // sized on a 90-day average could ask an account for more than it has and be held whole.
     rooms: await (async () => {
-      const rooms =
-        cash.todayOnly && cash.buffer ? await householdRooms(db, policy, snapshot) : null;
+      const rooms = cash.buffer ? await householdRooms(db, policy, snapshot) : null;
       if (!rooms) return null;
       return new Map(
         rooms.map((r) => {
@@ -863,6 +870,9 @@ async function policyFindings(
   );
 }
 
+/** Only the first letter lowered, for mid-sentence ("eligible Direct Deposit"); acronyms stay. */
+const lowerFirst = (s: string) => s.replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase());
+
 function depositFindings(
   comparison: ReturnType<typeof compareProducts>,
   catalog: Catalog,
@@ -878,6 +888,20 @@ function depositFindings(
     const label = productLabel(best.provider, best.name);
     const where = a.institution_name ? ` at ${a.institution_name}` : "";
     const cond = best.requires ? ` (needs ${best.requires})` : "";
+    // A higher rate the plan doesn't set up: said apart, and not counted.
+    const better = best.better_with
+      ? ` It pays ${best.better_with.apy}% with ${lowerFirst(best.better_with.requires)}, which isn't counted.`
+      : "";
+    // Part of the cash leaves for the brokerage or a Roth IRA first (withSpareCash): this move
+    // is only for what stays, and says so, so the steps never move the same dollars twice.
+    const leaving = [
+      a.to_brokerage &&
+        `${say(a.to_brokerage.amount)} goes to ${a.to_brokerage.to ?? "your brokerage account"}`,
+      a.also_leaving && `${say(a.also_leaving)} goes to your Roth IRA`,
+    ].filter(Boolean);
+    const stays = a.stays
+      ? ` on the ${say(a.stays)} that stays${leaving.length ? ` once ${leaving.join(" and ")}` : ""}`
+      : "";
     return [
       {
         key: `deposit_rate:${a.account_id}`,
@@ -885,20 +909,29 @@ function depositFindings(
         detector: "deposit_rate",
         summary: a.keep
           ? `${a.account_name}${where} holds about ${say(a.balance)}, ${say(a.movable)} above the ` +
-            `${say(a.keep)} it keeps, at ${a.current.effective_apy}%; ${label} pays ${best.apy}%${cond}.`
+            `${say(a.keep)} it keeps, at ${a.current.effective_apy}%; ${label} pays ${best.apy}%${cond}${stays}.${better}`
           : `${a.account_name}${where} earns ${a.current.effective_apy}% on about ${say(a.balance)}; ` +
-            `${label} pays ${best.apy}%${cond}.`,
+            `${label} pays ${best.apy}%${cond}${stays}.${better}`,
         annual_cost: best.annual_gain,
         currency,
         account_ids: [a.account_id],
         product_id: best.product_id,
-        action: a.keep
-          ? `Move what's above the ${say(a.keep)} it keeps to ${label}.`
-          : `Move the balance to ${label}.`,
+        action: a.stays
+          ? `Move what stays to ${label}.`
+          : a.keep
+            ? `Move what's above the ${say(a.keep)} it keeps to ${label}.`
+            : `Move the balance to ${label}.`,
         inputs: {
           catalog: { name: "deposit-products", version },
           balance: a.balance,
           ...(a.keep ? { keep: a.keep, movable: a.movable } : {}),
+          ...(a.stays
+            ? {
+                stays: a.stays,
+                to_brokerage: a.to_brokerage ?? null,
+                also_leaving: a.also_leaving ?? null,
+              }
+            : {}),
           balance_basis: a.balance_basis,
           current: a.current,
           alternative: {
@@ -908,6 +941,7 @@ function depositFindings(
             institutions: best.institutions,
             apy: best.apy,
             requires: best.requires,
+            better_with: best.better_with,
             annual_gain_without_conditions: best.annual_gain_without_conditions,
             source_url: best.source_url,
             rates_as_of: best.rates_as_of,

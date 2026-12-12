@@ -20,7 +20,11 @@ const catalog = parseCatalog({
       kind: "savings",
       insurance: "FDIC",
       apy: [{ from: "0", apy: "0.50" }],
-      conditional_apy: { apy: [{ from: "0", apy: "3.30" }], requires: "Eligible Direct Deposit" },
+      conditional_apy: {
+        apy: [{ from: "0", apy: "3.30" }],
+        requires: "Eligible Direct Deposit",
+        direct_deposit_enough: true,
+      },
       monthly_fee: "0",
       overdraft_fees: false,
       source_url: "https://paybank.example/rates",

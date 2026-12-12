@@ -163,7 +163,9 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
   const wanted = input.cashAccountIds ? new Set(input.cashAccountIds) : null;
   // What each account holds for this: today's balance when the buffer is measured on it, else the
   // 90-day average the buffer was measured on.
-  const held = (a: AccountComparison) => new Big(input.todayOnly ? a.today : a.balance);
+  // With the household's rooms (always today's), today's balance too, so what stays adds up.
+  const held = (a: AccountComparison) =>
+    new Big(input.todayOnly || input.rooms ? a.today : a.balance);
   const accounts = comparison.accounts.filter(
     (a) => (!wanted || wanted.has(a.account_id)) && !a.skipped && held(a).gt(0),
   );
@@ -331,8 +333,9 @@ export function withSpareCash(
       const base = new Big(a.movable ?? a.balance);
       const today = new Big(a.today).minus(a.keep ?? "0");
       const left = today.minus(taken?.amount ?? 0).minus(other ?? 0);
+      // A few dollars left behind aren't worth opening an account for.
       const share =
-        base.gt(0) && left.gt(0) ? (left.gte(base) ? new Big(1) : left.div(base)) : ZERO;
+        base.gt(0) && left.gte(MIN_SOURCE) ? (left.gte(base) ? new Big(1) : left.div(base)) : ZERO;
       const scale = (s: string) => money(new Big(s).times(share));
       alternatives = share.gt(0)
         ? alternatives.map((alt) => ({
@@ -340,11 +343,22 @@ export function withSpareCash(
             annual_gain: scale(alt.annual_gain),
             monthly_gain: money(new Big(alt.annual_gain).times(share).div(12)),
             annual_gain_without_conditions: scale(alt.annual_gain_without_conditions),
+            ...(alt.better_with
+              ? {
+                  better_with: {
+                    ...alt.better_with,
+                    annual_gain: scale(alt.better_with.annual_gain),
+                  },
+                }
+              : {}),
           }))
         : [];
       out = {
         ...a,
         alternatives,
+        // What actually stays to move (the Cash page's bank move, src/plan/cashPlan.ts).
+        ...(share.gt(0) ? { stays: money(left) } : {}),
+        ...(other?.gt(0) ? { also_leaving: money(other) } : {}),
         ...(taken
           ? { to_brokerage: { amount: money(new Big(taken.amount)), to: spare?.to?.name ?? null } }
           : {}),
