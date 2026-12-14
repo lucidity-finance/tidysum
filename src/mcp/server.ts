@@ -17,6 +17,13 @@ import {
 import { finishCheckIn, SUMMARY_MAX, startCheckIn } from "../actions/checkIn.js";
 import { listNotes, NOTE_MAX, saveNote, updateNote } from "../actions/notes.js";
 import { agentWork, parseSchedule, scheduleActionAsAgent } from "../actions/schedule.js";
+import {
+  addWatch,
+  checkWatch,
+  listWatches,
+  stopWatchAsAgent,
+  WATCH_MAX,
+} from "../actions/watches.js";
 import { hasFigures, NO_FIGURES } from "../agentText.js";
 import type { BonusCatalog } from "../bonuses/catalog.js";
 import { bonusFollowUps } from "../bonuses/claims.js";
@@ -175,7 +182,11 @@ that starts "Said no to" is the owner turning down an action on the Actions page
 that no in mind (don't suggest the same thing again unless what they said changes) and settle it
 with update_owner_note. When you do something
 for them outside Tidysum's tools (in their browser, at a bank, in another app) that isn't a step of
-an approved action, record it with log_work, so their Agent page shows it.
+an approved action, record it with log_work, so their Agent page shows it. When they ask you to
+keep an eye on something only a look outside Tidysum can tell (a provider's site back after an
+outage, an offer returning), start a watch with add_watch rather than a reminder of your own: each
+daily check-in looks once (list_watches, check_watch) and stays quiet until it happens, and then
+Tidysum tells the owner.
 
 The owner shouldn't have to point out a page that is out of date or disagrees with another.
 review_screens shows what each page says now, with what Tidysum's own screen checks found wrong.
@@ -922,6 +933,108 @@ function registerPolicyTools(
         annotations: write,
       },
       async (a) => json(await updateNote(db, p.proposer, a, agent())),
+    );
+
+    server.registerTool(
+      "add_watch",
+      {
+        title: "Watch for something the owner is waiting for",
+        description:
+          "Starts a watch: something the owner is waiting for that only a look outside Tidysum can " +
+          'tell ("my 401(k) provider\'s site is back after its outage", "the card I want takes ' +
+          'applications again", "the bank\'s bonus offer returns"). Each daily check-in looks ' +
+          "once with check_watch and stays quiet until it happens; then Tidysum tells the owner. " +
+          "Use it when the owner asks you to keep an eye on something, instead of a reminder of " +
+          "your own: any agent's check-in sees it, and the owner sees it on the Agent page. Not " +
+          "for things Tidysum already tracks (actions, bills, a bank link that needs signing in " +
+          "again). Check list_watches first so you don't start the same one twice. No account " +
+          "numbers or codes.",
+        inputSchema: {
+          what: z
+            .string()
+            .min(1)
+            .max(WATCH_MAX)
+            .describe("what the owner is waiting for, in their words"),
+          how: z
+            .string()
+            .min(1)
+            .max(WATCH_MAX)
+            .describe(
+              "how to check: the pages to open (status page, sign-in page, news) and what " +
+                "counts as it having happened",
+            ),
+          afterwards: z
+            .string()
+            .max(WATCH_MAX)
+            .optional()
+            .describe(
+              "what to do once it happens, besides telling the owner (an action to suggest, a " +
+                "step to finish)",
+            ),
+        },
+        annotations: write,
+      },
+      async (a) => json(await addWatch(db, p.proposer, a, agent())),
+    );
+
+    server.registerTool(
+      "list_watches",
+      {
+        title: "What you're watching for the owner",
+        description:
+          "The watches started with add_watch: what the owner is waiting for, how to check, and " +
+          "the latest checks. due lists the open ones not looked at in the last 20 hours: look at " +
+          "each once, the " +
+          "way its how says, and record it with check_watch. Watches that ended in the last two " +
+          "weeks are listed too (state happened or stopped). " +
+          UNTRUSTED,
+        annotations: readOnly,
+      },
+      async () => {
+        const watches = await listWatches(db);
+        return json({ due: watches.filter((w) => w.due).map((w) => w.id), watches });
+      },
+    );
+
+    server.registerTool(
+      "check_watch",
+      {
+        title: "Record a look at a watch",
+        description:
+          "Records one look at a watch from list_watches: what you found, in a sentence or two " +
+          "(\"The status page still says systems are being restored, and the sign-in page doesn't " +
+          'load"). happened: true only when you saw it happen yourself, on the pages its how ' +
+          "names: it ends the watch, and Tidysum sends the owner your text as a notification, so " +
+          "write that one to stand alone and say what they can do now (\"Principal's site and " +
+          'sign-in are back: reconnect it on the Accounts page"). Then do what its afterwards says. ' +
+          "A look that finds nothing new needs no mention in your summary. If you can't open its " +
+          "pages (no browser or web access), record no look: say so once to the owner. No " +
+          "account numbers or codes.",
+        inputSchema: {
+          id: z.number().int().positive().describe("the watch's id from list_watches"),
+          text: z.string().min(1).max(WATCH_MAX).describe("what you found"),
+          happened: z.boolean().describe("true once what the owner waits for has happened"),
+        },
+        annotations: write,
+      },
+      async (a) => json(await checkWatch(db, p.proposer, a, agent())),
+    );
+
+    server.registerTool(
+      "stop_watch",
+      {
+        title: "Stop a watch",
+        description:
+          "Stops a watch from list_watches without it having happened: the owner said they no " +
+          "longer need it, or it can't be checked any more. Say why in plain words; the owner sees " +
+          "it on the Agent page.",
+        inputSchema: {
+          id: z.number().int().positive().describe("the watch's id from list_watches"),
+          why: z.string().min(1).max(WATCH_MAX).describe("why you're stopping it"),
+        },
+        annotations: write,
+      },
+      async (a) => json(await stopWatchAsAgent(db, p.proposer, a, agent())),
     );
 
     server.registerTool(

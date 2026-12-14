@@ -650,6 +650,7 @@ const SOURCES = {
   phone: "/api/phone-access",
   tools: "/api/tools",
   notes: "/api/notes",
+  watches: "/api/watches",
   agentLog: "/api/agent/log?all=1",
 };
 
@@ -8172,6 +8173,7 @@ const LOOK_LABELS = {
   list_styles: "money styles",
   check_policy: "rule checks",
   owner_notes: "what you told it",
+  list_watches: "what it's watching",
   list_proposals: "suggestions",
   list_actions: "actions",
   todays_work: "today's work",
@@ -8206,6 +8208,9 @@ const TRY_LABELS = {
   order_actions: "to order the actions waiting for you",
   save_owner_note: "to save something you told it",
   update_owner_note: "to add to one of your notes",
+  add_watch: "to start watching for something",
+  check_watch: "to record a look at something it watches",
+  stop_watch: "to stop watching for something",
   set_account_job: "to write what an account is for",
   add_card: "to add a card",
   remove_card: "to remove a card",
@@ -8304,6 +8309,15 @@ function logText(e) {
       };
     case "owner.note_closed":
       return { text: `marked your note ${t} done` };
+    // Watches (decision 0041): what the owner waits for, looked at once a day.
+    case "watch.added":
+      return { text: `started watching for ${t}`, why: d.how };
+    case "watch.checked":
+      return { text: d.happened ? `saw ${t} happen` : `looked at ${t}: not yet`, why: d.text };
+    case "watch.stopped":
+      return { text: `stopped watching for ${t}`, why: d.why };
+    case "watch.told":
+      return { text: `sent you a notification that ${t} happened` };
     case "screens.checked": {
       // Tidysum's screen checks (decision 0026): what a page started or stopped getting wrong.
       const found = Array.isArray(d.found) ? d.found : [];
@@ -8842,6 +8856,13 @@ let scrollToLog = false;
 /** Notes and their follow-ups show as threads (noteThread), so not again as session lines. */
 const NOTE_EVENTS = new Set(["owner.note", "owner.note_update", "owner.note_closed"]);
 
+/**
+ * A daily look at a watch that found nothing new (decision 0041): the Watching section shows the
+ * latest one, so the log doesn't repeat it every day. Starts, stops and the look that saw it
+ * happen stay in the log.
+ */
+const quietLook = (e) => e.event === "watch.checked" && !e.data?.happened;
+
 /** How many check-ins and changes the log shows before "Show more". */
 const LOG_GLANCE = 5;
 let logShowAll = false;
@@ -8871,7 +8892,7 @@ function agentLogPanel() {
   const oldest = r.more && r.events.length ? new Date(r.events.at(-1).at).getTime() : 0;
   const all = gatherBursts(
     [
-      ...logItems(r.events.filter((e) => !NOTE_EVENTS.has(e.event))),
+      ...logItems(r.events.filter((e) => !NOTE_EVENTS.has(e.event) && !quietLook(e))),
       ...threads.filter((t) => t.at >= oldest),
     ].sort((a, b) => b.at - a.at),
   );
@@ -8951,12 +8972,74 @@ function renderAgent() {
     root,
     agentPanel(),
     h("section", { class: "section instructions" }, instructionsPanel()),
+    watchesSection(),
     toolsSection(),
     agentLogPanel(),
   );
   if (scrollToLog && currentView === "agent" && ok("agentLog")) {
     scrollToLog = false;
     requestAnimationFrame(() => $("#agent-log")?.scrollIntoView({ block: "start" }));
+  }
+}
+
+// Watches -----------------------------------------------------------------------------------
+// What the owner asked their agent to keep an eye on (decision 0041), like a provider's site
+// coming back after an outage. The agent looks once a day at its check-in and stays quiet; the
+// look that finds it happened ends the watch and Tidysum sends a notification. The section shows
+// only while something is watched or one ended lately. Agent text is data: set as text only.
+
+function watchesSection() {
+  const shown = (ok("watches")?.watches || []).filter((w) => w.state !== "stopped");
+  if (!shown.length) return null;
+  return h(
+    "section",
+    { class: "section watches", id: "watches" },
+    sectionHead("Watching", "Your agent looks once a day, and Tidysum tells you when it happens"),
+    h("div", { class: "panel list" }, shown.map(watchedRow)),
+  );
+}
+
+function watchedRow(w) {
+  const last = w.checks.at(-1);
+  const happened = w.state === "happened";
+  const when = happened
+    ? `Happened ${dayAndTime(w.ended_at)}`
+    : last
+      ? `Looked ${dayAndTime(last.at)}`
+      : "Your agent looks at its next check-in";
+  return h(
+    "div",
+    { class: `conn watch${happened ? " is-done" : ""}` },
+    h(
+      "div",
+      { class: "conn-id" },
+      h("div", { class: "conn-name" }, w.what),
+      h("div", { class: "conn-sub" }, last ? `${when}: ${last.text}` : when),
+    ),
+    happened
+      ? h("span", { class: "pill pill-gain" }, icon("check"), "Happened")
+      : h(
+          "button",
+          {
+            type: "button",
+            class: "btn btn-sm btn-quiet",
+            title: "Your agent stops looking",
+            onclick: (ev) => stopWatching(w, ev.currentTarget),
+          },
+          "Stop",
+        ),
+  );
+}
+
+async function stopWatching(w, btn) {
+  btn.disabled = true;
+  try {
+    data.watches = await api(`/api/watches/${w.id}/stop`, {});
+    toast("Your agent stopped watching for it.");
+    render();
+  } catch (e) {
+    btn.disabled = false;
+    toast(e.message, "error");
   }
 }
 
@@ -10202,7 +10285,7 @@ function route() {
   if (currentView && reloadIfOld()) return;
   currentView = view;
   // The agent may have been at work since: its card and history come fresh.
-  if (view === "agent" && ok("agentLog")) load("agentLog", "agent", "notes");
+  if (view === "agent" && ok("agentLog")) load("agentLog", "agent", "notes", "watches");
   enter();
   for (const s of document.querySelectorAll("[data-view]")) s.hidden = s.dataset.view !== view;
   // The no-referral disclosure is about ranking products, so it sits under the pages that rank

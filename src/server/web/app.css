@@ -4187,6 +4187,16 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   color: var(--warn);
 }
 
+/* Watching (decision 0041): what the owner waits for, with the agent's latest look. */
+.watch .conn-sub {
+  overflow-wrap: anywhere;
+}
+
+.watch > .btn,
+.watch > .pill {
+  flex: none;
+}
+
 .phone-panel {
   margin-top: 16px;
 }

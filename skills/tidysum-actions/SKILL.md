@@ -74,6 +74,12 @@ bank cash gets. Read it before you suggest or carry out any move out of the bank
 question you answer on the spot needs no note. They see the notes, and what you did about each,
 in the history on Tidysum's Agent page.
 
+When they ask you to keep an eye on something only a look outside Tidysum can tell ("tell me when
+my 401(k) provider's site is back", "let me know when that card takes applications again"),
+start a watch with `add_watch`: what they wait for, how to check (the pages to open, what counts),
+and what to do afterwards. Don't set a reminder in your own app instead: every daily check-in, by
+any agent, looks at the watches, and the owner sees them on the Agent page.
+
 ## Work outside Tidysum
 
 When you do something for the owner outside Tidysum's tools (a check in their browser, a setting
@@ -158,7 +164,11 @@ it makes the owner confirm each order (Robinhood: `get_trade_approval_setting`).
 this on the Accounts page. Then
 go through what the owner told you (`owner_notes`): for each open one, do what it needs now, if
 anything (look into it with the other tools, propose an action), and record what you found or
-did with `update_owner_note`, with `done: true` once it's settled. Then do today's
+did with `update_owner_note`, with `done: true` once it's settled. Then look at what you watch
+for the owner (`list_watches`): check each one in `due` once, the way its `how` says, and record it
+with `check_watch`; `happened: true` only when you saw it happen (Tidysum then sends your text to
+the owner as a notification, so write it to stand alone), and leave quiet looks out of your
+summary. Then do today's
 work: everything in `todays_work`. The owner isn't watching then. Work through the list in order; for any sign-in,
 code, signature or Submit button, hand over with `report_step` status `your_turn`, saying exactly
 what to do, and go on to the next action rather than waiting. The owner sees it on the Actions

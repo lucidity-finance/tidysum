@@ -22,6 +22,7 @@ import { agentLog } from "../actions/agentLog.js";
 import { ActionRefused, cantFinish, checkNote, tickStep } from "../actions/agentRun.js";
 import { closeNote, listNotes } from "../actions/notes.js";
 import { type AgentRuns, ScheduleRefused } from "../actions/schedule.js";
+import { listWatches, stopWatch } from "../actions/watches.js";
 import { isLoopbackHost } from "../config.js";
 import { readCreditPicture } from "../credit/credit.js";
 import type { TokenCipher } from "../crypto/tokenCipher.js";
@@ -668,6 +669,15 @@ export function createApp(deps: AppDeps) {
   // item 12). Read-only here: the owner talks to their agent in its own app. Marking one done stops
   // the agent working on it.
   app.get("/api/notes", async (c) => c.json({ notes: await listNotes(deps.agentDb) }));
+  // What the owner's agent is watching for them (decision 0041), and stopping one.
+  app.get("/api/watches", async (c) => c.json({ watches: await listWatches(deps.agentDb) }));
+  app.post("/api/watches/:id/stop", async (c) => {
+    const id = z.coerce.number().int().positive().safeParse(c.req.param("id"));
+    if (!id.success) return c.json({ error: "invalid id" }, 400);
+    const stopped = await stopWatch(deps.db, deps.userId, id.data);
+    if (!stopped) return c.json({ error: "No such watch, or it has already ended." }, 404);
+    return c.json({ watches: await listWatches(deps.agentDb) });
+  });
   app.post("/api/notes/:id/close", async (c) => {
     const id = z.coerce.number().int().positive().safeParse(c.req.param("id"));
     if (!id.success) return c.json({ error: "invalid id" }, 400);

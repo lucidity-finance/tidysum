@@ -26,6 +26,7 @@ import {
   scheduleAction,
   sleepWatch,
 } from "./actions/schedule.js";
+import { tellWatches } from "./actions/watches.js";
 import {
   addBrokersNow,
   listAgents,
@@ -833,6 +834,12 @@ function scheduleRunner(
     await refreshVix(db, today()).catch((err) =>
       console.error("VIX fetch failed:", (err as Error).message),
     );
+    // A watch the owner's agent found happened (decision 0041): told once, with the agent's words.
+    if (notify) {
+      await tellWatches(db, userId, notify).catch((err) =>
+        console.error("watch notification failed:", (err as Error).message),
+      );
+    }
     const now = new Date();
     return checkSchedule(db, agentDb, userId, today(), {
       ...(notify ? { notify } : {}),

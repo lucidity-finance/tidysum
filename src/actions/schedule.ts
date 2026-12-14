@@ -590,6 +590,11 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     "action if one is needed), and record what you found or did with update_owner_note, with " +
     "done: true once it's settled. If I said I already did an action myself, close it with " +
     "owner_did_action. " +
+    "Then look at what you're watching for me (list_watches): look once at each watch it lists " +
+    'as due, on the pages its "how" names, and record what you found with check_watch. Say ' +
+    'happened: true only when you saw it happen yourself; then act on its "afterwards" the ' +
+    "way you would on a note (propose an action, or tell me in your summary). If you can't " +
+    "open web pages, record no look and say so once. Don't mention a watch with nothing new. " +
     (work.length
       ? `4. Carry out the actions I approved that are ready for you (${ids}): call todays_work ` +
         "for the list, in order, and carry out each one as the tidysum-actions skill (or the " +

@@ -45,6 +45,9 @@ const OTHER_EVENTS = [
   "card.identified",
   "credit.report_recorded",
   "owner.note_closed",
+  // The owner stopping a watch, and Tidysum telling them one happened (decision 0041).
+  "watch.stopped",
+  "watch.told",
   "account.job_set",
   "recurring.reviewed",
   "autopay.source_recorded",
@@ -110,7 +113,8 @@ export async function agentLog(
   >(
     `select e.id, e.at, e.actor, e.event, e.proposal_id,
         coalesce(
-          p.title, m.summary, e.data->>'card_name', n.data->>'text',
+          p.title, m.summary, e.data->>'card_name', n.data->>'text', n.data->>'what',
+          case when e.event = 'watch.added' then e.data->>'what' end,
           a.name, e.data->>'merchant', e.data->>'product_id', pr.data->>'text', e.data->>'label',
           case when e.event = 'screens.problem' then e.data->>'text' end
         ) as title,
@@ -124,7 +128,9 @@ export async function agentLog(
        left join misallocation m
          on e.proposal_id is null and m.id::text = e.data->>'misallocation_id'
        left join audit_event n
-         on e.event in ('owner.note_update', 'owner.note_closed') and n.event = 'owner.note'
+         on ((e.event in ('owner.note_update', 'owner.note_closed') and n.event = 'owner.note')
+          or (e.event in ('watch.checked', 'watch.stopped', 'watch.told')
+              and n.event = 'watch.added'))
         and n.id::text = e.data->>'id'
        left join audit_event pr
          on e.event = 'screens.problem_closed' and pr.event = 'screens.problem'

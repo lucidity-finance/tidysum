@@ -256,6 +256,12 @@ that chat. Each check-in works on the open notes (`owner_notes`) and records wha
 `update_owner_note`. The owner talks to the agent in its own app, so Tidysum shows no separate list
 of notes: the Agent page's timeline, "Audit log", shows each note the agent saved with its
 replies beneath it, among the check-ins and the agent's other work.
+When the owner asks the agent to keep an eye on something only a look outside Tidysum can tell (a
+provider's site back after an outage, an offer returning), the agent starts a watch (`add_watch`,
+decision 0041). Each daily check-in looks once (`list_watches`, `check_watch`) and says nothing
+while nothing changed; the look that finds it happened ends the watch, and Tidysum's next hourly
+pass sends the owner a notification with what the agent found. The Agent page lists what is
+watched under "Watching", with a Stop button.
 Work an agent does outside Tidysum's tools (a check in the owner's browser, a setting changed at a
 bank) shows there too once it reports it: the MCP tool `log_work`, or `tidysum agent did "<what
 it did>" --where <site> --as <agent>` for an agent that can't call Tidysum's tools. Every open
