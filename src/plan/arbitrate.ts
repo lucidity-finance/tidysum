@@ -119,6 +119,8 @@ export interface Arbitration {
 }
 
 const ZERO = new Big(0);
+/** A paycheck claim with no end (an account switch that moves the paycheck for good). */
+export const OPEN_END = "9999-12-31";
 /** Small differences are rounding and a day's spending, not a conflict. */
 const slack = (b: Big) => {
   const pct = b.times("0.02");
@@ -323,7 +325,10 @@ export function arbitrate(h: PlanHousehold, items: PlanItem[]): Arbitration {
         const whole = same.find((p) => p.amount === null);
         if (whole) {
           return {
-            reason: `"${whole.item.label}" needs your paychecks through ${whole.until}, so nothing else can take part of them until then.`,
+            reason:
+              whole.until >= OPEN_END
+                ? `"${whole.item.label}" needs your paychecks from ${whole.from} on, so nothing else can take part of them.`
+                : `"${whole.item.label}" needs your paychecks through ${whole.until}, so nothing else can take part of them until then.`,
             behind: whole.item.key,
           };
         }

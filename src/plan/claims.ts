@@ -94,6 +94,11 @@ export function namesInstitution(institution: string, fragment: string): boolean
 export type Institutions = ((productId: string) => string[] | null) & {
   /** Whether a catalog card is a debit card: no credit check to get one. */
   debit?: (cardId: string) => boolean;
+  /**
+   * How much of each paycheck a deposit product's best rate needs sent to it (its catalog
+   * `direct_deposit_min`), or null when it takes the paycheck (decision 0042).
+   */
+  depositMin?: (productId: string) => string | null;
 };
 
 const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);

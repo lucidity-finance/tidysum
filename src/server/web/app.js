@@ -6142,7 +6142,7 @@ function cashRow({ a, st }) {
  * products beside the owner's pick: theirs to look at, never counted as money lost. Below the
  * plan, when there is one, it says it's about what stays after the plan's moves.
  */
-function watchingPanel(w, planned) {
+function watchingPanel(w, planned, notes) {
   if (!w?.products?.length) return null;
   const none = cents(w.on_balance) <= 0n;
   // Worth listing when it pays more at least once its conditions are met.
@@ -6195,7 +6195,11 @@ function watchingPanel(w, planned) {
                   ),
                   h("span", null, "Pays"),
                 ),
-                h("div", { class: "cash-rows" }, better.map(watchRow)),
+                h(
+                  "div",
+                  { class: "cash-rows" },
+                  better.map((p) => watchRow(p, notes?.[p.product_id])),
+                ),
               ]
             : h("p", { class: "watch-lead" }, "Nothing pays more than where your cash is now."),
         ],
@@ -6223,7 +6227,7 @@ function watchingPanel(w, planned) {
  * One watched account. The figures lead with what it pays as it comes, since its conditions often
  * need the paycheck, which already has a job; what it pays with them met sits beside it.
  */
-function watchRow(p) {
+function watchRow(p, note) {
   const name = productName(p.provider, p.name);
   const plain = cents(p.annual_gain_without_conditions);
   const conditional = p.requires && p.apy !== p.base_apy;
@@ -6276,6 +6280,7 @@ function watchRow(p) {
     ),
     // What could go wrong reads at a glance; the rest waits in the fold.
     p.catches.map((c) => h("div", { class: "cash-note cost" }, c)),
+    ideaNote(note),
     h(
       "div",
       { class: "cash-note" },
@@ -6292,6 +6297,46 @@ function watchRow(p) {
       ),
     ),
   );
+}
+
+/**
+ * What the owner's agent made of a better account at its check-in (decision 0042): suggested (it
+ * waits on Actions), not now with its reason and when it looks again, or the owner's no thanks.
+ */
+function ideaNote(note) {
+  if (!note) return null;
+  const pass = note.considered;
+  if (note.status === "suggested") {
+    if (["done", "confirmed"].includes(note.action?.state)) {
+      return h(
+        "div",
+        { class: "cash-note idea-note muted" },
+        "You approved the switch, and it's done.",
+      );
+    }
+    return h(
+      "div",
+      { class: "cash-note idea-note" },
+      note.action?.state === "approved" ? "You approved it. " : "Your agent suggested it. ",
+      h("a", { href: "#actions" }, "It's on Actions"),
+      ".",
+    );
+  }
+  if (note.status === "owner_said_no") {
+    return h(
+      "div",
+      { class: "cash-note idea-note muted" },
+      `You said no thanks ${dayShort(note.action.at)}. Your agent raises it again only if it grows.`,
+    );
+  }
+  if (note.status === "passed" && pass) {
+    return h(
+      "div",
+      { class: "cash-note idea-note muted" },
+      `Your agent: not now. ${pass.reason.replace(/\.?$/, ".")} It looks again ${dayShort(pass.revisit_after)}.`,
+    );
+  }
+  return null;
 }
 
 /**
@@ -6439,7 +6484,7 @@ function renderCash() {
       (spare ? cents(spare.annual_cost) : 0n);
   // Bank moves keep the money bank cash; only a move out of the bank changes the mix.
   const leaving = planned && r.plan.moves.some((m) => !m.within_bank);
-  const watch = watchingPanel(r.watching, planned);
+  const watch = watchingPanel(r.watching, planned, r.idea_notes);
   const benchmark = r.benchmark
     ? h(
         "p",
@@ -8193,6 +8238,7 @@ const LOOK_LABELS = {
   list_stale_facts: "rates to check",
   get_spending: "spending",
   get_upcoming_money: "the money coming up",
+  list_ideas: "ideas worth weighing",
 };
 const lookLabel = (tool) => LOOK_LABELS[tool] || String(tool || "").replace(/_/g, " ");
 
@@ -8221,6 +8267,8 @@ const TRY_LABELS = {
   record_autopay_source: "to note where an autopay is paid from",
   add_upcoming_money: "to write down money coming in or going out",
   remove_upcoming_money: "to take back money it wrote down",
+  suggest_idea: "to suggest an idea as an action",
+  pass_on_idea: "to pass on an idea for now",
 };
 const tryLabel = (tool) => TRY_LABELS[tool] || `to read ${lookLabel(tool)}`;
 
@@ -8318,6 +8366,12 @@ function logText(e) {
       return { text: `stopped watching for ${t}`, why: d.why };
     case "watch.told":
       return { text: `sent you a notification that ${t} happened` };
+    case "idea.passed":
+      // An idea weighed at a check-in and left for now (decision 0042).
+      return {
+        text: `weighed ${e.title || "an idea"} and passed for now${d.revisit_after ? `, until ${dayShort(d.revisit_after)}` : ""}`,
+        why: e.note,
+      };
     case "screens.checked": {
       // Tidysum's screen checks (decision 0026): what a page started or stopped getting wrong.
       const found = Array.isArray(d.found) ? d.found : [];
@@ -8633,6 +8687,7 @@ const CHANGES_OF_A_KIND = {
   "card.identified": (n) => `worked out ${n} cards`,
   "action.reworded": (n) => `reworded ${n} actions`,
   "proposal.created": (n) => `suggested ${n} actions`,
+  "idea.passed": (n) => `passed on ${n} ideas for now`,
   "screens.problem": (n) => `reported ${n} problems on the pages`,
   "screens.problem_closed": (n) => `closed ${n} reported problems`,
 };

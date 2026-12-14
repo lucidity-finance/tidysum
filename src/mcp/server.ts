@@ -32,6 +32,7 @@ import { registerBonusTools } from "../bonuses/mcpTools.js";
 import { readCreditPicture } from "../credit/credit.js";
 import { HOW_TO_READ, registerCreditTools } from "../credit/mcpTools.js";
 import { registerFactTools } from "../facts/mcpTools.js";
+import { registerIdeaTools } from "../ideas/mcpTools.js";
 import { readInstructions } from "../instructions/instructions.js";
 import { compareWithSpare, loadCatalogs, misallocationReport } from "../misallocation/detect.js";
 import { listMisallocations } from "../misallocation/ledger.js";
@@ -117,6 +118,10 @@ their numbers, then call create_proposal with the finding's key and the yearly v
 (expected_annual_value; a finding's annual_cost is that value when the fix clears it fully).
 The policy engine re-checks every proposal against hard limits. Trades are investment advice and
 only allowed for users who have investing enabled.
+
+Tidysum only turns what its own checks find into actions. What it sees but leaves to your
+judgment, like a better account beside the owner's own pick or one that needs their paycheck
+moved, is in list_ideas: weigh each like an adviser, then suggest_idea or pass_on_idea with why.
 
 To find where the owner is losing money, call find_misallocations: one ranked list with each
 item's yearly cost and fix. To dig into accounts (higher interest, lower fees), call compare_products;
@@ -524,6 +529,7 @@ export function createTidysumMcpServer(
     registerSpendingTools(server, db, products.today ?? today, writer);
     registerScreenTools(server, db, products, products.today ?? today, writer);
     registerCreditTools(server, db, products.today ?? today, products.loadCardCatalog, writer);
+    registerIdeaTools(server, db, () => loadCatalogs(products), products.today ?? today, writer);
     const loadBonuses = products.loadBonusCatalog;
     if (loadBonuses) {
       registerBonusTools(

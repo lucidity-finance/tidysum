@@ -96,7 +96,8 @@
       "conditional_apy": {
         "apy": [{ "from": "0", "apy": "6.00" }, { "from": "150000", "apy": "4.00" }],
         "requires": "$1,000 or more of direct deposits (or X creator payouts) in the last 34 days, or a Premium, Super or Ultra X subscription",
-        "direct_deposit_enough": true
+        "direct_deposit_enough": true,
+        "direct_deposit_min": "1000.00"
       },
       "monthly_fee": "0.00",
       "overdraft_fees": false,

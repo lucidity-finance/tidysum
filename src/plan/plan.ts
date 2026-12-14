@@ -10,6 +10,8 @@ import {
   arbitrate,
   CARD_GAP_DAYS,
   type Held,
+  OPEN_END,
+  type PlanHousehold,
   type PlanItem,
 } from "./arbitrate.js";
 import {
@@ -48,8 +50,14 @@ export function institutionsFrom(catalogs: PlanCatalogs): Institutions {
   const debit = new Set(
     (catalogs.cards?.cards ?? []).filter((c) => c.kind === "debit").map((c) => c.id),
   );
+  const depositMin = new Map<string, string>();
+  for (const p of catalogs.deposits?.products ?? []) {
+    const min = p.conditional_apy?.direct_deposit_min;
+    if (min) depositMin.set(p.id, min);
+  }
   return Object.assign((id: string) => map.get(id) ?? null, {
     debit: (id: string) => debit.has(id),
+    depositMin: (id: string) => depositMin.get(id) ?? null,
   });
 }
 
@@ -87,19 +95,55 @@ function ownChanges(a: Pick<Action, "finding_key" | "steps" | "title">): Claim[]
   return [];
 }
 
+/**
+ * What an action an agent suggested from an idea takes (decision 0042): it opens an account at
+ * the idea's provider, and when its steps move the paycheck there, the whole paycheck from its
+ * first day on. Without this the planner couldn't weigh it against a bonus that needs the paycheck.
+ */
+export function ideaClaims(
+  a: Pick<Action, "finding_key" | "steps"> & { not_before?: string | null },
+  inst: Institutions,
+  today: string,
+  /** The household: an account at a bank the owner already uses opens nothing. */
+  h?: Pick<Household, "institutions">,
+): Claim[] {
+  const key = a.finding_key ?? "";
+  if (!key.startsWith(IDEA_ACCOUNT)) return [];
+  const product = key.slice(IDEA_ACCOUNT.length);
+  const institutions = inst(product) ?? [];
+  const claims: Claim[] =
+    h && held(h, institutions) ? [] : [{ kind: "opens", account: "bank", product, institutions }];
+  if ((a.steps ?? []).some((st) => st.needs_you === PAYROLL || /direct deposit/i.test(st.text))) {
+    // What its rate needs of each paycheck when the catalog says, else the whole paycheck: the
+    // rest can still go where a sign-up bonus sends part of one.
+    claims.push({
+      kind: "paycheck",
+      amount: inst.depositMin?.(product) ?? null,
+      from: a.not_before && a.not_before > today ? a.not_before : today,
+      until: OPEN_END,
+      to: product,
+    });
+  }
+  return claims;
+}
+const PAYROLL = "Payroll sign-in";
+const IDEA_ACCOUNT = "idea:account:";
+
 /** Suggestions waiting for the owner with no finding behind them, snoozed or not. */
 async function waitingWithoutFinding(
   db: AgentDb,
-): Promise<Pick<Action, "id" | "title" | "finding_key" | "steps" | "expected_annual_value">[]> {
+): Promise<
+  Pick<Action, "id" | "title" | "finding_key" | "steps" | "expected_annual_value" | "not_before">[]
+> {
   const { rows } = await db.query<
-    Pick<Action, "id" | "title" | "finding_key" | "steps" | "expected_annual_value">
+    Pick<Action, "id" | "title" | "finding_key" | "steps" | "expected_annual_value" | "not_before">
   >(
-    `select id, title, finding_key, steps,
+    `select id, title, finding_key, steps, to_char(not_before, 'YYYY-MM-DD') as not_before,
        expected_annual_value::numeric(19,2)::text as expected_annual_value
      from proposal
      where state in ('proposed', 'blocked')
-       and (finding_key = $1 or finding_key like 'autopay\\_switch:%')`,
-    [NEW_MONEY_KEY],
+       and (finding_key = $1 or finding_key like 'autopay\\_switch:%' or finding_key like $2)`,
+    [NEW_MONEY_KEY, `${IDEA_ACCOUNT}%`],
   );
   return rows;
 }
@@ -110,7 +154,8 @@ const changesOnly = (claims: Claim[], others = false) =>
 
 /** What an open action holds or reaches for: its finding's numbers, else the transfers it lists. */
 export function actionClaims(
-  a: Pick<Action, "finding_key" | "steps" | "title"> & Partial<Pick<Action, "finding" | "actions">>,
+  a: Pick<Action, "finding_key" | "steps" | "title"> &
+    Partial<Pick<Action, "finding" | "actions" | "not_before">>,
   h: Household,
   inst: Institutions,
   today: string,
@@ -129,7 +174,7 @@ export function actionClaims(
       today,
     );
   }
-  return [...ownChanges(a), ...claimsOfRows(a.actions ?? [])];
+  return [...ownChanges(a), ...ideaClaims(a, inst, today, h), ...claimsOfRows(a.actions ?? [])];
 }
 
 /**
@@ -303,7 +348,9 @@ export async function planFindings<T extends PlanFinding>(
   for (const a of await waitingWithoutFinding(db)) {
     const key = a.finding_key ?? a.id;
     if (byKey.has(key) || committed.has(key)) continue;
-    const claims = changesOnly(actionClaims(a, household, inst, today));
+    // An agent's account switch (decision 0042) holds all it takes: its bank and the paycheck.
+    const all = actionClaims(a, household, inst, today);
+    const claims = a.finding_key?.startsWith(IDEA_ACCOUNT) ? all : changesOnly(all);
     if (!claims.length) continue;
     theirs.add(key);
     items.push({ key, label: a.title, value: a.expected_annual_value ?? "0", claims, first: true });
@@ -368,6 +415,70 @@ export async function arbitrateActions(
   today: string,
   catalogs: PlanCatalogs,
 ): Promise<Arbitration> {
+  const { household, items } = await openPlan(db, today, catalogs);
+  return arbitrate(household, items);
+}
+
+/**
+ * Whether a suggestion not made yet would fit beside the open action list (decision 0042): null
+ * when it does, else why it would be held back, as the Actions page's fit check would say.
+ */
+export async function wouldFit(
+  db: AgentDb,
+  today: string,
+  catalogs: PlanCatalogs,
+  candidate: (inst: Institutions, h: Household, notBefore: string | null) => PlanItem,
+  notBefore: string | null,
+): Promise<{ fits: string | null; from: string | null }> {
+  const { household, items, inst } = await openPlan(db, today, catalogs);
+  return fitBeside(household, items, (day) => candidate(inst, household, day), notBefore, today);
+}
+
+/**
+ * Whether an item made to start on a day fits beside the plan's items (see `misfit`), and when
+ * it doesn't, the first day it would: the day after one of the paycheck windows there ends.
+ */
+export function fitBeside(
+  household: PlanHousehold,
+  items: PlanItem[],
+  make: (notBefore: string | null) => PlanItem,
+  notBefore: string | null,
+  today: string,
+): { fits: string | null; from: string | null } {
+  const fits = misfit(household, items, make(notBefore));
+  if (!fits) return { fits, from: null };
+  const ends = [
+    ...new Set(
+      items.flatMap((i) =>
+        i.claims.flatMap((c) =>
+          c.kind === "paycheck" && c.until < OPEN_END ? [addDays(c.until, 1)] : [],
+        ),
+      ),
+    ),
+  ]
+    .filter((d) => d > (notBefore ?? today))
+    .sort();
+  for (const day of ends) if (!misfit(household, items, make(day))) return { fits, from: day };
+  return { fits, from: null };
+}
+
+/**
+ * Why a suggestion wouldn't fit beside the open action list: it would be held back itself, or it
+ * would push aside something waiting there that fits without it. Null when it fits.
+ */
+function misfit(household: PlanHousehold, items: PlanItem[], item: PlanItem): string | null {
+  const rest = items.filter((i) => i.key !== item.key);
+  const before = arbitrate(household, rest);
+  const after = arbitrate(household, [...rest, item]);
+  const mine = [...after.held, ...after.clashes].find((h) => h.key === item.key);
+  if (mine) return mine.reason;
+  const was = new Set([...before.held, ...before.clashes].map((h) => h.key));
+  const pushed = [...after.held, ...after.clashes].find((h) => !was.has(h.key));
+  return pushed ? `It would push aside "${pushed.label}", which is waiting for the owner.` : null;
+}
+
+/** The open action list as plan items: approved first, then what's under way, then the rest. */
+async function openPlan(db: AgentDb, today: string, catalogs: PlanCatalogs) {
   const { queue, extras, in_progress, scheduled, finished } = await listActions(db, today);
   const { rows: cards } = await db.query<{ card_id: string }>(
     `select card_id from card_assignment
@@ -393,7 +504,10 @@ export async function arbitrateActions(
         committed || (!!a.finding && inProgress({ ...a.finding, inputs: a.finding.inputs ?? {} })),
       // As in planFindings: what an agent's own suggestion or the new-money action changes comes
       // first, so a finding that changes the same thing is the one called out.
-      first: !committed && !a.finding && ownChanges(a).length > 0,
+      first:
+        !committed &&
+        !a.finding &&
+        (ownChanges(a).length > 0 || !!a.finding_key?.startsWith(IDEA_ACCOUNT)),
       claims: actionClaims(a, household, inst, today),
     });
   };
@@ -412,5 +526,5 @@ export async function arbitrateActions(
     items.push(u);
   }
   for (const a of [...queue, ...extras]) add(a, false);
-  return arbitrate(household, items);
+  return { household, items, inst };
 }

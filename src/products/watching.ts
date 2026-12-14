@@ -45,6 +45,8 @@ export interface Watching {
    * less what the plan sends elsewhere, never more than its usual (average) balance.
    */
   on_balance: string;
+  /** Where `on_balance` sits today, by account, largest first. */
+  from: { account_id: string; name: string; amount: string }[];
   /** What `on_balance` earns where it sits now, a year, and as one rate. */
   current_interest: string;
   current_apy: string;
@@ -100,6 +102,7 @@ export function watchList(
   let earning = ZERO;
   // Accounts that put cash in the pool, so the page names only where that cash sits now.
   const pooled: typeof usable = [];
+  const from: Watching["from"] = [];
   for (const a of usable) {
     // What could move: today's balance above the account's keep, less what the plan already
     // sends elsewhere, and never more than the usual balance the yearly amounts use. The plan's
@@ -109,6 +112,7 @@ export function watchList(
     const stays = left.lte(0) ? ZERO : left.lt(base) ? left : base;
     if (stays.lte(0)) continue;
     pooled.push(a);
+    from.push({ account_id: a.account_id, name: a.account_name, amount: money(stays) });
     pool = pool.plus(stays);
     earning = earning.plus(stays.times(a.current.effective_apy).div(100));
   }
@@ -178,6 +182,7 @@ export function watchList(
 
   return {
     on_balance: money(pool),
+    from: from.sort((x, y) => new Big(y.amount).cmp(x.amount)),
     current_interest: money(earning),
     current_apy: pool.gt(0) ? earning.div(pool).times(100).toFixed(2) : "0.00",
     held: catalog.products

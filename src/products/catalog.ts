@@ -58,6 +58,11 @@ const Product = z
          * account to fund): an owner who sends their pay there gets this rate.
          */
         direct_deposit_enough: z.boolean().optional(),
+        /**
+         * The least each paycheck must send by direct deposit for this rate, when the provider
+         * names one: the rest of the paycheck can go elsewhere (decision 0042).
+         */
+        direct_deposit_min: amount.optional(),
       })
       .strict()
       .optional(),

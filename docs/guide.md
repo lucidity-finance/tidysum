@@ -279,6 +279,16 @@ leaves the owner a look-up their agent can do, every connection synced lately. `
 after every sync and hourly and records each problem as it starts and clears; `tidysum screens`
 runs them now. The tests run them on the demo household, so a change that breaks one never ships.
 
+The check-in also weighs ideas, the way an adviser would ([decision
+0042](decisions/0042-ideas-for-the-agent.md)). Tidysum's own checks only turn what they find into
+actions; what it sees but leaves to judgment is in `list_ideas`: a cash account that adds $50 a year
+or more on the bank cash that stays in the bank, even beside the account you picked, or one whose
+best rate needs your paycheck moved. The agent suggests the ones that fit you (`suggest_idea`, with
+Tidysum's own steps and value and its reason beside them, and a later first day when it should
+wait) or passes for now with why (`pass_on_idea`). The Cash page shows that reason beside the
+option, and the idea comes back on the day the agent named, or sooner once it is worth $50 a year
+more.
+
 The command is any agent's: Tidysum runs it with `/bin/sh` and passes the request in
 `TIDYSUM_AGENT_PROMPT` and the actions' ids in `TIDYSUM_ACTION_IDS`. The request asks for today's
 work through `todays_work` and the tidysum-actions skill (or the `carry_out_action` prompt), and

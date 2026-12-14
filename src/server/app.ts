@@ -32,6 +32,7 @@ import { CHECKED_ON as DEMO_CHECKED_ON } from "../demo/realWorld.js";
 import type { BankLinks } from "../enableBanking/link.js";
 import { removeItem } from "../exits.js";
 import { readTreasuryBenchmark } from "../facts/read.js";
+import { ideaNotes } from "../ideas/ideas.js";
 import {
   clearInstructions,
   instructionsForPage,
@@ -669,7 +670,7 @@ export function createApp(deps: AppDeps) {
   // item 12). Read-only here: the owner talks to their agent in its own app. Marking one done stops
   // the agent working on it.
   app.get("/api/notes", async (c) => c.json({ notes: await listNotes(deps.agentDb) }));
-  // What the owner's agent is watching for them (decision 0041), and stopping one.
+  // What the owner's agent is watching for them (decision 0042), and stopping one.
   app.get("/api/watches", async (c) => c.json({ watches: await listWatches(deps.agentDb) }));
   app.post("/api/watches/:id/stop", async (c) => {
     const id = z.coerce.number().int().positive().safeParse(c.req.param("id"));
@@ -721,8 +722,12 @@ export function createApp(deps: AppDeps) {
     const products = deps.products;
     if (!products) return c.json({ error: "no product catalog configured" }, 404);
     const today = (products.today ?? (() => new Date().toISOString().slice(0, 10)))();
+    const catalog = await products.loadCatalog();
+    const compared = await compareWithSpare(deps.agentDb, catalog, today);
     return c.json({
-      ...(await compareWithSpare(deps.agentDb, await products.loadCatalog(), today)),
+      ...compared,
+      // What the owner's agent said about each better account (decision 0042).
+      idea_notes: await ideaNotes(deps.agentDb, catalog, compared.watching, today),
       benchmark: await readTreasuryBenchmark(deps.agentDb),
     });
   });

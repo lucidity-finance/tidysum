@@ -103,6 +103,7 @@ import {
   readTreasuryBenchmark,
 } from "./facts/read.js";
 import { refreshFacts } from "./facts/refresh.js";
+import { readIdeas } from "./ideas/ideas.js";
 import { importCsv } from "./ingest/csv.js";
 import {
   addDecision,
@@ -385,6 +386,9 @@ const USAGE = `tidysum <command>
   bonuses                          bank, brokerage and card welcome bonuses that fit you: what
                                    each pays after tax and costs, every downside, and when to
                                    start (TIDYSUM_BONUSES_FILE, default catalog/welcome-bonuses.json)
+  ideas                            what Tidysum sees but leaves to your agent's judgment (better
+                                   accounts beside your pick, held suggestions), and what your
+                                   agent said about each (decision 0042)
   bonus record <offer_id> <state> [--started <date>] [--account <id>] [--deadline <date>]
                [--keep-until <date>] [--paid-on <date>] [--paid <amount>] [--note <text>]
                                    record a bonus as it goes: started, met, paid, forfeited,
@@ -834,7 +838,7 @@ function scheduleRunner(
     await refreshVix(db, today()).catch((err) =>
       console.error("VIX fetch failed:", (err as Error).message),
     );
-    // A watch the owner's agent found happened (decision 0041): told once, with the agent's words.
+    // A watch the owner's agent found happened (decision 0042): told once, with the agent's words.
     if (notify) {
       await tellWatches(db, userId, notify).catch((err) =>
         console.error("watch notification failed:", (err as Error).message),
@@ -1433,6 +1437,39 @@ async function runBonuses() {
     }
     console.log(`\nIn progress and next: $${plan.total_net} after tax and costs.`);
     for (const a of plan.assumptions) console.log(`  * ${a}`);
+  } finally {
+    await db.end();
+  }
+}
+
+async function runIdeas() {
+  const url = loadDbConfig().DATABASE_URL;
+  const db = connectAgent(url, await currentUser(url));
+  try {
+    const r = await readIdeas(db, await loadCatalogs(productTools(db)), today());
+    if (!r.ideas.length) console.log(`No ideas worth $${r.min_annual_value} a year or more.`);
+    for (const i of r.ideas) {
+      console.log(
+        `${i.status.padEnd(13)} ${i.name}: about $${i.annual_value} a year at ${i.apy}%` +
+          `${i.needs ? ` (needs ${i.needs})` : ""}`,
+      );
+      for (const w of i.why_not_an_action) console.log(`    why not an action: ${w}`);
+      for (const c of i.catches) console.log(`    catch: ${c}`);
+      if (i.fits)
+        console.log(
+          `    doesn't fit yet: ${i.fits}${i.fits_from ? ` (fits from ${i.fits_from})` : ""}`,
+        );
+      if (i.considered) {
+        console.log(
+          `    your agent passed ${i.considered.at.slice(0, 10)}: ${i.considered.reason} (again ${i.considered.revisit_after})`,
+        );
+      }
+      if (i.action) console.log(`    action ${i.action.id}: ${i.action.state}`);
+      for (const [n, st] of i.steps.entries()) {
+        console.log(`    step ${n + 1} (${st.by}): ${st.text}`);
+      }
+    }
+    for (const h of r.held) console.log(`held          ${h.label}: ${h.why}`);
   } finally {
     await db.end();
   }
@@ -2340,6 +2377,7 @@ async function main(argv: string[]) {
   if (command === "cards") return runCards(argv.slice(1));
   if (command === "card-for") return runCardFor(argv.slice(1));
   if (command === "bonuses") return runBonuses();
+  if (command === "ideas") return runIdeas();
   const h = connect(loadDbConfig().DATABASE_URL);
   try {
     switch (command) {

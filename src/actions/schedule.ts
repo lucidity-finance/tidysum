@@ -595,19 +595,28 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     'happened: true only when you saw it happen yourself; then act on its "afterwards" the ' +
     "way you would on a note (propose an action, or tell me in your summary). If you can't " +
     "open web pages, record no look and say so once. Don't mention a watch with nothing new. " +
+    "4. Look for what would make my money work better, the way an adviser would: call " +
+    "list_ideas and weigh each idea marked to_decide against my instructions, what I told you, " +
+    "and what's approved or under way (list_actions, list_bonuses: a sign-up bonus that needs my " +
+    "paycheck, an account I just opened). Suggest the ones I'd want with suggest_idea, with one " +
+    "plain reason, and a not_before when it should wait; one account switch at a time, and only " +
+    "where its fits is null or your not_before comes after what holds it. Pass on the others " +
+    "with pass_on_idea and why, with revisit_after for when it may fit. Never suggest what it " +
+    "lists as held. " +
     (work.length
-      ? `4. Carry out the actions I approved that are ready for you (${ids}): call todays_work ` +
+      ? `5. Carry out the actions I approved that are ready for you (${ids}): call todays_work ` +
         "for the list, in order, and carry out each one as the tidysum-actions skill (or the " +
         "carry_out_action prompt) says: start_action, report every step, finish_action. When a " +
         "step needs me (a sign-in, a code, a signature, the Submit button on a trade), report it " +
         "with report_step status your_turn, saying in plain words what is happening and the one " +
         "thing I need to do (see the rules), and go on to the next " +
         "action instead of waiting. If one can't go on, call stop_action with why. "
-      : "4. Nothing I approved is ready for you today, so there's nothing to carry out. ") +
-    "5. Don't guess: if something looks wrong or you're unsure (a number that doesn't match, " +
+      : "5. Nothing I approved is ready for you today, so there's nothing to carry out. ") +
+    "6. Don't guess: if something looks wrong or you're unsure (a number that doesn't match, " +
     "an action that no longer makes sense), stop that action with why, or say it in your " +
     "summary. Do nothing else. End with a short summary: the order you set and why, what you " +
-    "fixed or reported on my pages, what you did on each action and on what I told you, " +
+    "fixed or reported on my pages, what you suggested or passed on and why, what you did " +
+    "on each action and on what I told you, " +
     "what's left, and any question for me. I read it in Tidysum."
   );
 }
