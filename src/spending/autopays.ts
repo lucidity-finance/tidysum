@@ -241,7 +241,7 @@ export async function switchAutopay(
   return {
     ok: true,
     action_id: id,
-    next: `Your agent moves ${r.payee} to ${payLabel(to)}; it's under In progress on the Actions page.`,
+    next: `Your agent moves ${r.payee} to ${payLabel(to)}; it's under Working on it on the Actions page.`,
   };
 }
 

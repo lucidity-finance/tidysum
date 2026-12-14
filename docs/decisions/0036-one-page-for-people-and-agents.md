@@ -16,7 +16,7 @@ it keeps one page to maintain instead of a second one for agents.
 
 ## Decision
 
-1. Each step of an approved action under In progress is a tick box: its round mark, labelled by
+1. Each step of an approved action under Working on it (once called In progress) is a tick box: its round mark, labelled by
    the step's own words, so a browser agent finds "Move about $9,000 from Checking into it" as a
    checkbox. Ticking it records `action.step_done`; unticking a step ticked on the page by mistake
    records `action.step_undone`. A step an MCP agent reported stays ticked (its box is disabled),
@@ -35,13 +35,19 @@ it keeps one page to maintain instead of a second one for agents.
    done in it, the agent's included, when an agent starts it again. An action with page ticks and some of the
    agent's steps left counts as ready for the owner's agent; with all of them ticked, the owner
    presses It's done.
-5. Under In progress, a fold "For an agent using this page" lists the rules an MCP agent gets from
-   `start_action` (`AGENT_RULES`), in the page's words: read the instructions on the Agent page
-   first, check the figures, do the steps in order on the named sites only, tick each step, leave
-   sign-ins, codes, identity checks and the final Submit on a trade to the owner, never approve.
-   Steps that record something in Tidysum, or pause to look again later, need the MCP tools: a
-   browser agent leaves them. An agent that has the MCP tools uses them, not the page.
-6. The message the approval notice copies names the page ("Carry out my approved Tidysum actions
-   at http://127.0.0.1:8080."), and the Agent page's connect fold says a browser agent can work
-   from the pages without MCP. Nothing is approved any other way: a browser agent on the page has
-   the owner's buttons, and only the rules keep it off Approve, which the Agent page says plainly.
+5. The Actions page carries the rules an MCP agent gets from `start_action` (`AGENT_RULES`), in
+   the page's words: read the instructions on the Agent page first, check the figures, do the
+   steps in order on the named sites only, tick each step, leave sign-ins, codes, identity checks
+   and the final Submit on a trade to the owner, never approve. Steps that record something in
+   Tidysum, or pause to look again later, need the MCP tools: a browser agent leaves them. An agent
+   that has the MCP tools uses them, not the page.
+6. The rules are for agents, so people don't see them (changed 2026-12-14; they were a fold under
+   In progress, which the owner found odd to be shown). They sit in the Actions page out of sight
+   but in its text and accessibility tree, which agents that read the page get, and on a page of
+   their own at `#for-agents` that no tab leads to, for agents that only look at screenshots. The
+   message the approval notice copies names both ("Carry out my approved Tidysum actions at
+   http://127.0.0.1:8080/. Read http://127.0.0.1:8080/#for-agents first."), and the Agent page's
+   connect fold says a browser agent can work from the pages without MCP. Nothing is approved any
+   other way: a browser agent on the page has the owner's buttons, and only the rules keep it off
+   Approve, which the Agent page says plainly. A screen reader reads the hidden rules too, under a
+   heading that says they are for an agent.
