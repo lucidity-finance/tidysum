@@ -19,6 +19,7 @@ import {
   type CardReport,
   compareCards,
   type HeldCardRow,
+  identifyCards,
   type PurchaseAdvice,
   readHeldCards,
   readSpending,
@@ -452,6 +453,26 @@ describe("compareCards: a rewards debit card", () => {
       institution_name: "Bank",
     },
   ];
+
+  it("matches a debit card's name as whole words only", () => {
+    const { held } = identifyCards(cat, [
+      {
+        account_id: CHECKING,
+        type: "depository",
+        name: "Swallets Savings",
+        official_name: null,
+        institution_name: "Bank",
+      },
+      {
+        account_id: WALLET,
+        type: "depository",
+        name: "My Wallet",
+        official_name: null,
+        institution_name: "Wallet Co",
+      },
+    ]);
+    expect(held.map((h) => h.card_id)).toEqual(["wallet-debit"]);
+  });
 
   it("counts the wallet's purchases as card spending at its best monthly pick", () => {
     const r = compareCards(

@@ -1003,3 +1003,27 @@ describe("spending through the database", () => {
     ).rejects.toThrow();
   });
 });
+
+describe("a debit card suggestion", () => {
+  it("opens the account it spends from instead of applying for credit", () => {
+    const steps = (kind: string) =>
+      stepsFor(
+        {
+          detector: "card_wallet",
+          inputs: { card_name: "Wallet Card", kind, spends_from: "Wallet Money" },
+          accountIds: [],
+          action: "Get the Wallet Card",
+          annualCost: "40.00",
+        } as unknown as Parameters<typeof stepsFor>[0],
+        () => null,
+      );
+    expect(steps("debit")[0]).toMatchObject({
+      text: "Open Wallet Money and order its Wallet Card (skip the opening if Wallet Money is already open)",
+      needs_you: "Identity check and signature",
+    });
+    expect(steps("credit")[0]).toMatchObject({
+      text: "Apply for the Wallet Card",
+      needs_you: "Credit check consent and signature",
+    });
+  });
+});

@@ -110,6 +110,8 @@ const Card = z
      * count as card spending.
      */
     kind: z.enum(["credit", "debit"]).default("credit"),
+    /** For a debit card that comes with an account (the X Card with X Money): its name. */
+    spends_from: z.string().min(1).max(60).optional(),
     annual_fee: amount,
     /** A paid membership the rates depend on (e.g. Robinhood Gold), per year. */
     membership: z

@@ -1,5 +1,6 @@
 import Big from "big.js";
 import type { AgentDb } from "../mcp/agentDb.js";
+import { namesInstitution } from "../plan/claims.js";
 import { type Card, type CardCatalog, cashPercent, type Network } from "./cardCatalog.js";
 import { DISCLOSURE } from "./disclosure.js";
 
@@ -543,8 +544,9 @@ export function identifyCards(
       continue;
     }
     const name = `${r.official_name ?? ""} ${r.name}`.toLowerCase();
+    // Whole words, so "x money" is X Money but not "Tax Money Savings".
     const match = catalog.cards.find(
-      (c) => c.kind === kind && c.match.some((m) => name.includes(m)),
+      (c) => c.kind === kind && c.match.some((m) => namesInstitution(name, m)),
     );
     if (match) {
       found(match, "official_name");
@@ -590,6 +592,10 @@ export interface CardRecommendation {
   card_id: string;
   name: string;
   issuer: string;
+  /** A debit card spends a balance: getting one needs no credit application. */
+  kind: "credit" | "debit";
+  /** The account a debit card comes with, when it comes with one (X Money). */
+  spends_from: string | null;
   annual_fee: string;
   membership: string | null;
   /**
@@ -943,6 +949,8 @@ export function compareCards(
         card_id: s.card.id,
         name: s.card.name,
         issuer: s.card.issuer,
+        kind: s.card.kind,
+        spends_from: s.card.spends_from ?? null,
         annual_fee: money(new Big(s.card.annual_fee)),
         membership: s.card.membership
           ? `${s.card.membership.name}, ${money(new Big(s.card.membership.annual_cost))}/yr`

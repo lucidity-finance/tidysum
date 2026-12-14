@@ -342,6 +342,24 @@
       "verified_on": "2026-12-11"
     },
     {
+      "id": "x-card",
+      "issuer": "X Payments",
+      "name": "X Card",
+      "kind": "debit",
+      "annual_fee": "0",
+      "foreign_transaction_fee": "0",
+      "reward": { "currency": "cash" },
+      "network": "visa",
+      "base_rate": "3",
+      "rates": [],
+      "spends_from": "X Money",
+      "requires": "$1,000 or more of direct deposits into X Money in the last 34 days, or a Premium, Super or Ultra X subscription (else it pays 1%), and a positive balance when you pay",
+      "notes": "A Visa debit card that spends your X Money balance, paid back weekly in cash. Excluded purchases earn nothing, among them utilities, rent, taxes, insurance, wholesale clubs, jewelry, tuition and brokers. Groceries and drugstores earn only on the first $4,000 a month together. X can change the rates at any time.",
+      "match": ["x money", "x card"],
+      "source_url": "https://money.x.com/en/i/cashback-rewards-terms",
+      "verified_on": "2026-12-14"
+    },
+    {
       "id": "robinhood-gold-card",
       "issuer": "Robinhood",
       "name": "Robinhood Gold Card",

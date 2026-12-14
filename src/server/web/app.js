@@ -1256,7 +1256,10 @@ function describe(m) {
         i.requires ? `Needs ${i.requires.replace(/^[A-Z]/, (c) => c.toLowerCase())}.` : null,
         i.verified_on ? `Terms checked ${day(i.verified_on)}.` : null,
       ],
-      todo: `Apply for the ${name}, then use it where it beats your other cards.`,
+      todo:
+        i.kind === "debit"
+          ? `Get the ${name} (a debit card, no credit application), then use it where it beats your other cards.`
+          : `Apply for the ${name}, then use it where it beats your other cards.`,
       primary: i.source_url ? { label: "See the card", href: i.source_url, external: true } : null,
       secondary: { label: "Compare cards", href: "#cards" },
     };

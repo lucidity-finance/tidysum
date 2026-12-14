@@ -240,7 +240,25 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
       ];
     }
     case "card_wallet": {
-      const name = (f.inputs as { card_name?: string }).card_name ?? "the card";
+      const { card_name, kind, spends_from } = f.inputs as {
+        card_name?: string;
+        kind?: string;
+        spends_from?: string | null;
+      };
+      const name = card_name ?? "the card";
+      if (kind === "debit") {
+        // A debit card comes with the account it spends from: no credit application.
+        const account = spends_from ?? "the account it spends from";
+        return [
+          {
+            text: `Open ${account} and order its ${name} (skip the opening if ${account} is already open)`,
+            by: "agent",
+            needs_you: "Identity check and signature",
+          },
+          { text: `Link ${account} on the Accounts page`, by: "you" },
+          { text: "Use it where it earns the most (the Spending page says where)", by: "you" },
+        ];
+      }
       return [
         {
           text: `Apply for the ${name}`,

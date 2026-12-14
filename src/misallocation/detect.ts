@@ -1086,7 +1086,12 @@ function cardFindings(
         (rec?.membership_already_paid
           ? `. It needs ${rec.membership?.replace(/,.*$/, "")}, which you already pay for to get its IRA match`
           : "") +
-        ". Applying means a hard credit check, which lowers your credit score a little for a while.",
+        (rec?.kind === "debit"
+          ? `. It's a debit card that spends ${rec.spends_from ? `your ${rec.spends_from}` : "an account's"} balance, so getting it needs no credit application.` +
+            (rec.requires
+              ? ` It counts its best rate, which needs ${lowerFirst(rec.requires)}.`
+              : "")
+          : ". Applying means a hard credit check, which lowers your credit score a little for a while."),
       annual_cost: pick.annual_gain,
       currency,
       account_ids: [],
@@ -1098,6 +1103,8 @@ function cardFindings(
         window: report.window,
         wallet_order: report.recommended_wallet.card_ids,
         held_cards: held,
+        kind: rec?.kind ?? "credit",
+        spends_from: rec?.spends_from ?? null,
         annual_fee: rec?.annual_fee ?? null,
         membership: rec?.membership ?? null,
         membership_already_paid: rec?.membership_already_paid ?? false,
