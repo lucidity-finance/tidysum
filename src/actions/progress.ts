@@ -11,6 +11,7 @@ export const AGENT_EVENTS = [
   "action.paused",
   "action.owner_did",
   "action.step_undone",
+  "action.done_as",
 ] as const;
 export type AgentEvent = (typeof AGENT_EVENTS)[number];
 
@@ -37,6 +38,12 @@ export const OWNER_DID = "action.owner_did";
  */
 export const RUN_RESET = "action.revised";
 
+/**
+ * The agent restated what it did on an action it already finished, when that differs from the
+ * action's title (it set another rate, moved another amount): the Done list leads with it.
+ */
+export const DONE_AS = "action.done_as";
+
 export interface ProgressEvent {
   at: string;
   actor: string;
@@ -49,6 +56,8 @@ export interface ProgressEvent {
     /** For a pause: the day the agent picks it up again, and what it does then. */
     until?: string;
     next?: string;
+    /** For a finish, or a restatement after one: what was done, when it isn't the title. */
+    done_as?: string | null;
   };
 }
 
@@ -87,6 +96,11 @@ export interface ActionProgress {
   note: string | null;
   /** While status is paused: when it goes on, and with what. */
   paused: ActionPause | null;
+  /**
+   * Once finished: what the agent did, in a title's words, when it isn't what the action's title
+   * says (owner, 2026-12-14: Done read "contributions to 21%" for a rate set to 28%). Agent text.
+   */
+  done_as: string | null;
   updated_at: string;
 }
 
@@ -111,6 +125,7 @@ export function progressFrom(events: ProgressEvent[] | null | undefined): Action
     your_turn: null,
     note: null,
     paused: null,
+    done_as: null,
     updated_at: at,
   });
   for (const e of events) {
@@ -180,6 +195,10 @@ export function progressFrom(events: ProgressEvent[] | null | undefined): Action
         progress.status = "finished";
         progress.your_turn = null;
         progress.note = e.data.note ?? null;
+        progress.done_as = e.data.done_as ?? null;
+        break;
+      case DONE_AS:
+        if (progress.status === "finished") progress.done_as = e.data.done_as ?? null;
         break;
       case "action.paused":
         progress.status = "paused";

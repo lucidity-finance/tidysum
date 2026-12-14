@@ -137,7 +137,8 @@ Tidysum has no agent of its own ([decision 0005](decisions/0005-actions.md)). On
 approves an action on the Actions page, their own agent can carry it out with its own browser
 tools: `start_action` (returns the steps, the sites involved and the rules), `report_step` (a
 step done, or `your_turn` when only the owner can do it: identity checks, codes, signatures),
-`finish_action`, `stop_action`, and `pause_action` for a step that can only go on later (a
+`finish_action` (with `done_as` when what it did isn't what the title says, such as another rate:
+the Done list then leads with it, and the title shows as what was planned), `stop_action`, and `pause_action` for a step that can only go on later (a
 waitlist invite, a paycheck that has to land): the action waits under Scheduled until the day
 it names, with what happens then as its headline. Only an approved action can be started. Trades, the
 new-money action and 401(k) fund exchanges are the agent's to prepare, never to place: it fills

@@ -1,5 +1,6 @@
 import Big from "big.js";
 import type { Action, ActionQueue } from "../actions/actions.js";
+import { PAGE_ACTOR } from "../actions/progress.js";
 import { hasFigures } from "../agentText.js";
 import type { Arbitration } from "../plan/arbitrate.js";
 import type { CashPlan } from "../plan/cashPlan.js";
@@ -120,6 +121,13 @@ const LOOK_UP =
  * "%" after. Text an owner reads says "$9.57" (src/region.ts formatPrice).
  */
 const BARE_MONEY = /(?<![\d$£€.,]|[A-Z]{3} )\b\d{1,3}(?:,?\d{3})*\.\d{2}\b(?!\s*%|\d|\.\d)/;
+
+/** The percents a text names: "contributions to 21%", "28 percent". */
+function percentsIn(text: string | null | undefined): Big[] {
+  return [...(text ?? "").matchAll(/(\d+(?:\.\d+)?)\s?(?:%|percent\b)/gi)].map(
+    (m) => new Big(m[1] as string),
+  );
+}
 
 /** What open actions take from the bank now, by the finding they fix: it comes from above the buffer. */
 const CASH_NOW: Record<string, string> = { spare_cash: "spare", roth_ira: "available_now" };
@@ -594,6 +602,37 @@ export const CHECKS: ScreenCheck[] = [
             text: `"${titleOf(a)}" says to sell ${say(stale, stale.amount)} of ${stale.symbol}, which is worth about ${say(stale, stale.held)} today.`,
             // Tidysum writes "all shares" for such a sale; steps that don't are the agent's own.
             fix: a.source.startsWith("mcp:") ? ("agent" as const) : ("code" as const),
+          },
+        ];
+      }),
+  },
+  {
+    id: "actions.done_reads_as_done",
+    page: "actions",
+    rule: "A finished action reads as what was done: when its title names a percent and its agent's note names another, the Done list leads with what was done.",
+    run: (i) =>
+      i.actions.finished.flatMap((a) => {
+        const p = a.progress;
+        if (p?.status !== "finished" || p.agent === PAGE_ACTOR || p.done_as || !p.note) return [];
+        // Only the title: a finding's summary names rates of its own (today's, an account's APY).
+        const planned = percentsIn(a.title);
+        const did = percentsIn(p.note);
+        if (!planned.length || !did.length) return [];
+        const named = (d: Big) => planned.some((t) => t.eq(d));
+        // "28% pre-tax and 1% Roth" for "contributions to 29%" says the same thing.
+        const sum = did.reduce((x, y) => x.plus(y), new Big(0));
+        if (did.every(named) || named(sum)) return [];
+        return [
+          {
+            key: `actions.done_reads_as_done:${a.id}`,
+            check: "actions.done_reads_as_done",
+            page: "actions" as const,
+            text: `Done says "${titleOf(a)}", but its agent's note says ${did
+              .filter((d) => !named(d))
+              .map((d) => `${d}%`)
+              .join(", ")}.`,
+            // The agent knows what it did: finish_action done_as restates it.
+            fix: "agent" as const,
           },
         ];
       }),

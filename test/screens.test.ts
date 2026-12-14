@@ -677,6 +677,68 @@ describe("screen checks", () => {
     ]);
   });
 
+  it("catch a Done row whose title names another percent than its agent did", () => {
+    const done = (progress: Partial<NonNullable<Action["progress"]>>, over: Partial<Action> = {}) =>
+      inputs({
+        actions: {
+          queue: [],
+          snoozed: 0,
+          extras: [],
+          in_progress: [],
+          scheduled: [],
+          finished: [
+            action({
+              title: "Set your 401(k) contributions to 21% for the rest of the year",
+              state: "done",
+              progress: {
+                agent: "mcp:claude-code",
+                status: "finished",
+                done: [1],
+                note: "Set pre-tax to 28% at the plan's site",
+                done_as: null,
+                ...progress,
+              } as Action["progress"],
+              ...over,
+            }),
+          ],
+        },
+      });
+    expect(runChecks(done({})).problems).toMatchObject([
+      {
+        check: "actions.done_reads_as_done",
+        fix: "agent",
+        text: 'Done says "Set your 401(k) contributions to 21% for the rest of the year", but its agent\'s note says 28%.',
+      },
+    ]);
+    // Only the percents the title doesn't name.
+    expect(
+      runChecks(done({ note: "Base 28% (not 21%), bonus 24%, Roth 0%" })).problems[0]?.text,
+    ).toMatch(/note says 28%, 24%, 0%\.$/);
+    // Restated: the Done row leads with what was done.
+    const restated = "Set your 401(k) contributions to 28% for the rest of the year";
+    expect(failing(done({ done_as: restated }, { headline: restated }))).toEqual([]);
+    // The same rate, or a split that adds up to it, reads the same.
+    expect(failing(done({ note: "Set 21 percent pre-tax" }))).toEqual([]);
+    expect(failing(done({ note: "Set 20% pre-tax and 1% Roth" }))).toEqual([]);
+    // A summary's own rates (today's percent) don't count as what was planned.
+    const summary = "At 6% of pay you'd miss the match; 21% fills the limit";
+    expect(
+      failing(
+        done(
+          { note: "Raised pre-tax from 6% to 28%" },
+          { finding: { summary, action: "Raise it" } as Action["finding"] },
+        ),
+      ),
+    ).toEqual(["actions.done_reads_as_done"]);
+    // A title with no percent: an APY or a fund's share in the note isn't another plan.
+    expect(
+      failing(done({ note: "Moved it; Marcus shows 4.35% APY" }, { title: "Move it to Marcus" })),
+    ).toEqual([]);
+    // Ticked on the page, or a note with no percent: nothing to compare.
+    expect(failing(done({ agent: "admin" }))).toEqual([]);
+    expect(failing(done({ note: "Done at the plan's site" }))).toEqual([]);
+  });
+
   it("catch a connection that broke or stopped syncing, not a CSV import", () => {
     const i = inputs({
       banks: [

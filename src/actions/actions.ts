@@ -31,6 +31,7 @@ import { SWITCH_PREFIX } from "../spending/spending.js";
 import {
   type ActionProgress,
   AGENT_EVENTS,
+  DONE_AS,
   OWNER_DID,
   type ProgressEvent,
   progressFrom,
@@ -1938,7 +1939,8 @@ export interface Action {
    * 2026-11-20: a scheduled "Checking earns nothing" didn't say the day's job was to
    * check the paycheck landed): a paused action's next step; for any approved action with steps
    * done, its next step, since its title names work partly behind it; and for one about a finding
-   * that waits for a day, its next step when it fits in a headline. The title then goes
+   * that waits for a day, its next step when it fits in a headline; for a finished one whose
+   * agent did something other than its title says, what it did (`done_as`). The title then goes
    * underneath. Null to lead with the title, as for an untouched action with its own title, which
    * already says what to do. Every page that names an action names it this way.
    */
@@ -2160,12 +2162,18 @@ function firstSentence(text: string): string {
 /** What a card leads with instead of its title: see `Action.headline`. */
 export function headlineOf(
   a: Pick<Action, "state" | "steps" | "timing"> & {
-    progress: Pick<ActionProgress, "status" | "paused" | "done"> | null;
+    progress:
+      | (Pick<ActionProgress, "status" | "paused" | "done"> &
+          Partial<Pick<ActionProgress, "done_as">>)
+      | null;
     finding: unknown;
   },
 ): string | null {
   const p = a.progress;
   if (p?.status === "paused" && p.paused?.next) return p.paused.next;
+  // Done, and its agent did something other than the title says: what was done. Not while it is
+  // still approved: a list of what's open would read it as a step to take.
+  if (p?.status === "finished" && p.done_as && a.state !== "approved") return p.done_as;
   if (a.state !== "approved" || p?.status === "finished") return null;
   const open = a.steps.findIndex((_, i) => !p?.done.includes(i + 1));
   const step = a.steps[open];
@@ -2535,7 +2543,7 @@ export async function actionLog(db: AgentDb, id: string): Promise<ActionLogEntry
       actor: r.actor,
       event: r.event,
       step: typeof d.step === "number" ? d.step : null,
-      note: text("note"),
+      note: r.event === DONE_AS ? text("done_as") : text("note"),
       until: text("until"),
       by_owner: r.event === "proposal.dispatched" && d.by === "owner",
       run: ran
@@ -2595,6 +2603,8 @@ export interface ActivityEvent {
   note: string | null;
   /** For a pause: the day the agent picks the action up again. */
   until: string | null;
+  /** For a finish, or a restatement after one: what the agent did instead of the title. Untrusted. */
+  done_as: string | null;
 }
 
 /**
@@ -2608,6 +2618,7 @@ export async function listActivity(db: AgentDb, limit = 30): Promise<ActivityEve
         coalesce(p.category, m.category) as category,
         (e.data->>'step')::int as step,
         e.data->>'note' as note,
+        e.data->>'done_as' as done_as,
         e.data->>'until' as until
        from audit_event e
        left join proposal p on p.id = e.proposal_id

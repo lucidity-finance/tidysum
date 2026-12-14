@@ -796,6 +796,48 @@ describe("carrying an action out on the Actions page", () => {
     expect((await getAction(agentDb, id))?.state).toBe("done");
   });
 
+  it("leads a finished action with what its agent did, when that isn't the title", async () => {
+    const id = await action();
+    await tick(id, 1);
+    await tick(id, 2);
+    const claude = await agent("claude-code");
+    await claude("start_action", { id });
+    await claude("report_step", { id, step: 3, status: "done" });
+    await expect(
+      claude("finish_action", { id, note: "Moved it", done_as: "x".repeat(121) }),
+    ).rejects.toThrow(/120/);
+    const finished = await claude("finish_action", {
+      id,
+      note: "Moved it to the other savings account",
+      done_as: "Move your  bills to the other savings account",
+    });
+    expect(finished.progress).toMatchObject({
+      status: "finished",
+      done_as: "Move your bills to the other savings account",
+    });
+    // Still approved until Tidysum marks it done: nothing reads it as a step to take.
+    expect((await shown(id))?.headline).toBeNull();
+    await settleFinished(owner.db, userId);
+    // Only the agent that did it says what it did.
+    const other = await agent("chatgpt");
+    await expect(other("finish_action", { id, done_as: "Something else" })).rejects.toThrow(
+      /Another agent \(claude-code\) finished/,
+    );
+    // Done, and restated later: done_as alone, once it's finished.
+    await expect(claude("finish_action", { id, note: "Again" })).rejects.toThrow(
+      /already finished/,
+    );
+    await claude("finish_action", { id, done_as: "Move your bills to Harbor Savings" });
+    const [done] = (await listActions(agentDb, TODAY)).finished.filter((a) => a.id === id);
+    expect(done?.state).toBe("done");
+    expect(done?.progress?.done_as).toBe("Move your bills to Harbor Savings");
+    expect(done?.headline).toBe("Move your bills to Harbor Savings");
+    expect((await events(id)).slice(-2)).toEqual([
+      "mcp:claude-code proposal.done",
+      "mcp:claude-code action.done_as",
+    ]);
+  });
+
   it("unticks only what was ticked here", async () => {
     const id = await action();
     const claude = await agent("claude-code");

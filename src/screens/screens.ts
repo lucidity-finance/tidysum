@@ -199,6 +199,7 @@ export function screensDigest(
           state: x.state,
           decided_at: x.decided_at,
           agent_note: x.progress?.note ?? null,
+          ...(x.progress?.done_as ? { done_as: x.progress.done_as } : {}),
         })),
       },
       cash: i.cash

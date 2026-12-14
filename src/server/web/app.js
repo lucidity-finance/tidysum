@@ -2957,10 +2957,17 @@ function actionRow(a, finished, movable = false) {
   // Under way and not finished: its steps tick off here (decision 0036).
   const tickable =
     !finished && a.state === "approved" && carriedBy(a) !== "tidysum" && p?.status !== "finished";
+  // Finished as something other than its title (its agent set another rate): that leads, and the
+  // plan goes underneath (owner, 2026-12-14).
+  const doneAs =
+    finished && p?.status === "finished" && p.done_as && prose(a.headline) !== title
+      ? a.headline
+      : null;
+  const lead = (!finished || doneAs) && a.headline ? a.headline : null;
   const row = fixRow({
     key: `action-${a.id}`,
     category: a.category,
-    title: !finished && a.headline ? prose(a.headline) : title,
+    title: lead ? prose(lead) : title,
     tag: finished
       ? h(
           "span",
@@ -2977,7 +2984,7 @@ function actionRow(a, finished, movable = false) {
               ? h("span", { class: "tag-new" }, `Due ${dayShort(a.due_by)}`)
               : null,
     sub: withAbout(
-      !finished && a.headline ? title : null,
+      doneAs ? `Planned: ${title}` : lead ? title : null,
       finished
         ? finishedLine(a)
         : p?.status === "finished"
@@ -3265,6 +3272,8 @@ function logLine(e, i, entries) {
       return { who: "agent", text: `${agent} stopped${note}` };
     case "action.finished":
       return { who: "agent", text: `${agent} finished${note}` };
+    case "action.done_as":
+      return { who: "agent", text: `${agent} said what it did${note}` };
     case "action.owner_did":
       return { who: "agent", text: `${agent} closed it: you did it yourself${note}` };
     case "action.paused":
@@ -4212,7 +4221,9 @@ function activityText(e, count) {
         ? `stopped ${t}${e.note ? `: ${e.note}` : ""}`
         : `couldn't finish ${t}${e.note ? `: ${e.note}` : ""}`;
     case "action.finished":
-      return `finished ${t}`;
+      return e.done_as ? `finished ${t}: ${e.done_as}` : `finished ${t}`;
+    case "action.done_as":
+      return `said what it did on ${t}${e.done_as ? `: ${e.done_as}` : ""}`;
     case "action.owner_did":
       return `heard you did ${t} yourself${e.note ? `: ${e.note}` : ""}`;
     case "action.paused":

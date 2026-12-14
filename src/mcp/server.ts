@@ -738,13 +738,31 @@ function registerPolicyTools(
         title: "Finish an action",
         description:
           "Says every step you were to carry out is done. Tidysum marks the action done and, where " +
-          "a sync can see the change, its next sync checks the accounts to confirm it worked.",
-        inputSchema: { id: actionId, note: note.optional().describe("what you did, in a line") },
+          "a sync can see the change, its next sync checks the accounts to confirm it worked. If " +
+          "what you did isn't what the action's title says, give done_as; for an action you " +
+          "already finished, call it again with only done_as to restate what was done.",
+        inputSchema: {
+          id: actionId,
+          note: note.optional().describe("what you did, in a line"),
+          done_as: z
+            .string()
+            .max(120)
+            .optional()
+            .describe(
+              "only when it differs from the title: what you did, in the title's words, like " +
+                "“Set your 401(k) contributions to 28% for the rest of the year”. The Done list leads with it",
+            ),
+        },
         annotations: write,
       },
       async (a) =>
         json(
-          await endAction(db, p.proposer, { id: a.id, outcome: "finished", note: a.note }, agent()),
+          await endAction(
+            db,
+            p.proposer,
+            { id: a.id, outcome: "finished", note: a.note, done_as: a.done_as },
+            agent(),
+          ),
         ),
     );
 
