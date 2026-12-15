@@ -4,19 +4,21 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
-    <title>Tidysum: the wealth manager's playbook, without the fee</title>
+    <meta name="theme-color" content="#f7f6f2" />
+    <title>Tidysum: the wealth manager's playbook, without the wealth manager's fee</title>
     <meta
       name="description"
-      content="Free, open-source software that connects your accounts, finds where your money is costing you and how much a year, and has your own AI agent carry out the fixes you approve."
+      content="Free, open-source software that connects your accounts, finds where your money could do more and what it's worth a year, and has your own AI agent carry out the moves you approve. Runs on your computer."
     />
     <meta property="og:title" content="Tidysum: the wealth manager's playbook, without the fee" />
     <meta
       property="og:description"
-      content="Finds where your money is costing you, prices it in dollars a year, and has your own AI agent fix what you approve. Open source, runs on your computer."
+      content="Finds where your money could do more, prices it in dollars a year, and has your own AI agent carry out what you approve. Free, open source, runs on your computer."
     />
     <meta property="og:image" content="assets/social.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="assets/logo.svg" type="image/svg+xml" />
+    <link rel="preload" href="assets/source-serif-4.woff2" as="font" type="font/woff2" crossorigin />
     <style>
       @font-face {
         font-family: "Source Serif 4";
@@ -29,50 +31,173 @@
         --surface: #ffffff;
         --sunken: #f0eee7;
         --line: #e5e1d7;
+        --line-2: #d8d3c6;
         --text: #17211c;
         --text-2: #3e4943;
         --muted: #6c746e;
         --brand: #1e4d3d;
         --brand-2: #153a2d;
+        --brand-3: #0f2b21;
         --brand-soft: #e5eee8;
+        --gold: #d6b56d;
+        --gold-2: #b8954a;
+        --cream: #f3efe4;
+        --cost: #9a4f31;
+        --cost-soft: #f3e4dc;
+        --cash: #4f6f8f;
+        --cards: #7a6a9a;
+        --invest: #a8832f;
+        --spend: #6f8a5f;
         --you: #8f6a1c;
         --agent: #55608f;
         --serif: "Source Serif 4", "Iowan Old Style", Charter, Georgia, serif;
-        --shadow: 0 1px 2px rgb(23 33 28 / 0.04), 0 18px 40px -22px rgb(23 33 28 / 0.22);
+        --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial,
+          sans-serif;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        --shadow-sm: 0 1px 2px rgb(23 33 28 / 0.05);
+        --shadow: 0 1px 2px rgb(23 33 28 / 0.04), 0 24px 48px -28px rgb(23 33 28 / 0.28);
+        --shadow-lg: 0 2px 4px rgb(23 33 28 / 0.04), 0 40px 80px -36px rgb(23 33 28 / 0.38);
+        --ease: cubic-bezier(0.22, 1, 0.36, 1);
         color-scheme: light;
       }
       * {
         box-sizing: border-box;
       }
+      html {
+        scroll-behavior: smooth;
+        scroll-padding-top: 76px;
+      }
       body {
         margin: 0;
         background: var(--bg);
         color: var(--text);
-        font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica,
-          Arial, sans-serif;
+        font: 17px/1.6 var(--sans);
         -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+        overflow-x: hidden;
       }
       a {
         color: var(--brand);
         text-underline-offset: 3px;
       }
-      .wrap {
-        max-width: 1040px;
-        margin: 0 auto;
-        padding: 0 20px;
+      img,
+      svg,
+      video {
+        display: block;
       }
+      .wrap {
+        max-width: 1160px;
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+      h1,
+      h2,
+      h3 {
+        font-family: var(--serif);
+        font-weight: 500;
+        letter-spacing: -0.012em;
+        margin: 0;
+      }
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--brand);
+      }
+      .eyebrow::before {
+        content: "";
+        width: 18px;
+        height: 1.5px;
+        background: currentColor;
+        opacity: 0.6;
+      }
+      h2 {
+        font-size: clamp(32px, 4.4vw, 50px);
+        line-height: 1.08;
+        margin: 14px 0 18px;
+        text-wrap: balance;
+      }
+      h2 em,
+      h1 em {
+        font-style: italic;
+        color: var(--brand);
+      }
+      .sub {
+        font-size: 19px;
+        color: var(--text-2);
+        max-width: 640px;
+        margin: 0;
+        text-wrap: pretty;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        padding: 13px 22px;
+        border-radius: 10px;
+        font: 600 16px/1.2 var(--sans);
+        text-decoration: none;
+        transition:
+          background 0.2s,
+          border-color 0.2s,
+          transform 0.2s var(--ease),
+          box-shadow 0.2s;
+        white-space: nowrap;
+      }
+      .btn:hover {
+        transform: translateY(-1px);
+      }
+      .btn svg {
+        width: 17px;
+        height: 17px;
+      }
+      .btn-primary {
+        background: var(--brand);
+        color: #fff;
+        box-shadow: 0 8px 20px -10px rgb(30 77 61 / 0.7);
+      }
+      .btn-primary:hover {
+        background: var(--brand-2);
+      }
+      .btn-quiet {
+        border: 1px solid var(--line-2);
+        background: var(--surface);
+        color: var(--text);
+      }
+      .btn-quiet:hover {
+        border-color: #bfb8a8;
+      }
+
+      /* Header */
       header.top {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        background: rgb(247 246 242 / 0.82);
+        backdrop-filter: saturate(1.4) blur(14px);
+        -webkit-backdrop-filter: saturate(1.4) blur(14px);
+        border-bottom: 1px solid transparent;
+        transition: border-color 0.3s;
+      }
+      header.top.scrolled {
+        border-bottom-color: var(--line);
+      }
+      header.top .wrap {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 18px 0;
-        border-bottom: 1px solid var(--line);
+        height: 66px;
       }
       .brand {
         display: flex;
         align-items: center;
         gap: 10px;
-        font: 600 21px/1 var(--serif);
+        font: 600 22px/1 var(--serif);
         color: var(--text);
         text-decoration: none;
       }
@@ -80,450 +205,2547 @@
         width: 30px;
         height: 30px;
       }
-      nav a {
+      nav.links {
+        display: flex;
+        align-items: center;
+        gap: 30px;
+      }
+      nav.links a {
         color: var(--text-2);
         text-decoration: none;
         font-weight: 500;
         font-size: 15px;
-        margin-left: 24px;
       }
-      nav a:hover {
+      nav.links a:hover {
         color: var(--text);
       }
+      nav.links .btn {
+        padding: 9px 16px;
+        font-size: 14.5px;
+        color: #fff;
+      }
+
+      /* Hero */
       .hero {
-        padding: 72px 0 32px;
-        max-width: 760px;
+        position: relative;
+        overflow-x: clip;
+        padding: 64px 0 40px;
+        isolation: isolate;
       }
-      h1,
-      h2,
-      h3 {
-        font-family: var(--serif);
-        font-weight: 500;
-        letter-spacing: -0.01em;
+      .hero-bg {
+        position: absolute;
+        inset: -66px 0 0;
+        z-index: -1;
+        overflow: hidden;
+        pointer-events: none;
       }
-      h1 {
-        font-size: clamp(36px, 5.4vw, 56px);
-        line-height: 1.1;
-        margin: 0 0 22px;
+      .hero-bg .sun {
+        position: absolute;
+        right: -6%;
+        top: 70px;
+        width: min(760px, 70vw);
+        aspect-ratio: 2 / 1;
+        border-radius: 999px 999px 0 0;
+        background: radial-gradient(
+          120% 100% at 50% 100%,
+          rgb(214 181 109 / 0.34),
+          rgb(214 181 109 / 0.12) 55%,
+          rgb(214 181 109 / 0) 75%
+        );
+      }
+      .hero-bg .horizon {
+        position: absolute;
+        left: 52%;
+        right: 0;
+        top: calc(70px + min(380px, 35vw));
+        height: 120px;
+        background:
+          linear-gradient(var(--line-2), var(--line-2)) 0 0 / 100% 1px no-repeat,
+          linear-gradient(rgb(216 211 198 / 0.6), rgb(216 211 198 / 0.6)) 50% 22px / 70% 1px
+            no-repeat,
+          linear-gradient(rgb(216 211 198 / 0.35), rgb(216 211 198 / 0.35)) 50% 44px / 36% 1px
+            no-repeat;
+      }
+      .hero-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
+        gap: 56px;
+        align-items: center;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 14px 6px 6px;
+        border: 1px solid var(--line-2);
+        border-radius: 999px;
+        background: rgb(255 255 255 / 0.7);
+        font-size: 14px;
+        color: var(--text-2);
+        text-decoration: none;
+      }
+      .pill b {
+        background: var(--brand);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 3px 10px;
+        border-radius: 999px;
+        letter-spacing: 0.02em;
+      }
+      .hero h1 {
+        font-size: clamp(40px, 4.9vw, 64px);
+        line-height: 1.04;
+        letter-spacing: -0.022em;
+        margin: 22px 0 24px;
         text-wrap: balance;
       }
-      h1 em {
-        font-style: normal;
-        color: var(--brand);
-      }
-      .lede {
-        font-size: 19px;
+      .hero .lede {
+        font-size: clamp(18px, 1.6vw, 20.5px);
+        line-height: 1.55;
         color: var(--text-2);
-        margin: 0 0 30px;
-        max-width: 640px;
+        margin: 0 0 32px;
+        max-width: 560px;
+        text-wrap: pretty;
       }
-      .buttons {
+      .hero .buttons {
         display: flex;
         flex-wrap: wrap;
         gap: 12px;
       }
-      .btn {
+      .ticks {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 22px;
+        margin: 26px 0 0;
+        padding: 0;
+        list-style: none;
+        font-size: 14.5px;
+        color: var(--text-2);
+      }
+      .ticks li {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .ticks svg {
+        width: 16px;
+        height: 16px;
+        color: var(--brand);
+        flex: none;
+      }
+
+      /* Product mock */
+      .stage {
+        position: relative;
+        padding: 8px 0 40px;
+      }
+      .stage::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        left: 50%;
+        top: -70px;
+        width: 135%;
+        aspect-ratio: 2 / 1;
+        transform: translateX(-50%);
+        border-radius: 999px 999px 0 0;
+        background: radial-gradient(
+          100% 100% at 50% 100%,
+          rgb(214 181 109 / 0.38),
+          rgb(214 181 109 / 0.14) 50%,
+          rgb(214 181 109 / 0) 72%
+        );
+        pointer-events: none;
+      }
+      .app {
+        position: relative;
+        background: var(--bg);
+        border: 1px solid var(--line-2);
+        border-radius: 16px;
+        box-shadow: var(--shadow-lg);
+        overflow: hidden;
+        font-size: 14px;
+      }
+      .app-bar {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        background: var(--brand-2);
+        color: rgb(243 239 228 / 0.72);
+        padding: 12px 18px;
+        font-weight: 500;
+        font-size: 13px;
+      }
+      .app-bar .logo {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--cream);
+        font: 600 16px/1 var(--serif);
+        margin-right: 8px;
+      }
+      .app-bar .logo img {
+        width: 22px;
+        height: 22px;
+        border-radius: 5px;
+        box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12);
+      }
+      .app-bar .on {
+        color: #fff;
+        position: relative;
+      }
+      .app-bar .on::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: -13px;
+        height: 2px;
+        background: var(--gold);
+        border-radius: 2px;
+      }
+      .app-bar .count {
+        display: inline-block;
+        background: var(--gold);
+        color: var(--brand-3);
+        font-size: 11px;
+        font-weight: 700;
+        border-radius: 99px;
+        padding: 1px 7px;
+        margin-left: 5px;
+        transition: transform 0.3s var(--ease);
+      }
+      .app-body {
+        padding: 18px;
+      }
+      .summary {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 12px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px 18px;
+        margin-bottom: 14px;
+      }
+      .summary small {
+        display: block;
+        font-size: 10.5px;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--muted);
+        font-weight: 600;
+        margin-bottom: 2px;
+      }
+      .summary .big {
+        font: 500 30px/1.1 var(--serif);
+        color: var(--brand);
+        font-variant-numeric: tabular-nums;
+      }
+      .summary .big span {
+        font: 400 13px var(--sans);
+        color: var(--text-2);
+      }
+      .summary .done-total {
+        text-align: right;
+      }
+      .summary .done-total .big {
+        font-size: 20px;
+        color: var(--text);
+      }
+      .act-slot {
+        position: relative;
+        height: 330px;
+      }
+      .act {
+        position: absolute;
+        inset: 0;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 18px 20px;
+        box-shadow: var(--shadow-sm);
+        opacity: 0;
+        transform: translateY(14px) scale(0.985);
+        transition:
+          opacity 0.55s var(--ease),
+          transform 0.55s var(--ease);
+      }
+      .act.in {
+        opacity: 1;
+        transform: none;
+      }
+      .act.out {
+        opacity: 0;
+        transform: translateY(-18px) scale(0.985);
+      }
+      .act-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .cat {
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        padding: 12px 22px;
-        border-radius: 10px;
         font-weight: 600;
-        text-decoration: none;
-        font-size: 16px;
+        font-size: 13px;
       }
-      .btn-primary {
-        background: var(--brand);
-        color: #fff;
+      .cat i {
+        width: 26px;
+        height: 26px;
+        border-radius: 7px;
+        display: grid;
+        place-items: center;
       }
-      .btn-primary:hover {
-        background: var(--brand-2);
+      .cat i svg {
+        width: 15px;
+        height: 15px;
       }
-      .btn-quiet {
-        border: 1px solid var(--line);
-        background: var(--surface);
+      .cat.cash {
+        color: var(--cash);
+      }
+      .cat.cash i {
+        background: #e6edf3;
+      }
+      .cat.cards {
+        color: var(--cards);
+      }
+      .cat.cards i {
+        background: #ece8f3;
+      }
+      .cat.invest {
+        color: var(--invest);
+      }
+      .cat.invest i {
+        background: #f4ecda;
+      }
+      .act-of {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .act h3 {
+        font-size: 21px;
+        font-weight: 600;
+        line-height: 1.22;
+        margin: 12px 0 4px;
+      }
+      .act .amt {
+        font: 500 22px/1.2 var(--serif);
+        color: var(--brand);
+      }
+      .act .amt span {
+        font: 400 13px var(--sans);
+        color: var(--text-2);
+      }
+      .act .why {
+        font-size: 13.5px;
+        color: var(--text-2);
+        margin: 6px 0 12px;
+      }
+      .plan {
+        background: var(--sunken);
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin: 0;
+        list-style: none;
+      }
+      .plan li {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 5px 0;
+        font-size: 13.5px;
         color: var(--text);
       }
-      .btn-quiet:hover {
-        border-color: #d4cfc2;
-      }
-      .note {
-        font-size: 14px;
-        color: var(--muted);
-        margin-top: 16px;
-      }
-      .shot {
-        margin: 40px 0 12px;
-        border-radius: 12px;
-        overflow: hidden;
-        box-shadow: var(--shadow);
-        border: 1px solid var(--line);
+      .plan .st {
+        flex: none;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        border: 1.5px solid var(--line-2);
         background: var(--surface);
+        display: grid;
+        place-items: center;
+        margin-top: 0.5px;
+        transition:
+          background 0.3s,
+          border-color 0.3s;
       }
-      .shot img,
-      .shot video {
+      .plan .st svg {
+        width: 11px;
+        height: 11px;
+        opacity: 0;
+        color: #fff;
+        transition: opacity 0.2s;
+      }
+      .plan li.doing .st {
+        border-color: var(--agent);
+        border-top-color: transparent;
+        animation: spin 0.8s linear infinite;
+      }
+      .plan li.done .st {
+        background: var(--brand);
+        border-color: var(--brand);
+        animation: none;
+      }
+      .plan li.done .st svg {
+        opacity: 1;
+      }
+      .plan .tag {
+        display: inline-block;
+        font-size: 11.5px;
+        font-weight: 600;
+        border-radius: 6px;
+        padding: 1px 7px;
+        margin-left: 4px;
+        white-space: nowrap;
+      }
+      .tag.a {
+        color: var(--agent);
+        background: #e8eaf3;
+      }
+      .tag.y {
+        color: var(--you);
+        background: #f5edd9;
+      }
+      li.waiting .tag.y {
+        box-shadow: 0 0 0 2px var(--gold);
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .act-foot {
+        position: absolute;
+        left: 20px;
+        right: 20px;
+        bottom: 16px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .approve {
+        font: 600 13.5px/1 var(--sans);
+        background: var(--brand);
+        color: #fff;
+        border-radius: 9px;
+        padding: 10px 16px;
+        transition:
+          transform 0.15s,
+          background 0.2s;
+      }
+      .approve.press {
+        transform: scale(0.94);
+        background: var(--brand-3);
+      }
+      .skip {
+        font: 600 13.5px/1 var(--sans);
+        color: var(--text-2);
+        border: 1px solid var(--line-2);
+        border-radius: 9px;
+        padding: 9px 14px;
+      }
+      .state {
+        display: none;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--agent);
+      }
+      .state svg {
+        width: 16px;
+        height: 16px;
+      }
+      .act.approved .approve,
+      .act.approved .skip {
+        display: none;
+      }
+      .act.approved .state {
+        display: inline-flex;
+      }
+      .act.finished .state {
+        color: var(--brand);
+      }
+      .cursor {
+        position: absolute;
+        width: 22px;
+        height: 22px;
+        z-index: 5;
+        left: 0;
+        top: 0;
+        opacity: 0;
+        transition:
+          transform 0.9s var(--ease),
+          opacity 0.3s;
+        pointer-events: none;
+        filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.25));
+      }
+      .float {
+        position: absolute;
+        z-index: 4;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        box-shadow: var(--shadow);
+        padding: 12px 14px;
+        font-size: 13px;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        transition:
+          opacity 0.4s var(--ease),
+          transform 0.4s var(--ease);
+      }
+      .float.hide {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      .float.agent {
+        left: -34px;
+        bottom: -4px;
+        max-width: 380px;
+      }
+      .float .av {
+        flex: none;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: #e8eaf3;
+        color: var(--agent);
+      }
+      .float .av svg {
+        width: 17px;
+        height: 17px;
+      }
+      .float b {
         display: block;
+        font-size: 11px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--agent);
+      }
+      .float.tidy .av {
+        background: var(--brand-soft);
+        color: var(--brand);
+      }
+      .float.tidy b {
+        color: var(--brand);
+      }
+      .float.you .av {
+        background: #f5edd9;
+        color: var(--you);
+      }
+      .float.you b {
+        color: var(--you);
+      }
+      .mock-note {
+        position: absolute;
+        right: 4px;
+        bottom: 8px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      /* Proof strip */
+      .proof {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        border-top: 1px solid var(--line-2);
+        border-bottom: 1px solid var(--line-2);
+        margin-top: 24px;
+      }
+      .proof div {
+        padding: 26px 24px;
+        border-left: 1px solid var(--line);
+      }
+      .proof div:first-child {
+        border-left: 0;
+        padding-left: 0;
+      }
+      .proof b {
+        display: block;
+        font: 500 40px/1.05 var(--serif);
+        letter-spacing: -0.02em;
+        color: var(--text);
+      }
+      .proof b.cost {
+        color: var(--cost);
+      }
+      .proof b.good {
+        color: var(--brand);
+      }
+      .proof span {
+        display: block;
+        margin-top: 8px;
+        font-size: 14.5px;
+        color: var(--text-2);
+        line-height: 1.45;
+      }
+
+      section.block {
+        padding: 112px 0;
+      }
+      .head {
+        margin-bottom: 52px;
+      }
+      .head.center {
+        text-align: center;
+      }
+      .head.center .sub {
+        margin: 0 auto;
+      }
+
+      /* Playbook */
+      .dark {
+        background: var(--brand-3);
+        color: var(--cream);
+        position: relative;
+        overflow: hidden;
+        isolation: isolate;
+      }
+      .dark::before {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        left: 50%;
+        top: -340px;
+        width: 1100px;
+        height: 550px;
+        transform: translateX(-50%);
+        border-radius: 0 0 999px 999px;
+        background: radial-gradient(
+          100% 100% at 50% 0%,
+          rgb(214 181 109 / 0.16),
+          rgb(214 181 109 / 0) 70%
+        );
+      }
+      .dark .eyebrow {
+        color: var(--gold);
+      }
+      .dark h2 em {
+        color: var(--gold);
+      }
+      .dark .sub {
+        color: rgb(243 239 228 / 0.76);
+      }
+      .playbook {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 1px;
+        background: rgb(243 239 228 / 0.12);
+        border: 1px solid rgb(243 239 228 / 0.12);
+        border-radius: 16px;
+        overflow: hidden;
+      }
+      .move {
+        background: var(--brand-3);
+        padding: 30px 28px 32px;
+        transition: background 0.3s;
+      }
+      .move:hover {
+        background: #13342a;
+      }
+      .move .n {
+        font: 500 15px/1 var(--serif);
+        color: var(--gold);
+        letter-spacing: 0.04em;
+      }
+      .move h3 {
+        font-size: 24px;
+        line-height: 1.2;
+        margin: 16px 0 10px;
+        color: #fff;
+      }
+      .move p {
+        margin: 0;
+        font-size: 15.5px;
+        color: rgb(243 239 228 / 0.72);
+      }
+      .move .chk {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        margin-top: 18px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--gold);
+      }
+      .move .chk svg {
+        width: 14px;
+        height: 14px;
+      }
+      .playbook-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        margin-top: 40px;
+        flex-wrap: wrap;
+      }
+      .playbook-foot p {
+        margin: 0;
+        font: italic 400 clamp(21px, 2.2vw, 27px) / 1.4 var(--serif);
+        color: var(--cream);
+        max-width: 760px;
+      }
+      .dark a.more {
+        color: var(--gold);
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .dark a.more:hover {
+        text-decoration: underline;
+      }
+
+      /* Fee calculator */
+      .fee {
+        display: grid;
+        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+        gap: 48px;
+        align-items: start;
+      }
+      .calc {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        box-shadow: var(--shadow);
+        padding: 30px;
+      }
+      .seg {
+        border: 0;
+        min-width: 0;
+        display: inline-flex;
+        background: var(--sunken);
+        border-radius: 10px;
+        padding: 4px;
+        gap: 2px;
+        margin-bottom: 26px;
+      }
+      .seg button {
+        appearance: none;
+        border: 0;
+        background: none;
+        font: 600 14px/1 var(--sans);
+        color: var(--text-2);
+        padding: 9px 14px;
+        border-radius: 7px;
+        cursor: pointer;
+      }
+      .seg button[aria-pressed="true"] {
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: 0 1px 3px rgb(23 33 28 / 0.12);
+      }
+      .field {
+        margin-bottom: 20px;
+      }
+      .field label {
+        display: flex;
+        justify-content: space-between;
+        font-size: 14.5px;
+        color: var(--text-2);
+        margin-bottom: 8px;
+      }
+      .field label output {
+        font-weight: 600;
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+      }
+      input[type="range"] {
+        width: 100%;
+        appearance: none;
+        -webkit-appearance: none;
+        height: 6px;
+        border-radius: 6px;
+        background: linear-gradient(var(--brand), var(--brand)) 0 / var(--p, 50%) 100% no-repeat,
+          var(--sunken);
+        outline: none;
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: var(--surface);
+        border: 2px solid var(--brand);
+        box-shadow: 0 2px 6px rgb(23 33 28 / 0.2);
+        cursor: grab;
+      }
+      input[type="range"]::-moz-range-thumb {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: var(--surface);
+        border: 2px solid var(--brand);
+        box-shadow: 0 2px 6px rgb(23 33 28 / 0.2);
+        cursor: grab;
+      }
+      input[type="range"]:focus-visible::-webkit-slider-thumb {
+        box-shadow: 0 0 0 4px rgb(30 77 61 / 0.25);
+      }
+      .result {
+        border-top: 1px solid var(--line);
+        padding-top: 20px;
+        margin-top: 6px;
+      }
+      .result .lbl {
+        font-size: 14.5px;
+        color: var(--text-2);
+      }
+      .result .val {
+        font: 500 clamp(40px, 5vw, 56px) / 1.05 var(--serif);
+        letter-spacing: -0.02em;
+        color: var(--cost);
+        font-variant-numeric: tabular-nums;
+        margin: 6px 0 6px;
+      }
+      .result .val.zero {
+        color: var(--brand);
+      }
+      .result .share {
+        font-size: 15px;
+        color: var(--text-2);
+      }
+      .chart {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 24px 24px 16px;
+        box-shadow: var(--shadow);
+      }
+      .chart svg {
+        width: 100%;
+        height: auto;
+        overflow: visible;
+      }
+      .chart .legend {
+        display: flex;
+        gap: 20px;
+        flex-wrap: wrap;
+        font-size: 13.5px;
+        color: var(--text-2);
+        margin-top: 8px;
+      }
+      .chart .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .chart .legend i {
+        width: 14px;
+        height: 3px;
+        border-radius: 2px;
+        display: inline-block;
+      }
+      .fine {
+        font-size: 13.5px;
+        color: var(--muted);
+        margin: 16px 0 0;
+        line-height: 1.55;
+      }
+
+      /* How it works */
+      .how {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 56px;
+        align-items: start;
+      }
+      .steps {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        position: relative;
+      }
+      .steps::before {
+        content: "";
+        position: absolute;
+        left: 21px;
+        top: 30px;
+        bottom: 30px;
+        width: 1.5px;
+        background: linear-gradient(var(--line-2), var(--line-2)) 0 0 / 100% 100%;
+      }
+      .steps li {
+        display: grid;
+        grid-template-columns: 44px 1fr;
+        gap: 18px;
+        padding: 0 0 30px;
+        position: relative;
+      }
+      .steps li:last-child {
+        padding-bottom: 0;
+      }
+      .steps .dot {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: var(--surface);
+        border: 1.5px solid var(--line-2);
+        position: relative;
+      }
+      .steps .dot svg {
+        width: 20px;
+        height: 20px;
+      }
+      .steps .t .dot {
+        color: var(--brand);
+      }
+      .steps .y .dot {
+        color: var(--you);
+        border-color: #e7d5a8;
+        background: #fbf6ea;
+      }
+      .steps .a .dot {
+        color: var(--agent);
+        border-color: #cfd3e6;
+        background: #f3f4fa;
+      }
+      .who {
+        font-size: 11.5px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .t .who {
+        color: var(--brand);
+      }
+      .y .who {
+        color: var(--you);
+      }
+      .a .who {
+        color: var(--agent);
+      }
+      .steps h3 {
+        font-size: 23px;
+        margin: 3px 0 6px;
+      }
+      .steps p {
+        margin: 0;
+        color: var(--text-2);
+        font-size: 16px;
+      }
+      .log {
+        margin: 0;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        box-shadow: var(--shadow-lg);
+        overflow: hidden;
+        position: sticky;
+        top: 96px;
+      }
+      .log-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 16px 22px;
+        border-bottom: 1px solid var(--line);
+        background: var(--sunken);
+      }
+      .log-head b {
+        font: 600 17px var(--serif);
+      }
+      .log-head span {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .log ol {
+        list-style: none;
+        margin: 0;
+        padding: 10px 22px 18px;
+      }
+      .log li {
+        display: grid;
+        grid-template-columns: 82px 1fr auto;
+        gap: 12px;
+        align-items: baseline;
+        padding: 11px 0;
+        border-bottom: 1px solid var(--line);
+        font-size: 14.5px;
+        opacity: 0;
+        transform: translateY(6px);
+        transition:
+          opacity 0.5s var(--ease),
+          transform 0.5s var(--ease);
+      }
+      .log li:last-child {
+        border-bottom: 0;
+      }
+      .log.go li {
+        opacity: 1;
+        transform: none;
+      }
+      .log li .w {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+      }
+      .log li .w.t {
+        color: var(--brand);
+      }
+      .log li .w.y {
+        color: var(--you);
+      }
+      .log li .w.a {
+        color: var(--agent);
+      }
+      .log li time {
+        font-size: 12.5px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .log li.end {
+        font-weight: 600;
+      }
+      .log li.end .gain {
+        color: var(--brand);
+        font-family: var(--serif);
+        font-size: 16px;
+      }
+
+      /* Findings */
+      .findings {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 18px;
+      }
+      .finding {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 22px 22px 24px;
+        transition:
+          transform 0.3s var(--ease),
+          box-shadow 0.3s;
+      }
+      .finding:hover {
+        transform: translateY(-3px);
+        box-shadow: var(--shadow);
+      }
+      .finding h3 {
+        font-size: 19.5px;
+        font-weight: 600;
+        line-height: 1.28;
+        margin: 14px 0 8px;
+      }
+      .finding .amt {
+        font: 500 26px/1.1 var(--serif);
+        color: var(--brand);
+      }
+      .finding .amt span {
+        font: 400 14px var(--sans);
+        color: var(--text-2);
+      }
+      .finding p {
+        font-size: 14.5px;
+        color: var(--text-2);
+        margin: 8px 0 0;
+      }
+      .cat.spend {
+        color: var(--spend);
+      }
+      .cat.spend i {
+        background: #e9efe3;
+      }
+      .areas {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 34px;
+        padding: 0;
+        list-style: none;
+        justify-content: center;
+      }
+      .areas li {
+        border: 1px solid var(--line-2);
+        border-radius: 999px;
+        padding: 6px 14px;
+        font-size: 14px;
+        color: var(--text-2);
+        background: rgb(255 255 255 / 0.5);
+      }
+
+      /* Video */
+      .video {
+        border-radius: 18px;
+        overflow: hidden;
+        box-shadow: var(--shadow-lg);
+        border: 1px solid var(--line-2);
+        background: var(--brand-3);
+        max-width: 1000px;
+        margin: 0 auto;
+      }
+      .video video {
         width: 100%;
         height: auto;
       }
       .caption {
         text-align: center;
-        font-size: 14px;
+        font-size: 13.5px;
         color: var(--muted);
+        max-width: 760px;
+        margin: 16px auto 0;
       }
-      section {
-        margin-top: 64px;
-        padding-top: 56px;
-        border-top: 1px solid var(--line);
-      }
-      h2 {
-        font-size: clamp(28px, 3.6vw, 36px);
-        line-height: 1.2;
-        margin: 0 0 14px;
-      }
-      .sub {
-        color: var(--text-2);
-        max-width: 700px;
-        margin: 0 0 28px;
-      }
-      .steps {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 16px;
-      }
-      .card {
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: 12px;
-        padding: 24px;
-      }
-      .card h3 {
-        margin: 12px 0 6px;
-        font-size: 21px;
-        font-weight: 600;
-      }
-      .card p {
-        margin: 0;
-        color: var(--text-2);
-        font-size: 16px;
-      }
-      .who {
-        display: inline-block;
-        font-size: 12px;
-        font-weight: 600;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-      }
-      .who.t {
-        color: var(--brand);
-      }
-      .who.y {
-        color: var(--you);
-      }
-      .who.a {
-        color: var(--agent);
-      }
-      .quotes {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: 16px;
-      }
-      .quote {
-        font: 19px/1.5 var(--serif);
-        color: var(--text-2);
-      }
-      .quote strong {
-        color: var(--text);
-        font-weight: 600;
-      }
-      table {
+
+      /* Compare */
+      .compare {
         width: 100%;
-        max-width: 640px;
-        border-collapse: collapse;
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: 12px;
-        overflow: hidden;
+        border-collapse: separate;
+        border-spacing: 0;
+        font-size: 15.5px;
       }
-      th,
-      td {
+      .compare th,
+      .compare td {
         text-align: left;
-        padding: 14px 18px;
+        padding: 18px 20px;
         border-bottom: 1px solid var(--line);
+        vertical-align: top;
       }
-      tr:last-child td {
-        border-bottom: 0;
+      .compare thead th {
+        font: 600 19px/1.2 var(--serif);
+        border-bottom: 1px solid var(--line-2);
+        padding-top: 22px;
       }
-      th {
-        font-size: 14px;
+      .compare thead th small {
+        display: block;
+        font: 400 13px var(--sans);
         color: var(--muted);
+        margin-top: 4px;
+      }
+      .compare tbody th {
+        font-weight: 500;
+        color: var(--muted);
+        font-size: 14.5px;
+        width: 22%;
+      }
+      .compare td {
+        color: var(--text-2);
+      }
+      .compare .us {
+        background: var(--brand-soft);
+        color: var(--text);
         font-weight: 500;
       }
-      td.cost {
+      .compare thead .us {
+        background: var(--brand);
+        color: #fff;
+        border-radius: 14px 14px 0 0;
+        border-bottom-color: var(--brand);
+      }
+      .compare thead .us small {
+        color: rgb(255 255 255 / 0.75);
+      }
+      .compare tbody tr:last-child .us {
+        border-radius: 0 0 14px 14px;
+      }
+      .compare tbody tr:last-child th,
+      .compare tbody tr:last-child td {
+        border-bottom: 0;
+      }
+      .compare .big {
+        font: 500 22px/1.2 var(--serif);
+        color: var(--text);
+      }
+      .compare .us .big {
+        color: var(--brand);
+      }
+      .table-scroll {
+        overflow-x: auto;
+        margin: 0 -24px;
+        padding: 0 24px;
+      }
+      .table-scroll table {
+        min-width: 760px;
+      }
+      .honest {
+        display: flex;
+        gap: 14px;
+        align-items: flex-start;
+        margin-top: 30px;
+        padding: 18px 22px;
+        border: 1px dashed var(--line-2);
+        border-radius: 12px;
+        color: var(--text-2);
+        font-size: 15px;
+        max-width: 860px;
+      }
+      .honest svg {
+        flex: none;
+        width: 20px;
+        height: 20px;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+
+      /* Safe */
+      .safe {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 18px;
+      }
+      .safe .card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 26px;
+      }
+      .safe .ic {
+        width: 42px;
+        height: 42px;
+        border-radius: 11px;
+        background: var(--brand-soft);
+        color: var(--brand);
+        display: grid;
+        place-items: center;
+      }
+      .safe .ic svg {
+        width: 21px;
+        height: 21px;
+      }
+      .safe h3 {
+        font-size: 20px;
         font-weight: 600;
-        font-variant-numeric: tabular-nums;
+        margin: 18px 0 8px;
+      }
+      .safe p {
+        margin: 0;
+        font-size: 15px;
+        color: var(--text-2);
+      }
+
+      /* Agents */
+      .agents-wrap {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 56px;
+        align-items: center;
       }
       .agents {
         display: flex;
         flex-wrap: wrap;
         gap: 10px;
-        margin: 0 0 8px;
+        margin: 0;
         padding: 0;
         list-style: none;
       }
       .agents li {
         background: var(--surface);
         border: 1px solid var(--line);
-        border-radius: 8px;
-        padding: 8px 16px;
-        font-weight: 500;
-        font-size: 15px;
-      }
-      .safe {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: 16px 32px;
-        padding: 0;
-        list-style: none;
-      }
-      .safe li {
-        padding-left: 28px;
-        position: relative;
-        color: var(--text-2);
-      }
-      .safe li::before {
-        content: "";
-        position: absolute;
-        left: 2px;
-        top: 7px;
-        width: 12px;
-        height: 7px;
-        border-left: 2px solid var(--brand);
-        border-bottom: 2px solid var(--brand);
-        transform: rotate(-45deg);
-      }
-      .safe strong {
-        color: var(--text);
+        border-radius: 12px;
+        padding: 13px 18px;
         font-weight: 600;
+        font-size: 15.5px;
+        box-shadow: var(--shadow-sm);
       }
-      pre {
+      .agents li.any {
+        background: none;
+        border-style: dashed;
+        color: var(--text-2);
+        box-shadow: none;
+      }
+      .tip {
+        margin-top: 22px;
+        font-size: 15px;
+        color: var(--text-2);
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+      }
+      .tip svg {
+        flex: none;
+        width: 18px;
+        height: 18px;
+        color: var(--agent);
+        margin-top: 3px;
+      }
+
+      /* Install */
+      .install {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px;
+        counter-reset: s;
+      }
+      .install .card {
         background: var(--surface);
         border: 1px solid var(--line);
-        border-radius: 10px;
-        padding: 18px 20px;
-        overflow-x: auto;
-        font: 14.5px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        border-radius: 14px;
+        padding: 26px;
+        display: flex;
+        flex-direction: column;
+      }
+      .install .card::before {
+        counter-increment: s;
+        content: counter(s);
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: var(--brand);
+        color: #fff;
+        display: grid;
+        place-items: center;
+        font: 600 15px var(--serif);
+      }
+      .install .card.wide {
+        grid-column: 1 / -1;
+      }
+      .install .card.wide .cmd {
+        font-size: 14.5px;
+        padding: 14px 14px 14px 20px;
+      }
+      .cmd {
+        min-width: 0;
+      }
+      .install h3 {
+        font-size: 21px;
+        margin: 16px 0 8px;
+        font-weight: 600;
+      }
+      .install p {
         margin: 0 0 16px;
+        font-size: 15px;
+        color: var(--text-2);
       }
-      .muted {
-        color: var(--muted);
+      .cmd {
+        margin-top: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--brand-3);
+        color: var(--cream);
+        border-radius: 10px;
+        padding: 12px 12px 12px 16px;
+        font: 13px/1.5 var(--mono);
       }
-      .fine {
-        max-width: 760px;
+      .cmd code {
+        flex: 1;
+        overflow-x: auto;
+        white-space: nowrap;
+        scrollbar-width: none;
       }
+      .cmd code::before {
+        content: "$ ";
+        color: var(--gold);
+      }
+      .copy {
+        flex: none;
+        appearance: none;
+        border: 1px solid rgb(243 239 228 / 0.22);
+        background: rgb(243 239 228 / 0.06);
+        color: var(--cream);
+        border-radius: 7px;
+        padding: 6px 10px;
+        font: 600 12px var(--sans);
+        cursor: pointer;
+      }
+      .copy:hover {
+        background: rgb(243 239 228 / 0.14);
+      }
+      .install .link {
+        margin-top: auto;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .install .link:hover {
+        text-decoration: underline;
+      }
+
+      /* Closing */
+      .closing {
+        text-align: center;
+        padding: 120px 0 128px;
+      }
+      .closing h2 {
+        font-size: clamp(40px, 6vw, 72px);
+        color: #fff;
+      }
+      .closing .sub {
+        margin: 0 auto 36px;
+      }
+      .closing .buttons {
+        display: flex;
+        gap: 12px;
+        justify-content: center;
+        flex-wrap: wrap;
+      }
+      .closing .btn-primary {
+        background: var(--gold);
+        color: var(--brand-3);
+        box-shadow: none;
+      }
+      .closing .btn-primary:hover {
+        background: #e1c27f;
+      }
+      .closing .btn-quiet {
+        background: transparent;
+        color: var(--cream);
+        border-color: rgb(243 239 228 / 0.3);
+      }
+      .closing .btn-quiet:hover {
+        border-color: rgb(243 239 228 / 0.6);
+      }
+      .closing .mark {
+        width: 64px;
+        height: 64px;
+        margin: 0 auto 26px;
+        border-radius: 14px;
+        box-shadow: 0 0 0 1px rgb(243 239 228 / 0.15);
+      }
+
       footer {
-        margin-top: 72px;
-        padding: 28px 0 48px;
-        border-top: 1px solid var(--line);
+        background: var(--brand-3);
+        color: rgb(243 239 228 / 0.6);
         font-size: 14px;
-        color: var(--muted);
+        border-top: 1px solid rgb(243 239 228 / 0.1);
+        padding: 36px 0 48px;
       }
-      @media (max-width: 760px) {
-        .steps,
-        .quotes,
-        .safe {
+      footer .wrap {
+        display: grid;
+        grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+        gap: 32px;
+      }
+      footer p {
+        margin: 0 0 8px;
+        max-width: 640px;
+      }
+      footer a {
+        color: var(--cream);
+      }
+      footer nav a {
+        text-decoration: none;
+      }
+      footer nav a:hover {
+        text-decoration: underline;
+      }
+      footer nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 22px;
+        justify-content: flex-end;
+        align-content: flex-start;
+      }
+
+      /* Reveal on scroll */
+      .rv {
+        opacity: 0;
+        transform: translateY(22px);
+        transition:
+          opacity 0.9s var(--ease),
+          transform 0.9s var(--ease);
+      }
+      .rv.on {
+        opacity: 1;
+        transform: none;
+      }
+      .rv.d1 {
+        transition-delay: 0.08s;
+      }
+      .rv.d2 {
+        transition-delay: 0.16s;
+      }
+      .rv.d3 {
+        transition-delay: 0.24s;
+      }
+      .rv.d4 {
+        transition-delay: 0.32s;
+      }
+      .rv.d5 {
+        transition-delay: 0.4s;
+      }
+      .no-js .rv {
+        opacity: 1;
+        transform: none;
+      }
+
+      @media (max-width: 1020px) {
+        .hero-grid,
+        .fee,
+        .how,
+        .agents-wrap {
           grid-template-columns: 1fr;
         }
-        nav a.hide-sm {
+        .hero-grid {
+          gap: 40px;
+        }
+        .stage {
+          max-width: 600px;
+          margin: 0 auto;
+          width: 100%;
+        }
+        .float.agent {
+          left: -10px;
+        }
+        .log {
+          position: static;
+        }
+        .playbook,
+        .findings,
+        .safe {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .proof {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        .proof div:nth-child(3) {
+          border-left: 0;
+          padding-left: 0;
+        }
+        .proof div:nth-child(n + 3) {
+          border-top: 1px solid var(--line);
+        }
+        nav.links .hide-md {
           display: none;
         }
-        .hero {
-          padding-top: 40px;
+        .hero-bg .horizon {
+          display: none;
         }
-        section {
-          margin-top: 48px;
-          padding-top: 40px;
+      }
+      @media (max-width: 680px) {
+        body {
+          font-size: 16px;
+        }
+        .wrap {
+          padding: 0 18px;
+        }
+        .hero {
+          padding-top: 28px;
+        }
+        .hero .buttons .btn {
+          flex: 1 1 100%;
+        }
+        .install .card.wide .cmd {
+          font-size: 13px;
+        }
+        nav.links {
+          gap: 18px;
+        }
+        nav.links .hide-sm {
+          display: none;
+        }
+        section.block {
+          padding: 76px 0;
+        }
+        .head {
+          margin-bottom: 36px;
+        }
+        .playbook,
+        .findings,
+        .safe,
+        .install {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .proof div {
+          padding: 20px 14px;
+        }
+        .proof div:nth-child(odd) {
+          padding-left: 0;
+        }
+        .proof b {
+          font-size: 32px;
+        }
+        .app-bar .hide-xs {
+          display: none;
+        }
+        .act-slot {
+          height: 410px;
+        }
+        .app-body {
+          padding: 12px;
+        }
+        .summary {
+          padding: 12px 14px;
+        }
+        .summary .big {
+          font-size: 24px;
+        }
+        .summary .done-total .big {
+          font-size: 17px;
+        }
+        .summary .big span {
+          display: none;
+        }
+        .act {
+          padding: 16px;
+        }
+        .act-foot {
+          left: 16px;
+          right: 16px;
+        }
+        .act h3 {
+          font-size: 19px;
+        }
+        .float.agent {
+          left: 8px;
+          right: 8px;
+          max-width: none;
+          bottom: 4px;
+        }
+        .stage {
+          padding-bottom: 72px;
+        }
+        .mock-note {
+          display: none;
+        }
+        .calc,
+        .chart {
+          padding: 22px 18px;
+        }
+        .seg button {
+          padding: 9px 10px;
+          font-size: 13px;
+        }
+        .log li {
+          grid-template-columns: 70px 1fr;
+        }
+        .log li time {
+          display: none;
+        }
+        footer .wrap {
+          grid-template-columns: 1fr;
+        }
+        footer nav {
+          justify-content: flex-start;
+        }
+        .table-scroll {
+          margin: 0;
+          padding: 0;
+          overflow: visible;
+        }
+        .table-scroll table {
+          min-width: 0;
+        }
+        .compare,
+        .compare tbody {
+          display: block;
+        }
+        .compare thead {
+          display: none;
+        }
+        .compare tr {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 0 8px;
+          border-bottom: 1px solid var(--line);
+          padding: 16px 0;
+        }
+        .compare tbody th {
+          grid-column: 1 / -1;
+          width: auto;
+          padding: 0 0 8px;
+          border: 0;
+          font-weight: 600;
+          color: var(--text);
+        }
+        .compare td {
+          border: 0;
+          padding: 4px 0;
+          font-size: 14px;
+        }
+        .compare td::before {
+          content: attr(data-l);
+          display: block;
+          font-size: 10.5px;
+          font-weight: 700;
+          letter-spacing: 0.06em;
+          text-transform: uppercase;
+          color: var(--muted);
+          margin-bottom: 3px;
+        }
+        .compare td.us,
+        .compare tbody tr:last-child .us {
+          border-radius: 10px;
+          padding: 8px 10px;
+        }
+        .compare td.us::before {
+          color: var(--brand);
+        }
+        .compare .big {
+          font-size: 18px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+        .rv,
+        .log li {
+          opacity: 1;
+          transform: none;
+          transition: none;
+        }
+        .plan li.doing .st {
+          animation: none;
         }
       }
     </style>
   </head>
-  <body>
-    <div class="wrap">
-      <header class="top">
+  <body class="no-js">
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+        <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6.3 6.3l2.5 2.5M15.2 15.2l2.5 2.5M6.3 17.7l2.5-2.5M15.2 8.8l2.5-2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></symbol>
+        <symbol id="i-user" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.6" /><path d="M5 20c1.2-3.6 3.9-5.4 7-5.4s5.8 1.8 7 5.4" /></g></symbol>
+        <symbol id="i-cash" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M16 12.5h5M3 9.5h13" /></g></symbol>
+        <symbol id="i-card" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5.5" width="18" height="13" rx="2.5" /><path d="M3 10h18M7 15h4" stroke-linecap="round" /></g></symbol>
+        <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19h16M6 15l4-4 3 3 5-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+        <symbol id="i-repeat" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a7 7 0 0 1 12-4.9L18 8M20 13a7 7 0 0 1-12 4.9L6 16" /><path d="M18 4v4h-4M6 20v-4h4" /></g></symbol>
+        <symbol id="i-link" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></g></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></g></symbol>
+        <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z M9.5 20.5V14h5v6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></symbol>
+        <symbol id="i-hand" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="10" rx="2.5" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></g></symbol>
+        <symbol id="i-key" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5.5c0 4.3-3 7.8-7 9.5-4-1.7-7-5.2-7-9.5V6z" /><path d="M9 12l2 2 4-4" /></g></symbol>
+        <symbol id="i-code" viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+        <symbol id="i-scale" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M7 20h10M5 8h14" /><path d="M5 8l-2.5 6a3 3 0 0 0 5 0zM19 8l-2.5 6a3 3 0 0 0 5 0z" /></g></symbol>
+        <symbol id="i-book" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M5 4.5h11a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z" /><path d="M5 17a3 3 0 0 1 3-3h11M9 8.5h6" stroke-linecap="round" /></g></symbol>
+        <symbol id="i-info" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5M12 8v.01" /></g></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" /></symbol>
+        <symbol id="i-gh" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" /></symbol>
+      </defs>
+    </svg>
+
+    <header class="top" id="top">
+      <div class="wrap">
         <a class="brand" href="./"><img src="assets/logo.svg" alt="" />Tidysum</a>
-        <nav>
-          <a href="demo/">Live demo</a>
-          <a class="hide-sm" href="#get-started">Get started</a>
-          <a href="https://github.com/lucidity-finance/tidysum">GitHub</a>
+        <nav class="links" aria-label="Main">
+          <a class="hide-md" href="#playbook">The playbook</a>
+          <a class="hide-md" href="#fee">The fee</a>
+          <a class="hide-sm" href="#how">How it works</a>
+          <a class="hide-md" href="#safe">Privacy</a>
+          <a class="hide-sm" href="https://github.com/lucidity-finance/tidysum">GitHub</a>
+          <a class="btn btn-primary" href="#get-started">Get Tidysum</a>
         </nav>
-      </header>
+      </div>
+    </header>
 
+    <main>
       <div class="hero">
-        <h1>The wealth manager's playbook, <em>without the wealth manager's fee.</em></h1>
-        <p class="lede">
-          Tidysum connects all your accounts, finds where your money is costing you and how much
-          a year, and has your own AI agent carry out the fixes you approve. You only step in to
-          sign in or press Submit.
-        </p>
-        <div class="buttons">
-          <a class="btn btn-primary" href="demo/">Try the live demo</a>
-          <a class="btn btn-quiet" href="https://github.com/lucidity-finance/tidysum">View the code</a>
+        <div class="hero-bg" aria-hidden="true"><div class="horizon"></div></div>
+        <div class="wrap hero-grid">
+          <div>
+            <a class="pill rv" href="https://github.com/lucidity-finance/tidysum"><b>Free</b>Open source. Runs on your computer.</a>
+            <h1 class="rv d1">The wealth manager's playbook, <em>without the wealth manager's fee.</em></h1>
+            <p class="lede rv d2">
+              Connect your accounts. Tidysum finds where your money could be doing more, and what
+              that's worth a year. You approve the moves you like, and your own AI agent carries
+              them out. You just sign in and press Submit.
+            </p>
+            <div class="buttons rv d3">
+              <a class="btn btn-primary" href="demo/">Try the live demo
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10M11 6l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
+              <a class="btn btn-quiet" href="#video"><svg aria-hidden="true"><use href="#i-play" /></svg>Watch the 78-second tour</a>
+            </div>
+            <ul class="ticks rv d4">
+              <li><svg aria-hidden="true"><use href="#i-check" /></svg>No percentage, ever</li>
+              <li><svg aria-hidden="true"><use href="#i-check" /></svg>Your data stays home</li>
+              <li><svg aria-hidden="true"><use href="#i-check" /></svg>Any AI agent</li>
+            </ul>
+          </div>
+
+          <div class="stage rv d2" id="stage" role="img" aria-label="An animated example: approving an action and your agent carrying it out">
+            <div class="app" aria-hidden="true">
+              <div class="app-bar">
+                <span class="logo"><img src="assets/logo.svg" alt="" />Tidysum</span>
+                <span class="on">Actions<span class="count" id="m-count">3</span></span>
+                <span>Cash</span>
+                <span class="hide-xs">Investments</span>
+                <span class="hide-xs">Agent</span>
+              </div>
+              <div class="app-body">
+                <div class="summary">
+                  <div>
+                    <small>Waiting for your approval</small>
+                    <div class="big" id="m-wait">$1,776 <span>a year</span></div>
+                  </div>
+                  <div class="done-total">
+                    <small>Done</small>
+                    <div class="big" id="m-done">$0 <span>a year</span></div>
+                  </div>
+                </div>
+                <div class="act-slot" id="m-slot"></div>
+              </div>
+            </div>
+            <svg class="cursor" id="m-cursor" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6.2 1.6L10 19z" fill="#17211c" stroke="#fff" stroke-width="1.5" stroke-linejoin="round" /></svg>
+            <div class="float agent hide" id="m-float" aria-hidden="true">
+              <span class="av"><svg aria-hidden="true"><use href="#i-spark" /></svg></span>
+              <div><b id="m-float-who">Your agent</b><span id="m-float-text">Picked it up</span></div>
+            </div>
+            <span class="mock-note">Illustrative numbers</span>
+          </div>
         </div>
-        <p class="note">Free and open source (MIT). Runs on your computer. Works with any AI agent.</p>
+
+        <div class="wrap">
+          <div class="proof">
+            <div class="rv"><b class="good">$0</b><span>Tidysum's fee. No percentage, no subscription, no referral money.</span></div>
+            <div class="rv d1"><b>1%</b><span>What a typical adviser charges on everything you have, every year.</span></div>
+            <div class="rv d2"><b class="cost">~25%</b><span>Of your money after 30 years that a 1% yearly fee takes.</span></div>
+            <div class="rv d3"><b>100%</b><span>Of the code is open for you, or your AI, to read.</span></div>
+          </div>
+        </div>
       </div>
 
-      <div class="shot" id="video">
-        <video
-          controls
-          playsinline
-          preload="metadata"
-          poster="assets/tidysum-video-poster.png"
-          width="1280"
-          height="720"
-          aria-label="78-second video: what Tidysum does, shown with the demo household"
-        >
-          <source src="assets/tidysum-video.mp4" type="video/mp4" />
-          <track kind="captions" src="assets/tidysum-video.vtt" srclang="en" label="English" />
-        </video>
+      <section class="block dark" id="playbook">
+        <div class="wrap">
+          <div class="head">
+            <span class="eyebrow rv">The playbook</span>
+            <h2 class="rv d1">Good advice is well known. <em>Now software can follow it for you.</em></h2>
+            <p class="sub rv d2">
+              Most advisers build on the same proven moves, because they work. The hard part was
+              never knowing them. It's applying them to your accounts, and keeping at it every
+              month. That's the part Tidysum and your agent take on.
+            </p>
+          </div>
+          <div class="playbook">
+            <div class="move rv">
+              <span class="n">01</span>
+              <h3>Keep a calm cash cushion</h3>
+              <p>Enough for upcoming bills and surprises, and not much more sitting idle.</p>
+              <span class="chk"><svg aria-hidden="true"><use href="#i-check" /></svg>Watched every sync</span>
+            </div>
+            <div class="move rv d1">
+              <span class="n">02</span>
+              <h3>Make your cash earn a real rate</h3>
+              <p>What's above the cushion belongs in an account that pays, not checking at 0%.</p>
+              <span class="chk"><svg aria-hidden="true"><use href="#i-check" /></svg>Priced against real rates</span>
+            </div>
+            <div class="move rv d2">
+              <span class="n">03</span>
+              <h3>Take the full employer match</h3>
+              <p>Never leave free 401(k) money behind, and use your room in IRAs, backdoor Roth included.</p>
+              <span class="chk"><svg aria-hidden="true"><use href="#i-check" /></svg>Checked every paycheck</span>
+            </div>
+            <div class="move rv">
+              <span class="n">04</span>
+              <h3>Own the whole market, cheaply</h3>
+              <p>A broad, low-cost index-fund mix that fits your age, never paying more for the same index.</p>
+              <span class="chk"><svg aria-hidden="true"><use href="#i-check" /></svg>Every fund's fee compared</span>
+            </div>
+            <div class="move rv d1">
+              <span class="n">05</span>
+              <h3>Rebalance with new money</h3>
+              <p>Each paycheck goes where your mix is short, so nothing you own gets sold to chase a target.</p>
+              <span class="chk"><svg aria-hidden="true"><use href="#i-check" /></svg>Split worked out for you</span>
+            </div>
+            <div class="move rv d2">
+              <span class="n">06</span>
+              <h3>Spend smarter, owe nothing</h3>
+              <p>The card that pays most for how you spend, paid in full, and the costliest debt cleared first.</p>
+              <span class="chk"><svg aria-hidden="true"><use href="#i-check" /></svg>Your real spending, by category</span>
+            </div>
+          </div>
+          <div class="playbook-foot rv">
+            <p>"The same well-known moves, applied to your accounts, every month, with the working shown in dollars."</p>
+            <a class="more" href="https://github.com/lucidity-finance/tidysum#what-it-looks-for">Everything it checks →</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" id="fee">
+        <div class="wrap">
+          <div class="head">
+            <span class="eyebrow rv">The fee</span>
+            <h2 class="rv d1">1% sounds small. <em>Compounded, it isn't.</em></h2>
+            <p class="sub rv d2">
+              Most advisers charge a percentage of everything you have, every year: a median of
+              about 1% on the first $1 million. See what that adds up to on your own numbers.
+            </p>
+          </div>
+          <div class="fee">
+            <div class="calc rv">
+              <fieldset class="seg" aria-label="Who manages the money">
+                <button type="button" data-fee="0.01" aria-pressed="true">Adviser 1%</button>
+                <button type="button" data-fee="0.0025" aria-pressed="false">Robo 0.25%</button>
+                <button type="button" data-fee="0" aria-pressed="false">Tidysum 0%</button>
+              </fieldset>
+              <div class="field">
+                <label for="f-start">You start with <output id="o-start">$500,000</output></label>
+                <input id="f-start" type="range" min="0" max="12" step="1" value="5" />
+              </div>
+              <div class="field">
+                <label for="f-years">For <output id="o-years">30 years</output></label>
+                <input id="f-years" type="range" min="5" max="40" step="1" value="30" />
+              </div>
+              <div class="result" aria-live="polite">
+                <div class="lbl" id="r-lbl">A 1% yearly fee would cost you about</div>
+                <div class="val" id="r-val">$701,000</div>
+                <div class="share" id="r-share">That's 25% of what you'd otherwise end up with.</div>
+              </div>
+            </div>
+            <div class="chart rv d1">
+              <svg id="chart" viewBox="0 0 640 330" role="img" aria-label="Growth with and without the fee"></svg>
+              <div class="legend">
+                <span><i style="background: var(--brand)"></i>Index funds alone (0.05%)</span>
+                <span><i style="background: var(--cost)"></i><span id="lg-fee">Plus a 1% adviser fee</span></span>
+              </div>
+              <p class="fine">
+                6% a year before fees, the same 0.05% index funds either way, no new savings, taxes
+                left out. Fee data:
+                <a href="https://smartasset.com/financial-advisor/financial-advisor-cost">Kitces Research via SmartAsset</a>,
+                robo-advisers via <a href="https://www.nerdwallet.com/investing/best/robo-advisors">NerdWallet</a>.
+                <a href="https://github.com/lucidity-finance/tidysum/blob/main/docs/what-advice-costs.md">The working and sources</a>.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" id="how" style="padding-top: 0">
+        <div class="wrap">
+          <div class="head">
+            <span class="eyebrow rv">How it works</span>
+            <h2 class="rv d1">You decide. <em>Your agent does the legwork.</em></h2>
+            <p class="sub rv d2">
+              Tidysum itself is plain, exact code with no AI inside. The thinking and the clicking
+              come from the AI agent you already use, and nothing happens without your yes.
+            </p>
+          </div>
+          <div class="how">
+            <ol class="steps">
+              <li class="t rv">
+                <span class="dot"><svg aria-hidden="true"><use href="#i-link" /></svg></span>
+                <div><span class="who">Tidysum</span><h3>Connects everything</h3><p>Banks, cards, brokerages, 401(k)s and IRAs, through a free Plaid account or a CSV. One picture of all your money.</p></div>
+              </li>
+              <li class="t rv d1">
+                <span class="dot"><svg aria-hidden="true"><use href="#i-search" /></svg></span>
+                <div><span class="who">Tidysum</span><h3>Finds it and prices it</h3><p>Checks every account against your rules and published rates, and turns each gap into one plain action with its dollars a year.</p></div>
+              </li>
+              <li class="y rv d2">
+                <span class="dot"><svg aria-hidden="true"><use href="#i-user" /></svg></span>
+                <div><span class="who">You</span><h3>Approve what you like</h3><p>One at a time: approve, skip, or schedule for later. Agents can suggest, but there is no way for one to approve.</p></div>
+              </li>
+              <li class="a rv d3">
+                <span class="dot"><svg aria-hidden="true"><use href="#i-spark" /></svg></span>
+                <div><span class="who">Your agent</span><h3>Carries it out</h3><p>On each institution's own website: the application, the direct deposit, the fund exchange, right up to the final screen.</p></div>
+              </li>
+              <li class="t rv d4">
+                <span class="dot"><svg aria-hidden="true"><use href="#i-repeat" /></svg></span>
+                <div><span class="who">Tidysum</span><h3>Checks it worked</h3><p>The next sync confirms the money moved, and the loop starts again with fresh numbers.</p></div>
+              </li>
+            </ol>
+
+            <figure class="log rv d1" id="log" aria-label="Example: one action from approval to done">
+              <div class="log-head"><b>Move your paycheck to high-yield savings</b><span>Example</span></div>
+              <ol>
+                <li><span class="w y">You</span><span>Approved it on the Actions page</span><time>9:02</time></li>
+                <li style="transition-delay: 0.25s"><span class="w a">Agent</span><span>Opened the savings application on the bank's own site and filled it in</span><time>9:03</time></li>
+                <li style="transition-delay: 0.5s"><span class="w y">You</span><span>Did the identity check and signed</span><time>9:09</time></li>
+                <li style="transition-delay: 0.75s"><span class="w a">Agent</span><span>Pointed your direct deposit at the new account in your payroll site</span><time>9:12</time></li>
+                <li style="transition-delay: 1s"><span class="w y">You</span><span>Entered a two-factor code</span><time>9:13</time></li>
+                <li style="transition-delay: 1.25s"><span class="w t">Tidysum</span><span>Saw the next paycheck land at 4%</span><time>Fri</time></li>
+                <li class="end" style="transition-delay: 1.5s"><span class="w t">Done</span><span>Earning about <span class="gain">$1,100</span> more a year</span><time></time></li>
+              </ol>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" style="padding-top: 0">
+        <div class="wrap">
+          <div class="head center">
+            <span class="eyebrow rv">Every finding has a price</span>
+            <h2 class="rv d1">Not "your allocation drifted". <em>What it costs, and the fix.</em></h2>
+          </div>
+          <div class="findings">
+            <div class="finding rv">
+              <span class="cat cash"><i><svg aria-hidden="true"><use href="#i-cash" /></svg></i>Cash</span>
+              <h3>Your paycheck lands in checking that pays 0%</h3>
+              <div class="amt">+$1,100 <span>a year</span></div>
+              <p>Send it to a high-yield account instead, and keep only what bills need.</p>
+            </div>
+            <div class="finding rv d1">
+              <span class="cat cards"><i><svg aria-hidden="true"><use href="#i-card" /></svg></i>Cards</span>
+              <h3>Another card pays more for how you spend</h3>
+              <div class="amt">+$310 <span>a year</span></div>
+              <p>From your real grocery and dining spending, by category.</p>
+            </div>
+            <div class="finding rv d2">
+              <span class="cat invest"><i><svg aria-hidden="true"><use href="#i-chart" /></svg></i>401(k)</span>
+              <h3>Your 401(k) fund charges 0.65%</h3>
+              <div class="amt">0.04% <span>for the same mix</span></div>
+              <p>The plan's own index funds copy it, sleeve by sleeve.</p>
+            </div>
+            <div class="finding rv">
+              <span class="cat invest"><i><svg aria-hidden="true"><use href="#i-chart" /></svg></i>Investing</span>
+              <h3>$18,000 sits above your cash cushion</h3>
+              <div class="amt">Your split <span>toward your target mix</span></div>
+              <p>Into your index-fund mix, toward whatever's short.</p>
+            </div>
+            <div class="finding rv d1">
+              <span class="cat spend"><i><svg aria-hidden="true"><use href="#i-repeat" /></svg></i>Spending</span>
+              <h3>You pay for the same streaming service twice</h3>
+              <div class="amt">+$156 <span>a year</span></div>
+              <p>Repeating charges, price rises and forgotten subscriptions.</p>
+            </div>
+            <div class="finding rv d2">
+              <span class="cat invest"><i><svg aria-hidden="true"><use href="#i-chart" /></svg></i>IRA</span>
+              <h3>You have Roth IRA room left this year</h3>
+              <div class="amt">Backdoor Roth <span>if you earn over the limit</span></div>
+              <p>Every step worked out, well before the deadline.</p>
+            </div>
+          </div>
+          <p class="fine" style="text-align: center">Illustrative examples. Real findings use your accounts, your rules and published rates.</p>
+          <ul class="areas rv">
+            <li>Idle cash</li><li>High-yield savings</li><li>Card rewards</li><li>Statement interest</li><li>Debt by rate</li><li>401(k) match</li><li>401(k) fund fees</li><li>IRAs and backdoor Roth</li><li>Fund fees</li><li>Brokerage cash</li><li>New money to invest</li><li>Subscriptions</li><li>Sign-up bonuses</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="block" id="video" style="padding-top: 0">
+        <div class="wrap">
+          <div class="head center">
+            <span class="eyebrow rv">See it</span>
+            <h2 class="rv d1">The whole thing in <em>78 seconds.</em></h2>
+          </div>
+          <div class="video rv">
+            <video
+              controls
+              playsinline
+              preload="metadata"
+              poster="assets/tidysum-video-poster.png"
+              width="1280"
+              height="720"
+              aria-label="78-second video: what Tidysum does, shown with the demo household"
+            >
+              <source src="assets/tidysum-video.mp4" type="video/mp4" />
+              <track kind="captions" src="assets/tidysum-video.vtt" srclang="en" label="English" />
+            </video>
+          </div>
+          <p class="caption">
+            The demo household: a made-up person at real banks, with their public rates and fees as
+            of November 2026. Tidysum isn't affiliated with any institution named.
+            <a href="demo/">Click through it yourself</a>.
+          </p>
+        </div>
+      </section>
+
+      <section class="block" style="padding-top: 0">
+        <div class="wrap">
+          <div class="head">
+            <span class="eyebrow rv">Compared</span>
+            <h2 class="rv d1">Same playbook. <em>Different deal.</em></h2>
+          </div>
+          <div class="table-scroll rv">
+            <table class="compare">
+              <thead>
+                <tr>
+                  <th></th>
+                  <th>Typical adviser<small>Percentage of assets</small></th>
+                  <th>Robo-adviser<small>Automated portfolio</small></th>
+                  <th class="us">Tidysum<small>With your own AI agent</small></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th>What it costs</th>
+                  <td data-l="Typical adviser"><span class="big">~1%</span><br />of everything, every year</td>
+                  <td data-l="Robo-adviser"><span class="big">0.15–0.25%</span><br />of what you move in</td>
+                  <td class="us" data-l="Tidysum"><span class="big">$0</span><br />Free and open source</td>
+                </tr>
+                <tr>
+                  <th>What it looks after</th>
+                  <td data-l="Typical adviser">The accounts you hand over</td>
+                  <td data-l="Robo-adviser">Only the money in its own account</td>
+                  <td class="us" data-l="Tidysum">Every account you connect: cash, cards, 401(k), IRAs, brokerages</td>
+                </tr>
+                <tr>
+                  <th>Who does the work</th>
+                  <td data-l="Typical adviser">The adviser's team</td>
+                  <td data-l="Robo-adviser">The robo, inside its account</td>
+                  <td class="us" data-l="Tidysum">Your agent, on each institution's own site</td>
+                </tr>
+                <tr>
+                  <th>Where your data lives</th>
+                  <td data-l="Typical adviser">Their systems</td>
+                  <td data-l="Robo-adviser">Their systems</td>
+                  <td class="us" data-l="Tidysum">Your computer</td>
+                </tr>
+                <tr>
+                  <th>Can you read the code?</th>
+                  <td data-l="Typical adviser">No</td>
+                  <td data-l="Robo-adviser">No</td>
+                  <td class="us" data-l="Tidysum">Every line</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="honest rv">
+            <svg aria-hidden="true"><use href="#i-info" /></svg>
+            <span>Many advisers do more than this playbook: tax and estate planning, insurance, a person to call. If you need that, an hourly or flat-fee planner can be worth it, and you can still let Tidysum handle the everyday moves.</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" id="safe" style="padding-top: 0">
+        <div class="wrap">
+          <div class="head">
+            <span class="eyebrow rv">Private and safe</span>
+            <h2 class="rv d1">Your money, your computer, <em>your call.</em></h2>
+            <p class="sub rv d2">Tidysum isn't a service you hand your money to. It's software you run, and every line of it is public.</p>
+          </div>
+          <div class="safe">
+            <div class="card rv"><span class="ic"><svg aria-hidden="true"><use href="#i-hand" /></svg></span><h3>Nothing moves without you</h3><p>Only you approve, on Tidysum's own page. On a trade, your agent stops at the review screen and you press Submit.</p></div>
+            <div class="card rv d1"><span class="ic"><svg aria-hidden="true"><use href="#i-home" /></svg></span><h3>Your data stays home</h3><p>Everything lives in a database on your own computer, not in anyone's cloud. No account to sign up for.</p></div>
+            <div class="card rv d2"><span class="ic"><svg aria-hidden="true"><use href="#i-key" /></svg></span><h3>Agents never see secrets</h3><p>They read through a read-only database role with row-level security. Bank tokens are encrypted and out of reach.</p></div>
+            <div class="card rv"><span class="ic"><svg aria-hidden="true"><use href="#i-scale" /></svg></span><h3>No referral money</h3><p>Products are ranked only by what they'd gain you, from published terms. No affiliate links, no payouts.</p></div>
+            <div class="card rv d1"><span class="ic"><svg aria-hidden="true"><use href="#i-book" /></svg></span><h3>Everything on the record</h3><p>Every suggestion, approval and agent step goes in an append-only log you can read any time.</p></div>
+            <div class="card rv d2"><span class="ic"><svg aria-hidden="true"><use href="#i-code" /></svg></span><h3>Open to inspection</h3><p>MIT licensed. Read it yourself, or ask your AI to audit it before you connect a single account.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" style="padding-top: 0">
+        <div class="wrap agents-wrap">
+          <div>
+            <span class="eyebrow rv">Bring your own AI</span>
+            <h2 class="rv d1">Works with the agent <em>you already use.</em></h2>
+            <p class="sub rv d2">
+              Tidysum speaks <a href="https://modelcontextprotocol.io">MCP</a>, so any agent that
+              does can read your findings and carry out what you approve, on whichever model you
+              choose, including one on your own machine.
+            </p>
+          </div>
+          <div class="rv d2">
+            <ul class="agents">
+              <li>Claude</li>
+              <li>ChatGPT / Codex</li>
+              <li>Gemini</li>
+              <li>Cursor</li>
+              <li>A local model</li>
+              <li class="any">Any MCP client</li>
+            </ul>
+            <p class="tip">
+              <svg aria-hidden="true"><use href="#i-spark" /></svg>
+              <span>Any agent can find and explain what to fix. One that can use a browser also does the clicking for you.</span>
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" id="get-started" style="padding-top: 0">
+        <div class="wrap">
+          <div class="head">
+            <span class="eyebrow rv">Get started</span>
+            <h2 class="rv d1">Up and running <em>in a minute.</em></h2>
+            <p class="sub rv d2">On a Mac or Linux (Windows through WSL). No Node, Docker or database to set up, and no sudo. It keeps itself up to date.</p>
+          </div>
+          <div class="install">
+            <div class="card wide rv">
+              <h3>Install with one line</h3>
+              <p>Puts Tidysum in your home folder with everything it needs, starts it, and opens it. On a Mac it adds Tidysum.app too.</p>
+              <div class="cmd"><code id="c-install">curl -fsSL https://lucidity-finance.github.io/tidysum/install.sh | sh</code><button class="copy" type="button" data-copy="c-install">Copy</button></div>
+            </div>
+            <div class="card rv">
+              <h3>Try the demo first</h3>
+              <p>A made-up household at real banks, with two years of ordinary life. No accounts or keys needed.</p>
+              <div class="cmd"><code id="c-demo">tidysum demo</code><button class="copy" type="button" data-copy="c-demo">Copy</button></div>
+            </div>
+            <div class="card rv d1">
+              <h3>Connect your accounts</h3>
+              <p>With a free Plaid account, which covers 10 institutions. Or ask your agent to set it all up for you.</p>
+              <a class="link" href="https://github.com/lucidity-finance/tidysum/blob/main/docs/connect-your-accounts.md">How to connect →</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="dark closing">
+        <div class="wrap">
+          <img class="mark rv" src="assets/logo.svg" alt="" />
+          <h2 class="rv d1">Keep <em>your</em> 1%.</h2>
+          <p class="sub rv d2">The playbook, your accounts, your agent. Free, private, and yours to read.</p>
+          <div class="buttons rv d3">
+            <a class="btn btn-primary" href="#get-started">Get Tidysum</a>
+            <a class="btn btn-quiet" href="demo/">Try the live demo</a>
+            <a class="btn btn-quiet" href="https://github.com/lucidity-finance/tidysum"><svg aria-hidden="true"><use href="#i-gh" /></svg>View the code</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div>
+          <p>
+            Tidysum is software you run yourself. It is not a financial adviser, and nothing it shows
+            is financial, tax or legal advice. You approve every action, and your own agent carries
+            it out. <a href="https://github.com/lucidity-finance/tidysum/blob/main/DISCLAIMER.md">Disclaimer</a>.
+          </p>
+          <p>MIT licensed · <a href="mailto:hello.tidysum@proton.me">hello.tidysum@proton.me</a></p>
+        </div>
+        <nav aria-label="Footer">
+          <a href="demo/">Live demo</a>
+          <a href="https://github.com/lucidity-finance/tidysum">GitHub</a>
+          <a href="https://github.com/lucidity-finance/tidysum/blob/main/docs/guide.md">Guide</a>
+          <a href="https://github.com/lucidity-finance/tidysum/blob/main/docs/what-advice-costs.md">What advice costs</a>
+        </nav>
       </div>
-      <p class="caption">
-        The demo household: a made-up person at real banks, with their public rates and fees as of
-        November 2026. Tidysum isn't affiliated with any institution named.
-        <a href="demo/">Click through it yourself</a>.
-      </p>
+    </footer>
 
-      <section>
-        <h2>Every finding has a price</h2>
-        <p class="sub">
-          Not "your allocation drifted", but what it costs you a year and the exact fix. Tidysum
-          looks at cash, cards, fees, debt, your 401(k), IRAs, every brokerage's fund fees and idle
-          cash, and new money to invest.
-        </p>
-        <div class="quotes">
-          <div class="card quote">
-            "Send your paycheck to a high-yield account instead of checking that pays 0%:
-            <strong>about $1,100 a year</strong> more in interest."
-          </div>
-          <div class="card quote">
-            "With what you spend on groceries and dining, this card earns
-            <strong>about $310 a year</strong> more than the one you use."
-          </div>
-          <div class="card quote">
-            "Your 401(k) fund charges 0.65%. The plan's own index funds copy it
-            <strong>for 0.04%</strong>."
-          </div>
-          <div class="card quote">
-            "$18,000 is sitting above your cash cushion. Put it into your index-fund mix,
-            <strong>here's the split</strong>."
-          </div>
-        </div>
-        <p class="note">Illustrative examples. Real findings use your accounts, your rules and published rates.</p>
-      </section>
+    <script>
+      (() => {
+        document.body.classList.remove("no-js");
+        const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-      <section>
-        <h2>You decide. Your agent does the legwork.</h2>
-        <p class="sub">
-          Tidysum itself is plain, exact code with no AI inside. The thinking and the clicking come
-          from the agent you already use, and nothing happens without your yes.
-        </p>
-        <div class="steps">
-          <div class="card">
-            <span class="who t">Tidysum</span>
-            <h3>Finds and prices</h3>
-            <p>Reads your synced accounts, checks them against your rules, and turns each one into a plain action card with its yearly cost.</p>
-          </div>
-          <div class="card">
-            <span class="who y">You</span>
-            <h3>Approve, one at a time</h3>
-            <p>Approve, skip, reorder or schedule. Agents can read and suggest, but there is no way for one to approve anything.</p>
-          </div>
-          <div class="card">
-            <span class="who a">Your agent</span>
-            <h3>Carries it out</h3>
-            <p>Opens the account, moves the direct deposit, lines up the trade, right up to the final screen. You sign in and press Submit.</p>
-          </div>
-        </div>
-      </section>
+        // Header border once scrolled
+        const top = document.getElementById("top");
+        const onScroll = () => {
+          top.classList.toggle("scrolled", window.scrollY > 8);
+        };
+        window.addEventListener("scroll", onScroll, { passive: true });
+        onScroll();
 
-      <section>
-        <h2>What 1% a year really costs</h2>
-        <p class="sub">
-          Most advisers charge a percentage of everything you have, every year: a median of about
-          1% on the first $1 million
-          (<a href="https://smartasset.com/financial-advisor/financial-advisor-cost">Kitces Research, via SmartAsset</a>).
-          Compounded over 30 years, that's about a quarter of what you'd otherwise end up with.
-        </p>
-        <table>
-          <thead>
-            <tr><th>You start with</th><th>After 30 years, a 1% yearly fee has cost you</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>$250,000</td><td class="cost">about $351,000</td></tr>
-            <tr><td>$500,000</td><td class="cost">about $701,000</td></tr>
-            <tr><td>$1,000,000</td><td class="cost">about $1.4 million</td></tr>
-          </tbody>
-        </table>
-        <p class="note">
-          6% a year before fees, the same 0.05% index funds either way, no new savings.
-          <a href="https://github.com/lucidity-finance/tidysum/blob/main/docs/what-advice-costs.md">The working and sources.</a>
-        </p>
-      </section>
+        // Reveal on scroll
+        const els = document.querySelectorAll(".rv, #log");
+        if (reduce || !("IntersectionObserver" in window)) {
+          els.forEach((el) => {
+            el.classList.add("on", "go");
+          });
+        } else {
+          const io = new IntersectionObserver(
+            (entries) => {
+              entries.forEach((e) => {
+                if (e.isIntersecting) {
+                  e.target.classList.add(e.target.id === "log" ? "go" : "on");
+                  if (e.target.id === "log") e.target.classList.add("on");
+                  io.unobserve(e.target);
+                }
+              });
+            },
+            { rootMargin: "0px 0px -8% 0px", threshold: 0.12 },
+          );
+          els.forEach((el) => {
+            io.observe(el);
+          });
+        }
 
-      <section>
-        <h2>Bring your own AI</h2>
-        <p class="sub">
-          Tidysum speaks <a href="https://modelcontextprotocol.io">MCP</a>, so any agent that
-          does can read your findings and carry out what you approve, running whichever model you
-          choose, including one on your own machine.
-        </p>
-        <ul class="agents">
-          <li>Claude Code</li>
-          <li>Codex</li>
-          <li>Gemini CLI</li>
-          <li>Cursor</li>
-          <li>Any MCP client</li>
-        </ul>
-      </section>
+        // Copy buttons
+        document.querySelectorAll(".copy").forEach((b) => {
+          b.addEventListener("click", () => {
+            const text = document.getElementById(b.dataset.copy).textContent;
+            const done = () => {
+              b.textContent = "Copied";
+              setTimeout(() => {
+                b.textContent = "Copy";
+              }, 1600);
+            };
+            if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, () => {});
+          });
+        });
 
-      <section>
-        <h2>Built to be safe with your money</h2>
-        <ul class="safe">
-          <li><strong>Nothing moves without you.</strong> Only you approve, on Tidysum's own page. On a trade, your agent stops at the review screen.</li>
-          <li><strong>Agents can't see secrets.</strong> They read through a read-only database role with row-level security, never your bank tokens.</li>
-          <li><strong>Your data stays home.</strong> It lives in a Postgres database on your own computer, not in anyone's cloud.</li>
-          <li><strong>No referral money.</strong> Products are ranked only by what they'd gain you, from published terms. No affiliate links.</li>
-          <li><strong>Everything is recorded.</strong> Every proposal, approval and agent step goes in an append-only audit log.</li>
-          <li><strong>Exact money.</strong> Amounts are decimal strings in code and numeric in the database, never floating point.</li>
-        </ul>
-      </section>
+        // Fee calculator: start × (1 + 0.06 − fee − 0.0005)^years, as in docs/what-advice-costs.md
+        const starts = [50000, 100000, 150000, 250000, 400000, 500000, 750000, 1000000, 1500000, 2000000, 3000000, 5000000, 10000000];
+        let fee = 0.01;
+        const sIn = document.getElementById("f-start");
+        const yIn = document.getElementById("f-years");
+        const usd = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
+        const about = (n) => {
+          if (n >= 1e6) return `$${(n / 1e6).toFixed(n >= 1e7 ? 1 : 2).replace(/\.?0+$/, "")} million`;
+          return usd(Math.round(n / 1000) * 1000);
+        };
+        const short = (n) => {
+          if (n >= 1e6) return `$${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
+          return `$${Math.round(n / 1000)}k`;
+        };
+        const NS = "http://www.w3.org/2000/svg";
+        const chart = document.getElementById("chart");
+        let W = 640,
+          H = 330,
+          L = 8,
+          R = 150,
+          T = 18,
+          B = 34;
+        function el(name, attrs, text) {
+          const e = document.createElementNS(NS, name);
+          for (const k in attrs) e.setAttribute(k, attrs[k]);
+          if (text != null) e.textContent = text;
+          return e;
+        }
+        function paint() {
+          W = chart.clientWidth && chart.clientWidth < 480 ? 420 : 640;
+          R = W < 640 ? 120 : 150;
+          chart.setAttribute("viewBox", `0 0 ${W} ${H}`);
+          const start = starts[+sIn.value];
+          const years = +yIn.value;
+          sIn.style.setProperty("--p", `${(sIn.value / sIn.max) * 100}%`);
+          yIn.style.setProperty("--p", `${((yIn.value - yIn.min) / (yIn.max - yIn.min)) * 100}%`);
+          document.getElementById("o-start").textContent = usd(start);
+          document.getElementById("o-years").textContent = `${years} years`;
+          const base = (y) => start * (1 + 0.06 - 0.0005) ** y;
+          const withFee = (y) => start * (1 + 0.06 - 0.0005 - fee) ** y;
+          const endBase = base(years),
+            endFee = withFee(years),
+            lost = endBase - endFee;
+          const val = document.getElementById("r-val");
+          const lbl = document.getElementById("r-lbl");
+          const share = document.getElementById("r-share");
+          const who = fee === 0.01 ? "A 1% adviser fee" : fee === 0.0025 ? "A 0.25% robo fee" : "Tidysum";
+          document.getElementById("lg-fee").textContent =
+            fee === 0 ? "With Tidysum: no fee" : `Plus a ${fee === 0.01 ? "1% adviser" : "0.25% robo"} fee`;
+          if (fee === 0) {
+            lbl.textContent = "Tidysum would cost you";
+            val.textContent = "$0";
+            val.classList.add("zero");
+            share.textContent = `You'd keep all ${about(endBase)}. Your funds' own small fees are the same either way.`;
+          } else {
+            lbl.textContent = `${who} would cost you about`;
+            val.textContent = about(lost);
+            val.classList.remove("zero");
+            share.textContent =
+              `That's ${Math.round((lost / endBase) * 100)}% of the ${about(endBase)} you'd otherwise end up with.`;
+          }
+          // chart
+          while (chart.firstChild) chart.removeChild(chart.firstChild);
+          const max = endBase * 1.06;
+          const x = (y) => L + (y / years) * (W - L - R);
+          const yy = (v) => T + (1 - v / max) * (H - T - B);
+          for (let g = 0; g <= 4; g++) {
+            const gy = T + (g / 4) * (H - T - B);
+            chart.appendChild(el("line", { x1: L, x2: W - R + 10, y1: gy, y2: gy, stroke: "#ece8de", "stroke-width": 1 }));
+          }
+          const steps = 60,
+            top = [],
+            bot = [];
+          for (let i = 0; i <= steps; i++) {
+            const t = (i / steps) * years;
+            top.push([x(t), yy(base(t))]);
+            bot.push([x(t), yy(withFee(t))]);
+          }
+          const path = (pts) => pts
+              .map((p, i) => `${(i ? "L" : "M") + p[0].toFixed(1)} ${p[1].toFixed(1)}`)
+              .join(" ");
+          const area = `${path(top)} ${path(bot.slice().reverse()).replace("M", "L")} Z`;
+          chart.appendChild(el("path", { d: area, fill: "rgba(154,79,49,0.12)" }));
+          chart.appendChild(el("path", { d: path(bot), fill: "none", stroke: fee === 0 ? "#1e4d3d" : "#9a4f31", "stroke-width": 2.5, "stroke-linecap": "round" }));
+          chart.appendChild(el("path", { d: path(top), fill: "none", stroke: "#1e4d3d", "stroke-width": 2.5, "stroke-linecap": "round" }));
+          // end labels
+          const ex = x(years);
+          chart.appendChild(el("circle", { cx: ex, cy: yy(endBase), r: 4.5, fill: "#1e4d3d" }));
+          chart.appendChild(el("text", { x: ex + 12, y: yy(endBase) + 5, "font-size": 15, "font-weight": 600, fill: "#1e4d3d", "font-family": "Source Serif 4, Georgia, serif" }, short(endBase)));
+          if (fee > 0) {
+            chart.appendChild(el("circle", { cx: ex, cy: yy(endFee), r: 4.5, fill: "#9a4f31" }));
+            const ly = Math.max(yy(endFee) + 5, yy(endBase) + 26);
+            chart.appendChild(el("text", { x: ex + 12, y: ly, "font-size": 15, "font-weight": 600, fill: "#9a4f31", "font-family": "Source Serif 4, Georgia, serif" }, short(endFee)));
+            const my = (yy(endBase) + yy(endFee)) / 2;
+            if (yy(endFee) - yy(endBase) > 40) {
+              chart.appendChild(el("path", { d: `M${ex + 66} ${yy(endBase) + 2} h6 V${ly - 5} h-6`, fill: "none", stroke: "#9a4f31", "stroke-width": 1.5 }));
+              chart.appendChild(el("text", { x: ex + 80, y: my + 5, "font-size": 14, "font-weight": 700, fill: "#9a4f31" }, `−${short(lost)}`));
+            }
+          }
+          // x axis
+          chart.appendChild(el("text", { x: L, y: H - 8, "font-size": 13, fill: "#6c746e" }, "Today"));
+          chart.appendChild(el("text", { x: ex, y: H - 8, "font-size": 13, fill: "#6c746e", "text-anchor": "middle" }, `Year ${years}`));
+          chart.appendChild(el("text", { x: L, y: yy(start) - 8, "font-size": 13, fill: "#6c746e" }, short(start)));
+        }
+        document.querySelectorAll(".seg button").forEach((b) => {
+          b.addEventListener("click", () => {
+            fee = +b.dataset.fee;
+            document.querySelectorAll(".seg button").forEach((o) => {
+              o.setAttribute("aria-pressed", o === b ? "true" : "false");
+            });
+            paint();
+          });
+        });
+        sIn.addEventListener("input", paint);
+        window.addEventListener("resize", paint);
+        yIn.addEventListener("input", paint);
+        paint();
 
-      <section id="get-started">
-        <h2>Get started</h2>
-        <p class="sub">
-          Try it on the demo household first. You need Node 22.19 or newer, pnpm and Docker.
-        </p>
-        <pre>git clone https://github.com/lucidity-finance/tidysum.git && cd tidysum
-pnpm install
-pnpm demo        # then open http://127.0.0.1:8090</pre>
-        <p class="sub">
-          Then connect your own banks, cards and brokerages with a free Plaid account (its free
-          plan covers 10 institutions), or ask your agent to set it all up for you.
-          <a href="https://github.com/lucidity-finance/tidysum#quick-start">Full quick start</a>.
-        </p>
-      </section>
-
-      <footer>
-        <p class="fine">
-          Tidysum is software you run yourself. It is not a financial adviser, and nothing it shows
-          is financial, tax or legal advice. You approve every action, and your own agent carries it
-          out. <a href="https://github.com/lucidity-finance/tidysum/blob/main/DISCLAIMER.md">Disclaimer</a>.
-        </p>
-        <p>
-          MIT licensed ·
-          <a href="https://github.com/lucidity-finance/tidysum">GitHub</a> ·
-          <a href="mailto:hello.tidysum@proton.me">hello.tidysum@proton.me</a>
-        </p>
-      </footer>
-    </div>
+        // Hero: approving actions, and an agent carrying them out (illustrative)
+        const acts = [
+          {
+            cat: "cash",
+            icon: "i-cash",
+            label: "Cash",
+            title: "Your paycheck lands in checking that pays 0%",
+            amt: 1100,
+            why: "A high-yield savings account pays about 4% on what sits there.",
+            steps: [
+              ["Open a high-yield savings account", "You: identity check"],
+              ["Point your direct deposit at it", null],
+              ["Move the cash above your cushion", "You: two-factor code"],
+            ],
+          },
+          {
+            cat: "cards",
+            icon: "i-card",
+            label: "Cards",
+            title: "Another card pays more for how you spend",
+            amt: 310,
+            why: "Groceries and dining earn 4% back instead of 1.5%.",
+            steps: [
+              ["Fill in the card application", "You: press Submit"],
+              ["Move your autopays to the new card", null],
+              ["Note which card to use where", null],
+            ],
+          },
+          {
+            cat: "invest",
+            icon: "i-chart",
+            label: "Investments",
+            title: "Your 401(k) fund charges 0.65% for an index mix",
+            amt: 366,
+            why: "The plan's own index funds copy it, sleeve by sleeve, for 0.04%.",
+            steps: [
+              ["Work out the exact split from the fact sheet", null],
+              ["Fill in the fund exchange in your plan", "You: press Submit"],
+              ["Check the new mix after it settles", null],
+            ],
+          },
+        ];
+        const total = acts.reduce((s, a) => s + a.amt, 0);
+        const slot = document.getElementById("m-slot");
+        const stage = document.getElementById("stage");
+        const cursor = document.getElementById("m-cursor");
+        const flt = document.getElementById("m-float");
+        const fWho = document.getElementById("m-float-who");
+        const fText = document.getElementById("m-float-text");
+        const mWait = document.getElementById("m-wait");
+        const mDone = document.getElementById("m-done");
+        const mCount = document.getElementById("m-count");
+        const money = (n) => `${usd(n)} <span>a year</span>`;
+        function card(a, i) {
+          const d = document.createElement("article");
+          d.className = "act";
+          const steps = a.steps
+            .map((s) => (
+                '<li><span class="st"><svg><use href="#i-check"/></svg></span><span>' +
+                s[0] +
+                (s[1] ? ` <span class="tag y">${s[1]}</span>` : ' <span class="tag a">Your agent</span>') +
+                "</span></li>"
+              ))
+            .join("");
+          d.innerHTML =
+            '<div class="act-head"><span class="cat ' + a.cat + '"><i><svg><use href="#' + a.icon + '"/></svg></i>' + a.label +
+            '</span><span class="act-of">' + (i + 1) + " of " + acts.length + "</span></div>" +
+            "<h3>" + a.title + "</h3>" +
+            '<div class="amt">+' + usd(a.amt) + " <span>a year</span></div>" +
+            '<p class="why">' + a.why + "</p>" +
+            '<ol class="plan">' + steps + "</ol>" +
+            '<div class="act-foot"><span class="approve">Approve</span><span class="skip">Not now</span>' +
+            '<span class="state"><svg><use href="#i-spark"/></svg><span class="state-t">Your agent is on it</span></span></div>';
+          return d;
+        }
+        const wait = (ms) => new Promise((r) => {
+            setTimeout(r, ms);
+          });
+        function say(who, text) {
+          flt.classList.toggle("you", who === "You");
+          flt.classList.toggle("tidy", who === "Tidysum");
+          fWho.textContent = who;
+          fText.textContent = text;
+          flt.classList.remove("hide");
+        }
+        function moveCursorTo(target) {
+          const s = stage.getBoundingClientRect();
+          const r = target.getBoundingClientRect();
+          cursor.style.transform =
+            `translate(${r.left - s.left + r.width * 0.55}px,${r.top - s.top + r.height * 0.45}px)`;
+        }
+        function staticFrame() {
+          const c = card(acts[0], 0);
+          c.classList.add("in");
+          slot.appendChild(c);
+        }
+        if (reduce) {
+          staticFrame();
+          return;
+        }
+        let visible = !("IntersectionObserver" in window);
+        if ("IntersectionObserver" in window) {
+          new IntersectionObserver((e) => {
+            visible = e[0].isIntersecting;
+          }).observe(stage);
+        }
+        const whileHidden = () => new Promise((r) => {
+            (function check() {
+              if (visible && !document.hidden) r();
+              else setTimeout(check, 400);
+            })();
+          });
+        async function run() {
+          for (;;) {
+            let waiting = total,
+              done = 0;
+            mWait.innerHTML = money(waiting);
+            mDone.innerHTML = money(0);
+            mCount.textContent = acts.length;
+            for (let i = 0; i < acts.length; i++) {
+              await whileHidden();
+              const a = acts[i];
+              const c = card(a, i);
+              slot.appendChild(c);
+              await wait(40);
+              c.classList.add("in");
+              await wait(1500);
+              // cursor to Approve
+              const btn = c.querySelector(".approve");
+              cursor.style.transition = "none";
+              const s = stage.getBoundingClientRect();
+              cursor.style.transform = `translate(${s.width * 0.7}px,${s.height * 0.95}px)`;
+              cursor.style.opacity = "0";
+              await wait(30);
+              cursor.style.transition = "";
+              cursor.style.opacity = "1";
+              moveCursorTo(btn);
+              await wait(1000);
+              btn.classList.add("press");
+              await wait(180);
+              c.classList.add("approved");
+              cursor.style.opacity = "0";
+              say("Your agent", "Picked it up. Starting now.");
+              await wait(1100);
+              const lis = c.querySelectorAll(".plan li");
+              for (let k = 0; k < a.steps.length; k++) {
+                const li = lis[k];
+                const you = a.steps[k][1];
+                li.classList.add("doing");
+                say("Your agent", `${a.steps[k][0].replace(/^./, (m) => m)}…`);
+                await wait(1300);
+                if (you) {
+                  li.classList.add("waiting");
+                  say("You", `${you.replace("You: ", "")}. That's all it needs from you.`);
+                  await wait(1500);
+                  li.classList.remove("waiting");
+                }
+                li.classList.remove("doing");
+                li.classList.add("done");
+                await wait(350);
+              }
+              c.classList.add("finished");
+              c.querySelector(".state-t").textContent = "Done. The next sync confirms it.";
+              say("Tidysum", `Done: +${usd(a.amt)} a year`);
+              waiting -= a.amt;
+              done += a.amt;
+              mWait.innerHTML = money(waiting);
+              mDone.innerHTML = money(done);
+              mCount.textContent = acts.length - i - 1;
+              await wait(2000);
+              flt.classList.add("hide");
+              c.classList.remove("in");
+              c.classList.add("out");
+              ((old) => {
+                setTimeout(() => {
+                  old.remove();
+                }, 700);
+              })(c);
+              await wait(350);
+            }
+            await wait(600);
+          }
+        }
+        run();
+      })();
+    </script>
   </body>
 </html>

@@ -5,7 +5,7 @@
   "linter": { "enabled": true },
   "overrides": [
     {
-      "includes": ["src/server/web/**"],
+      "includes": ["src/server/web/**", "site/**"],
       "linter": { "rules": { "style": { "noDescendingSpecificity": "off" } } }
     }
   ]
