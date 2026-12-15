@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import Big from "big.js";
+import { and, eq, inArray } from "drizzle-orm";
 import { aOrAn } from "../actions/actions.js";
 import { checkNote } from "../actions/agentRun.js";
-import type { ActionStep } from "../db/schema.js";
+import type { Db } from "../db/client.js";
+import { type ActionStep, proposal } from "../db/schema.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { type Catalogs, compareWithSpare, detectMisallocations } from "../misallocation/detect.js";
 import type { Held } from "../plan/arbitrate.js";
@@ -135,6 +137,9 @@ const HOW = [
     `thanks stands for a year unless it grows that much.`,
   "held lists findings Tidysum's planner holds back for now, with why: they come back by " +
     "themselves once that's done, so don't suggest them; tell the owner if it helps.",
+  "An idea's steps move money out of accounts: to leave some in one (the owner wants a backup " +
+    "there, or its bills need it), set that account's keep with set_account_job. The steps then " +
+    "move only what's above it, and an action still waiting for the owner follows within the hour.",
 ];
 
 export interface IdeaInputs {
@@ -382,7 +387,7 @@ export function ideaSteps(i: {
     if (new Big(i.whole.amount).gt(0)) {
       steps.push({
         text: i.whole.keep
-          ? `Once the paycheck lands there, move what's above the ${usd(i.whole.keep)} ${i.whole.name} keeps into it (about ${usd(i.whole.amount)} today)`
+          ? `Once the paycheck lands there, move what's above the ${usd(i.whole.keep)} ${i.whole.name} keeps into it (about ${usd(i.whole.amount)} today); ${i.whole.name} stays open`
           : `Once the paycheck lands there, move everything in ${i.whole.name} into it (about ${usd(i.whole.amount)} today)`,
         by: "agent",
         needs_you: "Two-factor code",
@@ -485,6 +490,89 @@ export async function readIdeas(db: AgentDb, catalogs: Catalogs, today: string):
     idea.fits_from = fit.from;
   }
   return built;
+}
+
+/** JSON with keys in order: Postgres jsonb keeps its own key order, so a plain stringify differs. */
+function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .filter((k) => o[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stable(o[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+
+/**
+ * An action suggested from an idea and still waiting for the owner takes the idea as it is now:
+ * its steps, its yearly value and Tidysum's numbers around the agent's reason (the owner,
+ * 2026-12-14: an X Money suggestion moved everything out of the savings account they wanted a
+ * backup left in; the agent sets that account's keep, and the action follows). Quietly, as
+ * draftActions brings a waiting action's numbers up to date: nobody approved it yet. Once
+ * approved, it stays as the owner saw it. Only actions suggest_idea wrote: an agent's own
+ * proposal under an idea's key keeps its own steps. Runs as the owner; returns how many changed.
+ */
+export async function restepIdeaActions(
+  db: Db,
+  userId: string,
+  ideas: Pick<Ideas, "ideas">,
+): Promise<number> {
+  const waiting = ideas.ideas.flatMap((x) =>
+    x.status === "suggested" && x.action ? [{ id: x.action.id, idea: x }] : [],
+  );
+  if (!waiting.length) return 0;
+  const rows = await db
+    .select({
+      id: proposal.id,
+      steps: proposal.steps,
+      rationale: proposal.rationale,
+      value: proposal.expectedAnnualValue,
+      validation: proposal.validation,
+    })
+    .from(proposal)
+    .where(
+      and(
+        eq(proposal.userId, userId),
+        inArray(
+          proposal.id,
+          waiting.map((w) => w.id),
+        ),
+        inArray(proposal.state, ["proposed", "blocked"]),
+      ),
+    );
+  let n = 0;
+  for (const r of rows) {
+    const idea = waiting.find((w) => w.id === r.id)?.idea;
+    const numbers = (r.validation as { numbers?: { idea?: string } } | null)?.numbers;
+    if (!idea || numbers?.idea !== idea.key) continue;
+    const reason = reasonIn(r.rationale);
+    const rationale = reason ? ideaRationale(idea, reason) : r.rationale;
+    const value = money(new Big(idea.annual_value));
+    if (
+      stable(r.steps ?? []) === stable(idea.steps) &&
+      rationale === r.rationale &&
+      r.value !== null &&
+      new Big(r.value).eq(value)
+    ) {
+      continue;
+    }
+    const moved = await db
+      .update(proposal)
+      .set({ steps: idea.steps, rationale, expectedAnnualValue: value })
+      .where(
+        and(
+          eq(proposal.userId, userId),
+          eq(proposal.id, r.id),
+          inArray(proposal.state, ["proposed", "blocked"]),
+        ),
+      )
+      .returning({ id: proposal.id });
+    if (moved.length) n++;
+  }
+  return n;
 }
 
 /**
@@ -645,18 +733,7 @@ export async function suggestIdea(
     };
   }
   const value = new Big(idea.annual_value);
-  const catches = idea.catches.filter((c) => !/sign-up bonus/i.test(c));
-  const pick = idea.changes_your_pick
-    ? ` It replaces your pick, ${idea.changes_your_pick.name}: say no thanks to keep it.`
-    : "";
-  const needs = idea.needs ? ` That rate needs ${lowerFirst(idea.needs)}.` : "";
-  const rationale =
-    `About $${value.round(0, 0).toFixed(0)} more a year: ${idea.name} pays ${idea.apy}% on the ` +
-    `$${Number(new Big(idea.on_balance).round(0, 0).toFixed(0)).toLocaleString("en-US")} of bank ` +
-    `cash that stays in the bank.${needs}${pick}\n\nYour agent suggests it: ${reason.replace(/\.?$/, ".")}` +
-    // Sign-up bonuses stay on the Bonuses page: the Actions page never mentions them.
-    (catches.length ? `\n\n${catches.join(" ")}` : "") +
-    `\n\nRate checked ${idea.verified_on}: ${idea.source_url}`;
+  const rationale = ideaRationale(idea, reason);
   const id = randomUUID();
   const client = await proposer.connect();
   try {
@@ -708,6 +785,35 @@ export async function suggestIdea(
     action_id: id,
     next: "Waiting for the owner on Tidysum's Actions page; once they approve, carry it out.",
   };
+}
+
+/** An idea action's words: Tidysum's numbers around the agent's reason. */
+function ideaRationale(idea: Idea, reason: string): string {
+  const value = new Big(idea.annual_value);
+  const catches = idea.catches.filter((c) => !/sign-up bonus/i.test(c));
+  const pick = idea.changes_your_pick
+    ? ` It replaces your pick, ${idea.changes_your_pick.name}: say no thanks to keep it.`
+    : "";
+  const needs = idea.needs ? ` That rate needs ${lowerFirst(idea.needs)}.` : "";
+  return (
+    `About $${value.round(0, 0).toFixed(0)} more a year: ${idea.name} pays ${idea.apy}% on the ` +
+    `$${Number(new Big(idea.on_balance).round(0, 0).toFixed(0)).toLocaleString("en-US")} of bank ` +
+    `cash that stays in the bank.${needs}${pick}${AGENT_SAYS}${reason.replace(/\.?$/, ".")}` +
+    // Sign-up bonuses stay on the Bonuses page: the Actions page never mentions them.
+    (catches.length ? `\n\n${catches.join(" ")}` : "") +
+    `\n\nRate checked ${idea.verified_on}: ${idea.source_url}`
+  );
+}
+
+const AGENT_SAYS = "\n\nYour agent suggests it: ";
+
+/** The agent's reason in a rationale `ideaRationale` wrote, or null once it was reworded. */
+function reasonIn(rationale: string): string | null {
+  const at = rationale.indexOf(AGENT_SAYS);
+  if (at < 0) return null;
+  const rest = rationale.slice(at + AGENT_SAYS.length);
+  const end = rest.indexOf("\n\n");
+  return end < 0 ? null : rest.slice(0, end);
 }
 
 export type PassResult = { ok: true; revisit_after: string } | { ok: false; reason: string };

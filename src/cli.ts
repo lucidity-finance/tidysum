@@ -103,7 +103,7 @@ import {
   readTreasuryBenchmark,
 } from "./facts/read.js";
 import { refreshFacts } from "./facts/refresh.js";
-import { readIdeas } from "./ideas/ideas.js";
+import { readIdeas, restepIdeaActions } from "./ideas/ideas.js";
 import { importCsv } from "./ingest/csv.js";
 import {
   addDecision,
@@ -593,6 +593,12 @@ async function runServer(h: DbHandle) {
         }
       })
       .catch((err) => console.error("action pass failed:", err));
+    // Suggested ideas still waiting for the owner take their idea's steps as they are now.
+    await loadCatalogs(products)
+      .then((all) => readIdeas(agentDb, all, today()))
+      .then((ideas) => restepIdeaActions(h.db, userId, ideas))
+      .then((n) => n && console.log(`ideas: ${n} waiting action(s) brought up to date`))
+      .catch((err) => console.error("idea pass failed:", err));
     // Autopays the owner moved: confirmed once a charge comes from the new account.
     await settleAutopaySwitches(h.db, agentDb, userId, today())
       .then((n) => n && console.log(`autopays: ${n} move${n === 1 ? "" : "s"} confirmed`))

@@ -1190,7 +1190,8 @@ function registerPolicyTools(
           "keep is money to leave in the account, for an everyday account the owner keeps open " +
           "on purpose: what its bank needs to waive the monthly fee (read the bank's own fee page " +
           "and the account's waiver status; a minimum daily balance, or what the card payments and " +
-          "bills drawn from it need when deposits waive it) or what those bills need. Say why in " +
+          "bills drawn from it need when deposits waive it) or what those bills need, or money the " +
+          "owner asked to leave there (a backup they want in that bank). Say why in " +
           'the job ("Everyday account: card autopays; keeps what Chase needs to waive its fee"): ' +
           "the page shows the amount from keep. Tidysum then suggests moving only what is above " +
           `it, and never the whole account. Leave keep out to keep the current one; null removes it. ${NO_FIGURES}`,

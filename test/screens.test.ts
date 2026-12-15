@@ -677,6 +677,66 @@ describe("screen checks", () => {
     ]);
   });
 
+  it("catch a waiting action that moves everything out of an account that keeps money", () => {
+    const at = (over: Partial<Action>, keep: string | null) => {
+      const i = inputs({
+        actions: {
+          queue: [
+            action({
+              title: "Move your bank cash to Zoom Money",
+              state: "proposed",
+              source: "mcp:claude-code",
+              finding_key: "idea:account:zoom",
+              steps: [
+                {
+                  text: "Once the paycheck lands there, move everything in Harbor Savings into it (about $3,000 today)",
+                  by: "agent",
+                },
+              ],
+              ...over,
+            }),
+          ],
+          snoozed: 0,
+          extras: [],
+          in_progress: [],
+          scheduled: [],
+          finished: [],
+        },
+      });
+      i.cash = {
+        ...i.cash,
+        accounts: [{ account_id: "b", account_name: "Harbor Savings", today: "3000.00", keep }],
+      } as unknown as ScreenInputs["cash"];
+      return i;
+    };
+    const mine = (i: ScreenInputs) =>
+      runChecks(i).problems.filter((p) => p.check === "actions.leaves_what_accounts_keep");
+    expect(mine(at({}, "500.00"))).toMatchObject([
+      {
+        check: "actions.leaves_what_accounts_keep",
+        fix: "code",
+        text: '"Move your bank cash to Zoom Money" moves everything out of Harbor Savings, which keeps $500 on purpose.',
+      },
+    ]);
+    // No keep, or steps that leave it: nothing to say.
+    expect(failing(at({}, null))).not.toContain("actions.leaves_what_accounts_keep");
+    expect(
+      failing(
+        at(
+          {
+            steps: [
+              {
+                text: "Move what's above the $500 Harbor Savings keeps into it; Harbor Savings stays open",
+                by: "agent",
+              },
+            ],
+          },
+          "500.00",
+        ),
+      ),
+    ).not.toContain("actions.leaves_what_accounts_keep");
+  });
+
   it("catch a Done row whose title names another percent than its agent did", () => {
     const done = (progress: Partial<NonNullable<Action["progress"]>>, over: Partial<Action> = {}) =>
       inputs({

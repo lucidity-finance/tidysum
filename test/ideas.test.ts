@@ -12,6 +12,7 @@ import {
   IDEA_PREFIX,
   ideaNotes,
   readIdeas,
+  restepIdeaActions,
 } from "../src/ideas/ideas.js";
 import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
 import { createTidysumMcpServer } from "../src/mcp/server.js";
@@ -165,7 +166,7 @@ describe("ideas for the agent", () => {
     expect(zoom?.annual_value).toBe("83.00");
     expect(zoom?.catches.join(" ")).toMatch(/drops to its 0\.80% on the \$1,000 it keeps/);
     expect(zoom?.steps.map((s) => s.text)).toContain(
-      "Once the paycheck lands there, move what's above the $1,000 Pick Savings keeps into it (about $3,000 today)",
+      "Once the paycheck lands there, move what's above the $1,000 Pick Savings keeps into it (about $3,000 today); Pick Savings stays open",
     );
   });
 
@@ -544,6 +545,38 @@ describe("ideas over MCP", () => {
 
     const again = await readIdeas(agentDb, { deposits: catalog }, TODAY);
     expect(again.ideas.find((i) => i.key === ZOOM)?.status).toBe("suggested");
+  });
+
+  it("a suggestion still waiting follows its idea when the agent sets what an account keeps", async () => {
+    const before = (await readIdeas(agentDb, { deposits: catalog }, TODAY)).ideas.find(
+      (i) => i.key === ZOOM,
+    );
+    expect(before?.status).toBe("suggested");
+    // Nothing changed: nothing to bring up to date, however jsonb orders the step's keys.
+    expect(await restepIdeaActions(owner.db, userId, { ideas: before ? [before] : [] })).toBe(0);
+    // The owner wants a backup left in Pick Savings: their agent sets its keep.
+    await expect(
+      call("set_account_job", {
+        account_id: pick,
+        job: "Where spare cash lives; keeps a backup the owner wants there",
+        keep: "500.00",
+      }),
+    ).resolves.toMatchObject({ saved: true, keep: "500.00" });
+    const ideas = await readIdeas(agentDb, { deposits: catalog }, TODAY);
+    expect(await restepIdeaActions(owner.db, userId, ideas)).toBe(1);
+    expect(await restepIdeaActions(owner.db, userId, ideas)).toBe(0);
+    const id = before?.action?.id;
+    const { scheduled, queue } = await listActions(agentDb, TODAY);
+    const action = [...scheduled, ...queue].find((a) => a.id === id);
+    const now = ideas.ideas.find((i) => i.key === ZOOM);
+    expect(action?.steps).toEqual(now?.steps);
+    expect(action?.steps).not.toEqual(before?.steps);
+    // The value and Tidysum's numbers follow too; the agent's reason stays word for word.
+    expect(action?.expected_annual_value).toBe(now?.annual_value);
+    expect(action?.rationale).toMatch(
+      new RegExp(`^About \\$${Number(now?.annual_value).toFixed(0)} more a year`),
+    );
+    expect(action?.rationale).toMatch(/Your agent suggests it: It pays more/);
   });
 
   it("the agent passes on one for now, with why, and the Cash page says so", async () => {

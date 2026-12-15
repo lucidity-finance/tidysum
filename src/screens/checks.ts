@@ -607,6 +607,37 @@ export const CHECKS: ScreenCheck[] = [
       }),
   },
   {
+    id: "actions.leaves_what_accounts_keep",
+    page: "actions",
+    rule: "No waiting action moves everything out of an account that keeps money on purpose: it moves only what's above the keep.",
+    run: (i) => {
+      const kept = (i.cash?.accounts ?? []).filter((x) => big(x.keep).gt(0));
+      if (!kept.length) return [];
+      return open(i.actions).flatMap((a) => {
+        // Once approved, its steps stay as the owner approved them.
+        if (a.state !== "proposed" && a.state !== "blocked") return [];
+        const hit = kept.find((x) =>
+          a.steps.some((s) => s.text.includes(`everything in ${x.account_name} into`)),
+        );
+        if (!hit) return [];
+        return [
+          {
+            key: `actions.leaves_what_accounts_keep:${a.id}`,
+            check: "actions.leaves_what_accounts_keep",
+            page: "actions" as const,
+            text: `"${titleOf(a)}" moves everything out of ${hit.account_name}, which keeps ${usd(big(hit.keep))} on purpose.`,
+            // Tidysum's steps (its own drafts, an idea's) follow the keep within the hour; an
+            // agent's own wording is the agent's to redo.
+            fix:
+              a.source.startsWith("mcp:") && !a.finding_key?.startsWith("idea:")
+                ? ("agent" as const)
+                : ("code" as const),
+          },
+        ];
+      });
+    },
+  },
+  {
     id: "actions.done_reads_as_done",
     page: "actions",
     rule: "A finished action reads as what was done: when its title names a percent and its agent's note names another, the Done list leads with what was done.",
