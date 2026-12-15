@@ -1287,9 +1287,40 @@
         max-width: 1000px;
         margin: 0 auto;
       }
+      .video {
+        position: relative;
+      }
       .video video {
         width: 100%;
         height: auto;
+      }
+      .play {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 88px;
+        height: 88px;
+        margin: -44px 0 0 -44px;
+        border: 0;
+        border-radius: 50%;
+        background: var(--brand);
+        color: #fff;
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        box-shadow: 0 16px 40px -12px rgb(15 43 33 / 0.6);
+        transition: transform 0.25s var(--ease);
+      }
+      .play:hover {
+        transform: scale(1.06);
+      }
+      .play svg {
+        width: 34px;
+        height: 34px;
+        margin-left: 5px;
+      }
+      .video.playing .play {
+        display: none;
       }
       .caption {
         text-align: center;
@@ -1944,7 +1975,7 @@
             <div class="buttons rv d3">
               <a class="btn btn-primary" href="demo/">Try the live demo
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10M11 6l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
-              <a class="btn btn-quiet" href="#video"><svg aria-hidden="true"><use href="#i-play" /></svg>Watch the 78-second tour</a>
+              <a class="btn btn-quiet" href="#video" id="watch"><svg aria-hidden="true"><use href="#i-play" /></svg>Watch the 78-second tour</a>
             </div>
             <ul class="ticks rv d4">
               <li><svg aria-hidden="true"><use href="#i-check" /></svg>No percentage, ever</li>
@@ -2207,7 +2238,7 @@
             <span class="eyebrow rv">See it</span>
             <h2 class="rv d1">The whole thing in <em>78 seconds.</em></h2>
           </div>
-          <div class="video rv">
+          <div class="video" id="video-box">
             <video
               controls
               playsinline
@@ -2220,6 +2251,9 @@
               <source src="assets/tidysum-video.mp4" type="video/mp4" />
               <track kind="captions" src="assets/tidysum-video.vtt" srclang="en" label="English" />
             </video>
+            <button class="play" id="play" type="button" aria-label="Play the video">
+              <svg aria-hidden="true"><use href="#i-play" /></svg>
+            </button>
           </div>
           <p class="caption">
             The demo household: a made-up person at real banks, with their public rates and fees as
@@ -2428,6 +2462,23 @@
             io.observe(el);
           });
         }
+
+        // Video: a big play button, and the hero's "Watch" button starts it too
+        const video = document.querySelector("#video-box video");
+        const box = document.getElementById("video-box");
+        const start = () => {
+          video.play().catch(() => {
+            video.muted = true;
+            video.play().catch(() => {});
+          });
+        };
+        document.getElementById("play").addEventListener("click", start);
+        video.addEventListener("play", () => box.classList.add("playing"));
+        document.getElementById("watch").addEventListener("click", (e) => {
+          e.preventDefault();
+          box.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" });
+          start();
+        });
 
         // Copy buttons
         document.querySelectorAll(".copy").forEach((b) => {
