@@ -1970,29 +1970,8 @@
         background: linear-gradient(135deg, #e9d29a, #b8954a);
         box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12) inset;
       }
-      .acc.chk .face {
-        background: linear-gradient(135deg, #47698b, #263f58);
-      }
       .acc.cc .face {
         background: linear-gradient(135deg, #64568a, #33294f);
-      }
-      .acc.k401 .face {
-        background: linear-gradient(135deg, #b38f3b, #77591b);
-      }
-      .acc.brk .face {
-        background: linear-gradient(135deg, #34433b, #121c17);
-      }
-      .acc.ira .face {
-        background: linear-gradient(135deg, #3b7c76, #1c4945);
-      }
-      .acc.sav .face {
-        background: linear-gradient(135deg, #24604b, #0f2b21);
-        box-shadow:
-          0 0 0 1.5px var(--gold) inset,
-          0 30px 50px -24px rgb(15 30 24 / 0.55);
-      }
-      .acc.sav .top b {
-        color: var(--gold);
       }
       .ptag {
         position: absolute;
@@ -2043,6 +2022,233 @@
         transition-delay: 0.6s;
       }
 
+      /* Each account has its own shape: a statement, a card, a fund mix, a chart, a jar */
+      .acc.chk {
+        width: 250px;
+        height: 304px;
+      }
+      .acc.k401 {
+        width: 270px;
+        height: 230px;
+      }
+      .acc.brk {
+        width: 300px;
+        height: 196px;
+      }
+      .acc.ira {
+        width: 230px;
+        height: 230px;
+      }
+      .acc.sav {
+        width: 260px;
+        height: 250px;
+      }
+      .acc:not(.cc) .face {
+        background: #fffdf8;
+        color: var(--text);
+        border-radius: 14px;
+        border: 1px solid rgb(23 33 28 / 0.08);
+        box-shadow:
+          0 30px 50px -26px rgb(15 30 24 / 0.45),
+          0 2px 6px rgb(15 30 24 / 0.1);
+        padding: 16px 18px;
+      }
+      .acc:not(.cc) .face::after {
+        background: radial-gradient(120% 80% at 0% 0%, rgb(255 255 255 / 0.5), transparent 55%);
+      }
+      .acc.chk .face {
+        border-radius: 4px;
+        background:
+          repeating-linear-gradient(transparent 0 23px, rgb(23 33 28 / 0.05) 23px 24px) 0 150px / 100% 100% no-repeat,
+          #fffdf8;
+        border-top: 5px solid #47698b;
+      }
+      .acc.k401 .face {
+        border-top: 5px solid #b38f3b;
+      }
+      .acc.brk .face {
+        border-top: 5px solid #26332c;
+      }
+      .acc.ira .face {
+        border-radius: 22px;
+        border-top: 5px solid #3b7c76;
+      }
+      .acc.sav .face {
+        background: linear-gradient(160deg, #f1f6f2, #fffdf8 60%);
+        border: 1.5px solid var(--gold);
+        border-top: 5px solid var(--brand);
+      }
+      .face .hd {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font: 600 10.5px/1.2 var(--sans);
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .face .hd b {
+        color: var(--brand);
+      }
+      .face .mk {
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+        display: grid;
+        place-items: center;
+        background: var(--sunken);
+        color: var(--text-2);
+        flex: none;
+      }
+      .face .mk svg {
+        width: 14px;
+        height: 14px;
+      }
+      .face .big-n {
+        font: 500 30px/1.1 var(--serif);
+        margin-top: 12px;
+      }
+      .face .pill-r {
+        align-self: flex-start;
+        margin-top: 6px;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--cost);
+        background: var(--cost-soft);
+        border-radius: 99px;
+        padding: 2px 9px;
+      }
+      .ledger {
+        list-style: none;
+        margin: 12px 0 0;
+        padding: 0;
+        font-size: 12.5px;
+      }
+      .ledger li {
+        display: flex;
+        justify-content: space-between;
+        padding: 4px 0;
+        border-bottom: 1px dashed rgb(23 33 28 / 0.12);
+        color: var(--text-2);
+      }
+      .ledger b {
+        font-weight: 600;
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+      }
+      .ledger b.in {
+        color: var(--brand);
+      }
+      .face .fold {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        width: 26px;
+        height: 26px;
+        background: linear-gradient(135deg, #ece7da 50%, transparent 50%);
+        box-shadow: -2px -2px 4px rgb(0 0 0 / 0.06);
+      }
+      .donut-row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-top: 14px;
+      }
+      .donut {
+        width: 104px;
+        height: 104px;
+        flex: none;
+        transform: rotate(-90deg);
+      }
+      .legend-s {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        font-size: 11.5px;
+        color: var(--text-2);
+        line-height: 1.75;
+      }
+      .legend-s i {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        margin-right: 6px;
+      }
+      .foot-s {
+        margin-top: auto;
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        font-size: 12px;
+        color: var(--muted);
+        border-top: 1px solid var(--line);
+        padding-top: 8px;
+      }
+      .foot-s b {
+        font: 600 15px var(--serif);
+        color: var(--text);
+      }
+      .foot-s b.cost {
+        color: var(--cost);
+      }
+      .spark {
+        width: 100%;
+        height: 78px;
+        margin-top: 12px;
+      }
+      .ring-wrap {
+        position: relative;
+        margin: 12px auto 0;
+        width: 150px;
+        height: 150px;
+      }
+      .ring {
+        width: 150px;
+        height: 150px;
+      }
+      .ring-t {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+      }
+      .ring-t b {
+        font: 500 26px/1.1 var(--serif);
+      }
+      .ring-t span {
+        font-size: 11px;
+        color: var(--muted);
+        max-width: 90px;
+        line-height: 1.3;
+      }
+      .apy {
+        font: 500 44px/1 var(--serif);
+        color: var(--brand);
+        margin-top: 14px;
+        letter-spacing: -0.02em;
+      }
+      .apy small {
+        font: 600 12px var(--sans);
+        color: var(--muted);
+        margin-left: 6px;
+        letter-spacing: 0.06em;
+      }
+      .grow {
+        display: flex;
+        align-items: flex-end;
+        gap: 6px;
+        height: 60px;
+        margin: 12px 0 10px;
+      }
+      .grow i {
+        flex: 1;
+        border-radius: 3px 3px 0 0;
+        background: linear-gradient(var(--gold), #e6cf9a);
+      }
       /* Scan line (chapter 2) */
       .scan {
         position: absolute;
@@ -2897,10 +3103,18 @@
               <svg class="flow" aria-hidden="true" viewBox="-560 -300 1120 600"><path id="flow-path" d="" /></svg>
 
               <div class="acc chk" data-k="chk">
-                <div class="face">
-                  <div class="top"><span>Checking</span><svg aria-hidden="true"><use href="#i-cash" /></svg></div>
-                  <div class="num">•••• 4821</div>
-                  <div class="bal">$31,240<small>at 0.01%</small></div>
+                <div class="face doc">
+                  <div class="hd"><span class="mk"><svg aria-hidden="true"><use href="#i-cash" /></svg></span>Checking statement</div>
+                  <div class="big-n">$31,240</div>
+                  <span class="pill-r">Earning 0.01%</span>
+                  <ul class="ledger">
+                    <li><span>Paycheck</span><b class="in">+$4,120</b></li>
+                    <li><span>Rent</span><b>−$1,850</b></li>
+                    <li><span>Groceries</span><b>−$212</b></li>
+                    <li><span>Electric</span><b>−$96</b></li>
+                    <li><span>Phone</span><b>−$45</b></li>
+                  </ul>
+                  <i class="fold"></i>
                 </div>
                 <span class="ptag">+$1,100<small>a year</small></span>
               </div>
@@ -2914,34 +3128,56 @@
                 <span class="ptag">+$310<small>a year</small></span>
               </div>
               <div class="acc k401" data-k="k401">
-                <div class="face">
-                  <div class="top"><span>401(k)</span><svg aria-hidden="true"><use href="#i-chart" /></svg></div>
-                  <div class="num">Target date 2055</div>
-                  <div class="bal">0.65%<small>a year in fees</small></div>
+                <div class="face tile">
+                  <div class="hd"><span class="mk"><svg aria-hidden="true"><use href="#i-chart" /></svg></span>401(k) · Target 2055</div>
+                  <div class="donut-row">
+                    <svg class="donut" viewBox="0 0 42 42" aria-hidden="true">
+                      <circle r="15.915" cx="21" cy="21" fill="none" stroke="#2f5d4c" stroke-width="6" stroke-dasharray="46 54" stroke-dashoffset="0" />
+                      <circle r="15.915" cx="21" cy="21" fill="none" stroke="#7fa08c" stroke-width="6" stroke-dasharray="12 88" stroke-dashoffset="-46" />
+                      <circle r="15.915" cx="21" cy="21" fill="none" stroke="#5b7a96" stroke-width="6" stroke-dasharray="31 69" stroke-dashoffset="-58" />
+                      <circle r="15.915" cx="21" cy="21" fill="none" stroke="#c9a654" stroke-width="6" stroke-dasharray="11 89" stroke-dashoffset="-89" />
+                    </svg>
+                    <ul class="legend-s">
+                      <li><i style="background: #2f5d4c"></i>US large 46%</li>
+                      <li><i style="background: #7fa08c"></i>US small 12%</li>
+                      <li><i style="background: #5b7a96"></i>Intl 31%</li>
+                      <li><i style="background: #c9a654"></i>Bonds 11%</li>
+                    </ul>
+                  </div>
+                  <div class="foot-s"><span>Fund fee</span><b class="cost">0.65% a year</b></div>
                 </div>
                 <span class="ptag">+$366<small>a year</small></span>
               </div>
               <div class="acc brk" data-k="brk">
-                <div class="face">
-                  <div class="top"><span>Brokerage</span><svg aria-hidden="true"><use href="#i-chart" /></svg></div>
-                  <div class="num">•••• 3390</div>
-                  <div class="bal">$4,800<small>uninvested cash</small></div>
+                <div class="face tile">
+                  <div class="hd"><span class="mk"><svg aria-hidden="true"><use href="#i-chart" /></svg></span>Brokerage</div>
+                  <svg class="spark" viewBox="0 0 260 70" preserveAspectRatio="none" aria-hidden="true">
+                    <path d="M0 58 L20 52 L40 55 L60 44 L80 47 L100 36 L120 40 L140 30 L160 33 L180 22 L200 26 L220 15 L240 18 L260 8 L260 70 L0 70 Z" fill="rgb(30 77 61 / 0.1)" />
+                    <path d="M0 58 L20 52 L40 55 L60 44 L80 47 L100 36 L120 40 L140 30 L160 33 L180 22 L200 26 L220 15 L240 18 L260 8" fill="none" stroke="#1e4d3d" stroke-width="2" />
+                  </svg>
+                  <div class="foot-s"><span>Cash sitting uninvested</span><b>$4,800</b></div>
                 </div>
                 <span class="ptag">+$96<small>a year</small></span>
               </div>
               <div class="acc ira" data-k="ira">
-                <div class="face">
-                  <div class="top"><span>Roth IRA</span><svg aria-hidden="true"><use href="#i-key" /></svg></div>
-                  <div class="num">2026 room</div>
-                  <div class="bal">$7,500<small>still open</small></div>
+                <div class="face tile">
+                  <div class="hd"><span class="mk"><svg aria-hidden="true"><use href="#i-key" /></svg></span>Roth IRA</div>
+                  <div class="ring-wrap">
+                    <svg class="ring" viewBox="0 0 42 42" aria-hidden="true">
+                      <circle r="16" cx="21" cy="21" fill="none" stroke="#e8e4da" stroke-width="4" />
+                      <circle r="16" cx="21" cy="21" fill="none" stroke="#3b7c76" stroke-width="4" stroke-linecap="round" stroke-dasharray="12 88.5" transform="rotate(-90 21 21)" />
+                    </svg>
+                    <div class="ring-t"><b>$7,500</b><span>room left in 2026</span></div>
+                  </div>
                 </div>
                 <span class="ptag">Backdoor<small>steps ready</small></span>
               </div>
               <div class="acc sav" data-k="sav">
-                <div class="face">
-                  <div class="top"><span><b>New</b> · High-yield savings</span><svg aria-hidden="true"><use href="#i-home" /></svg></div>
-                  <div class="num">Opened by your agent</div>
-                  <div class="bal">4.00%<small>on $26,400</small></div>
+                <div class="face tile">
+                  <div class="hd"><span class="mk"><svg aria-hidden="true"><use href="#i-home" /></svg></span><span><b>New</b> · High-yield savings</span></div>
+                  <div class="apy">4.00%<small>APY</small></div>
+                  <div class="grow"><i style="height: 30%"></i><i style="height: 42%"></i><i style="height: 55%"></i><i style="height: 68%"></i><i style="height: 82%"></i><i style="height: 100%"></i></div>
+                  <div class="foot-s"><span>Opened by your agent</span><b>$26,400</b></div>
                 </div>
               </div>
 
