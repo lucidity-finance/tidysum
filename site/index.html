@@ -1668,6 +1668,862 @@
         align-content: flex-start;
       }
 
+      /* Story: one pinned picture of your money, told in chapters as you scroll */
+      .story {
+        position: relative;
+        height: calc(8 * 92svh + 100svh);
+      }
+      .pin {
+        position: sticky;
+        top: 0;
+        height: 100svh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        isolation: isolate;
+      }
+      .pin::before,
+      .pin::after {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        width: 60vw;
+        height: 60vw;
+        border-radius: 50%;
+        filter: blur(70px);
+        opacity: 0.55;
+        pointer-events: none;
+      }
+      .pin::before {
+        left: -22vw;
+        bottom: -30vw;
+        background: radial-gradient(circle, rgb(165 190 176 / 0.55), transparent 65%);
+      }
+      .pin::after {
+        right: -22vw;
+        top: -26vw;
+        background: radial-gradient(circle, rgb(222 196 140 / 0.5), transparent 65%);
+      }
+      .story-copy {
+        position: relative;
+        flex: none;
+        text-align: center;
+        padding: 84px 24px 0;
+        min-height: 238px;
+      }
+      .tabs {
+        display: inline-flex;
+        gap: 2px;
+        padding: 4px;
+        border-radius: 999px;
+        background: rgb(255 255 255 / 0.75);
+        border: 1px solid var(--line);
+        box-shadow: var(--shadow-sm);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        transition:
+          opacity 0.5s var(--ease),
+          transform 0.5s var(--ease);
+      }
+      .tabs button {
+        appearance: none;
+        border: 0;
+        background: none;
+        cursor: pointer;
+        font: 500 13px/1 var(--sans);
+        color: var(--muted);
+        padding: 8px 13px;
+        border-radius: 999px;
+        transition:
+          background 0.3s,
+          color 0.3s;
+      }
+      .tabs button:hover {
+        color: var(--text);
+      }
+      .tabs button[aria-current="step"] {
+        background: var(--brand);
+        color: #fff;
+      }
+      .story[data-ch="0"] .tabs {
+        opacity: 0;
+        transform: translateY(-8px);
+        pointer-events: none;
+      }
+      .slides {
+        position: relative;
+        margin-top: 14px;
+      }
+      .slide {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+        opacity: 0;
+        transform: translateY(14px);
+        transition:
+          opacity 0.6s var(--ease),
+          transform 0.6s var(--ease);
+        pointer-events: none;
+      }
+      .slide.on {
+        position: relative;
+        opacity: 1;
+        transform: none;
+        pointer-events: auto;
+      }
+      .slide .count {
+        display: block;
+        font: 500 12px/1 var(--mono);
+        letter-spacing: 0.12em;
+        color: var(--muted);
+        margin-bottom: 10px;
+      }
+      .slide h2 {
+        font-size: clamp(30px, 3.6vw, 48px);
+        line-height: 1.08;
+        margin: 0 0 10px;
+      }
+      .slide p {
+        margin: 0 auto;
+        max-width: 620px;
+        color: var(--text-2);
+        font-size: clamp(15px, 1.25vw, 17px);
+        text-wrap: balance;
+      }
+      .slide .rule {
+        display: block;
+        width: 44px;
+        height: 1.5px;
+        background: var(--gold);
+        margin: 16px auto 0;
+      }
+      .slide.intro h1 {
+        font-size: clamp(40px, 5.6vw, 76px);
+        line-height: 1.02;
+        letter-spacing: -0.022em;
+        margin: 0 auto 18px;
+        max-width: 980px;
+        text-wrap: balance;
+      }
+      .slide.intro p {
+        font-size: clamp(16px, 1.5vw, 19px);
+        max-width: 640px;
+      }
+      .slide .buttons {
+        display: flex;
+        gap: 12px;
+        justify-content: center;
+        flex-wrap: wrap;
+        margin-top: 24px;
+      }
+      .scene {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        perspective: 1800px;
+      }
+      .world {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 0;
+        height: 0;
+        transform-style: preserve-3d;
+      }
+      .scroll-hint {
+        position: absolute;
+        left: 50%;
+        bottom: 22px;
+        transform: translateX(-50%);
+        font: 500 12px/1 var(--mono);
+        letter-spacing: 0.12em;
+        color: var(--muted);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        transition: opacity 0.4s;
+      }
+      .scroll-hint i {
+        width: 1.5px;
+        height: 34px;
+        background: linear-gradient(var(--muted), transparent);
+        animation: hint 1.8s var(--ease) infinite;
+        transform-origin: top;
+      }
+      @keyframes hint {
+        0% {
+          transform: scaleY(0);
+        }
+        60% {
+          transform: scaleY(1);
+          opacity: 1;
+        }
+        100% {
+          transform: scaleY(1);
+          opacity: 0;
+        }
+      }
+      .story:not([data-ch="0"]) .scroll-hint {
+        opacity: 0;
+      }
+
+      /* Account cards */
+      .acc {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 300px;
+        height: 188px;
+        transform-style: preserve-3d;
+        transition:
+          transform 1.15s var(--ease),
+          opacity 0.7s var(--ease);
+        will-change: transform;
+      }
+      .face {
+        position: absolute;
+        inset: 0;
+        border-radius: 18px;
+        padding: 18px 20px;
+        color: #fff;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        box-shadow:
+          0 1px 0 rgb(255 255 255 / 0.25) inset,
+          0 30px 50px -24px rgb(15 30 24 / 0.55),
+          0 2px 6px rgb(15 30 24 / 0.18);
+      }
+      .face::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(120% 80% at 0% 0%, rgb(255 255 255 / 0.22), transparent 55%),
+          repeating-linear-gradient(
+            115deg,
+            rgb(255 255 255 / 0.035) 0 2px,
+            transparent 2px 9px
+          );
+        pointer-events: none;
+      }
+      .story[data-ch="0"] .face {
+        animation: drift 7s ease-in-out infinite;
+      }
+      .acc:nth-child(2) .face {
+        animation-delay: -1.2s;
+      }
+      .acc:nth-child(3) .face {
+        animation-delay: -2.6s;
+      }
+      .acc:nth-child(4) .face {
+        animation-delay: -3.9s;
+      }
+      .acc:nth-child(5) .face {
+        animation-delay: -5.1s;
+      }
+      @keyframes drift {
+        50% {
+          transform: translateY(-12px);
+        }
+      }
+      .face .top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font: 600 11px/1 var(--sans);
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        opacity: 0.9;
+      }
+      .face .top svg {
+        width: 26px;
+        height: 26px;
+        opacity: 0.9;
+      }
+      .face .num {
+        font: 13px/1 var(--mono);
+        letter-spacing: 0.14em;
+        opacity: 0.75;
+        margin-top: auto;
+      }
+      .face .bal {
+        font: 500 30px/1.1 var(--serif);
+        margin-top: 8px;
+        letter-spacing: -0.01em;
+      }
+      .face .bal small {
+        font: 400 12px var(--sans);
+        opacity: 0.75;
+        margin-left: 6px;
+        letter-spacing: 0;
+      }
+      .face .chip {
+        position: absolute;
+        left: 20px;
+        top: 52px;
+        width: 38px;
+        height: 28px;
+        border-radius: 6px;
+        background: linear-gradient(135deg, #e9d29a, #b8954a);
+        box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12) inset;
+      }
+      .acc.chk .face {
+        background: linear-gradient(135deg, #47698b, #263f58);
+      }
+      .acc.cc .face {
+        background: linear-gradient(135deg, #64568a, #33294f);
+      }
+      .acc.k401 .face {
+        background: linear-gradient(135deg, #b38f3b, #77591b);
+      }
+      .acc.brk .face {
+        background: linear-gradient(135deg, #34433b, #121c17);
+      }
+      .acc.ira .face {
+        background: linear-gradient(135deg, #3b7c76, #1c4945);
+      }
+      .acc.sav .face {
+        background: linear-gradient(135deg, #24604b, #0f2b21);
+        box-shadow:
+          0 0 0 1.5px var(--gold) inset,
+          0 30px 50px -24px rgb(15 30 24 / 0.55);
+      }
+      .acc.sav .top b {
+        color: var(--gold);
+      }
+      .ptag {
+        position: absolute;
+        left: 50%;
+        bottom: calc(100% + 14px);
+        transform: translate(-50%, 8px);
+        white-space: nowrap;
+        background: var(--surface);
+        color: var(--brand);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 9px 16px;
+        font: 600 22px/1 var(--serif);
+        box-shadow: var(--shadow);
+        opacity: 0;
+        transition:
+          opacity 0.5s var(--ease),
+          transform 0.5s var(--ease);
+      }
+      .ptag small {
+        font: 500 14px var(--sans);
+        color: var(--text-2);
+        margin-left: 4px;
+      }
+      .ptag::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 100%;
+        width: 1.5px;
+        height: 14px;
+        background: var(--line-2);
+      }
+      .story[data-ch="3"] .ptag {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+      .story[data-ch="3"] .acc:nth-child(2) .ptag {
+        transition-delay: 0.15s;
+      }
+      .story[data-ch="3"] .acc:nth-child(3) .ptag {
+        transition-delay: 0.3s;
+      }
+      .story[data-ch="3"] .acc:nth-child(4) .ptag {
+        transition-delay: 0.45s;
+      }
+      .story[data-ch="3"] .acc:nth-child(5) .ptag {
+        transition-delay: 0.6s;
+      }
+
+      /* Scan line (chapter 2) */
+      .scan {
+        position: absolute;
+        left: -560px;
+        top: -230px;
+        width: 1120px;
+        height: 460px;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.5s;
+        transform: translateZ(80px);
+        overflow: hidden;
+      }
+      .scan::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 160px;
+        background: linear-gradient(90deg, transparent, rgb(214 181 109 / 0.35), transparent);
+        border-right: 1.5px solid rgb(214 181 109 / 0.9);
+        animation: sweep 2.6s var(--ease) infinite;
+      }
+      @keyframes sweep {
+        from {
+          transform: translateX(-200px);
+        }
+        to {
+          transform: translateX(1200px);
+        }
+      }
+      .story[data-ch="2"] .scan {
+        opacity: 1;
+      }
+
+      /* Sun (chapter 7) */
+      .sun-rise {
+        position: absolute;
+        left: -330px;
+        top: -260px;
+        width: 660px;
+        height: 330px;
+        border-radius: 330px 330px 0 0;
+        background: radial-gradient(
+          100% 100% at 50% 100%,
+          rgb(214 181 109 / 0.75),
+          rgb(214 181 109 / 0.28) 55%,
+          rgb(214 181 109 / 0) 78%
+        );
+        transform: translateY(160px) translateZ(-200px);
+        opacity: 0;
+        transition:
+          transform 1.6s var(--ease),
+          opacity 1s;
+        pointer-events: none;
+      }
+      .horizon-lines {
+        position: absolute;
+        left: -560px;
+        top: 70px;
+        width: 1120px;
+        height: 60px;
+        opacity: 0;
+        transition: opacity 1s 0.3s;
+        background:
+          linear-gradient(var(--line-2), var(--line-2)) 0 0 / 100% 1.5px no-repeat,
+          linear-gradient(var(--line-2), var(--line-2)) 50% 20px / 62% 1.5px no-repeat,
+          linear-gradient(var(--line), var(--line)) 50% 40px / 30% 1.5px no-repeat;
+        pointer-events: none;
+      }
+      .story[data-ch="7"] .sun-rise {
+        opacity: 1;
+        transform: translateY(0) translateZ(-200px);
+      }
+      .story[data-ch="7"] .horizon-lines {
+        opacity: 1;
+      }
+
+      /* Floating notes around the picture */
+      .co {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 280px;
+        background: rgb(255 255 255 / 0.92);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 16px 18px;
+        box-shadow: var(--shadow);
+        font-size: 14px;
+        color: var(--text-2);
+        opacity: 0;
+        transition:
+          opacity 0.55s var(--ease),
+          transform 0.7s var(--ease);
+        pointer-events: none;
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+      }
+      .co.on {
+        opacity: 1;
+        pointer-events: auto;
+        transition-delay: 0.25s;
+      }
+      .co .lab {
+        display: block;
+        font: 500 10.5px/1.2 var(--mono);
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 10px;
+      }
+      .co .big {
+        font: 500 34px/1.05 var(--serif);
+        color: var(--text);
+        letter-spacing: -0.015em;
+      }
+      .co .big.g {
+        color: var(--brand);
+      }
+      .co .big.c {
+        color: var(--cost);
+      }
+      .co ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .co ul > li {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 6px 0;
+        border-top: 1px solid var(--line);
+        color: var(--text);
+      }
+      .co ul > li:first-child {
+        border-top: 0;
+      }
+      .co ul > li em {
+        font-style: normal;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      .co ul > li .ok {
+        color: var(--brand);
+        font-weight: 600;
+        font-size: 12.5px;
+      }
+      .co ul > li .go {
+        color: var(--you);
+        font-weight: 600;
+        font-size: 12.5px;
+      }
+      .co .note {
+        font-size: 12.5px;
+        color: var(--muted);
+        margin-top: 8px;
+      }
+      .dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        margin-right: 8px;
+        flex: none;
+      }
+      .co ul.bars > li {
+        display: grid;
+        grid-template-columns: 82px 1fr auto;
+        align-items: center;
+      }
+      .bars i {
+        display: block;
+        height: 6px;
+        border-radius: 3px;
+        background: var(--cards);
+        opacity: 0.75;
+        transform-origin: left;
+        transform: scaleX(0);
+        transition: transform 1s var(--ease) 0.4s;
+      }
+      .co.on .bars i {
+        transform: scaleX(var(--w));
+      }
+      .playbook-co {
+        width: 430px;
+        padding: 20px 22px;
+      }
+      .co.playbook-co ul > li {
+        padding: 9px 0;
+        font-size: 14.5px;
+        opacity: 0.35;
+        transition: opacity 0.4s;
+      }
+      .playbook-co li .st {
+        display: inline-grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        border: 1.5px solid var(--line-2);
+        margin-right: 10px;
+        flex: none;
+        transition:
+          background 0.3s,
+          border-color 0.3s;
+      }
+      .playbook-co li .st svg {
+        width: 10px;
+        height: 10px;
+        color: #fff;
+        opacity: 0;
+      }
+      .playbook-co li > span:first-child {
+        display: flex;
+        align-items: center;
+      }
+      .co.playbook-co ul > li.lit {
+        opacity: 1;
+      }
+      .playbook-co li.lit .st {
+        background: var(--brand);
+        border-color: var(--brand);
+      }
+      .playbook-co li.lit .st.gold {
+        background: var(--gold-2);
+        border-color: var(--gold-2);
+      }
+      .playbook-co li.lit .st svg {
+        opacity: 1;
+      }
+      .act-co {
+        width: 470px;
+        padding: 0;
+        background: none;
+        border: 0;
+        box-shadow: none;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+      }
+      .act-co .act {
+        position: relative;
+        inset: auto;
+        opacity: 1;
+        transform: none;
+        height: 352px;
+        box-shadow: var(--shadow-lg);
+      }
+      .browser {
+        width: 520px;
+        padding: 0;
+        overflow: hidden;
+      }
+      .browser .bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 10px 14px;
+        background: var(--sunken);
+        border-bottom: 1px solid var(--line);
+      }
+      .browser .bar i {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--line-2);
+      }
+      .browser .url {
+        margin-left: 10px;
+        flex: 1;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 4px 10px;
+        font: 12px/1.3 var(--mono);
+        color: var(--muted);
+      }
+      .browser .pg {
+        padding: 18px 22px 20px;
+      }
+      .browser h4 {
+        margin: 0 0 12px;
+        font: 600 17px var(--serif);
+        color: var(--text);
+      }
+      .field-row {
+        display: grid;
+        grid-template-columns: 120px 1fr;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 8px;
+        font-size: 13px;
+      }
+      .field-row .in {
+        height: 30px;
+        border: 1px solid var(--line-2);
+        border-radius: 7px;
+        padding: 6px 10px;
+        font: 13px/1.3 var(--sans);
+        color: var(--text);
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      .field-row .in span {
+        display: inline-block;
+        max-width: 0;
+        overflow: hidden;
+        vertical-align: bottom;
+        transition: max-width 0.9s steps(18);
+      }
+      .field-row.typed .in span {
+        max-width: 260px;
+      }
+      .field-row.typed .in {
+        border-color: #cfd3e6;
+        background: #f6f7fb;
+      }
+      .browser .you-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 14px;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+      }
+      .browser .submit {
+        font: 600 13px var(--sans);
+        background: var(--brand);
+        color: #fff;
+        border-radius: 8px;
+        padding: 9px 14px;
+        box-shadow: 0 0 0 0 rgb(214 181 109 / 0.7);
+      }
+      .browser.ready .submit {
+        animation: pulse 1.6s infinite;
+      }
+      @keyframes pulse {
+        70% {
+          box-shadow: 0 0 0 10px rgb(214 181 109 / 0);
+        }
+        100% {
+          box-shadow: 0 0 0 0 rgb(214 181 109 / 0);
+        }
+      }
+      .browser .you {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--you);
+        background: #f5edd9;
+        border-radius: 6px;
+        padding: 4px 9px;
+      }
+      .co.agent-co ul > li {
+        justify-content: flex-start;
+        opacity: 0.3;
+        transition: opacity 0.4s;
+      }
+      .co.agent-co ul > li.lit {
+        opacity: 1;
+      }
+      .agent-co li b {
+        font: 700 10.5px/1 var(--sans);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        width: 52px;
+        flex: none;
+      }
+      .agent-co li b.a {
+        color: var(--agent);
+      }
+      .agent-co li b.y {
+        color: var(--you);
+      }
+      .agent-co li b.t {
+        color: var(--brand);
+      }
+      .flow {
+        position: absolute;
+        left: -560px;
+        top: -300px;
+        width: 1120px;
+        height: 600px;
+        overflow: visible;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.5s 0.6s;
+      }
+      .story[data-ch="6"] .flow {
+        opacity: 1;
+      }
+      .flow path {
+        fill: none;
+        stroke: var(--gold-2);
+        stroke-width: 2;
+        stroke-dasharray: 2 9;
+        stroke-linecap: round;
+        animation: flow 0.9s linear infinite;
+      }
+      @keyframes flow {
+        to {
+          stroke-dashoffset: -11;
+        }
+      }
+      .story-cta {
+        display: flex;
+        gap: 10px;
+        justify-content: center;
+        margin-top: 18px;
+      }
+
+      /* Narrow screens: fewer notes, the main one docked under the picture */
+      .story.narrow .co:not(.main) {
+        display: none;
+      }
+      .story.narrow .co {
+        width: 350px;
+      }
+      .story.narrow .act-co {
+        width: 370px;
+      }
+      .story.narrow .browser {
+        width: 370px;
+      }
+      .story.narrow .ptag {
+        font-size: 30px;
+        padding: 12px 20px;
+      }
+      .story.narrow .ptag small {
+        font-size: 20px;
+      }
+      .story.narrow .story-copy {
+        padding-top: 74px;
+        min-height: 0;
+      }
+      .story.narrow .tabs,
+      .story.narrow .slide .rule {
+        display: none;
+      }
+      .story.narrow .slides {
+        margin-top: 0;
+      }
+      .story.narrow .slide h2 {
+        font-size: 29px;
+        margin-bottom: 8px;
+      }
+      .story.narrow .slide:not(.intro) p {
+        font-size: 14.5px;
+      }
+      .story.narrow .act-co .act {
+        height: 410px;
+      }
+      .story.narrow .playbook-co {
+        width: 360px;
+      }
+      .story.narrow .tabs button {
+        padding: 7px 8px;
+        font-size: 11.5px;
+      }
+      @media (max-width: 420px) {
+        .story .tabs button {
+          padding: 7px 6px;
+          font-size: 11px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .acc,
+        .co,
+        .slide,
+        .sun-rise {
+          transition-duration: 0.01s;
+        }
+        .story[data-ch="0"] .face,
+        .scan::before,
+        .flow path,
+        .scroll-hint i {
+          animation: none;
+        }
+      }
       /* Reveal on scroll */
       .rv {
         opacity: 0;
@@ -1950,9 +2806,9 @@
       <div class="wrap">
         <a class="brand" href="./"><img src="assets/logo.svg" alt="" />Tidysum</a>
         <nav class="links" aria-label="Main">
-          <a class="hide-md" href="#playbook">The playbook</a>
+          <a class="hide-sm" href="#story" id="nav-how">How it works</a>
           <a class="hide-md" href="#fee">The fee</a>
-          <a class="hide-sm" href="#how">How it works</a>
+          <a class="hide-md" href="demo/">Live demo</a>
           <a class="hide-md" href="#safe">Privacy</a>
           <a class="hide-sm" href="https://github.com/lucidity-finance/tidysum">GitHub</a>
           <a class="btn btn-primary" href="#get-started">Get Tidysum</a>
@@ -1961,124 +2817,252 @@
     </header>
 
     <main>
-      <div class="hero">
-        <div class="hero-bg" aria-hidden="true"><div class="horizon"></div></div>
-        <div class="wrap hero-grid">
-          <div>
-            <a class="pill rv" href="https://github.com/lucidity-finance/tidysum"><b>Free</b>Open source. Runs on your computer.</a>
-            <h1 class="rv d1">The wealth manager's playbook, <em>without the wealth manager's fee.</em></h1>
-            <p class="lede rv d2">
-              Connect your accounts. Tidysum finds where your money could be doing more, and what
-              that's worth a year. You approve the moves you like, and your own AI agent carries
-              them out. You just sign in and press Submit.
-            </p>
-            <div class="buttons rv d3">
-              <a class="btn btn-primary" href="demo/">Try the live demo
-                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10M11 6l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
-              <a class="btn btn-quiet" href="#video" id="watch"><svg aria-hidden="true"><use href="#i-play" /></svg>Watch the 78-second tour</a>
-            </div>
-            <ul class="ticks rv d4">
-              <li><svg aria-hidden="true"><use href="#i-check" /></svg>No percentage, ever</li>
-              <li><svg aria-hidden="true"><use href="#i-check" /></svg>Your data stays home</li>
-              <li><svg aria-hidden="true"><use href="#i-check" /></svg>Any AI agent</li>
-            </ul>
-          </div>
-
-          <div class="stage rv d2" id="stage" role="img" aria-label="An animated example: approving an action and your agent carrying it out">
-            <div class="app" aria-hidden="true">
-              <div class="app-bar">
-                <span class="logo"><img src="assets/logo.svg" alt="" />Tidysum</span>
-                <span class="on">Actions<span class="count" id="m-count">3</span></span>
-                <span>Cash</span>
-                <span class="hide-xs">Investments</span>
-                <span class="hide-xs">Agent</span>
-              </div>
-              <div class="app-body">
-                <div class="summary">
-                  <div>
-                    <small>Waiting for your approval</small>
-                    <div class="big" id="m-wait">$1,776 <span>a year</span></div>
-                  </div>
-                  <div class="done-total">
-                    <small>Done</small>
-                    <div class="big" id="m-done">$0 <span>a year</span></div>
-                  </div>
+      <section class="story" id="story" data-ch="0" aria-label="How Tidysum works, in seven steps">
+        <div class="pin">
+          <div class="story-copy">
+            <nav class="tabs" aria-label="Steps">
+              <button type="button" data-go="1">Connect</button>
+              <button type="button" data-go="2">Read</button>
+              <button type="button" data-go="3">Price</button>
+              <button type="button" data-go="4">Playbook</button>
+              <button type="button" data-go="5">Approve</button>
+              <button type="button" data-go="6">Act</button>
+              <button type="button" data-go="7">Keep</button>
+            </nav>
+            <div class="slides">
+              <div class="slide intro on" data-s="0">
+                <h1>The wealth manager's playbook, <em>without the wealth manager's fee.</em></h1>
+                <p>
+                  Tidysum reads all your accounts, finds where your money could do more, and has
+                  your own AI agent carry out the moves you approve. Free, open source, and it runs
+                  on your computer.
+                </p>
+                <div class="buttons">
+                  <a class="btn btn-primary" href="#get-started">Get Tidysum</a>
+                  <a class="btn btn-quiet" href="#video" id="watch"><svg aria-hidden="true"><use href="#i-play" /></svg>Watch the 78-second tour</a>
                 </div>
-                <div class="act-slot" id="m-slot"></div>
+              </div>
+              <div class="slide" data-s="1">
+                <span class="count">1 / 7</span>
+                <h2>Every account, <em>one picture.</em></h2>
+                <p>Banks, cards, brokerages, 401(k)s and IRAs, through a free Plaid account. It all lands in a database on your own computer.</p>
+                <span class="rule"></span>
+              </div>
+              <div class="slide" data-s="2">
+                <span class="count">2 / 7</span>
+                <h2>Reading your <em>money.</em></h2>
+                <p>Balances, paychecks, bills, spending by category and every fund's fee. Plain, exact arithmetic. No AI guessing at your numbers.</p>
+                <span class="rule"></span>
+              </div>
+              <div class="slide" data-s="3">
+                <span class="count">3 / 7</span>
+                <h2>Every gap, <em>priced.</em></h2>
+                <p>Not "your allocation drifted", but what it costs you a year, worked out from published rates.</p>
+                <span class="rule"></span>
+              </div>
+              <div class="slide" data-s="4">
+                <span class="count">4 / 7</span>
+                <h2>The <em>playbook</em>, applied.</h2>
+                <p>The same well-known moves most advisers build on, checked against your accounts every day.</p>
+                <span class="rule"></span>
+              </div>
+              <div class="slide" data-s="5">
+                <span class="count">5 / 7</span>
+                <h2>You <em>decide.</em></h2>
+                <p>One plain action at a time. Approve it, skip it or schedule it. No agent can approve anything for you.</p>
+                <span class="rule"></span>
+              </div>
+              <div class="slide" data-s="6">
+                <span class="count">6 / 7</span>
+                <h2>Your agent <em>does the legwork.</em></h2>
+                <p>On each bank's own website, right up to the final screen. You only sign in, confirm it's you, and press Submit.</p>
+                <span class="rule"></span>
+              </div>
+              <div class="slide" data-s="7">
+                <span class="count">7 / 7</span>
+                <h2>Keep <em>your 1%.</em></h2>
+                <p>A 1% yearly fee takes about a quarter of your money over 30 years. Tidysum takes nothing.</p>
+                <div class="story-cta">
+                  <a class="btn btn-primary" href="#get-started">Get Tidysum</a>
+                  <a class="btn btn-quiet" href="demo/">Try the live demo</a>
+                </div>
               </div>
             </div>
-            <svg class="cursor" id="m-cursor" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6.2 1.6L10 19z" fill="#17211c" stroke="#fff" stroke-width="1.5" stroke-linejoin="round" /></svg>
-            <div class="float agent hide" id="m-float" aria-hidden="true">
-              <span class="av"><svg aria-hidden="true"><use href="#i-spark" /></svg></span>
-              <div><b id="m-float-who">Your agent</b><span id="m-float-text">Picked it up</span></div>
-            </div>
-            <span class="mock-note">Illustrative numbers</span>
           </div>
-        </div>
 
-        <div class="wrap">
-          <div class="proof">
-            <div class="rv"><b class="good">$0</b><span>Tidysum's fee. No percentage, no subscription, no referral money.</span></div>
-            <div class="rv d1"><b>1%</b><span>What a typical adviser charges on everything you have, every year.</span></div>
-            <div class="rv d2"><b class="cost">~25%</b><span>Of your money after 30 years that a 1% yearly fee takes.</span></div>
-            <div class="rv d3"><b>100%</b><span>Of the code is open for you, or your AI, to read.</span></div>
-          </div>
-        </div>
-      </div>
+          <div class="scene" aria-hidden="true">
+            <div class="world" id="world">
+              <div class="sun-rise"></div>
+              <div class="horizon-lines"></div>
+              <svg class="flow" aria-hidden="true" viewBox="-560 -300 1120 600"><path id="flow-path" d="" /></svg>
 
-      <section class="block dark" id="playbook">
-        <div class="wrap">
-          <div class="head">
-            <span class="eyebrow rv">The playbook</span>
-            <h2 class="rv d1">Good advice is well known. <em>Now software can follow it for you.</em></h2>
-            <p class="sub rv d2">
-              Most advisers build on the same proven moves, because they work. The hard part was
-              never knowing them. It's applying them to your accounts, and keeping at it every
-              month. That's the part Tidysum and your agent take on.
-            </p>
+              <div class="acc chk" data-k="chk">
+                <div class="face">
+                  <div class="top"><span>Checking</span><svg aria-hidden="true"><use href="#i-cash" /></svg></div>
+                  <div class="num">•••• 4821</div>
+                  <div class="bal">$31,240<small>at 0.01%</small></div>
+                </div>
+                <span class="ptag">+$1,100<small>a year</small></span>
+              </div>
+              <div class="acc cc" data-k="cc">
+                <div class="face">
+                  <div class="top"><span>Credit card</span><svg aria-hidden="true"><use href="#i-card" /></svg></div>
+                  <span class="chip"></span>
+                  <div class="num">•••• 7702</div>
+                  <div class="bal">1.5%<small>back on everything</small></div>
+                </div>
+                <span class="ptag">+$310<small>a year</small></span>
+              </div>
+              <div class="acc k401" data-k="k401">
+                <div class="face">
+                  <div class="top"><span>401(k)</span><svg aria-hidden="true"><use href="#i-chart" /></svg></div>
+                  <div class="num">Target date 2055</div>
+                  <div class="bal">0.65%<small>a year in fees</small></div>
+                </div>
+                <span class="ptag">+$366<small>a year</small></span>
+              </div>
+              <div class="acc brk" data-k="brk">
+                <div class="face">
+                  <div class="top"><span>Brokerage</span><svg aria-hidden="true"><use href="#i-chart" /></svg></div>
+                  <div class="num">•••• 3390</div>
+                  <div class="bal">$4,800<small>uninvested cash</small></div>
+                </div>
+                <span class="ptag">+$96<small>a year</small></span>
+              </div>
+              <div class="acc ira" data-k="ira">
+                <div class="face">
+                  <div class="top"><span>Roth IRA</span><svg aria-hidden="true"><use href="#i-key" /></svg></div>
+                  <div class="num">2026 room</div>
+                  <div class="bal">$7,500<small>still open</small></div>
+                </div>
+                <span class="ptag">Backdoor<small>steps ready</small></span>
+              </div>
+              <div class="acc sav" data-k="sav">
+                <div class="face">
+                  <div class="top"><span><b>New</b> · High-yield savings</span><svg aria-hidden="true"><use href="#i-home" /></svg></div>
+                  <div class="num">Opened by your agent</div>
+                  <div class="bal">4.00%<small>on $26,400</small></div>
+                </div>
+              </div>
+
+              <div class="scan"></div>
+
+              <!-- 1 Connect -->
+              <div class="co main" data-c="1" data-x="-430" data-y="-10" data-nx="0" data-ny="145">
+                <span class="lab">Connected · synced 2 min ago</span>
+                <ul>
+                  <li><span><i class="dot" style="background: #47698b"></i>Checking</span><span class="ok">✓</span></li>
+                  <li><span><i class="dot" style="background: #64568a"></i>Credit card</span><span class="ok">✓</span></li>
+                  <li><span><i class="dot" style="background: #b38f3b"></i>401(k)</span><span class="ok">✓</span></li>
+                  <li><span><i class="dot" style="background: #34433b"></i>Brokerage</span><span class="ok">✓</span></li>
+                  <li><span><i class="dot" style="background: #3b7c76"></i>Roth IRA</span><span class="ok">✓</span></li>
+                </ul>
+              </div>
+              <div class="co" data-c="1" data-x="430" data-y="40">
+                <span class="lab">Stored · this computer</span>
+                <div class="big g">Yours.</div>
+                <div class="note">A Postgres database on your own machine. Not in anyone's cloud, no account to sign up for.</div>
+              </div>
+
+              <!-- 2 Read -->
+              <div class="co main" data-c="2" data-x="-470" data-y="70" data-nx="0" data-ny="120">
+                <span class="lab">Spending · last 90 days</span>
+                <ul class="bars">
+                  <li><span>Bills</span><i style="--w: 1"></i><em>$2,310</em></li>
+                  <li><span>Groceries</span><i style="--w: 0.83"></i><em>$1,920</em></li>
+                  <li><span>Dining</span><i style="--w: 0.49"></i><em>$1,140</em></li>
+                  <li><span>Travel</span><i style="--w: 0.37"></i><em>$860</em></li>
+                </ul>
+              </div>
+              <div class="co" data-c="2" data-x="470" data-y="-100">
+                <span class="lab">Cash · checking</span>
+                <div class="big">$31,240</div>
+                <div class="note">Earning 0.01%. Bills until payday need about $4,800 of it.</div>
+              </div>
+              <div class="co" data-c="2" data-x="470" data-y="120">
+                <span class="lab">401(k) · fund fee</span>
+                <div class="big c">0.65%</div>
+                <div class="note">The plan's own index funds hold the same mix for 0.04%.</div>
+              </div>
+
+              <!-- 3 Price -->
+              <div class="co" data-c="3" data-x="0" data-y="215">
+                <span class="lab">Your money could do more by</span>
+                <div class="big g">$1,872 <small style="font: 400 15px var(--sans); color: var(--text-2)">a year</small></div>
+                <div class="note">Illustrative. Real findings use your accounts and published rates.</div>
+              </div>
+
+              <!-- 4 Playbook -->
+              <div class="co main playbook-co" data-c="4" data-x="-250" data-y="10" data-nx="0" data-ny="80">
+                <span class="lab">The playbook · against your accounts</span>
+                <ul id="pb">
+                  <li><span><span class="st"><svg aria-hidden="true"><use href="#i-check" /></svg></span>Keep a cash cushion</span><span class="ok">Covered</span></li>
+                  <li><span><span class="st gold"><svg aria-hidden="true"><use href="#i-check" /></svg></span>Cash earns a real rate</span><span class="go">0.01% → 4%</span></li>
+                  <li><span><span class="st"><svg aria-hidden="true"><use href="#i-check" /></svg></span>Take the full match</span><span class="ok">6% of pay</span></li>
+                  <li><span><span class="st gold"><svg aria-hidden="true"><use href="#i-check" /></svg></span>Own the market, cheaply</span><span class="go">0.65% → 0.04%</span></li>
+                  <li><span><span class="st"><svg aria-hidden="true"><use href="#i-check" /></svg></span>Rebalance with new money</span><span class="ok">Next paycheck</span></li>
+                  <li><span><span class="st gold"><svg aria-hidden="true"><use href="#i-check" /></svg></span>Right card, paid in full</span><span class="go">4% on groceries</span></li>
+                </ul>
+              </div>
+
+              <!-- 5 Approve -->
+              <div class="co main act-co" data-c="5" data-x="0" data-y="30" data-nx="0" data-ny="60">
+                <article class="act in" id="act-card">
+                  <div class="act-head"><span class="cat cash"><i><svg aria-hidden="true"><use href="#i-cash" /></svg></i>Cash</span><span class="act-of">1 of 4</span></div>
+                  <h3>Your paycheck lands in checking that pays 0.01%</h3>
+                  <div class="amt">+$1,100 <span>a year</span></div>
+                  <p class="why">A high-yield savings account pays about 4% on what sits there.</p>
+                  <ol class="plan">
+                    <li><span class="st"><svg aria-hidden="true"><use href="#i-check" /></svg></span><span>Open a high-yield savings account <span class="tag y">You: identity check</span></span></li>
+                    <li><span class="st"><svg aria-hidden="true"><use href="#i-check" /></svg></span><span>Point your direct deposit at it <span class="tag a">Your agent</span></span></li>
+                    <li><span class="st"><svg aria-hidden="true"><use href="#i-check" /></svg></span><span>Move the cash above your cushion <span class="tag y">You: two-factor code</span></span></li>
+                  </ol>
+                  <div class="act-foot"><span class="approve" id="approve-btn">Approve</span><span class="skip">Not now</span><span class="state"><svg aria-hidden="true"><use href="#i-spark" /></svg><span>Approved. Your agent is on it.</span></span></div>
+                </article>
+              </div>
+              <div class="co" data-c="5" data-x="420" data-y="-60">
+                <span class="lab">Who can approve</span>
+                <div class="big g">Only you.</div>
+                <div class="note">Agents can read and suggest. There is no tool an agent could call to approve.</div>
+              </div>
+
+              <!-- 6 Act -->
+              <div class="co main browser" data-c="6" data-x="0" data-y="-70" data-nx="0" data-ny="55" id="browser">
+                <div class="bar"><i></i><i></i><i></i><span class="url">yourbank.com/open-savings</span></div>
+                <div class="pg">
+                  <h4>Open a high-yield savings account</h4>
+                  <div class="field-row"><span>Full name</span><div class="in"><span>Alex Morgan</span></div></div>
+                  <div class="field-row"><span>Address</span><div class="in"><span>12 Linden Street</span></div></div>
+                  <div class="field-row"><span>Employment</span><div class="in"><span>Software engineer</span></div></div>
+                  <div class="field-row"><span>Fund it from</span><div class="in"><span>Checking •••• 4821</span></div></div>
+                  <div class="you-row"><span class="you">You: confirm it's you, then press Submit</span><span class="submit">Submit application</span></div>
+                </div>
+              </div>
+              <div class="co agent-co" data-c="6" data-x="430" data-y="-120">
+                <span class="lab">Agent · step by step</span>
+                <ul id="agent-log">
+                  <li><b class="a">Agent</b>Opened the bank's own site</li>
+                  <li><b class="a">Agent</b>Filled in the application</li>
+                  <li><b class="y">You</b>Identity check and Submit</li>
+                  <li><b class="a">Agent</b>Moved your direct deposit</li>
+                  <li><b class="t">Tidysum</b>Saw the paycheck land</li>
+                </ul>
+              </div>
+
+              <!-- 7 Keep -->
+              <div class="co" data-c="7" data-x="-420" data-y="40">
+                <span class="lab">Tidysum's fee</span>
+                <div class="big g">$0</div>
+                <div class="note">No percentage, no subscription, no referral money. MIT licensed.</div>
+              </div>
+              <div class="co main" data-c="7" data-x="420" data-y="40" data-nx="0" data-ny="150">
+                <span class="lab">A 1% fee on $500k · 30 years</span>
+                <div class="big c">$701,000</div>
+                <div class="note">6% a year before fees, same 0.05% index funds either way. <a href="#fee">Try your numbers</a>.</div>
+              </div>
+            </div>
           </div>
-          <div class="playbook">
-            <div class="move rv">
-              <span class="n">01</span>
-              <h3>Keep a calm cash cushion</h3>
-              <p>Enough for upcoming bills and surprises, and not much more sitting idle.</p>
-              <span class="chk"><svg aria-hidden="true"><use href="#i-check" /></svg>Watched every sync</span>
-            </div>
-            <div class="move rv d1">
-              <span class="n">02</span>
-              <h3>Make your cash earn a real rate</h3>
-              <p>What's above the cushion belongs in an account that pays, not checking at 0%.</p>
-              <span class="chk"><svg aria-hidden="true"><use href="#i-check" /></svg>Priced against real rates</span>
-            </div>
-            <div class="move rv d2">
-              <span class="n">03</span>
-              <h3>Take the full employer match</h3>
-              <p>Never leave free 401(k) money behind, and use your room in IRAs, backdoor Roth included.</p>
-              <span class="chk"><svg aria-hidden="true"><use href="#i-check" /></svg>Checked every paycheck</span>
-            </div>
-            <div class="move rv">
-              <span class="n">04</span>
-              <h3>Own the whole market, cheaply</h3>
-              <p>A broad, low-cost index-fund mix that fits your age, never paying more for the same index.</p>
-              <span class="chk"><svg aria-hidden="true"><use href="#i-check" /></svg>Every fund's fee compared</span>
-            </div>
-            <div class="move rv d1">
-              <span class="n">05</span>
-              <h3>Rebalance with new money</h3>
-              <p>Each paycheck goes where your mix is short, so nothing you own gets sold to chase a target.</p>
-              <span class="chk"><svg aria-hidden="true"><use href="#i-check" /></svg>Split worked out for you</span>
-            </div>
-            <div class="move rv d2">
-              <span class="n">06</span>
-              <h3>Spend smarter, owe nothing</h3>
-              <p>The card that pays most for how you spend, paid in full, and the costliest debt cleared first.</p>
-              <span class="chk"><svg aria-hidden="true"><use href="#i-check" /></svg>Your real spending, by category</span>
-            </div>
-          </div>
-          <div class="playbook-foot rv">
-            <p>"The same well-known moves, applied to your accounts, every month, with the working shown in dollars."</p>
-            <a class="more" href="https://github.com/lucidity-finance/tidysum#what-it-looks-for">Everything it checks →</a>
-          </div>
+          <div class="scroll-hint" aria-hidden="true">SCROLL<i></i></div>
         </div>
       </section>
 
@@ -2128,107 +3112,6 @@
               </p>
             </div>
           </div>
-        </div>
-      </section>
-
-      <section class="block" id="how" style="padding-top: 0">
-        <div class="wrap">
-          <div class="head">
-            <span class="eyebrow rv">How it works</span>
-            <h2 class="rv d1">You decide. <em>Your agent does the legwork.</em></h2>
-            <p class="sub rv d2">
-              Tidysum itself is plain, exact code with no AI inside. The thinking and the clicking
-              come from the AI agent you already use, and nothing happens without your yes.
-            </p>
-          </div>
-          <div class="how">
-            <ol class="steps">
-              <li class="t rv">
-                <span class="dot"><svg aria-hidden="true"><use href="#i-link" /></svg></span>
-                <div><span class="who">Tidysum</span><h3>Connects everything</h3><p>Banks, cards, brokerages, 401(k)s and IRAs, through a free Plaid account or a CSV. One picture of all your money.</p></div>
-              </li>
-              <li class="t rv d1">
-                <span class="dot"><svg aria-hidden="true"><use href="#i-search" /></svg></span>
-                <div><span class="who">Tidysum</span><h3>Finds it and prices it</h3><p>Checks every account against your rules and published rates, and turns each gap into one plain action with its dollars a year.</p></div>
-              </li>
-              <li class="y rv d2">
-                <span class="dot"><svg aria-hidden="true"><use href="#i-user" /></svg></span>
-                <div><span class="who">You</span><h3>Approve what you like</h3><p>One at a time: approve, skip, or schedule for later. Agents can suggest, but there is no way for one to approve.</p></div>
-              </li>
-              <li class="a rv d3">
-                <span class="dot"><svg aria-hidden="true"><use href="#i-spark" /></svg></span>
-                <div><span class="who">Your agent</span><h3>Carries it out</h3><p>On each institution's own website: the application, the direct deposit, the fund exchange, right up to the final screen.</p></div>
-              </li>
-              <li class="t rv d4">
-                <span class="dot"><svg aria-hidden="true"><use href="#i-repeat" /></svg></span>
-                <div><span class="who">Tidysum</span><h3>Checks it worked</h3><p>The next sync confirms the money moved, and the loop starts again with fresh numbers.</p></div>
-              </li>
-            </ol>
-
-            <figure class="log rv d1" id="log" aria-label="Example: one action from approval to done">
-              <div class="log-head"><b>Move your paycheck to high-yield savings</b><span>Example</span></div>
-              <ol>
-                <li><span class="w y">You</span><span>Approved it on the Actions page</span><time>9:02</time></li>
-                <li style="transition-delay: 0.25s"><span class="w a">Agent</span><span>Opened the savings application on the bank's own site and filled it in</span><time>9:03</time></li>
-                <li style="transition-delay: 0.5s"><span class="w y">You</span><span>Did the identity check and signed</span><time>9:09</time></li>
-                <li style="transition-delay: 0.75s"><span class="w a">Agent</span><span>Pointed your direct deposit at the new account in your payroll site</span><time>9:12</time></li>
-                <li style="transition-delay: 1s"><span class="w y">You</span><span>Entered a two-factor code</span><time>9:13</time></li>
-                <li style="transition-delay: 1.25s"><span class="w t">Tidysum</span><span>Saw the next paycheck land at 4%</span><time>Fri</time></li>
-                <li class="end" style="transition-delay: 1.5s"><span class="w t">Done</span><span>Earning about <span class="gain">$1,100</span> more a year</span><time></time></li>
-              </ol>
-            </figure>
-          </div>
-        </div>
-      </section>
-
-      <section class="block" style="padding-top: 0">
-        <div class="wrap">
-          <div class="head center">
-            <span class="eyebrow rv">Every finding has a price</span>
-            <h2 class="rv d1">Not "your allocation drifted". <em>What it costs, and the fix.</em></h2>
-          </div>
-          <div class="findings">
-            <div class="finding rv">
-              <span class="cat cash"><i><svg aria-hidden="true"><use href="#i-cash" /></svg></i>Cash</span>
-              <h3>Your paycheck lands in checking that pays 0%</h3>
-              <div class="amt">+$1,100 <span>a year</span></div>
-              <p>Send it to a high-yield account instead, and keep only what bills need.</p>
-            </div>
-            <div class="finding rv d1">
-              <span class="cat cards"><i><svg aria-hidden="true"><use href="#i-card" /></svg></i>Cards</span>
-              <h3>Another card pays more for how you spend</h3>
-              <div class="amt">+$310 <span>a year</span></div>
-              <p>From your real grocery and dining spending, by category.</p>
-            </div>
-            <div class="finding rv d2">
-              <span class="cat invest"><i><svg aria-hidden="true"><use href="#i-chart" /></svg></i>401(k)</span>
-              <h3>Your 401(k) fund charges 0.65%</h3>
-              <div class="amt">0.04% <span>for the same mix</span></div>
-              <p>The plan's own index funds copy it, sleeve by sleeve.</p>
-            </div>
-            <div class="finding rv">
-              <span class="cat invest"><i><svg aria-hidden="true"><use href="#i-chart" /></svg></i>Investing</span>
-              <h3>$18,000 sits above your cash cushion</h3>
-              <div class="amt">Your split <span>toward your target mix</span></div>
-              <p>Into your index-fund mix, toward whatever's short.</p>
-            </div>
-            <div class="finding rv d1">
-              <span class="cat spend"><i><svg aria-hidden="true"><use href="#i-repeat" /></svg></i>Spending</span>
-              <h3>You pay for the same streaming service twice</h3>
-              <div class="amt">+$156 <span>a year</span></div>
-              <p>Repeating charges, price rises and forgotten subscriptions.</p>
-            </div>
-            <div class="finding rv d2">
-              <span class="cat invest"><i><svg aria-hidden="true"><use href="#i-chart" /></svg></i>IRA</span>
-              <h3>You have Roth IRA room left this year</h3>
-              <div class="amt">Backdoor Roth <span>if you earn over the limit</span></div>
-              <p>Every step worked out, well before the deadline.</p>
-            </div>
-          </div>
-          <p class="fine" style="text-align: center">Illustrative examples. Real findings use your accounts, your rules and published rates.</p>
-          <ul class="areas rv">
-            <li>Idle cash</li><li>High-yield savings</li><li>Card rewards</li><li>Statement interest</li><li>Debt by rate</li><li>401(k) match</li><li>401(k) fund fees</li><li>IRAs and backdoor Roth</li><li>Fund fees</li><li>Brokerage cash</li><li>New money to invest</li><li>Subscriptions</li><li>Sign-up bonuses</li>
-          </ul>
         </div>
       </section>
 
@@ -2612,190 +3495,198 @@
         yIn.addEventListener("input", paint);
         paint();
 
-        // Hero: approving actions, and an agent carrying them out (illustrative)
-        const acts = [
-          {
-            cat: "cash",
-            icon: "i-cash",
-            label: "Cash",
-            title: "Your paycheck lands in checking that pays 0%",
-            amt: 1100,
-            why: "A high-yield savings account pays about 4% on what sits there.",
-            steps: [
-              ["Open a high-yield savings account", "You: identity check"],
-              ["Point your direct deposit at it", null],
-              ["Move the cash above your cushion", "You: two-factor code"],
-            ],
-          },
-          {
-            cat: "cards",
-            icon: "i-card",
-            label: "Cards",
-            title: "Another card pays more for how you spend",
-            amt: 310,
-            why: "Groceries and dining earn 4% back instead of 1.5%.",
-            steps: [
-              ["Fill in the card application", "You: press Submit"],
-              ["Move your autopays to the new card", null],
-              ["Note which card to use where", null],
-            ],
-          },
-          {
-            cat: "invest",
-            icon: "i-chart",
-            label: "Investments",
-            title: "Your 401(k) fund charges 0.65% for an index mix",
-            amt: 366,
-            why: "The plan's own index funds copy it, sleeve by sleeve, for 0.04%.",
-            steps: [
-              ["Work out the exact split from the fact sheet", null],
-              ["Fill in the fund exchange in your plan", "You: press Submit"],
-              ["Check the new mix after it settles", null],
-            ],
-          },
+        // Story: one pinned picture of your money; each chapter moves the cards and shows notes
+        const story = document.getElementById("story");
+        const world = document.getElementById("world");
+        const scene = world.parentElement;
+        const cards = {};
+        world.querySelectorAll(".acc").forEach((el) => {
+          cards[el.dataset.k] = el;
+        });
+        const order = ["chk", "cc", "k401", "brk", "ira", "sav"];
+        const notes = world.querySelectorAll(".co");
+        const slides = story.querySelectorAll(".slide");
+        const tabs = story.querySelectorAll(".tabs button");
+        const flowPath = document.getElementById("flow-path");
+        // [x, y, rotateX, rotateZ, scale, opacity, lift]
+        const iso = (x, y, s, o, lift) => order.map((_, i) => [x, y, 58, -38, s, o, i * lift]);
+        const wide = [
+          [
+            [-450, 30, 0, -12, 0.8, 1, 0],
+            [300, 140, 0, 9, 0.72, 1, 0],
+            [-200, 120, 0, 8, 0.72, 1, 0],
+            [50, 60, 0, -4, 0.78, 1, 0],
+            [500, 20, 0, 13, 0.72, 1, 0],
+            [0, 320, 0, 0, 0.6, 0, 0],
+          ],
+          iso(0, 30, 1.3, 1, 26).map((c, i) => (i === 5 ? [0, 30, 58, -38, 1.3, 0, 130] : c)),
+          order.map((_, i) => [(i - 2) * 180, 20, 58, -38, 1, i === 5 ? 0 : 1, 0]),
+          order.map((_, i) => [(i - 2) * 228, 0, 0, 0, 0.72, i === 5 ? 0 : 1, 0]),
+          [
+            [170, -140, 0, 0, 0.6, 1, 0],
+            [390, -140, 0, 0, 0.6, 1, 0],
+            [170, 30, 0, 0, 0.6, 1, 0],
+            [390, 30, 0, 0, 0.6, 1, 0],
+            [280, 195, 0, 0, 0.6, 1, 0],
+            [280, 195, 0, 0, 0.5, 0, 0],
+          ],
+          iso(0, -10, 0.8, 0.22, 16).map((c, i) => (i === 5 ? [0, -10, 58, -38, 0.8, 0, 80] : c)),
+          [
+            [-400, 150, 0, -6, 0.62, 1, 0],
+            [0, 260, 0, 0, 0.4, 0, 0],
+            [0, 260, 0, 0, 0.4, 0, 0],
+            [0, 260, 0, 0, 0.4, 0, 0],
+            [0, 260, 0, 0, 0.4, 0, 0],
+            [400, 150, 0, 6, 0.62, 1, 0],
+          ],
+          iso(0, 40, 1.15, 1, 24),
         ];
-        const total = acts.reduce((s, a) => s + a.amt, 0);
-        const slot = document.getElementById("m-slot");
-        const stage = document.getElementById("stage");
-        const cursor = document.getElementById("m-cursor");
-        const flt = document.getElementById("m-float");
-        const fWho = document.getElementById("m-float-who");
-        const fText = document.getElementById("m-float-text");
-        const mWait = document.getElementById("m-wait");
-        const mDone = document.getElementById("m-done");
-        const mCount = document.getElementById("m-count");
-        const money = (n) => `${usd(n)} <span>a year</span>`;
-        function card(a, i) {
-          const d = document.createElement("article");
-          d.className = "act";
-          const steps = a.steps
-            .map((s) => (
-                '<li><span class="st"><svg><use href="#i-check"/></svg></span><span>' +
-                s[0] +
-                (s[1] ? ` <span class="tag y">${s[1]}</span>` : ' <span class="tag a">Your agent</span>') +
-                "</span></li>"
-              ))
-            .join("");
-          d.innerHTML =
-            '<div class="act-head"><span class="cat ' + a.cat + '"><i><svg><use href="#' + a.icon + '"/></svg></i>' + a.label +
-            '</span><span class="act-of">' + (i + 1) + " of " + acts.length + "</span></div>" +
-            "<h3>" + a.title + "</h3>" +
-            '<div class="amt">+' + usd(a.amt) + " <span>a year</span></div>" +
-            '<p class="why">' + a.why + "</p>" +
-            '<ol class="plan">' + steps + "</ol>" +
-            '<div class="act-foot"><span class="approve">Approve</span><span class="skip">Not now</span>' +
-            '<span class="state"><svg><use href="#i-spark"/></svg><span class="state-t">Your agent is on it</span></span></div>';
-          return d;
-        }
-        const wait = (ms) => new Promise((r) => {
-            setTimeout(r, ms);
+        const narrowStates = [
+          [
+            [-110, 40, 0, -12, 0.5, 1, 0],
+            [110, 160, 0, -8, 0.48, 1, 0],
+            [90, 0, 0, 9, 0.48, 1, 0],
+            [-60, 150, 0, 6, 0.48, 1, 0],
+            [0, 270, 0, 4, 0.45, 1, 0],
+            [0, 320, 0, 0, 0.4, 0, 0],
+          ],
+          iso(0, -95, 0.78, 1, 18).map((c, i) => (i === 5 ? [0, -95, 58, -38, 0.78, 0, 90] : c)),
+          order.map((_, i) => [(i - 2) * 64, -115, 58, -38, 0.62, i === 5 ? 0 : 1, 0]),
+          [
+            [-94, -185, 0, 0, 0.52, 1, 0],
+            [94, -185, 0, 0, 0.52, 1, 0],
+            [-94, -15, 0, 0, 0.52, 1, 0],
+            [94, -15, 0, 0, 0.52, 1, 0],
+            [0, 155, 0, 0, 0.52, 1, 0],
+            [0, 155, 0, 0, 0.4, 0, 0],
+          ],
+          iso(0, -215, 0.42, 1, 10).map((c, i) => (i === 5 ? [0, -215, 58, -38, 0.42, 0, 50] : c)),
+          iso(0, -225, 0.42, 0.3, 10).map((c, i) => (i === 5 ? [0, -225, 58, -38, 0.42, 0, 50] : c)),
+          [
+            [-95, -215, 0, -6, 0.42, 1, 0],
+            [0, -150, 0, 0, 0.3, 0, 0],
+            [0, -150, 0, 0, 0.3, 0, 0],
+            [0, -150, 0, 0, 0.3, 0, 0],
+            [0, -150, 0, 0, 0.3, 0, 0],
+            [95, -215, 0, 6, 0.42, 1, 0],
+          ],
+          iso(0, -85, 0.72, 1, 16),
+        ];
+        let ch = -1;
+        let narrow = false;
+        let timers = [];
+        const later = (ms, fn) => {
+          timers.push(setTimeout(fn, reduce ? 0 : ms));
+        };
+        function layout() {
+          narrow = window.innerWidth < 760;
+          story.classList.toggle("narrow", narrow);
+          const r = scene.getBoundingClientRect();
+          const k = narrow
+            ? Math.min(r.width / 400, r.height / 540)
+            : Math.min(r.width / 1160, r.height / 500, 1.25);
+          world.style.transform = `scale(${k.toFixed(3)})`;
+          flowPath.setAttribute(
+            "d",
+            narrow
+              ? "M -95 -215 C -40 -150, 40 -150, 95 -215"
+              : "M -400 150 C -150 300, 150 300, 400 150",
+          );
+          notes.forEach((n) => {
+            const x = narrow ? (n.dataset.nx ?? n.dataset.x) : n.dataset.x;
+            const y = narrow ? (n.dataset.ny ?? n.dataset.y) : n.dataset.y;
+            n.style.transform = `translate(-50%, -50%) translate3d(${x}px, ${y}px, 160px) scale(0.911)`;
           });
-        function say(who, text) {
-          flt.classList.toggle("you", who === "You");
-          flt.classList.toggle("tidy", who === "Tidysum");
-          fWho.textContent = who;
-          fText.textContent = text;
-          flt.classList.remove("hide");
+          place();
         }
-        function moveCursorTo(target) {
-          const s = stage.getBoundingClientRect();
-          const r = target.getBoundingClientRect();
-          cursor.style.transform =
-            `translate(${r.left - s.left + r.width * 0.55}px,${r.top - s.top + r.height * 0.45}px)`;
-        }
-        function staticFrame() {
-          const c = card(acts[0], 0);
-          c.classList.add("in");
-          slot.appendChild(c);
-        }
-        if (reduce) {
-          staticFrame();
-          return;
-        }
-        let visible = !("IntersectionObserver" in window);
-        if ("IntersectionObserver" in window) {
-          new IntersectionObserver((e) => {
-            visible = e[0].isIntersecting;
-          }).observe(stage);
-        }
-        const whileHidden = () => new Promise((r) => {
-            (function check() {
-              if (visible && !document.hidden) r();
-              else setTimeout(check, 400);
-            })();
+        function place() {
+          const states = (narrow ? narrowStates : wide)[Math.max(ch, 0)];
+          order.forEach((key, i) => {
+            const [x, y, rx, rz, s, o, lift] = states[i];
+            const el = cards[key];
+            el.style.transform = `translate(-50%, -50%) translate3d(${x}px, ${y}px, 0) rotateX(${rx}deg) rotateZ(${rz}deg) translateZ(${lift}px) scale(${s})`;
+            el.style.opacity = o;
+            el.style.zIndex = rx ? i : 10 - Math.abs(i - 2);
           });
-        async function run() {
-          for (;;) {
-            let waiting = total,
-              done = 0;
-            mWait.innerHTML = money(waiting);
-            mDone.innerHTML = money(0);
-            mCount.textContent = acts.length;
-            for (let i = 0; i < acts.length; i++) {
-              await whileHidden();
-              const a = acts[i];
-              const c = card(a, i);
-              slot.appendChild(c);
-              await wait(40);
-              c.classList.add("in");
-              await wait(1500);
-              // cursor to Approve
-              const btn = c.querySelector(".approve");
-              cursor.style.transition = "none";
-              const s = stage.getBoundingClientRect();
-              cursor.style.transform = `translate(${s.width * 0.7}px,${s.height * 0.95}px)`;
-              cursor.style.opacity = "0";
-              await wait(30);
-              cursor.style.transition = "";
-              cursor.style.opacity = "1";
-              moveCursorTo(btn);
-              await wait(1000);
-              btn.classList.add("press");
-              await wait(180);
-              c.classList.add("approved");
-              cursor.style.opacity = "0";
-              say("Your agent", "Picked it up. Starting now.");
-              await wait(1100);
-              const lis = c.querySelectorAll(".plan li");
-              for (let k = 0; k < a.steps.length; k++) {
-                const li = lis[k];
-                const you = a.steps[k][1];
-                li.classList.add("doing");
-                say("Your agent", `${a.steps[k][0].replace(/^./, (m) => m)}…`);
-                await wait(1300);
-                if (you) {
-                  li.classList.add("waiting");
-                  say("You", `${you.replace("You: ", "")}. That's all it needs from you.`);
-                  await wait(1500);
-                  li.classList.remove("waiting");
-                }
-                li.classList.remove("doing");
-                li.classList.add("done");
-                await wait(350);
-              }
-              c.classList.add("finished");
-              c.querySelector(".state-t").textContent = "Done. The next sync confirms it.";
-              say("Tidysum", `Done: +${usd(a.amt)} a year`);
-              waiting -= a.amt;
-              done += a.amt;
-              mWait.innerHTML = money(waiting);
-              mDone.innerHTML = money(done);
-              mCount.textContent = acts.length - i - 1;
-              await wait(2000);
-              flt.classList.add("hide");
-              c.classList.remove("in");
-              c.classList.add("out");
-              ((old) => {
-                setTimeout(() => {
-                  old.remove();
-                }, 700);
-              })(c);
-              await wait(350);
-            }
-            await wait(600);
+        }
+        function enter(n) {
+          timers.forEach(clearTimeout);
+          timers = [];
+          story.dataset.ch = n;
+          slides.forEach((s) => {
+            s.classList.toggle("on", +s.dataset.s === n);
+          });
+          tabs.forEach((t) => {
+            if (+t.dataset.go === n) t.setAttribute("aria-current", "step");
+            else t.removeAttribute("aria-current");
+          });
+          notes.forEach((c) => {
+            c.classList.toggle("on", +c.dataset.c === n);
+          });
+          place();
+          const pb = document.querySelectorAll("#pb li");
+          pb.forEach((li) => {
+            li.classList.remove("lit");
+          });
+          if (n === 4) pb.forEach((li, i) => {
+              later(500 + i * 320, () => li.classList.add("lit"));
+            });
+          const act = document.getElementById("act-card");
+          const btn = document.getElementById("approve-btn");
+          act.classList.remove("approved");
+          btn.classList.remove("press");
+          act.querySelectorAll(".plan li").forEach((li) => {
+            li.classList.remove("done");
+          });
+          if (n === 5) {
+            later(1300, () => btn.classList.add("press"));
+            later(1500, () => act.classList.add("approved"));
+          }
+          const browser = document.getElementById("browser");
+          const rows = browser.querySelectorAll(".field-row");
+          const log = document.querySelectorAll("#agent-log li");
+          browser.classList.remove("ready");
+          rows.forEach((r) => {
+            r.classList.remove("typed");
+          });
+          log.forEach((li) => {
+            li.classList.remove("lit");
+          });
+          if (n === 6) {
+            later(400, () => log[0].classList.add("lit"));
+            rows.forEach((r, i) => {
+              later(800 + i * 700, () => r.classList.add("typed"));
+            });
+            later(900, () => log[1].classList.add("lit"));
+            later(800 + rows.length * 700, () => {
+              browser.classList.add("ready");
+              log[2].classList.add("lit");
+            });
+            later(1400 + rows.length * 700, () => log[3].classList.add("lit"));
+            later(2000 + rows.length * 700, () => log[4].classList.add("lit"));
           }
         }
-        run();
+        const seg = () => window.innerHeight * 0.92;
+        function onStoryScroll() {
+          const y = window.scrollY - story.offsetTop;
+          const n = Math.max(0, Math.min(7, Math.floor((y + seg() * 0.45) / seg())));
+          if (n !== ch) {
+            ch = n;
+            enter(n);
+          }
+        }
+        tabs.forEach((t) => {
+          t.addEventListener("click", () => {
+            window.scrollTo({
+              top: story.offsetTop + seg() * +t.dataset.go,
+              behavior: reduce ? "auto" : "smooth",
+            });
+          });
+        });
+        window.addEventListener("scroll", onStoryScroll, { passive: true });
+        window.addEventListener("resize", layout);
+        onStoryScroll();
+        layout();
       })();
     </script>
   </body>
