@@ -4,16 +4,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#f7f6f2" />
-    <title>Tidysum: the wealth manager's playbook, without the wealth manager's fee</title>
+    <meta name="theme-color" content="#0f2b21" />
+    <title>Tidysum: a free, open-source AI wealth manager. Why pay a human 1%?</title>
     <meta
       name="description"
-      content="Free, open-source software that connects your accounts, finds where your money could do more and what it's worth a year, and has your own AI agent carry out the moves you approve. Runs on your computer."
+      content="Tidysum connects all your accounts, finds what your money could do better, and has your own AI agent carry out the moves you approve. Free, open source, and it runs on your computer."
     />
-    <meta property="og:title" content="Tidysum: the wealth manager's playbook, without the fee" />
+    <meta property="og:title" content="Tidysum: a free, open-source AI wealth manager" />
     <meta
       property="og:description"
-      content="Finds where your money could do more, prices it in dollars a year, and has your own AI agent carry out what you approve. Free, open source, runs on your computer."
+      content="The playbook wealth managers charge 1% a year for, run by your own AI agent. You only approve. Free, open source, runs on your computer."
     />
     <meta property="og:image" content="assets/social.png" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -44,28 +44,19 @@
         --cream: #f3efe4;
         --cost: #9a4f31;
         --cost-soft: #f3e4dc;
-        --cash: #4f6f8f;
-        --cards: #7a6a9a;
-        --invest: #a8832f;
-        --spend: #6f8a5f;
-        --you: #8f6a1c;
-        --agent: #55608f;
         --serif: "Source Serif 4", "Iowan Old Style", Charter, Georgia, serif;
-        --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial,
-          sans-serif;
+        --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
         --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        --shadow-sm: 0 1px 2px rgb(23 33 28 / 0.05);
         --shadow: 0 1px 2px rgb(23 33 28 / 0.04), 0 24px 48px -28px rgb(23 33 28 / 0.28);
-        --shadow-lg: 0 2px 4px rgb(23 33 28 / 0.04), 0 40px 80px -36px rgb(23 33 28 / 0.38);
+        --shadow-lg: 0 2px 6px rgb(8 24 18 / 0.12), 0 50px 100px -40px rgb(8 24 18 / 0.6);
         --ease: cubic-bezier(0.22, 1, 0.36, 1);
-        color-scheme: light;
       }
       * {
         box-sizing: border-box;
       }
       html {
         scroll-behavior: smooth;
-        scroll-padding-top: 76px;
+        scroll-padding-top: 72px;
       }
       body {
         margin: 0;
@@ -73,7 +64,6 @@
         color: var(--text);
         font: 17px/1.6 var(--sans);
         -webkit-font-smoothing: antialiased;
-        text-rendering: optimizeLegibility;
         overflow-x: hidden;
       }
       a {
@@ -95,852 +85,716 @@
       h3 {
         font-family: var(--serif);
         font-weight: 500;
-        letter-spacing: -0.012em;
+        letter-spacing: -0.015em;
         margin: 0;
       }
-      .eyebrow {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        font-size: 13px;
-        font-weight: 600;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: var(--brand);
-      }
-      .eyebrow::before {
-        content: "";
-        width: 18px;
-        height: 1.5px;
-        background: currentColor;
-        opacity: 0.6;
+      h1 em,
+      h2 em {
+        font-style: italic;
+        font-weight: 400;
       }
       h2 {
-        font-size: clamp(32px, 4.4vw, 50px);
-        line-height: 1.08;
-        margin: 14px 0 18px;
-        text-wrap: balance;
+        font-size: clamp(34px, 4.6vw, 54px);
+        line-height: 1.06;
       }
-      h2 em,
-      h1 em {
-        font-style: italic;
+      h2 em {
         color: var(--brand);
+      }
+      .eyebrow {
+        display: inline-block;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--gold-2);
+        margin-bottom: 14px;
       }
       .sub {
         font-size: 19px;
         color: var(--text-2);
-        max-width: 640px;
-        margin: 0;
-        text-wrap: pretty;
+        max-width: 620px;
+        margin: 18px 0 0;
       }
+      .center {
+        text-align: center;
+      }
+      .center .sub {
+        margin-left: auto;
+        margin-right: auto;
+      }
+      section {
+        padding: 120px 0;
+      }
+
+      /* Buttons */
       .btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
         gap: 9px;
-        padding: 13px 22px;
-        border-radius: 10px;
-        font: 600 16px/1.2 var(--sans);
+        height: 50px;
+        padding: 0 24px;
+        border-radius: 12px;
+        font: 600 16px/1 var(--sans);
         text-decoration: none;
+        border: 1px solid transparent;
+        cursor: pointer;
         transition:
-          background 0.2s,
-          border-color 0.2s,
           transform 0.2s var(--ease),
+          background 0.2s,
           box-shadow 0.2s;
-        white-space: nowrap;
       }
       .btn:hover {
         transform: translateY(-1px);
       }
       .btn svg {
-        width: 17px;
-        height: 17px;
+        width: 18px;
+        height: 18px;
       }
       .btn-primary {
         background: var(--brand);
         color: #fff;
-        box-shadow: 0 8px 20px -10px rgb(30 77 61 / 0.7);
+        box-shadow: 0 10px 24px -12px rgb(30 77 61 / 0.7);
       }
       .btn-primary:hover {
         background: var(--brand-2);
       }
-      .btn-quiet {
-        border: 1px solid var(--line-2);
-        background: var(--surface);
-        color: var(--text);
+      .btn-gold {
+        background: var(--gold);
+        color: var(--brand-3);
+        box-shadow: 0 14px 34px -14px rgb(214 181 109 / 0.8);
       }
-      .btn-quiet:hover {
-        border-color: #bfb8a8;
+      .btn-gold:hover {
+        background: #e2c482;
+      }
+      .btn-ghost {
+        background: rgb(255 255 255 / 0.06);
+        color: var(--cream);
+        border-color: rgb(243 239 228 / 0.22);
+      }
+      .btn-ghost:hover {
+        background: rgb(255 255 255 / 0.12);
       }
 
       /* Header */
       header.top {
-        position: sticky;
-        top: 0;
+        position: fixed;
+        inset: 0 0 auto;
         z-index: 50;
-        background: rgb(247 246 242 / 0.82);
-        backdrop-filter: saturate(1.4) blur(14px);
-        -webkit-backdrop-filter: saturate(1.4) blur(14px);
-        border-bottom: 1px solid transparent;
-        transition: border-color 0.3s;
-      }
-      header.top.scrolled {
-        border-bottom-color: var(--line);
+        transition:
+          background 0.3s,
+          box-shadow 0.3s;
       }
       header.top .wrap {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        height: 66px;
+        height: 68px;
       }
       .brand {
         display: flex;
         align-items: center;
         gap: 10px;
         font: 600 22px/1 var(--serif);
-        color: var(--text);
+        color: var(--cream);
         text-decoration: none;
+        transition: color 0.3s;
       }
       .brand img {
         width: 30px;
         height: 30px;
       }
-      nav.links {
+      .links {
         display: flex;
         align-items: center;
-        gap: 30px;
+        gap: 28px;
       }
-      nav.links a {
-        color: var(--text-2);
+      .links a:not(.btn) {
+        color: rgb(243 239 228 / 0.82);
         text-decoration: none;
-        font-weight: 500;
         font-size: 15px;
+        font-weight: 500;
+        transition: color 0.3s;
       }
-      nav.links a:hover {
+      .links a:not(.btn):hover {
+        color: #fff;
+      }
+      .links .btn {
+        height: 40px;
+        padding: 0 18px;
+        font-size: 15px;
+        border-radius: 10px;
+      }
+      header.top.scrolled {
+        background: rgb(247 246 242 / 0.88);
+        backdrop-filter: saturate(1.4) blur(14px);
+        -webkit-backdrop-filter: saturate(1.4) blur(14px);
+        box-shadow: 0 1px 0 var(--line);
+      }
+      header.top.scrolled .brand {
         color: var(--text);
       }
-      nav.links .btn {
-        padding: 9px 16px;
-        font-size: 14.5px;
+      header.top.scrolled .links a:not(.btn) {
+        color: var(--text-2);
+      }
+      header.top.scrolled .links a:not(.btn):hover {
+        color: var(--text);
+      }
+      header.top.scrolled .btn-gold {
+        background: var(--brand);
         color: #fff;
+        box-shadow: none;
       }
 
       /* Hero */
       .hero {
         position: relative;
-        overflow-x: clip;
-        padding: 64px 0 40px;
-        isolation: isolate;
-      }
-      .hero-bg {
-        position: absolute;
-        inset: -66px 0 0;
-        z-index: -1;
-        overflow: hidden;
-        pointer-events: none;
-      }
-      .hero-bg .sun {
-        position: absolute;
-        right: -6%;
-        top: 70px;
-        width: min(760px, 70vw);
-        aspect-ratio: 2 / 1;
-        border-radius: 999px 999px 0 0;
-        background: radial-gradient(
-          120% 100% at 50% 100%,
-          rgb(214 181 109 / 0.34),
-          rgb(214 181 109 / 0.12) 55%,
-          rgb(214 181 109 / 0) 75%
-        );
-      }
-      .hero-bg .horizon {
-        position: absolute;
-        left: 52%;
-        right: 0;
-        top: calc(70px + min(380px, 35vw));
-        height: 120px;
+        padding: 148px 0 0;
         background:
-          linear-gradient(var(--line-2), var(--line-2)) 0 0 / 100% 1px no-repeat,
-          linear-gradient(rgb(216 211 198 / 0.6), rgb(216 211 198 / 0.6)) 50% 22px / 70% 1px
-            no-repeat,
-          linear-gradient(rgb(216 211 198 / 0.35), rgb(216 211 198 / 0.35)) 50% 44px / 36% 1px
-            no-repeat;
+          radial-gradient(ellipse 60% 50% at 50% 100%, rgb(214 181 109 / 0.32), transparent 70%),
+          radial-gradient(ellipse 90% 70% at 50% 0%, #1b4637, transparent 70%),
+          var(--brand-3);
+        color: var(--cream);
+        overflow: hidden;
+        text-align: center;
       }
-      .hero-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
-        gap: 56px;
-        align-items: center;
-      }
-      .pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 10px;
-        padding: 6px 14px 6px 6px;
-        border: 1px solid var(--line-2);
-        border-radius: 999px;
-        background: rgb(255 255 255 / 0.7);
-        font-size: 14px;
-        color: var(--text-2);
-        text-decoration: none;
-      }
-      .pill b {
-        background: var(--brand);
-        color: #fff;
-        font-size: 12px;
-        font-weight: 600;
-        padding: 3px 10px;
-        border-radius: 999px;
-        letter-spacing: 0.02em;
-      }
-      .hero h1 {
-        font-size: clamp(40px, 4.9vw, 64px);
-        line-height: 1.04;
-        letter-spacing: -0.022em;
-        margin: 22px 0 24px;
-        text-wrap: balance;
-      }
-      .hero .lede {
-        font-size: clamp(18px, 1.6vw, 20.5px);
-        line-height: 1.55;
-        color: var(--text-2);
-        margin: 0 0 32px;
-        max-width: 560px;
-        text-wrap: pretty;
-      }
-      .hero .buttons {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-      }
-      .ticks {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px 22px;
-        margin: 26px 0 0;
-        padding: 0;
-        list-style: none;
-        font-size: 14.5px;
-        color: var(--text-2);
-      }
-      .ticks li {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-      }
-      .ticks svg {
-        width: 16px;
-        height: 16px;
-        color: var(--brand);
-        flex: none;
-      }
-
-      /* Product mock */
-      .stage {
-        position: relative;
-        padding: 8px 0 40px;
-      }
-      .stage::before {
+      .hero::before {
         content: "";
         position: absolute;
-        z-index: -1;
-        left: 50%;
-        top: -70px;
-        width: 135%;
-        aspect-ratio: 2 / 1;
-        transform: translateX(-50%);
-        border-radius: 999px 999px 0 0;
-        background: radial-gradient(
-          100% 100% at 50% 100%,
-          rgb(214 181 109 / 0.38),
-          rgb(214 181 109 / 0.14) 50%,
-          rgb(214 181 109 / 0) 72%
+        inset: 0;
+        background-image: repeating-linear-gradient(
+          180deg,
+          rgb(243 239 228 / 0.045) 0 1px,
+          transparent 1px 46px
         );
+        mask-image: linear-gradient(180deg, transparent, #000 40%, #000 70%, transparent);
+        -webkit-mask-image: linear-gradient(180deg, transparent, #000 40%, #000 70%, transparent);
         pointer-events: none;
+      }
+      .sun {
+        position: absolute;
+        left: 50%;
+        bottom: -420px;
+        width: 900px;
+        height: 900px;
+        margin-left: -450px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgb(232 204 140 / 0.55), rgb(214 181 109 / 0.16) 45%, transparent 68%);
+        filter: blur(8px);
+        pointer-events: none;
+      }
+      .hero .wrap {
+        position: relative;
+      }
+      .pills {
+        display: inline-flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px;
+        margin-bottom: 26px;
+      }
+      .pills span {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 13px;
+        border-radius: 999px;
+        border: 1px solid rgb(243 239 228 / 0.18);
+        background: rgb(255 255 255 / 0.04);
+        font-size: 13.5px;
+        font-weight: 500;
+        color: rgb(243 239 228 / 0.88);
+      }
+      .pills svg {
+        width: 13px;
+        height: 13px;
+        color: var(--gold);
+      }
+      .hero h1 {
+        font-size: clamp(46px, 7.4vw, 92px);
+        line-height: 1;
+        letter-spacing: -0.025em;
+        max-width: 980px;
+        margin: 0 auto;
+      }
+      .hero h1 em {
+        color: var(--gold);
+      }
+      .hero .lede {
+        font-size: clamp(18px, 1.7vw, 21px);
+        line-height: 1.55;
+        color: rgb(243 239 228 / 0.8);
+        max-width: 680px;
+        margin: 26px auto 0;
+      }
+      .hero .lede b {
+        color: var(--cream);
+        font-weight: 600;
+      }
+      .cta {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 12px;
+        margin-top: 36px;
+      }
+      .hero .small {
+        margin-top: 16px;
+        font-size: 14px;
+        color: rgb(243 239 228 / 0.55);
+      }
+
+      /* Product picture in the hero */
+      .stage {
+        position: relative;
+        max-width: 1000px;
+        margin: 68px auto 0;
+        text-align: left;
       }
       .app {
         position: relative;
         background: var(--bg);
-        border: 1px solid var(--line-2);
-        border-radius: 16px;
-        box-shadow: var(--shadow-lg);
+        color: var(--text);
+        border-radius: 16px 16px 0 0;
+        box-shadow: var(--shadow-lg), 0 0 0 1px rgb(243 239 228 / 0.14);
         overflow: hidden;
-        font-size: 14px;
       }
-      .app-bar {
+      .bar {
         display: flex;
         align-items: center;
-        gap: 18px;
-        background: var(--brand-2);
-        color: rgb(243 239 228 / 0.72);
-        padding: 12px 18px;
-        font-weight: 500;
-        font-size: 13px;
+        gap: 14px;
+        height: 42px;
+        padding: 0 16px;
+        background: #fff;
+        border-bottom: 1px solid var(--line);
       }
-      .app-bar .logo {
+      .dots {
         display: flex;
-        align-items: center;
-        gap: 8px;
-        color: var(--cream);
-        font: 600 16px/1 var(--serif);
-        margin-right: 8px;
+        gap: 7px;
       }
-      .app-bar .logo img {
-        width: 22px;
-        height: 22px;
-        border-radius: 5px;
-        box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12);
+      .dots i {
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        background: var(--line-2);
       }
-      .app-bar .on {
-        color: #fff;
-        position: relative;
+      .bar .addr {
+        flex: 1;
+        max-width: 340px;
+        margin: 0 auto;
+        height: 26px;
+        border-radius: 7px;
+        background: var(--sunken);
+        font: 12.5px/26px var(--sans);
+        color: var(--muted);
+        text-align: center;
       }
-      .app-bar .on::after {
-        content: "";
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: -13px;
-        height: 2px;
-        background: var(--gold);
-        border-radius: 2px;
-      }
-      .app-bar .count {
-        display: inline-block;
-        background: var(--gold);
-        color: var(--brand-3);
-        font-size: 11px;
-        font-weight: 700;
-        border-radius: 99px;
-        padding: 1px 7px;
-        margin-left: 5px;
-        transition: transform 0.3s var(--ease);
+      .bar .addr b {
+        color: var(--brand);
+        font-weight: 600;
       }
       .app-body {
-        padding: 18px;
+        display: grid;
+        grid-template-columns: 330px 1fr;
+        min-height: 400px;
       }
-      .summary {
-        display: flex;
-        align-items: flex-end;
-        justify-content: space-between;
-        gap: 12px;
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: 12px;
-        padding: 14px 18px;
-        margin-bottom: 14px;
+      .queue {
+        border-right: 1px solid var(--line);
+        padding: 22px 0;
+        background: #fbfaf7;
       }
-      .summary small {
-        display: block;
-        font-size: 10.5px;
+      .queue h4,
+      .side-h {
+        margin: 0 22px 10px;
+        font: 600 11.5px/1 var(--sans);
         letter-spacing: 0.09em;
         text-transform: uppercase;
         color: var(--muted);
-        font-weight: 600;
-        margin-bottom: 2px;
       }
-      .summary .big {
-        font: 500 30px/1.1 var(--serif);
-        color: var(--brand);
-        font-variant-numeric: tabular-nums;
-      }
-      .summary .big span {
-        font: 400 13px var(--sans);
-        color: var(--text-2);
-      }
-      .summary .done-total {
-        text-align: right;
-      }
-      .summary .done-total .big {
-        font-size: 20px;
-        color: var(--text);
-      }
-      .act-slot {
-        position: relative;
-        height: 330px;
-      }
-      .act {
-        position: absolute;
-        inset: 0;
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: 12px;
-        padding: 18px 20px;
-        box-shadow: var(--shadow-sm);
-        opacity: 0;
-        transform: translateY(14px) scale(0.985);
-        transition:
-          opacity 0.55s var(--ease),
-          transform 0.55s var(--ease);
-      }
-      .act.in {
-        opacity: 1;
-        transform: none;
-      }
-      .act.out {
-        opacity: 0;
-        transform: translateY(-18px) scale(0.985);
-      }
-      .act-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-      }
-      .cat {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        font-weight: 600;
-        font-size: 13px;
-      }
-      .cat i {
-        width: 26px;
-        height: 26px;
-        border-radius: 7px;
-        display: grid;
-        place-items: center;
-      }
-      .cat i svg {
-        width: 15px;
-        height: 15px;
-      }
-      .cat.cash {
-        color: var(--cash);
-      }
-      .cat.cash i {
-        background: #e6edf3;
-      }
-      .cat.cards {
-        color: var(--cards);
-      }
-      .cat.cards i {
-        background: #ece8f3;
-      }
-      .cat.invest {
-        color: var(--invest);
-      }
-      .cat.invest i {
-        background: #f4ecda;
-      }
-      .act-of {
-        font-size: 12px;
-        color: var(--muted);
-      }
-      .act h3 {
-        font-size: 21px;
-        font-weight: 600;
-        line-height: 1.22;
-        margin: 12px 0 4px;
-      }
-      .act .amt {
-        font: 500 22px/1.2 var(--serif);
-        color: var(--brand);
-      }
-      .act .amt span {
-        font: 400 13px var(--sans);
-        color: var(--text-2);
-      }
-      .act .why {
-        font-size: 13.5px;
-        color: var(--text-2);
-        margin: 6px 0 12px;
-      }
-      .plan {
-        background: var(--sunken);
-        border-radius: 10px;
-        padding: 10px 14px;
-        margin: 0;
+      .queue ul {
         list-style: none;
+        margin: 0;
+        padding: 0;
       }
-      .plan li {
-        display: flex;
-        align-items: flex-start;
-        gap: 10px;
-        padding: 5px 0;
-        font-size: 13.5px;
-        color: var(--text);
-      }
-      .plan .st {
-        flex: none;
-        width: 20px;
-        height: 20px;
-        border-radius: 50%;
-        border: 1.5px solid var(--line-2);
-        background: var(--surface);
+      .queue li {
         display: grid;
-        place-items: center;
-        margin-top: 0.5px;
-        transition:
-          background 0.3s,
-          border-color 0.3s;
+        grid-template-columns: 1fr auto;
+        gap: 4px 12px;
+        padding: 14px 22px;
+        border-top: 1px solid var(--line);
+        font-size: 14px;
+        line-height: 1.35;
+        color: var(--text-2);
       }
-      .plan .st svg {
-        width: 11px;
-        height: 11px;
-        opacity: 0;
-        color: #fff;
-        transition: opacity 0.2s;
+      .queue li:last-child {
+        border-bottom: 1px solid var(--line);
       }
-      .plan li.doing .st {
-        border-color: var(--agent);
-        border-top-color: transparent;
-        animation: spin 0.8s linear infinite;
+      .queue li.sel {
+        background: #fff;
+        box-shadow: inset 2px 0 0 var(--brand);
+        color: var(--text);
+        font-weight: 500;
       }
-      .plan li.done .st {
-        background: var(--brand);
-        border-color: var(--brand);
-        animation: none;
-      }
-      .plan li.done .st svg {
-        opacity: 1;
-      }
-      .plan .tag {
-        display: inline-block;
-        font-size: 11.5px;
-        font-weight: 600;
-        border-radius: 6px;
-        padding: 1px 7px;
-        margin-left: 4px;
+      .queue li b {
+        font: 600 15px/1.3 var(--serif);
+        color: var(--brand);
         white-space: nowrap;
       }
-      .tag.a {
-        color: var(--agent);
-        background: #e8eaf3;
+      .queue li small {
+        grid-column: 1 / -1;
+        color: var(--muted);
+        font-size: 12.5px;
+        font-weight: 400;
       }
-      .tag.y {
-        color: var(--you);
-        background: #f5edd9;
+      .open {
+        padding: 30px 34px;
+        background: #fff;
       }
-      li.waiting .tag.y {
-        box-shadow: 0 0 0 2px var(--gold);
-      }
-      @keyframes spin {
-        to {
-          transform: rotate(360deg);
-        }
-      }
-      .act-foot {
-        position: absolute;
-        left: 20px;
-        right: 20px;
-        bottom: 16px;
+      .open .meta {
         display: flex;
         align-items: center;
         gap: 10px;
-      }
-      .approve {
-        font: 600 13.5px/1 var(--sans);
-        background: var(--brand);
-        color: #fff;
-        border-radius: 9px;
-        padding: 10px 16px;
-        transition:
-          transform 0.15s,
-          background 0.2s;
-      }
-      .approve.press {
-        transform: scale(0.94);
-        background: var(--brand-3);
-      }
-      .skip {
-        font: 600 13.5px/1 var(--sans);
-        color: var(--text-2);
-        border: 1px solid var(--line-2);
-        border-radius: 9px;
-        padding: 9px 14px;
-      }
-      .state {
-        display: none;
-        align-items: center;
-        gap: 8px;
         font-size: 13px;
-        font-weight: 600;
-        color: var(--agent);
+        color: var(--muted);
       }
-      .state svg {
-        width: 16px;
-        height: 16px;
-      }
-      .act.approved .approve,
-      .act.approved .skip {
-        display: none;
-      }
-      .act.approved .state {
+      .tag {
         display: inline-flex;
-      }
-      .act.finished .state {
-        color: var(--brand);
-      }
-      .cursor {
-        position: absolute;
-        width: 22px;
-        height: 22px;
-        z-index: 5;
-        left: 0;
-        top: 0;
-        opacity: 0;
-        transition:
-          transform 0.9s var(--ease),
-          opacity 0.3s;
-        pointer-events: none;
-        filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.25));
-      }
-      .float {
-        position: absolute;
-        z-index: 4;
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: 12px;
-        box-shadow: var(--shadow);
-        padding: 12px 14px;
-        font-size: 13px;
-        display: flex;
         align-items: center;
-        gap: 11px;
-        transition:
-          opacity 0.4s var(--ease),
-          transform 0.4s var(--ease);
-      }
-      .float.hide {
-        opacity: 0;
-        transform: translateY(8px);
-      }
-      .float.agent {
-        left: -34px;
-        bottom: -4px;
-        max-width: 380px;
-      }
-      .float .av {
-        flex: none;
-        width: 32px;
-        height: 32px;
-        border-radius: 50%;
-        display: grid;
-        place-items: center;
-        background: #e8eaf3;
-        color: var(--agent);
-      }
-      .float .av svg {
-        width: 17px;
-        height: 17px;
-      }
-      .float b {
-        display: block;
-        font-size: 11px;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        color: var(--agent);
-      }
-      .float.tidy .av {
+        padding: 3px 9px;
+        border-radius: 6px;
         background: var(--brand-soft);
         color: var(--brand);
+        font-size: 12px;
+        font-weight: 600;
       }
-      .float.tidy b {
+      .open h3 {
+        font-size: 25px;
+        line-height: 1.2;
+        margin: 14px 0 6px;
+        max-width: 470px;
+      }
+      .open .worth {
+        font: 500 30px/1.1 var(--serif);
         color: var(--brand);
       }
-      .float.you .av {
-        background: #f5edd9;
-        color: var(--you);
-      }
-      .float.you b {
-        color: var(--you);
-      }
-      .mock-note {
-        position: absolute;
-        right: 4px;
-        bottom: 8px;
-        font-size: 12px;
+      .open .worth small {
+        font: 500 15px var(--sans);
         color: var(--muted);
       }
-
-      /* Proof strip */
-      .proof {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        border-top: 1px solid var(--line-2);
-        border-bottom: 1px solid var(--line-2);
-        margin-top: 24px;
-      }
-      .proof div {
-        padding: 26px 24px;
-        border-left: 1px solid var(--line);
-      }
-      .proof div:first-child {
-        border-left: 0;
-        padding-left: 0;
-      }
-      .proof b {
-        display: block;
-        font: 500 40px/1.05 var(--serif);
-        letter-spacing: -0.02em;
-        color: var(--text);
-      }
-      .proof b.cost {
-        color: var(--cost);
-      }
-      .proof b.good {
-        color: var(--brand);
-      }
-      .proof span {
-        display: block;
-        margin-top: 8px;
+      .open p {
         font-size: 14.5px;
         color: var(--text-2);
-        line-height: 1.45;
+        margin: 10px 0 18px;
+        max-width: 480px;
       }
-
-      section.block {
-        padding: 112px 0;
-      }
-      .head {
-        margin-bottom: 52px;
-      }
-      .head.center {
-        text-align: center;
-      }
-      .head.center .sub {
-        margin: 0 auto;
-      }
-
-      /* Playbook */
-      .dark {
-        background: var(--brand-3);
-        color: var(--cream);
-        position: relative;
-        overflow: hidden;
-        isolation: isolate;
-      }
-      .dark::before {
-        content: "";
-        position: absolute;
-        z-index: -1;
-        left: 50%;
-        top: -340px;
-        width: 1100px;
-        height: 550px;
-        transform: translateX(-50%);
-        border-radius: 0 0 999px 999px;
-        background: radial-gradient(
-          100% 100% at 50% 0%,
-          rgb(214 181 109 / 0.16),
-          rgb(214 181 109 / 0) 70%
-        );
-      }
-      .dark .eyebrow {
-        color: var(--gold);
-      }
-      .dark h2 em {
-        color: var(--gold);
-      }
-      .dark .sub {
-        color: rgb(243 239 228 / 0.76);
-      }
-      .playbook {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 1px;
-        background: rgb(243 239 228 / 0.12);
-        border: 1px solid rgb(243 239 228 / 0.12);
-        border-radius: 16px;
+      .steps {
+        list-style: none;
+        margin: 0 0 22px;
+        padding: 0;
+        border: 1px solid var(--line);
+        border-radius: 12px;
         overflow: hidden;
       }
-      .move {
-        background: var(--brand-3);
-        padding: 30px 28px 32px;
-        transition: background 0.3s;
-      }
-      .move:hover {
-        background: #13342a;
-      }
-      .move .n {
-        font: 500 15px/1 var(--serif);
-        color: var(--gold);
-        letter-spacing: 0.04em;
-      }
-      .move h3 {
-        font-size: 24px;
-        line-height: 1.2;
-        margin: 16px 0 10px;
-        color: #fff;
-      }
-      .move p {
-        margin: 0;
-        font-size: 15.5px;
-        color: rgb(243 239 228 / 0.72);
-      }
-      .move .chk {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        margin-top: 18px;
-        font-size: 13px;
-        font-weight: 600;
-        color: var(--gold);
-      }
-      .move .chk svg {
-        width: 14px;
-        height: 14px;
-      }
-      .playbook-foot {
+      .steps li {
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        gap: 24px;
-        margin-top: 40px;
-        flex-wrap: wrap;
+        gap: 12px;
+        padding: 11px 14px;
+        font-size: 14px;
+        border-top: 1px solid var(--line);
+        transition: background 0.4s;
       }
-      .playbook-foot p {
-        margin: 0;
-        font: italic 400 clamp(21px, 2.2vw, 27px) / 1.4 var(--serif);
-        color: var(--cream);
-        max-width: 760px;
+      .steps li:first-child {
+        border-top: 0;
       }
-      .dark a.more {
-        color: var(--gold);
-        font-weight: 600;
-        text-decoration: none;
+      .steps li i {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        border: 1.5px solid var(--line-2);
+        font: 600 11px/1 var(--sans);
+        font-style: normal;
+        color: var(--muted);
+        transition: all 0.4s var(--ease);
+      }
+      .steps li i svg {
+        width: 12px;
+        height: 12px;
+        display: none;
+      }
+      .steps li .who {
+        margin-left: auto;
+        font-size: 12px;
+        color: var(--muted);
         white-space: nowrap;
       }
-      .dark a.more:hover {
-        text-decoration: underline;
+      .steps li.done i {
+        background: var(--brand);
+        border-color: var(--brand);
+        color: #fff;
+      }
+      .steps li.done i span {
+        display: none;
+      }
+      .steps li.done i svg {
+        display: block;
+      }
+      .steps li.done .who {
+        color: var(--brand);
+        font-weight: 600;
+      }
+      .steps li.you {
+        background: #fbf6e9;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .row .btn {
+        height: 42px;
+        font-size: 15px;
+        padding: 0 20px;
+        border-radius: 10px;
+      }
+      .btn-line {
+        background: #fff;
+        color: var(--text-2);
+        border-color: var(--line-2);
+      }
+      #approve {
+        position: relative;
+        transition:
+          transform 0.15s,
+          background 0.3s;
+      }
+      #approve.press {
+        transform: scale(0.95);
+      }
+      .row .note {
+        margin-left: auto;
+        font-size: 13px;
+        color: var(--muted);
+        transition: opacity 0.4s;
+      }
+      .row .ok {
+        display: none;
+        align-items: center;
+        gap: 8px;
+        font-size: 14.5px;
+        font-weight: 600;
+        color: var(--brand);
+      }
+      .row .ok svg {
+        width: 18px;
+        height: 18px;
+      }
+      .open.approved .row .btn,
+      .open.approved .row .note {
+        display: none;
+      }
+      .open.approved .row .ok {
+        display: inline-flex;
+        animation: rise 0.5s var(--ease);
       }
 
-      /* Fee calculator */
-      .fee {
+      /* Floating notes around the app */
+      .float {
+        position: absolute;
+        z-index: 2;
+        background: #fff;
+        color: var(--text);
+        border-radius: 14px;
+        box-shadow: var(--shadow-lg);
+        padding: 16px 18px;
+        font-size: 13.5px;
+        animation: bob 7s ease-in-out infinite;
+      }
+      .float .h {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 11.5px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 8px;
+      }
+      .float .h i {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #3f8f6b;
+        box-shadow: 0 0 0 4px rgb(63 143 107 / 0.16);
+      }
+      .fee-note {
+        left: -96px;
+        top: -54px;
+        width: 236px;
+        animation-delay: -2s;
+      }
+      .fee-note .was {
+        display: flex;
+        justify-content: space-between;
+        color: var(--muted);
+      }
+      .fee-note .was s {
+        color: var(--cost);
+        text-decoration-thickness: 1.5px;
+      }
+      .fee-note .now {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-top: 6px;
+        padding-top: 8px;
+        border-top: 1px solid var(--line);
+        font-weight: 600;
+      }
+      .fee-note .now b {
+        font: 600 28px/1 var(--serif);
+        color: var(--brand);
+      }
+      .agent-note {
+        right: -70px;
+        bottom: 34px;
+        width: 270px;
+      }
+      .agent-note ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .agent-note li {
+        display: flex;
+        gap: 9px;
+        align-items: flex-start;
+        padding: 5px 0;
+        line-height: 1.35;
+        color: var(--muted);
+        transition:
+          color 0.4s,
+          opacity 0.4s;
+      }
+      .agent-note li svg {
+        flex: none;
+        width: 15px;
+        height: 15px;
+        margin-top: 1px;
+        color: var(--line-2);
+        transition: color 0.4s;
+      }
+      .agent-note li.lit {
+        color: var(--text);
+      }
+      .agent-note li.lit svg {
+        color: var(--brand);
+      }
+      .agent-note li.you-step.lit {
+        color: #7a5a16;
+        font-weight: 600;
+      }
+      .agent-note li.you-step.lit svg {
+        color: var(--gold-2);
+      }
+      @keyframes bob {
+        0%,
+        100% {
+          transform: translateY(0);
+        }
+        50% {
+          transform: translateY(-10px);
+        }
+      }
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(6px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+
+      /* Big numbers: why pay a human 1% */
+      .stats {
         display: grid;
-        grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-        gap: 48px;
-        align-items: start;
+        grid-template-columns: repeat(3, 1fr);
+        margin-top: 56px;
+        border-top: 1px solid var(--line-2);
+        border-bottom: 1px solid var(--line-2);
+      }
+      .stats div {
+        padding: 34px 32px 34px 0;
+      }
+      .stats div + div {
+        padding-left: 32px;
+        border-left: 1px solid var(--line-2);
+      }
+      .stats b {
+        display: block;
+        font: 500 clamp(48px, 6vw, 76px) / 1 var(--serif);
+        letter-spacing: -0.03em;
+        color: var(--cost);
+      }
+      .stats div:last-child b {
+        color: var(--brand);
+      }
+      .stats span {
+        display: block;
+        margin-top: 12px;
+        font-size: 16px;
+        color: var(--text-2);
+        max-width: 280px;
+      }
+      .calc-box {
+        display: grid;
+        grid-template-columns: 360px 1fr;
+        gap: 0;
+        margin-top: 48px;
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        box-shadow: var(--shadow);
+        overflow: hidden;
       }
       .calc {
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: 18px;
-        box-shadow: var(--shadow);
-        padding: 30px;
+        padding: 32px;
+        background: #fbfaf7;
+        border-right: 1px solid var(--line);
+      }
+      .calc h3 {
+        font-size: 22px;
+        margin-bottom: 20px;
       }
       .seg {
-        border: 0;
-        min-width: 0;
-        display: inline-flex;
-        background: var(--sunken);
-        border-radius: 10px;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 4px;
         padding: 4px;
-        gap: 2px;
-        margin-bottom: 26px;
+        margin: 0 0 24px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--sunken);
       }
       .seg button {
-        appearance: none;
+        height: 38px;
+        padding: 0 4px;
+        white-space: nowrap;
         border: 0;
-        background: none;
-        font: 600 14px/1 var(--sans);
+        border-radius: 9px;
+        background: transparent;
+        font: 600 13.5px/1 var(--sans);
         color: var(--text-2);
-        padding: 9px 14px;
-        border-radius: 7px;
         cursor: pointer;
       }
       .seg button[aria-pressed="true"] {
-        background: var(--surface);
+        background: #fff;
         color: var(--text);
         box-shadow: 0 1px 3px rgb(23 33 28 / 0.12);
       }
@@ -950,388 +804,372 @@
       .field label {
         display: flex;
         justify-content: space-between;
-        font-size: 14.5px;
+        font-size: 15px;
         color: var(--text-2);
         margin-bottom: 8px;
       }
-      .field label output {
+      .field output {
         font-weight: 600;
         color: var(--text);
-        font-variant-numeric: tabular-nums;
       }
       input[type="range"] {
         width: 100%;
-        appearance: none;
-        -webkit-appearance: none;
-        height: 6px;
-        border-radius: 6px;
-        background: linear-gradient(var(--brand), var(--brand)) 0 / var(--p, 50%) 100% no-repeat,
-          var(--sunken);
-        outline: none;
-      }
-      input[type="range"]::-webkit-slider-thumb {
-        -webkit-appearance: none;
-        width: 22px;
-        height: 22px;
-        border-radius: 50%;
-        background: var(--surface);
-        border: 2px solid var(--brand);
-        box-shadow: 0 2px 6px rgb(23 33 28 / 0.2);
-        cursor: grab;
-      }
-      input[type="range"]::-moz-range-thumb {
-        width: 18px;
-        height: 18px;
-        border-radius: 50%;
-        background: var(--surface);
-        border: 2px solid var(--brand);
-        box-shadow: 0 2px 6px rgb(23 33 28 / 0.2);
-        cursor: grab;
-      }
-      input[type="range"]:focus-visible::-webkit-slider-thumb {
-        box-shadow: 0 0 0 4px rgb(30 77 61 / 0.25);
+        accent-color: var(--brand);
       }
       .result {
+        margin-top: 8px;
+        padding-top: 22px;
         border-top: 1px solid var(--line);
-        padding-top: 20px;
-        margin-top: 6px;
       }
       .result .lbl {
-        font-size: 14.5px;
-        color: var(--text-2);
-      }
-      .result .val {
-        font: 500 clamp(40px, 5vw, 56px) / 1.05 var(--serif);
-        letter-spacing: -0.02em;
-        color: var(--cost);
-        font-variant-numeric: tabular-nums;
-        margin: 6px 0 6px;
-      }
-      .result .val.zero {
-        color: var(--brand);
-      }
-      .result .share {
         font-size: 15px;
         color: var(--text-2);
       }
+      .result .val {
+        font: 500 52px/1.05 var(--serif);
+        letter-spacing: -0.02em;
+        color: var(--cost);
+        margin: 6px 0;
+      }
+      .result .share {
+        font-size: 14.5px;
+        color: var(--muted);
+      }
       .chart {
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: 18px;
-        padding: 24px 24px 16px;
-        box-shadow: var(--shadow);
+        padding: 28px 32px 24px;
       }
       .chart svg {
         width: 100%;
         height: auto;
-        overflow: visible;
       }
-      .chart .legend {
+      .legend {
         display: flex;
-        gap: 20px;
         flex-wrap: wrap;
-        font-size: 13.5px;
+        gap: 18px;
+        margin-top: 10px;
+        font-size: 14px;
         color: var(--text-2);
-        margin-top: 8px;
       }
-      .chart .legend span {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-      }
-      .chart .legend i {
-        width: 14px;
+      .legend i {
+        display: inline-block;
+        width: 18px;
         height: 3px;
         border-radius: 2px;
-        display: inline-block;
+        margin-right: 8px;
+        vertical-align: middle;
       }
       .fine {
-        font-size: 13.5px;
+        font-size: 13px;
         color: var(--muted);
-        margin: 16px 0 0;
+        margin: 14px 0 0;
         line-height: 1.55;
+      }
+      .fine a {
+        color: var(--muted);
+      }
+
+      /* The playbook (dark band) */
+      .dark {
+        position: relative;
+        background:
+          radial-gradient(ellipse 70% 60% at 85% 0%, rgb(214 181 109 / 0.12), transparent 60%),
+          var(--brand-3);
+        color: var(--cream);
+        overflow: hidden;
+      }
+      .dark h2 {
+        color: var(--cream);
+        max-width: 860px;
+      }
+      .dark h2 em {
+        color: var(--gold);
+      }
+      .dark .sub {
+        color: rgb(243 239 228 / 0.72);
+      }
+      .dark .eyebrow {
+        color: var(--gold);
+      }
+      .moves {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 1px;
+        margin-top: 56px;
+        background: rgb(243 239 228 / 0.12);
+        border: 1px solid rgb(243 239 228 / 0.12);
+        border-radius: 18px;
+        overflow: hidden;
+      }
+      .move {
+        position: relative;
+        padding: 30px 28px 28px;
+        background: var(--brand-3);
+        transition: background 0.3s;
+      }
+      .move:hover {
+        background: #133528;
+      }
+      .move .n {
+        font: 500 15px/1 var(--serif);
+        color: var(--gold);
+        opacity: 0.8;
+      }
+      .move h3 {
+        font-size: 23px;
+        margin: 16px 0 8px;
+        color: var(--cream);
+      }
+      .move p {
+        margin: 0;
+        font-size: 15px;
+        color: rgb(243 239 228 / 0.66);
+      }
+      .move .eg {
+        display: inline-flex;
+        margin-top: 18px;
+        padding: 5px 11px;
+        border-radius: 999px;
+        background: rgb(214 181 109 / 0.12);
+        border: 1px solid rgb(214 181 109 / 0.28);
+        color: var(--gold);
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .moves-foot {
+        margin-top: 22px;
+        font-size: 15px;
+        color: rgb(243 239 228 / 0.6);
       }
 
       /* How it works */
       .how {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        gap: 56px;
-        align-items: start;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 22px;
+        margin-top: 56px;
       }
-      .steps {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-        position: relative;
+      .step {
+        display: flex;
+        flex-direction: column;
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        box-shadow: var(--shadow);
+        overflow: hidden;
       }
-      .steps::before {
-        content: "";
-        position: absolute;
-        left: 21px;
-        top: 30px;
-        bottom: 30px;
-        width: 1.5px;
-        background: linear-gradient(var(--line-2), var(--line-2)) 0 0 / 100% 100%;
-      }
-      .steps li {
-        display: grid;
-        grid-template-columns: 44px 1fr;
-        gap: 18px;
-        padding: 0 0 30px;
-        position: relative;
-      }
-      .steps li:last-child {
-        padding-bottom: 0;
-      }
-      .steps .dot {
-        width: 44px;
-        height: 44px;
-        border-radius: 50%;
+      .step .pic {
+        height: 210px;
+        padding: 26px;
+        background:
+          radial-gradient(ellipse 80% 80% at 50% 120%, rgb(214 181 109 / 0.2), transparent 70%),
+          #fbfaf7;
+        border-bottom: 1px solid var(--line);
         display: grid;
         place-items: center;
-        background: var(--surface);
-        border: 1.5px solid var(--line-2);
-        position: relative;
       }
-      .steps .dot svg {
-        width: 20px;
-        height: 20px;
+      .step .txt {
+        padding: 26px 28px 30px;
       }
-      .steps .t .dot {
-        color: var(--brand);
+      .step .k {
+        display: inline-grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: var(--brand);
+        color: #fff;
+        font: 600 15px/1 var(--serif);
       }
-      .steps .y .dot {
-        color: var(--you);
-        border-color: #e7d5a8;
-        background: #fbf6ea;
+      .step h3 {
+        font-size: 25px;
+        margin: 16px 0 8px;
       }
-      .steps .a .dot {
-        color: var(--agent);
-        border-color: #cfd3e6;
-        background: #f3f4fa;
-      }
-      .who {
-        font-size: 11.5px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-      }
-      .t .who {
-        color: var(--brand);
-      }
-      .y .who {
-        color: var(--you);
-      }
-      .a .who {
-        color: var(--agent);
-      }
-      .steps h3 {
-        font-size: 23px;
-        margin: 3px 0 6px;
-      }
-      .steps p {
+      .step p {
         margin: 0;
+        font-size: 15.5px;
         color: var(--text-2);
-        font-size: 16px;
       }
-      .log {
+      .accts {
+        width: 100%;
+        max-width: 270px;
+        list-style: none;
         margin: 0;
-        background: var(--surface);
+        padding: 6px 0;
+        background: #fff;
         border: 1px solid var(--line);
-        border-radius: 18px;
-        box-shadow: var(--shadow-lg);
-        overflow: hidden;
-        position: sticky;
-        top: 96px;
+        border-radius: 12px;
+        box-shadow: var(--shadow);
+        font-size: 13.5px;
       }
-      .log-head {
+      .accts li {
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        padding: 16px 22px;
-        border-bottom: 1px solid var(--line);
-        background: var(--sunken);
+        gap: 10px;
+        padding: 6px 14px;
       }
-      .log-head b {
-        font: 600 17px var(--serif);
+      .accts li i {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
       }
-      .log-head span {
-        font-size: 13px;
+      .accts li span {
+        margin-left: auto;
         color: var(--muted);
-      }
-      .log ol {
-        list-style: none;
-        margin: 0;
-        padding: 10px 22px 18px;
-      }
-      .log li {
-        display: grid;
-        grid-template-columns: 82px 1fr auto;
-        gap: 12px;
-        align-items: baseline;
-        padding: 11px 0;
-        border-bottom: 1px solid var(--line);
-        font-size: 14.5px;
-        opacity: 0;
-        transform: translateY(6px);
-        transition:
-          opacity 0.5s var(--ease),
-          transform 0.5s var(--ease);
-      }
-      .log li:last-child {
-        border-bottom: 0;
-      }
-      .log.go li {
-        opacity: 1;
-        transform: none;
-      }
-      .log li .w {
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.07em;
-        text-transform: uppercase;
-      }
-      .log li .w.t {
-        color: var(--brand);
-      }
-      .log li .w.y {
-        color: var(--you);
-      }
-      .log li .w.a {
-        color: var(--agent);
-      }
-      .log li time {
         font-size: 12.5px;
-        color: var(--muted);
-        font-variant-numeric: tabular-nums;
       }
-      .log li.end {
-        font-weight: 600;
-      }
-      .log li.end .gain {
+      .accts li svg {
+        width: 14px;
+        height: 14px;
         color: var(--brand);
-        font-family: var(--serif);
-        font-size: 16px;
       }
-
-      /* Findings */
-      .findings {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 18px;
-      }
-      .finding {
-        background: var(--surface);
+      .mini {
+        width: 100%;
+        max-width: 270px;
+        padding: 16px 18px;
+        background: #fff;
         border: 1px solid var(--line);
-        border-radius: 14px;
-        padding: 22px 22px 24px;
-        transition:
-          transform 0.3s var(--ease),
-          box-shadow 0.3s;
-      }
-      .finding:hover {
-        transform: translateY(-3px);
+        border-radius: 12px;
         box-shadow: var(--shadow);
       }
-      .finding h3 {
-        font-size: 19.5px;
-        font-weight: 600;
-        line-height: 1.28;
-        margin: 14px 0 8px;
+      .mini .t {
+        font: 500 16px/1.3 var(--serif);
       }
-      .finding .amt {
-        font: 500 26px/1.1 var(--serif);
+      .mini .w {
+        font: 600 20px/1.2 var(--serif);
         color: var(--brand);
+        margin: 4px 0 14px;
       }
-      .finding .amt span {
-        font: 400 14px var(--sans);
+      .mini .w small {
+        font: 500 12.5px var(--sans);
+        color: var(--muted);
+      }
+      .mini .bt {
+        display: flex;
+        gap: 8px;
+      }
+      .mini .bt span {
+        flex: 1;
+        height: 34px;
+        display: grid;
+        place-items: center;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        border: 1px solid var(--line-2);
         color: var(--text-2);
       }
-      .finding p {
-        font-size: 14.5px;
-        color: var(--text-2);
-        margin: 8px 0 0;
+      .mini .bt span:first-child {
+        background: var(--brand);
+        border-color: var(--brand);
+        color: #fff;
       }
-      .cat.spend {
-        color: var(--spend);
+      .log {
+        width: 100%;
+        max-width: 280px;
+        list-style: none;
+        margin: 0;
+        padding: 14px 16px;
+        background: var(--brand-3);
+        color: rgb(243 239 228 / 0.86);
+        border-radius: 12px;
+        box-shadow: var(--shadow);
+        font: 12.5px/1.5 var(--mono);
       }
-      .cat.spend i {
-        background: #e9efe3;
+      .log li {
+        display: flex;
+        gap: 8px;
+        padding: 3px 0;
       }
-      .areas {
+      .log li svg {
+        flex: none;
+        width: 13px;
+        height: 13px;
+        margin-top: 3px;
+        color: #7fc4a2;
+      }
+      .log li.you {
+        color: var(--gold);
+      }
+      .log li.you svg {
+        color: var(--gold);
+      }
+      .works {
         display: flex;
         flex-wrap: wrap;
-        gap: 8px;
-        margin-top: 34px;
-        padding: 0;
-        list-style: none;
+        align-items: center;
         justify-content: center;
+        gap: 10px;
+        margin-top: 34px;
+        font-size: 15px;
+        color: var(--muted);
       }
-      .areas li {
-        border: 1px solid var(--line-2);
-        border-radius: 999px;
+      .works span {
         padding: 6px 14px;
-        font-size: 14px;
+        border-radius: 999px;
+        background: #fff;
+        border: 1px solid var(--line);
         color: var(--text-2);
-        background: rgb(255 255 255 / 0.5);
+        font-weight: 500;
       }
 
       /* Video */
       .video {
+        position: relative;
+        max-width: 980px;
+        margin: 48px auto 0;
         border-radius: 18px;
         overflow: hidden;
+        background: #0b1f18;
         box-shadow: var(--shadow-lg);
-        border: 1px solid var(--line-2);
-        background: var(--brand-3);
-        max-width: 1000px;
-        margin: 0 auto;
-      }
-      .video {
-        position: relative;
       }
       .video video {
         width: 100%;
         height: auto;
+        aspect-ratio: 16 / 9;
       }
       .play {
         position: absolute;
-        left: 50%;
-        top: 50%;
-        width: 88px;
-        height: 88px;
-        margin: -44px 0 0 -44px;
-        border: 0;
+        inset: 0;
+        margin: auto;
+        width: 96px;
+        height: 96px;
         border-radius: 50%;
-        background: var(--brand);
-        color: #fff;
+        border: 0;
+        background: var(--gold);
+        color: var(--brand-3);
         display: grid;
         place-items: center;
         cursor: pointer;
-        box-shadow: 0 16px 40px -12px rgb(15 43 33 / 0.6);
-        transition: transform 0.25s var(--ease);
+        box-shadow:
+          0 0 0 12px rgb(214 181 109 / 0.22),
+          0 20px 40px -10px rgb(0 0 0 / 0.5);
+        transition: transform 0.2s var(--ease);
       }
       .play:hover {
         transform: scale(1.06);
       }
       .play svg {
-        width: 34px;
-        height: 34px;
+        width: 36px;
+        height: 36px;
         margin-left: 5px;
       }
       .video.playing .play {
         display: none;
       }
       .caption {
-        text-align: center;
-        font-size: 13.5px;
-        color: var(--muted);
         max-width: 760px;
-        margin: 16px auto 0;
+        margin: 18px auto 0;
+        text-align: center;
+        font-size: 14px;
+        color: var(--muted);
       }
 
       /* Compare */
-      .compare {
+      .table-scroll {
+        margin-top: 48px;
+        overflow-x: auto;
+      }
+      table.compare {
         width: 100%;
         border-collapse: separate;
         border-spacing: 0;
@@ -1339,26 +1177,25 @@
       }
       .compare th,
       .compare td {
-        text-align: left;
         padding: 18px 20px;
-        border-bottom: 1px solid var(--line);
+        text-align: left;
         vertical-align: top;
+        border-bottom: 1px solid var(--line);
       }
       .compare thead th {
-        font: 600 19px/1.2 var(--serif);
+        font: 500 20px/1.2 var(--serif);
         border-bottom: 1px solid var(--line-2);
-        padding-top: 22px;
       }
       .compare thead th small {
         display: block;
+        margin-top: 4px;
         font: 400 13px var(--sans);
         color: var(--muted);
-        margin-top: 4px;
       }
       .compare tbody th {
-        font-weight: 500;
-        color: var(--muted);
+        font-weight: 600;
         font-size: 14.5px;
+        color: var(--muted);
         width: 22%;
       }
       .compare td {
@@ -1367,87 +1204,67 @@
       .compare .us {
         background: var(--brand-soft);
         color: var(--text);
-        font-weight: 500;
       }
       .compare thead .us {
-        background: var(--brand);
-        color: #fff;
         border-radius: 14px 14px 0 0;
-        border-bottom-color: var(--brand);
-      }
-      .compare thead .us small {
-        color: rgb(255 255 255 / 0.75);
+        color: var(--brand);
       }
       .compare tbody tr:last-child .us {
         border-radius: 0 0 14px 14px;
       }
-      .compare tbody tr:last-child th,
-      .compare tbody tr:last-child td {
-        border-bottom: 0;
-      }
       .compare .big {
-        font: 500 22px/1.2 var(--serif);
-        color: var(--text);
+        font: 500 30px/1.1 var(--serif);
+        color: var(--cost);
       }
       .compare .us .big {
         color: var(--brand);
       }
-      .table-scroll {
-        overflow-x: auto;
-        margin: 0 -24px;
-        padding: 0 24px;
-      }
-      .table-scroll table {
-        min-width: 760px;
-      }
       .honest {
         display: flex;
-        gap: 14px;
-        align-items: flex-start;
-        margin-top: 30px;
-        padding: 18px 22px;
-        border: 1px dashed var(--line-2);
-        border-radius: 12px;
+        gap: 12px;
+        margin-top: 26px;
+        padding: 18px 20px;
+        border-radius: 14px;
+        background: var(--sunken);
+        font-size: 14.5px;
         color: var(--text-2);
-        font-size: 15px;
-        max-width: 860px;
       }
       .honest svg {
         flex: none;
         width: 20px;
         height: 20px;
         color: var(--muted);
-        margin-top: 2px;
+        margin-top: 1px;
       }
 
-      /* Safe */
+      /* Private and open */
       .safe {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
         gap: 18px;
+        margin-top: 48px;
       }
       .safe .card {
-        background: var(--surface);
+        padding: 28px;
+        background: #fff;
         border: 1px solid var(--line);
-        border-radius: 14px;
-        padding: 26px;
+        border-radius: 18px;
       }
       .safe .ic {
-        width: 42px;
-        height: 42px;
-        border-radius: 11px;
-        background: var(--brand-soft);
-        color: var(--brand);
         display: grid;
         place-items: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        background: var(--brand-soft);
+        color: var(--brand);
       }
       .safe .ic svg {
-        width: 21px;
-        height: 21px;
+        width: 22px;
+        height: 22px;
       }
       .safe h3 {
-        font-size: 20px;
-        font-weight: 600;
+        font-size: 21px;
         margin: 18px 0 8px;
       }
       .safe p {
@@ -1456,1530 +1273,348 @@
         color: var(--text-2);
       }
 
-      /* Agents */
-      .agents-wrap {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        gap: 56px;
-        align-items: center;
-      }
-      .agents {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 10px;
-        margin: 0;
-        padding: 0;
-        list-style: none;
-      }
-      .agents li {
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: 12px;
-        padding: 13px 18px;
-        font-weight: 600;
-        font-size: 15.5px;
-        box-shadow: var(--shadow-sm);
-      }
-      .agents li.any {
-        background: none;
-        border-style: dashed;
-        color: var(--text-2);
-        box-shadow: none;
-      }
-      .tip {
-        margin-top: 22px;
-        font-size: 15px;
-        color: var(--text-2);
-        display: flex;
-        gap: 10px;
-        align-items: flex-start;
-      }
-      .tip svg {
-        flex: none;
-        width: 18px;
-        height: 18px;
-        color: var(--agent);
-        margin-top: 3px;
-      }
-
       /* Install */
       .install {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         gap: 18px;
-        counter-reset: s;
+        margin-top: 48px;
       }
       .install .card {
-        background: var(--surface);
+        padding: 30px;
+        background: #fff;
         border: 1px solid var(--line);
-        border-radius: 14px;
-        padding: 26px;
-        display: flex;
-        flex-direction: column;
+        border-radius: 18px;
       }
-      .install .card::before {
-        counter-increment: s;
-        content: counter(s);
-        width: 30px;
-        height: 30px;
-        border-radius: 50%;
-        background: var(--brand);
-        color: #fff;
-        display: grid;
-        place-items: center;
-        font: 600 15px var(--serif);
-      }
-      .install .card.wide {
+      .install .wide {
         grid-column: 1 / -1;
-      }
-      .install .card.wide .cmd {
-        font-size: 14.5px;
-        padding: 14px 14px 14px 20px;
-      }
-      .cmd {
-        min-width: 0;
+        background: var(--brand-3);
+        border-color: var(--brand-3);
+        color: var(--cream);
       }
       .install h3 {
-        font-size: 21px;
-        margin: 16px 0 8px;
-        font-weight: 600;
+        font-size: 23px;
       }
       .install p {
-        margin: 0 0 16px;
-        font-size: 15px;
+        margin: 8px 0 18px;
+        font-size: 15.5px;
         color: var(--text-2);
       }
+      .install .wide p {
+        color: rgb(243 239 228 / 0.7);
+      }
       .cmd {
-        margin-top: auto;
         display: flex;
         align-items: center;
-        gap: 8px;
-        background: var(--brand-3);
-        color: var(--cream);
-        border-radius: 10px;
-        padding: 12px 12px 12px 16px;
-        font: 13px/1.5 var(--mono);
+        gap: 12px;
+        padding: 12px 12px 12px 18px;
+        border-radius: 12px;
+        background: var(--sunken);
+        border: 1px solid var(--line);
+      }
+      .wide .cmd {
+        background: rgb(0 0 0 / 0.25);
+        border-color: rgb(243 239 228 / 0.14);
       }
       .cmd code {
         flex: 1;
+        min-width: 0;
         overflow-x: auto;
         white-space: nowrap;
-        scrollbar-width: none;
-      }
-      .cmd code::before {
-        content: "$ ";
-        color: var(--gold);
+        font: 14.5px/1.5 var(--mono);
       }
       .copy {
         flex: none;
-        appearance: none;
-        border: 1px solid rgb(243 239 228 / 0.22);
-        background: rgb(243 239 228 / 0.06);
-        color: var(--cream);
-        border-radius: 7px;
-        padding: 6px 10px;
-        font: 600 12px var(--sans);
+        height: 34px;
+        padding: 0 14px;
+        border-radius: 8px;
+        border: 1px solid var(--line-2);
+        background: #fff;
+        font: 600 13px/1 var(--sans);
+        color: var(--text);
         cursor: pointer;
       }
-      .copy:hover {
-        background: rgb(243 239 228 / 0.14);
+      .wide .copy {
+        background: var(--gold);
+        border-color: var(--gold);
+        color: var(--brand-3);
       }
       .install .link {
-        margin-top: auto;
         font-weight: 600;
         text-decoration: none;
-      }
-      .install .link:hover {
-        text-decoration: underline;
       }
 
       /* Closing */
       .closing {
         text-align: center;
-        padding: 120px 0 128px;
+        padding: 130px 0 140px;
       }
-      .closing h2 {
-        font-size: clamp(40px, 6vw, 72px);
-        color: #fff;
+      .closing .sun {
+        bottom: -560px;
+        opacity: 0.9;
       }
-      .closing .sub {
-        margin: 0 auto 36px;
-      }
-      .closing .buttons {
-        display: flex;
-        gap: 12px;
-        justify-content: center;
-        flex-wrap: wrap;
-      }
-      .closing .btn-primary {
-        background: var(--gold);
-        color: var(--brand-3);
-        box-shadow: none;
-      }
-      .closing .btn-primary:hover {
-        background: #e1c27f;
-      }
-      .closing .btn-quiet {
-        background: transparent;
-        color: var(--cream);
-        border-color: rgb(243 239 228 / 0.3);
-      }
-      .closing .btn-quiet:hover {
-        border-color: rgb(243 239 228 / 0.6);
+      .closing .wrap {
+        position: relative;
       }
       .closing .mark {
-        width: 64px;
-        height: 64px;
+        width: 56px;
+        height: 56px;
         margin: 0 auto 26px;
-        border-radius: 14px;
-        box-shadow: 0 0 0 1px rgb(243 239 228 / 0.15);
+      }
+      .closing h2 {
+        font-size: clamp(48px, 7vw, 88px);
+        line-height: 1;
+      }
+      .closing .sub {
+        margin: 20px auto 0;
+      }
+      .closing .cta {
+        margin-top: 34px;
       }
 
       footer {
-        background: var(--brand-3);
-        color: rgb(243 239 228 / 0.6);
+        padding: 40px 0 56px;
         font-size: 14px;
-        border-top: 1px solid rgb(243 239 228 / 0.1);
-        padding: 36px 0 48px;
+        color: var(--muted);
       }
       footer .wrap {
-        display: grid;
-        grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-        gap: 32px;
+        display: flex;
+        justify-content: space-between;
+        gap: 40px;
       }
       footer p {
         margin: 0 0 8px;
         max-width: 640px;
       }
       footer a {
-        color: var(--cream);
-      }
-      footer nav a {
-        text-decoration: none;
-      }
-      footer nav a:hover {
-        text-decoration: underline;
+        color: var(--muted);
       }
       footer nav {
         display: flex;
+        gap: 20px;
         flex-wrap: wrap;
-        gap: 10px 22px;
-        justify-content: flex-end;
         align-content: flex-start;
       }
 
-      /* Story: one pinned picture of your money, told in chapters as you scroll */
-      .story {
-        position: relative;
-        height: calc(8 * 92svh + 100svh);
-      }
-      .pin {
-        position: sticky;
-        top: 0;
-        height: 100svh;
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
-        isolation: isolate;
-      }
-      .pin::before,
-      .pin::after {
-        content: "";
-        position: absolute;
-        z-index: -1;
-        width: 60vw;
-        height: 60vw;
-        border-radius: 50%;
-        filter: blur(70px);
-        opacity: 0.55;
-        pointer-events: none;
-      }
-      .pin::before {
-        left: -22vw;
-        bottom: -30vw;
-        background: radial-gradient(circle, rgb(165 190 176 / 0.55), transparent 65%);
-      }
-      .pin::after {
-        right: -22vw;
-        top: -26vw;
-        background: radial-gradient(circle, rgb(222 196 140 / 0.5), transparent 65%);
-      }
-      .story-copy {
-        position: relative;
-        flex: none;
-        text-align: center;
-        padding: 84px 24px 0;
-        min-height: 238px;
-      }
-      .tabs {
-        display: inline-flex;
-        gap: 2px;
-        padding: 4px;
-        border-radius: 999px;
-        background: rgb(255 255 255 / 0.75);
-        border: 1px solid var(--line);
-        box-shadow: var(--shadow-sm);
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        transition:
-          opacity 0.5s var(--ease),
-          transform 0.5s var(--ease);
-      }
-      .tabs button {
-        appearance: none;
-        border: 0;
-        background: none;
-        cursor: pointer;
-        font: 500 13px/1 var(--sans);
-        color: var(--muted);
-        padding: 8px 13px;
-        border-radius: 999px;
-        transition:
-          background 0.3s,
-          color 0.3s;
-      }
-      .tabs button:hover {
-        color: var(--text);
-      }
-      .tabs button[aria-current="step"] {
-        background: var(--brand);
-        color: #fff;
-      }
-      .story[data-ch="0"] .tabs {
-        opacity: 0;
-        transform: translateY(-8px);
-        pointer-events: none;
-      }
-      .slides {
-        position: relative;
-        margin-top: 14px;
-      }
-      .slide {
-        position: absolute;
-        left: 0;
-        right: 0;
-        top: 0;
-        opacity: 0;
-        transform: translateY(14px);
-        transition:
-          opacity 0.6s var(--ease),
-          transform 0.6s var(--ease);
-        pointer-events: none;
-      }
-      .slide.on {
-        position: relative;
-        opacity: 1;
-        transform: none;
-        pointer-events: auto;
-      }
-      .slide .count {
-        display: block;
-        font: 500 12px/1 var(--mono);
-        letter-spacing: 0.12em;
-        color: var(--muted);
-        margin-bottom: 10px;
-      }
-      .slide h2 {
-        font-size: clamp(30px, 3.6vw, 48px);
-        line-height: 1.08;
-        margin: 0 0 10px;
-      }
-      .slide p {
-        margin: 0 auto;
-        max-width: 620px;
-        color: var(--text-2);
-        font-size: clamp(15px, 1.25vw, 17px);
-        text-wrap: balance;
-      }
-      .slide .rule {
-        display: block;
-        width: 44px;
-        height: 1.5px;
-        background: var(--gold);
-        margin: 16px auto 0;
-      }
-      .slide.intro h1 {
-        font-size: clamp(40px, 5.6vw, 76px);
-        line-height: 1.02;
-        letter-spacing: -0.022em;
-        margin: 0 auto 18px;
-        max-width: 980px;
-        text-wrap: balance;
-      }
-      .slide.intro p {
-        font-size: clamp(16px, 1.5vw, 19px);
-        max-width: 640px;
-      }
-      .slide .buttons {
-        display: flex;
-        gap: 12px;
-        justify-content: center;
-        flex-wrap: wrap;
-        margin-top: 24px;
-      }
-      .scene {
-        position: relative;
-        flex: 1;
-        min-height: 0;
-        perspective: 1800px;
-      }
-      .world {
-        position: absolute;
-        left: 50%;
-        top: 50%;
-        width: 0;
-        height: 0;
-        transform-style: preserve-3d;
-      }
-      .scroll-hint {
-        position: absolute;
-        left: 50%;
-        bottom: 22px;
-        transform: translateX(-50%);
-        font: 500 12px/1 var(--mono);
-        letter-spacing: 0.12em;
-        color: var(--muted);
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 10px;
-        transition: opacity 0.4s;
-      }
-      .scroll-hint i {
-        width: 1.5px;
-        height: 34px;
-        background: linear-gradient(var(--muted), transparent);
-        animation: hint 1.8s var(--ease) infinite;
-        transform-origin: top;
-      }
-      @keyframes hint {
-        0% {
-          transform: scaleY(0);
-        }
-        60% {
-          transform: scaleY(1);
-          opacity: 1;
-        }
-        100% {
-          transform: scaleY(1);
-          opacity: 0;
-        }
-      }
-      .story:not([data-ch="0"]) .scroll-hint {
-        opacity: 0;
-      }
-
-      /* Account cards */
-      .acc {
-        position: absolute;
-        left: 0;
-        top: 0;
-        width: 300px;
-        height: 188px;
-        transform-style: preserve-3d;
-        transition:
-          transform 1.15s var(--ease),
-          opacity 0.7s var(--ease);
-        will-change: transform;
-      }
-      .face {
-        position: absolute;
-        inset: 0;
-        border-radius: 18px;
-        padding: 18px 20px;
-        color: #fff;
-        overflow: hidden;
-        display: flex;
-        flex-direction: column;
-        box-shadow:
-          0 1px 0 rgb(255 255 255 / 0.25) inset,
-          0 30px 50px -24px rgb(15 30 24 / 0.55),
-          0 2px 6px rgb(15 30 24 / 0.18);
-      }
-      .face::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background:
-          radial-gradient(120% 80% at 0% 0%, rgb(255 255 255 / 0.22), transparent 55%),
-          repeating-linear-gradient(
-            115deg,
-            rgb(255 255 255 / 0.035) 0 2px,
-            transparent 2px 9px
-          );
-        pointer-events: none;
-      }
-      .story[data-ch="0"] .face {
-        animation: drift 7s ease-in-out infinite;
-      }
-      .acc:nth-child(2) .face {
-        animation-delay: -1.2s;
-      }
-      .acc:nth-child(3) .face {
-        animation-delay: -2.6s;
-      }
-      .acc:nth-child(4) .face {
-        animation-delay: -3.9s;
-      }
-      .acc:nth-child(5) .face {
-        animation-delay: -5.1s;
-      }
-      @keyframes drift {
-        50% {
-          transform: translateY(-12px);
-        }
-      }
-      .face .top {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font: 600 11px/1 var(--sans);
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        opacity: 0.9;
-      }
-      .face .top svg {
-        width: 26px;
-        height: 26px;
-        opacity: 0.9;
-      }
-      .face .num {
-        font: 13px/1 var(--mono);
-        letter-spacing: 0.14em;
-        opacity: 0.75;
-        margin-top: auto;
-      }
-      .face .bal {
-        font: 500 30px/1.1 var(--serif);
-        margin-top: 8px;
-        letter-spacing: -0.01em;
-      }
-      .face .bal small {
-        font: 400 12px var(--sans);
-        opacity: 0.75;
-        margin-left: 6px;
-        letter-spacing: 0;
-      }
-      .face .chip {
-        position: absolute;
-        left: 20px;
-        top: 52px;
-        width: 38px;
-        height: 28px;
-        border-radius: 6px;
-        background: linear-gradient(135deg, #e9d29a, #b8954a);
-        box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12) inset;
-      }
-      .acc.cc .face {
-        background: linear-gradient(135deg, #64568a, #33294f);
-      }
-      .ptag {
-        position: absolute;
-        left: 50%;
-        bottom: calc(100% + 14px);
-        transform: translate(-50%, 8px);
-        white-space: nowrap;
-        background: var(--surface);
-        color: var(--brand);
-        border: 1px solid var(--line);
-        border-radius: 999px;
-        padding: 9px 16px;
-        font: 600 22px/1 var(--serif);
-        box-shadow: var(--shadow);
-        opacity: 0;
-        transition:
-          opacity 0.5s var(--ease),
-          transform 0.5s var(--ease);
-      }
-      .ptag small {
-        font: 500 14px var(--sans);
-        color: var(--text-2);
-        margin-left: 4px;
-      }
-      .ptag::after {
-        content: "";
-        position: absolute;
-        left: 50%;
-        top: 100%;
-        width: 1.5px;
-        height: 14px;
-        background: var(--line-2);
-      }
-      .story[data-ch="3"] .ptag {
-        opacity: 1;
-        transform: translate(-50%, 0);
-      }
-      .story[data-ch="3"] .acc:nth-child(2) .ptag {
-        transition-delay: 0.15s;
-      }
-      .story[data-ch="3"] .acc:nth-child(3) .ptag {
-        transition-delay: 0.3s;
-      }
-      .story[data-ch="3"] .acc:nth-child(4) .ptag {
-        transition-delay: 0.45s;
-      }
-      .story[data-ch="3"] .acc:nth-child(5) .ptag {
-        transition-delay: 0.6s;
-      }
-
-      /* Each account has its own shape: a statement, a card, a fund mix, a chart, a jar */
-      .acc.chk {
-        width: 250px;
-        height: 304px;
-      }
-      .acc.k401 {
-        width: 270px;
-        height: 230px;
-      }
-      .acc.brk {
-        width: 300px;
-        height: 196px;
-      }
-      .acc.ira {
-        width: 230px;
-        height: 230px;
-      }
-      .acc.sav {
-        width: 260px;
-        height: 250px;
-      }
-      .acc:not(.cc) .face {
-        background: #fffdf8;
-        color: var(--text);
-        border-radius: 14px;
-        border: 1px solid rgb(23 33 28 / 0.08);
-        box-shadow:
-          0 30px 50px -26px rgb(15 30 24 / 0.45),
-          0 2px 6px rgb(15 30 24 / 0.1);
-        padding: 16px 18px;
-      }
-      .acc:not(.cc) .face::after {
-        background: radial-gradient(120% 80% at 0% 0%, rgb(255 255 255 / 0.5), transparent 55%);
-      }
-      .acc.chk .face {
-        border-radius: 4px;
-        background:
-          repeating-linear-gradient(transparent 0 23px, rgb(23 33 28 / 0.05) 23px 24px) 0 150px / 100% 100% no-repeat,
-          #fffdf8;
-        border-top: 5px solid #47698b;
-      }
-      .acc.k401 .face {
-        border-top: 5px solid #b38f3b;
-      }
-      .acc.brk .face {
-        border-top: 5px solid #26332c;
-      }
-      .acc.ira .face {
-        border-radius: 22px;
-        border-top: 5px solid #3b7c76;
-      }
-      .acc.sav .face {
-        background: linear-gradient(160deg, #f1f6f2, #fffdf8 60%);
-        border: 1.5px solid var(--gold);
-        border-top: 5px solid var(--brand);
-      }
-      .face .hd {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        font: 600 10.5px/1.2 var(--sans);
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        color: var(--muted);
-      }
-      .face .hd b {
-        color: var(--brand);
-      }
-      .face .mk {
-        width: 24px;
-        height: 24px;
-        border-radius: 7px;
-        display: grid;
-        place-items: center;
-        background: var(--sunken);
-        color: var(--text-2);
-        flex: none;
-      }
-      .face .mk svg {
-        width: 14px;
-        height: 14px;
-      }
-      .face .big-n {
-        font: 500 30px/1.1 var(--serif);
-        margin-top: 12px;
-      }
-      .face .pill-r {
-        align-self: flex-start;
-        margin-top: 6px;
-        font-size: 11.5px;
-        font-weight: 600;
-        color: var(--cost);
-        background: var(--cost-soft);
-        border-radius: 99px;
-        padding: 2px 9px;
-      }
-      .ledger {
-        list-style: none;
-        margin: 12px 0 0;
-        padding: 0;
-        font-size: 12.5px;
-      }
-      .ledger li {
-        display: flex;
-        justify-content: space-between;
-        padding: 4px 0;
-        border-bottom: 1px dashed rgb(23 33 28 / 0.12);
-        color: var(--text-2);
-      }
-      .ledger b {
-        font-weight: 600;
-        color: var(--text);
-        font-variant-numeric: tabular-nums;
-      }
-      .ledger b.in {
-        color: var(--brand);
-      }
-      .face .fold {
-        position: absolute;
-        right: 0;
-        bottom: 0;
-        width: 26px;
-        height: 26px;
-        background: linear-gradient(135deg, #ece7da 50%, transparent 50%);
-        box-shadow: -2px -2px 4px rgb(0 0 0 / 0.06);
-      }
-      .donut-row {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        margin-top: 14px;
-      }
-      .donut {
-        width: 104px;
-        height: 104px;
-        flex: none;
-        transform: rotate(-90deg);
-      }
-      .legend-s {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-        font-size: 11.5px;
-        color: var(--text-2);
-        line-height: 1.75;
-      }
-      .legend-s i {
-        display: inline-block;
-        width: 8px;
-        height: 8px;
-        border-radius: 2px;
-        margin-right: 6px;
-      }
-      .foot-s {
-        margin-top: auto;
-        display: flex;
-        justify-content: space-between;
-        align-items: baseline;
-        font-size: 12px;
-        color: var(--muted);
-        border-top: 1px solid var(--line);
-        padding-top: 8px;
-      }
-      .foot-s b {
-        font: 600 15px var(--serif);
-        color: var(--text);
-      }
-      .foot-s b.cost {
-        color: var(--cost);
-      }
-      .spark {
-        width: 100%;
-        height: 78px;
-        margin-top: 12px;
-      }
-      .ring-wrap {
-        position: relative;
-        margin: 12px auto 0;
-        width: 150px;
-        height: 150px;
-      }
-      .ring {
-        width: 150px;
-        height: 150px;
-      }
-      .ring-t {
-        position: absolute;
-        inset: 0;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        text-align: center;
-      }
-      .ring-t b {
-        font: 500 26px/1.1 var(--serif);
-      }
-      .ring-t span {
-        font-size: 11px;
-        color: var(--muted);
-        max-width: 90px;
-        line-height: 1.3;
-      }
-      .apy {
-        font: 500 44px/1 var(--serif);
-        color: var(--brand);
-        margin-top: 14px;
-        letter-spacing: -0.02em;
-      }
-      .apy small {
-        font: 600 12px var(--sans);
-        color: var(--muted);
-        margin-left: 6px;
-        letter-spacing: 0.06em;
-      }
-      .grow {
-        display: flex;
-        align-items: flex-end;
-        gap: 6px;
-        height: 60px;
-        margin: 12px 0 10px;
-      }
-      .grow i {
-        flex: 1;
-        border-radius: 3px 3px 0 0;
-        background: linear-gradient(var(--gold), #e6cf9a);
-      }
-      /* Scan line (chapter 2) */
-      .scan {
-        position: absolute;
-        left: -560px;
-        top: -230px;
-        width: 1120px;
-        height: 460px;
-        pointer-events: none;
-        opacity: 0;
-        transition: opacity 0.5s;
-        transform: translateZ(80px);
-        overflow: hidden;
-      }
-      .scan::before {
-        content: "";
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        width: 160px;
-        background: linear-gradient(90deg, transparent, rgb(214 181 109 / 0.35), transparent);
-        border-right: 1.5px solid rgb(214 181 109 / 0.9);
-        animation: sweep 2.6s var(--ease) infinite;
-      }
-      @keyframes sweep {
-        from {
-          transform: translateX(-200px);
-        }
-        to {
-          transform: translateX(1200px);
-        }
-      }
-      .story[data-ch="2"] .scan {
-        opacity: 1;
-      }
-
-      /* Sun (chapter 7) */
-      .sun-rise {
-        position: absolute;
-        left: -330px;
-        top: -260px;
-        width: 660px;
-        height: 330px;
-        border-radius: 330px 330px 0 0;
-        background: radial-gradient(
-          100% 100% at 50% 100%,
-          rgb(214 181 109 / 0.75),
-          rgb(214 181 109 / 0.28) 55%,
-          rgb(214 181 109 / 0) 78%
-        );
-        transform: translateY(160px) translateZ(-200px);
-        opacity: 0;
-        transition:
-          transform 1.6s var(--ease),
-          opacity 1s;
-        pointer-events: none;
-      }
-      .horizon-lines {
-        position: absolute;
-        left: -560px;
-        top: 70px;
-        width: 1120px;
-        height: 60px;
-        opacity: 0;
-        transition: opacity 1s 0.3s;
-        background:
-          linear-gradient(var(--line-2), var(--line-2)) 0 0 / 100% 1.5px no-repeat,
-          linear-gradient(var(--line-2), var(--line-2)) 50% 20px / 62% 1.5px no-repeat,
-          linear-gradient(var(--line), var(--line)) 50% 40px / 30% 1.5px no-repeat;
-        pointer-events: none;
-      }
-      .story[data-ch="7"] .sun-rise {
-        opacity: 1;
-        transform: translateY(0) translateZ(-200px);
-      }
-      .story[data-ch="7"] .horizon-lines {
-        opacity: 1;
-      }
-
-      /* Floating notes around the picture */
-      .co {
-        position: absolute;
-        left: 0;
-        top: 0;
-        width: 280px;
-        background: rgb(255 255 255 / 0.92);
-        border: 1px solid var(--line);
-        border-radius: 14px;
-        padding: 16px 18px;
-        box-shadow: var(--shadow);
-        font-size: 14px;
-        color: var(--text-2);
-        opacity: 0;
-        transition:
-          opacity 0.55s var(--ease),
-          transform 0.7s var(--ease);
-        pointer-events: none;
-        backdrop-filter: blur(6px);
-        -webkit-backdrop-filter: blur(6px);
-      }
-      .co.on {
-        opacity: 1;
-        pointer-events: auto;
-        transition-delay: 0.25s;
-      }
-      .co .lab {
-        display: block;
-        font: 500 10.5px/1.2 var(--mono);
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        color: var(--muted);
-        margin-bottom: 10px;
-      }
-      .co .big {
-        font: 500 34px/1.05 var(--serif);
-        color: var(--text);
-        letter-spacing: -0.015em;
-      }
-      .co .big.g {
-        color: var(--brand);
-      }
-      .co .big.c {
-        color: var(--cost);
-      }
-      .co ul {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-      }
-      .co ul > li {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        padding: 6px 0;
-        border-top: 1px solid var(--line);
-        color: var(--text);
-      }
-      .co ul > li:first-child {
-        border-top: 0;
-      }
-      .co ul > li em {
-        font-style: normal;
-        font-size: 12.5px;
-        color: var(--muted);
-      }
-      .co ul > li .ok {
-        color: var(--brand);
-        font-weight: 600;
-        font-size: 12.5px;
-      }
-      .co ul > li .go {
-        color: var(--you);
-        font-weight: 600;
-        font-size: 12.5px;
-      }
-      .co .note {
-        font-size: 12.5px;
-        color: var(--muted);
-        margin-top: 8px;
-      }
-      .dot {
-        display: inline-block;
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        margin-right: 8px;
-        flex: none;
-      }
-      .co ul.bars > li {
-        display: grid;
-        grid-template-columns: 82px 1fr auto;
-        align-items: center;
-      }
-      .bars i {
-        display: block;
-        height: 6px;
-        border-radius: 3px;
-        background: var(--cards);
-        opacity: 0.75;
-        transform-origin: left;
-        transform: scaleX(0);
-        transition: transform 1s var(--ease) 0.4s;
-      }
-      .co.on .bars i {
-        transform: scaleX(var(--w));
-      }
-      .playbook-co {
-        width: 430px;
-        padding: 20px 22px;
-      }
-      .co.playbook-co ul > li {
-        padding: 9px 0;
-        font-size: 14.5px;
-        opacity: 0.35;
-        transition: opacity 0.4s;
-      }
-      .playbook-co li .st {
-        display: inline-grid;
-        place-items: center;
-        width: 18px;
-        height: 18px;
-        border-radius: 50%;
-        border: 1.5px solid var(--line-2);
-        margin-right: 10px;
-        flex: none;
-        transition:
-          background 0.3s,
-          border-color 0.3s;
-      }
-      .playbook-co li .st svg {
-        width: 10px;
-        height: 10px;
-        color: #fff;
-        opacity: 0;
-      }
-      .playbook-co li > span:first-child {
-        display: flex;
-        align-items: center;
-      }
-      .co.playbook-co ul > li.lit {
-        opacity: 1;
-      }
-      .playbook-co li.lit .st {
-        background: var(--brand);
-        border-color: var(--brand);
-      }
-      .playbook-co li.lit .st.gold {
-        background: var(--gold-2);
-        border-color: var(--gold-2);
-      }
-      .playbook-co li.lit .st svg {
-        opacity: 1;
-      }
-      .act-co {
-        width: 470px;
-        padding: 0;
-        background: none;
-        border: 0;
-        box-shadow: none;
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
-      }
-      .act-co .act {
-        position: relative;
-        inset: auto;
-        opacity: 1;
-        transform: none;
-        height: 352px;
-        box-shadow: var(--shadow-lg);
-      }
-      .browser {
-        width: 520px;
-        padding: 0;
-        overflow: hidden;
-      }
-      .browser .bar {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        padding: 10px 14px;
-        background: var(--sunken);
-        border-bottom: 1px solid var(--line);
-      }
-      .browser .bar i {
-        width: 9px;
-        height: 9px;
-        border-radius: 50%;
-        background: var(--line-2);
-      }
-      .browser .url {
-        margin-left: 10px;
-        flex: 1;
-        background: var(--surface);
-        border: 1px solid var(--line);
-        border-radius: 7px;
-        padding: 4px 10px;
-        font: 12px/1.3 var(--mono);
-        color: var(--muted);
-      }
-      .browser .pg {
-        padding: 18px 22px 20px;
-      }
-      .browser h4 {
-        margin: 0 0 12px;
-        font: 600 17px var(--serif);
-        color: var(--text);
-      }
-      .field-row {
-        display: grid;
-        grid-template-columns: 120px 1fr;
-        align-items: center;
-        gap: 10px;
-        margin-bottom: 8px;
-        font-size: 13px;
-      }
-      .field-row .in {
-        height: 30px;
-        border: 1px solid var(--line-2);
-        border-radius: 7px;
-        padding: 6px 10px;
-        font: 13px/1.3 var(--sans);
-        color: var(--text);
-        overflow: hidden;
-        white-space: nowrap;
-      }
-      .field-row .in span {
-        display: inline-block;
-        max-width: 0;
-        overflow: hidden;
-        vertical-align: bottom;
-        transition: max-width 0.9s steps(18);
-      }
-      .field-row.typed .in span {
-        max-width: 260px;
-      }
-      .field-row.typed .in {
-        border-color: #cfd3e6;
-        background: #f6f7fb;
-      }
-      .browser .you-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        margin-top: 14px;
-        padding-top: 12px;
-        border-top: 1px solid var(--line);
-      }
-      .browser .submit {
-        font: 600 13px var(--sans);
-        background: var(--brand);
-        color: #fff;
-        border-radius: 8px;
-        padding: 9px 14px;
-        box-shadow: 0 0 0 0 rgb(214 181 109 / 0.7);
-      }
-      .browser.ready .submit {
-        animation: pulse 1.6s infinite;
-      }
-      @keyframes pulse {
-        70% {
-          box-shadow: 0 0 0 10px rgb(214 181 109 / 0);
-        }
-        100% {
-          box-shadow: 0 0 0 0 rgb(214 181 109 / 0);
-        }
-      }
-      .browser .you {
-        font-size: 12.5px;
-        font-weight: 600;
-        color: var(--you);
-        background: #f5edd9;
-        border-radius: 6px;
-        padding: 4px 9px;
-      }
-      .co.agent-co ul > li {
-        justify-content: flex-start;
-        opacity: 0.3;
-        transition: opacity 0.4s;
-      }
-      .co.agent-co ul > li.lit {
-        opacity: 1;
-      }
-      .agent-co li b {
-        font: 700 10.5px/1 var(--sans);
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        width: 52px;
-        flex: none;
-      }
-      .agent-co li b.a {
-        color: var(--agent);
-      }
-      .agent-co li b.y {
-        color: var(--you);
-      }
-      .agent-co li b.t {
-        color: var(--brand);
-      }
-      .flow {
-        position: absolute;
-        left: -560px;
-        top: -300px;
-        width: 1120px;
-        height: 600px;
-        overflow: visible;
-        pointer-events: none;
-        opacity: 0;
-        transition: opacity 0.5s 0.6s;
-      }
-      .story[data-ch="6"] .flow {
-        opacity: 1;
-      }
-      .flow path {
-        fill: none;
-        stroke: var(--gold-2);
-        stroke-width: 2;
-        stroke-dasharray: 2 9;
-        stroke-linecap: round;
-        animation: flow 0.9s linear infinite;
-      }
-      @keyframes flow {
-        to {
-          stroke-dashoffset: -11;
-        }
-      }
-      .story-cta {
-        display: flex;
-        gap: 10px;
-        justify-content: center;
-        margin-top: 18px;
-      }
-
-      /* Narrow screens: fewer notes, the main one docked under the picture */
-      .story.narrow .co:not(.main) {
-        display: none;
-      }
-      .story.narrow .co {
-        width: 350px;
-      }
-      .story.narrow .act-co {
-        width: 370px;
-      }
-      .story.narrow .browser {
-        width: 370px;
-      }
-      .story.narrow .ptag {
-        font-size: 30px;
-        padding: 12px 20px;
-      }
-      .story.narrow .ptag small {
-        font-size: 20px;
-      }
-      .story.narrow .story-copy {
-        padding-top: 74px;
-        min-height: 0;
-      }
-      .story.narrow .tabs,
-      .story.narrow .slide .rule {
-        display: none;
-      }
-      .story.narrow .slides {
-        margin-top: 0;
-      }
-      .story.narrow .slide h2 {
-        font-size: 29px;
-        margin-bottom: 8px;
-      }
-      .story.narrow .slide:not(.intro) p {
-        font-size: 14.5px;
-      }
-      .story.narrow .act-co .act {
-        height: 410px;
-      }
-      .story.narrow .playbook-co {
-        width: 360px;
-      }
-      .story.narrow .tabs button {
-        padding: 7px 8px;
-        font-size: 11.5px;
-      }
-      @media (max-width: 420px) {
-        .story .tabs button {
-          padding: 7px 6px;
-          font-size: 11px;
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .acc,
-        .co,
-        .slide,
-        .sun-rise {
-          transition-duration: 0.01s;
-        }
-        .story[data-ch="0"] .face,
-        .scan::before,
-        .flow path,
-        .scroll-hint i {
-          animation: none;
-        }
-      }
       /* Reveal on scroll */
       .rv {
         opacity: 0;
-        transform: translateY(22px);
+        transform: translateY(18px);
         transition:
-          opacity 0.9s var(--ease),
-          transform 0.9s var(--ease);
+          opacity 0.8s var(--ease),
+          transform 0.8s var(--ease);
       }
       .rv.on {
         opacity: 1;
         transform: none;
       }
-      .rv.d1 {
-        transition-delay: 0.08s;
-      }
-      .rv.d2 {
-        transition-delay: 0.16s;
-      }
-      .rv.d3 {
-        transition-delay: 0.24s;
-      }
-      .rv.d4 {
-        transition-delay: 0.32s;
-      }
-      .rv.d5 {
-        transition-delay: 0.4s;
-      }
       .no-js .rv {
         opacity: 1;
         transform: none;
       }
-
-      @media (max-width: 1020px) {
-        .hero-grid,
-        .fee,
-        .how,
-        .agents-wrap {
-          grid-template-columns: 1fr;
+      .d1 {
+        transition-delay: 0.08s;
+      }
+      .d2 {
+        transition-delay: 0.16s;
+      }
+      .d3 {
+        transition-delay: 0.24s;
+      }
+      .hero .in {
+        animation: rise 0.9s var(--ease) both;
+      }
+      .hero .in.d1 {
+        animation-delay: 0.1s;
+      }
+      .hero .in.d2 {
+        animation-delay: 0.2s;
+      }
+      .hero .in.d3 {
+        animation-delay: 0.3s;
+      }
+      .stage.in {
+        animation: lift 1.2s 0.35s var(--ease) both;
+      }
+      @keyframes lift {
+        from {
+          opacity: 0;
+          transform: translateY(60px);
         }
-        .hero-grid {
-          gap: 40px;
-        }
-        .stage {
-          max-width: 600px;
-          margin: 0 auto;
-          width: 100%;
-        }
-        .float.agent {
-          left: -10px;
-        }
-        .log {
-          position: static;
-        }
-        .playbook,
-        .findings,
-        .safe {
-          grid-template-columns: repeat(2, 1fr);
-        }
-        .proof {
-          grid-template-columns: repeat(2, 1fr);
-        }
-        .proof div:nth-child(3) {
-          border-left: 0;
-          padding-left: 0;
-        }
-        .proof div:nth-child(n + 3) {
-          border-top: 1px solid var(--line);
-        }
-        nav.links .hide-md {
-          display: none;
-        }
-        .hero-bg .horizon {
-          display: none;
+        to {
+          opacity: 1;
+          transform: none;
         }
       }
-      @media (max-width: 680px) {
-        body {
-          font-size: 16px;
+
+      @media (max-width: 1180px) {
+        .fee-note {
+          left: -16px;
+          top: -64px;
         }
-        .wrap {
-          padding: 0 18px;
+        .agent-note {
+          right: -16px;
         }
-        .hero {
-          padding-top: 28px;
-        }
-        .hero .buttons .btn {
-          flex: 1 1 100%;
-        }
-        .install .card.wide .cmd {
-          font-size: 13px;
-        }
-        nav.links {
-          gap: 18px;
-        }
-        nav.links .hide-sm {
+      }
+      @media (max-width: 980px) {
+        .links .hide-md {
           display: none;
         }
-        section.block {
-          padding: 76px 0;
+        .app-body {
+          grid-template-columns: 1fr;
         }
-        .head {
-          margin-bottom: 36px;
+        .queue {
+          display: none;
         }
-        .playbook,
-        .findings,
+        .calc-box {
+          grid-template-columns: 1fr;
+        }
+        .calc {
+          border-right: 0;
+          border-bottom: 1px solid var(--line);
+        }
+        .moves,
+        .how,
+        .safe {
+          grid-template-columns: 1fr 1fr;
+        }
+        .how .step:last-child {
+          grid-column: 1 / -1;
+        }
+      }
+      @media (max-width: 700px) {
+        section {
+          padding: 84px 0;
+        }
+        .links .hide-sm {
+          display: none;
+        }
+        .hero {
+          padding-top: 112px;
+        }
+        .pills span:nth-child(n + 3) {
+          display: none;
+        }
+        .cta .btn {
+          width: 100%;
+        }
+        .stage {
+          margin-top: 48px;
+        }
+        .open {
+          padding: 22px 20px;
+        }
+        .open h3 {
+          font-size: 21px;
+        }
+        .row .note {
+          display: none;
+        }
+        .steps li .who {
+          display: none;
+        }
+        .float {
+          position: relative;
+          inset: auto;
+          width: auto;
+          margin: 0 0 14px;
+          animation: none;
+        }
+        .fee-note {
+          display: none;
+        }
+        .agent-note {
+          margin: -6px 12px 0;
+          border-radius: 0 0 14px 14px;
+          box-shadow: none;
+          background: #f0eee7;
+        }
+        .stats {
+          grid-template-columns: 1fr;
+        }
+        .stats div,
+        .stats div + div {
+          padding: 26px 0;
+          border-left: 0;
+        }
+        .stats div + div {
+          border-top: 1px solid var(--line-2);
+        }
+        .calc,
+        .chart {
+          padding: 24px 20px;
+        }
+        .moves,
+        .how,
         .safe,
         .install {
           grid-template-columns: minmax(0, 1fr);
         }
-        .proof div {
-          padding: 20px 14px;
-        }
-        .proof div:nth-child(odd) {
-          padding-left: 0;
-        }
-        .proof b {
-          font-size: 32px;
-        }
-        .app-bar .hide-xs {
-          display: none;
-        }
-        .act-slot {
-          height: 410px;
-        }
-        .app-body {
-          padding: 12px;
-        }
-        .summary {
-          padding: 12px 14px;
-        }
-        .summary .big {
-          font-size: 24px;
-        }
-        .summary .done-total .big {
-          font-size: 17px;
-        }
-        .summary .big span {
-          display: none;
-        }
-        .act {
-          padding: 16px;
-        }
-        .act-foot {
-          left: 16px;
-          right: 16px;
-        }
-        .act h3 {
-          font-size: 19px;
-        }
-        .float.agent {
-          left: 8px;
-          right: 8px;
-          max-width: none;
-          bottom: 4px;
-        }
-        .stage {
-          padding-bottom: 72px;
-        }
-        .mock-note {
-          display: none;
-        }
-        .calc,
-        .chart {
-          padding: 22px 18px;
-        }
-        .seg button {
-          padding: 9px 10px;
-          font-size: 13px;
-        }
-        .log li {
-          grid-template-columns: 70px 1fr;
-        }
-        .log li time {
-          display: none;
-        }
-        footer .wrap {
-          grid-template-columns: 1fr;
-        }
-        footer nav {
-          justify-content: flex-start;
-        }
-        .table-scroll {
-          margin: 0;
-          padding: 0;
-          overflow: visible;
-        }
-        .table-scroll table {
-          min-width: 0;
-        }
-        .compare,
-        .compare tbody {
-          display: block;
+        .how .step:last-child {
+          grid-column: auto;
         }
         .compare thead {
           display: none;
         }
+        .compare,
+        .compare tbody,
+        .compare tr,
+        .compare th,
+        .compare td {
+          display: block;
+          width: 100%;
+        }
         .compare tr {
-          display: grid;
-          grid-template-columns: repeat(3, minmax(0, 1fr));
-          gap: 0 8px;
-          border-bottom: 1px solid var(--line);
-          padding: 16px 0;
+          margin-bottom: 18px;
+          border: 1px solid var(--line);
+          border-radius: 14px;
+          overflow: hidden;
+          background: #fff;
         }
         .compare tbody th {
-          grid-column: 1 / -1;
-          width: auto;
-          padding: 0 0 8px;
-          border: 0;
-          font-weight: 600;
-          color: var(--text);
+          width: 100%;
+          background: var(--sunken);
+          padding: 12px 16px;
         }
         .compare td {
-          border: 0;
-          padding: 4px 0;
-          font-size: 14px;
+          display: flex;
+          justify-content: space-between;
+          gap: 16px;
+          padding: 12px 16px;
+          text-align: right;
         }
         .compare td::before {
           content: attr(data-l);
-          display: block;
-          font-size: 10.5px;
-          font-weight: 700;
-          letter-spacing: 0.06em;
-          text-transform: uppercase;
+          text-align: left;
+          font-weight: 600;
           color: var(--muted);
-          margin-bottom: 3px;
+          font-size: 13.5px;
         }
-        .compare td.us,
         .compare tbody tr:last-child .us {
-          border-radius: 10px;
-          padding: 8px 10px;
-        }
-        .compare td.us::before {
-          color: var(--brand);
+          border-radius: 0;
         }
         .compare .big {
-          font-size: 18px;
+          font-size: 22px;
+        }
+        .compare td br {
+          display: none;
+        }
+        footer .wrap {
+          flex-direction: column;
+          gap: 16px;
         }
       }
       @media (prefers-reduced-motion: reduce) {
-        html {
-          scroll-behavior: auto;
+        .float,
+        .hero .in,
+        .stage.in,
+        .open.approved .row .ok {
+          animation: none;
         }
-        .rv,
-        .log li {
+        .rv {
           opacity: 1;
           transform: none;
           transition: none;
-        }
-        .plan li.doing .st {
-          animation: none;
         }
       }
     </style>
@@ -3012,308 +1647,106 @@
       <div class="wrap">
         <a class="brand" href="./"><img src="assets/logo.svg" alt="" />Tidysum</a>
         <nav class="links" aria-label="Main">
-          <a class="hide-sm" href="#story" id="nav-how">How it works</a>
-          <a class="hide-md" href="#fee">The fee</a>
+          <a class="hide-sm" href="#how">How it works</a>
+          <a class="hide-md" href="#cost">The cost</a>
           <a class="hide-md" href="demo/">Live demo</a>
           <a class="hide-md" href="#safe">Privacy</a>
           <a class="hide-sm" href="https://github.com/lucidity-finance/tidysum">GitHub</a>
-          <a class="btn btn-primary" href="#get-started">Get Tidysum</a>
+          <a class="btn btn-gold" href="#get-started">Get Tidysum</a>
         </nav>
       </div>
     </header>
 
     <main>
-      <section class="story" id="story" data-ch="0" aria-label="How Tidysum works, in seven steps">
-        <div class="pin">
-          <div class="story-copy">
-            <nav class="tabs" aria-label="Steps">
-              <button type="button" data-go="1">Connect</button>
-              <button type="button" data-go="2">Read</button>
-              <button type="button" data-go="3">Price</button>
-              <button type="button" data-go="4">Playbook</button>
-              <button type="button" data-go="5">Approve</button>
-              <button type="button" data-go="6">Act</button>
-              <button type="button" data-go="7">Keep</button>
-            </nav>
-            <div class="slides">
-              <div class="slide intro on" data-s="0">
-                <h1>The wealth manager's playbook, <em>without the wealth manager's fee.</em></h1>
-                <p>
-                  Tidysum reads all your accounts, finds where your money could do more, and has
-                  your own AI agent carry out the moves you approve. Free, open source, and it runs
-                  on your computer.
-                </p>
-                <div class="buttons">
-                  <a class="btn btn-primary" href="#get-started">Get Tidysum</a>
-                  <a class="btn btn-quiet" href="#video" id="watch"><svg aria-hidden="true"><use href="#i-play" /></svg>Watch the 87-second tour</a>
-                </div>
-              </div>
-              <div class="slide" data-s="1">
-                <span class="count">1 / 7</span>
-                <h2>Every account, <em>one picture.</em></h2>
-                <p>Banks, cards, brokerages, 401(k)s and IRAs, through a free Plaid account. It all lands in a database on your own computer.</p>
-                <span class="rule"></span>
-              </div>
-              <div class="slide" data-s="2">
-                <span class="count">2 / 7</span>
-                <h2>Reading your <em>money.</em></h2>
-                <p>Balances, paychecks, bills, spending by category and every fund's fee. Plain, exact arithmetic. No AI guessing at your numbers.</p>
-                <span class="rule"></span>
-              </div>
-              <div class="slide" data-s="3">
-                <span class="count">3 / 7</span>
-                <h2>Every gap, <em>priced.</em></h2>
-                <p>Not "your allocation drifted", but what it costs you a year, worked out from published rates.</p>
-                <span class="rule"></span>
-              </div>
-              <div class="slide" data-s="4">
-                <span class="count">4 / 7</span>
-                <h2>The <em>playbook</em>, applied.</h2>
-                <p>The same well-known moves most advisers build on, checked against your accounts every day.</p>
-                <span class="rule"></span>
-              </div>
-              <div class="slide" data-s="5">
-                <span class="count">5 / 7</span>
-                <h2>You <em>decide.</em></h2>
-                <p>One plain action at a time. Approve it, skip it or schedule it. No agent can approve anything for you.</p>
-                <span class="rule"></span>
-              </div>
-              <div class="slide" data-s="6">
-                <span class="count">6 / 7</span>
-                <h2>Your agent <em>does the legwork.</em></h2>
-                <p>On each bank's own website, right up to the final screen. You only sign in, confirm it's you, and press Submit.</p>
-                <span class="rule"></span>
-              </div>
-              <div class="slide" data-s="7">
-                <span class="count">7 / 7</span>
-                <h2>Keep <em>your 1%.</em></h2>
-                <p>A 1% yearly fee takes about a quarter of your money over 30 years. Tidysum takes nothing.</p>
-                <div class="story-cta">
-                  <a class="btn btn-primary" href="#get-started">Get Tidysum</a>
-                  <a class="btn btn-quiet" href="demo/">Try the live demo</a>
-                </div>
-              </div>
-            </div>
+      <section class="hero">
+        <div class="sun" aria-hidden="true"></div>
+        <div class="wrap">
+          <div class="pills in">
+            <span><svg aria-hidden="true"><use href="#i-check" /></svg>Free</span>
+            <span><svg aria-hidden="true"><use href="#i-check" /></svg>Open source</span>
+            <span><svg aria-hidden="true"><use href="#i-check" /></svg>Runs on your computer</span>
+            <span><svg aria-hidden="true"><use href="#i-check" /></svg>Works with your own AI</span>
           </div>
+          <h1 class="in d1">Your own wealth manager. <em>Free.</em></h1>
+          <p class="lede in d2">
+            Tidysum connects all your accounts, finds what your money could do better, and has
+            <b>your own AI agent</b> carry out every move you approve. The same playbook wealth
+            managers charge 1% a year for, <b>without the 1%</b>.
+          </p>
+          <div class="cta in d3">
+            <a class="btn btn-gold" href="#get-started">Get Tidysum, free</a>
+            <a class="btn btn-ghost" href="#video" id="watch"><svg aria-hidden="true"><use href="#i-play" /></svg>Watch the 87-second tour</a>
+          </div>
+          <p class="small in d3">Mac and Linux · MIT licensed · No account to sign up for</p>
 
-          <div class="scene" aria-hidden="true">
-            <div class="world" id="world">
-              <div class="sun-rise"></div>
-              <div class="horizon-lines"></div>
-              <svg class="flow" aria-hidden="true" viewBox="-560 -300 1120 600"><path id="flow-path" d="" /></svg>
-
-              <div class="acc chk" data-k="chk">
-                <div class="face doc">
-                  <div class="hd"><span class="mk"><svg aria-hidden="true"><use href="#i-cash" /></svg></span>Checking statement</div>
-                  <div class="big-n">$31,240</div>
-                  <span class="pill-r">Earning 0.01%</span>
-                  <ul class="ledger">
-                    <li><span>Paycheck</span><b class="in">+$4,120</b></li>
-                    <li><span>Rent</span><b>−$1,850</b></li>
-                    <li><span>Groceries</span><b>−$212</b></li>
-                    <li><span>Electric</span><b>−$96</b></li>
-                    <li><span>Phone</span><b>−$45</b></li>
+          <div class="stage in" aria-label="Example: Tidysum suggests a move, you approve it, your agent does it" role="img">
+            <div class="float fee-note" aria-hidden="true">
+              <div class="h">The fee on $500,000</div>
+              <div class="was"><span>A 1% adviser</span><s>$5,000 a year</s></div>
+              <div class="now"><span>Tidysum</span><b>$0</b></div>
+            </div>
+            <div class="app" aria-hidden="true">
+              <div class="bar">
+                <div class="dots"><i></i><i></i><i></i></div>
+                <div class="addr"><b>Tidysum</b> · on your own computer</div>
+              </div>
+              <div class="app-body">
+                <div class="queue">
+                  <h4>Needs your approval · 3</h4>
+                  <ul>
+                    <li class="sel">Make your idle cash earn 4%<b>+$1,100</b><small>Cash · a year</small></li>
+                    <li>Same 401(k) mix, a tenth of the fee<b>+$366</b><small>401(k) · a year</small></li>
+                    <li>Groceries on a card that pays 4%<b>+$310</b><small>Cards · a year</small></li>
                   </ul>
-                  <i class="fold"></i>
                 </div>
-                <span class="ptag">+$1,100<small>a year</small></span>
-              </div>
-              <div class="acc cc" data-k="cc">
-                <div class="face">
-                  <div class="top"><span>Credit card</span><svg aria-hidden="true"><use href="#i-card" /></svg></div>
-                  <span class="chip"></span>
-                  <div class="num">•••• 7702</div>
-                  <div class="bal">1.5%<small>back on everything</small></div>
-                </div>
-                <span class="ptag">+$310<small>a year</small></span>
-              </div>
-              <div class="acc k401" data-k="k401">
-                <div class="face tile">
-                  <div class="hd"><span class="mk"><svg aria-hidden="true"><use href="#i-chart" /></svg></span>401(k) · Target 2055</div>
-                  <div class="donut-row">
-                    <svg class="donut" viewBox="0 0 42 42" aria-hidden="true">
-                      <circle r="15.915" cx="21" cy="21" fill="none" stroke="#2f5d4c" stroke-width="6" stroke-dasharray="46 54" stroke-dashoffset="0" />
-                      <circle r="15.915" cx="21" cy="21" fill="none" stroke="#7fa08c" stroke-width="6" stroke-dasharray="12 88" stroke-dashoffset="-46" />
-                      <circle r="15.915" cx="21" cy="21" fill="none" stroke="#5b7a96" stroke-width="6" stroke-dasharray="31 69" stroke-dashoffset="-58" />
-                      <circle r="15.915" cx="21" cy="21" fill="none" stroke="#c9a654" stroke-width="6" stroke-dasharray="11 89" stroke-dashoffset="-89" />
-                    </svg>
-                    <ul class="legend-s">
-                      <li><i style="background: #2f5d4c"></i>US large 46%</li>
-                      <li><i style="background: #7fa08c"></i>US small 12%</li>
-                      <li><i style="background: #5b7a96"></i>Intl 31%</li>
-                      <li><i style="background: #c9a654"></i>Bonds 11%</li>
-                    </ul>
-                  </div>
-                  <div class="foot-s"><span>Fund fee</span><b class="cost">0.65% a year</b></div>
-                </div>
-                <span class="ptag">+$366<small>a year</small></span>
-              </div>
-              <div class="acc brk" data-k="brk">
-                <div class="face tile">
-                  <div class="hd"><span class="mk"><svg aria-hidden="true"><use href="#i-chart" /></svg></span>Brokerage</div>
-                  <svg class="spark" viewBox="0 0 260 70" preserveAspectRatio="none" aria-hidden="true">
-                    <path d="M0 58 L20 52 L40 55 L60 44 L80 47 L100 36 L120 40 L140 30 L160 33 L180 22 L200 26 L220 15 L240 18 L260 8 L260 70 L0 70 Z" fill="rgb(30 77 61 / 0.1)" />
-                    <path d="M0 58 L20 52 L40 55 L60 44 L80 47 L100 36 L120 40 L140 30 L160 33 L180 22 L200 26 L220 15 L240 18 L260 8" fill="none" stroke="#1e4d3d" stroke-width="2" />
-                  </svg>
-                  <div class="foot-s"><span>Cash sitting uninvested</span><b>$4,800</b></div>
-                </div>
-                <span class="ptag">+$96<small>a year</small></span>
-              </div>
-              <div class="acc ira" data-k="ira">
-                <div class="face tile">
-                  <div class="hd"><span class="mk"><svg aria-hidden="true"><use href="#i-key" /></svg></span>Roth IRA</div>
-                  <div class="ring-wrap">
-                    <svg class="ring" viewBox="0 0 42 42" aria-hidden="true">
-                      <circle r="16" cx="21" cy="21" fill="none" stroke="#e8e4da" stroke-width="4" />
-                      <circle r="16" cx="21" cy="21" fill="none" stroke="#3b7c76" stroke-width="4" stroke-linecap="round" stroke-dasharray="12 88.5" transform="rotate(-90 21 21)" />
-                    </svg>
-                    <div class="ring-t"><b>$7,500</b><span>room left in 2026</span></div>
-                  </div>
-                </div>
-                <span class="ptag">Backdoor<small>steps ready</small></span>
-              </div>
-              <div class="acc sav" data-k="sav">
-                <div class="face tile">
-                  <div class="hd"><span class="mk"><svg aria-hidden="true"><use href="#i-home" /></svg></span><span><b>New</b> · High-yield savings</span></div>
-                  <div class="apy">4.00%<small>APY</small></div>
-                  <div class="grow"><i style="height: 30%"></i><i style="height: 42%"></i><i style="height: 55%"></i><i style="height: 68%"></i><i style="height: 82%"></i><i style="height: 100%"></i></div>
-                  <div class="foot-s"><span>Opened by your agent</span><b>$26,400</b></div>
-                </div>
-              </div>
-
-              <div class="scan"></div>
-
-              <!-- 1 Connect -->
-              <div class="co main" data-c="1" data-x="-430" data-y="-10" data-nx="0" data-ny="145">
-                <span class="lab">Connected · synced 2 min ago</span>
-                <ul>
-                  <li><span><i class="dot" style="background: #47698b"></i>Checking</span><span class="ok">✓</span></li>
-                  <li><span><i class="dot" style="background: #64568a"></i>Credit card</span><span class="ok">✓</span></li>
-                  <li><span><i class="dot" style="background: #b38f3b"></i>401(k)</span><span class="ok">✓</span></li>
-                  <li><span><i class="dot" style="background: #34433b"></i>Brokerage</span><span class="ok">✓</span></li>
-                  <li><span><i class="dot" style="background: #3b7c76"></i>Roth IRA</span><span class="ok">✓</span></li>
-                </ul>
-              </div>
-              <div class="co" data-c="1" data-x="430" data-y="40">
-                <span class="lab">Stored · this computer</span>
-                <div class="big g">Yours.</div>
-                <div class="note">A Postgres database on your own machine. Not in anyone's cloud, no account to sign up for.</div>
-              </div>
-
-              <!-- 2 Read -->
-              <div class="co main" data-c="2" data-x="-470" data-y="70" data-nx="0" data-ny="120">
-                <span class="lab">Spending · last 90 days</span>
-                <ul class="bars">
-                  <li><span>Bills</span><i style="--w: 1"></i><em>$2,310</em></li>
-                  <li><span>Groceries</span><i style="--w: 0.83"></i><em>$1,920</em></li>
-                  <li><span>Dining</span><i style="--w: 0.49"></i><em>$1,140</em></li>
-                  <li><span>Travel</span><i style="--w: 0.37"></i><em>$860</em></li>
-                </ul>
-              </div>
-              <div class="co" data-c="2" data-x="470" data-y="-100">
-                <span class="lab">Cash · checking</span>
-                <div class="big">$31,240</div>
-                <div class="note">Earning 0.01%. Bills until payday need about $4,800 of it.</div>
-              </div>
-              <div class="co" data-c="2" data-x="470" data-y="120">
-                <span class="lab">401(k) · fund fee</span>
-                <div class="big c">0.65%</div>
-                <div class="note">The plan's own index funds hold the same mix for 0.04%.</div>
-              </div>
-
-              <!-- 3 Price -->
-              <div class="co" data-c="3" data-x="0" data-y="215">
-                <span class="lab">Your money could do more by</span>
-                <div class="big g">$1,872 <small style="font: 400 15px var(--sans); color: var(--text-2)">a year</small></div>
-                <div class="note">Illustrative. Real findings use your accounts and published rates.</div>
-              </div>
-
-              <!-- 4 Playbook -->
-              <div class="co main playbook-co" data-c="4" data-x="-250" data-y="10" data-nx="0" data-ny="80">
-                <span class="lab">The playbook · against your accounts</span>
-                <ul id="pb">
-                  <li><span><span class="st"><svg aria-hidden="true"><use href="#i-check" /></svg></span>Keep a cash cushion</span><span class="ok">Covered</span></li>
-                  <li><span><span class="st gold"><svg aria-hidden="true"><use href="#i-check" /></svg></span>Cash earns a real rate</span><span class="go">0.01% → 4%</span></li>
-                  <li><span><span class="st"><svg aria-hidden="true"><use href="#i-check" /></svg></span>Take the full match</span><span class="ok">6% of pay</span></li>
-                  <li><span><span class="st gold"><svg aria-hidden="true"><use href="#i-check" /></svg></span>Own the market, cheaply</span><span class="go">0.65% → 0.04%</span></li>
-                  <li><span><span class="st"><svg aria-hidden="true"><use href="#i-check" /></svg></span>Rebalance with new money</span><span class="ok">Next paycheck</span></li>
-                  <li><span><span class="st gold"><svg aria-hidden="true"><use href="#i-check" /></svg></span>Right card, paid in full</span><span class="go">4% on groceries</span></li>
-                </ul>
-              </div>
-
-              <!-- 5 Approve -->
-              <div class="co main act-co" data-c="5" data-x="0" data-y="30" data-nx="0" data-ny="60">
-                <article class="act in" id="act-card">
-                  <div class="act-head"><span class="cat cash"><i><svg aria-hidden="true"><use href="#i-cash" /></svg></i>Cash</span><span class="act-of">1 of 4</span></div>
+                <div class="open" id="open">
+                  <div class="meta"><span class="tag">Cash</span>Suggested by your agent · today</div>
                   <h3>Your paycheck lands in checking that pays 0.01%</h3>
-                  <div class="amt">+$1,100 <span>a year</span></div>
-                  <p class="why">A high-yield savings account pays about 4% on what sits there.</p>
-                  <ol class="plan">
-                    <li><span class="st"><svg aria-hidden="true"><use href="#i-check" /></svg></span><span>Open a high-yield savings account <span class="tag y">You: identity check</span></span></li>
-                    <li><span class="st"><svg aria-hidden="true"><use href="#i-check" /></svg></span><span>Point your direct deposit at it <span class="tag a">Your agent</span></span></li>
-                    <li><span class="st"><svg aria-hidden="true"><use href="#i-check" /></svg></span><span>Move the cash above your cushion <span class="tag y">You: two-factor code</span></span></li>
+                  <div class="worth">+$1,100 <small>a year</small></div>
+                  <p>A high-yield savings account pays about 4% on the money that just sits there. Your cushion for bills stays where it is.</p>
+                  <ol class="steps" id="steps">
+                    <li><i><span>1</span><svg aria-hidden="true"><use href="#i-check" /></svg></i>Open a high-yield savings account<span class="who">Your agent</span></li>
+                    <li><i><span>2</span><svg aria-hidden="true"><use href="#i-check" /></svg></i>Point your direct deposit at it<span class="who">Your agent</span></li>
+                    <li><i><span>3</span><svg aria-hidden="true"><use href="#i-check" /></svg></i>Move the cash above your cushion<span class="who">Your agent</span></li>
                   </ol>
-                  <div class="act-foot"><span class="approve" id="approve-btn">Approve</span><span class="skip">Not now</span><span class="state"><svg aria-hidden="true"><use href="#i-spark" /></svg><span>Approved. Your agent is on it.</span></span></div>
-                </article>
-              </div>
-              <div class="co" data-c="5" data-x="420" data-y="-60">
-                <span class="lab">Who can approve</span>
-                <div class="big g">Only you.</div>
-                <div class="note">Agents can read and suggest. There is no tool an agent could call to approve.</div>
-              </div>
-
-              <!-- 6 Act -->
-              <div class="co main browser" data-c="6" data-x="0" data-y="-70" data-nx="0" data-ny="55" id="browser">
-                <div class="bar"><i></i><i></i><i></i><span class="url">yourbank.com/open-savings</span></div>
-                <div class="pg">
-                  <h4>Open a high-yield savings account</h4>
-                  <div class="field-row"><span>Full name</span><div class="in"><span>Alex Morgan</span></div></div>
-                  <div class="field-row"><span>Address</span><div class="in"><span>12 Linden Street</span></div></div>
-                  <div class="field-row"><span>Employment</span><div class="in"><span>Software engineer</span></div></div>
-                  <div class="field-row"><span>Fund it from</span><div class="in"><span>Checking •••• 4821</span></div></div>
-                  <div class="you-row"><span class="you">You: confirm it's you, then press Submit</span><span class="submit">Submit application</span></div>
+                  <div class="row">
+                    <span class="btn btn-primary" id="approve">Approve</span>
+                    <span class="btn btn-line">No thanks</span>
+                    <span class="note">Not sure? Ask your agent.</span>
+                    <span class="ok"><svg aria-hidden="true"><use href="#i-check" /></svg>Approved. Your agent is on it.</span>
+                  </div>
                 </div>
-              </div>
-              <div class="co agent-co" data-c="6" data-x="430" data-y="-120">
-                <span class="lab">Agent · step by step</span>
-                <ul id="agent-log">
-                  <li><b class="a">Agent</b>Opened the bank's own site</li>
-                  <li><b class="a">Agent</b>Filled in the application</li>
-                  <li><b class="y">You</b>Identity check and Submit</li>
-                  <li><b class="a">Agent</b>Moved your direct deposit</li>
-                  <li><b class="t">Tidysum</b>Saw the paycheck land</li>
-                </ul>
-              </div>
-
-              <!-- 7 Keep -->
-              <div class="co" data-c="7" data-x="-420" data-y="40">
-                <span class="lab">Tidysum's fee</span>
-                <div class="big g">$0</div>
-                <div class="note">No percentage, no subscription, no referral money. MIT licensed.</div>
-              </div>
-              <div class="co main" data-c="7" data-x="420" data-y="40" data-nx="0" data-ny="150">
-                <span class="lab">A 1% fee on $500k · 30 years</span>
-                <div class="big c">$701,000</div>
-                <div class="note">6% a year before fees, same 0.05% index funds either way. <a href="#fee">Try your numbers</a>.</div>
               </div>
             </div>
+            <div class="float agent-note" aria-hidden="true">
+              <div class="h"><i></i>Your agent</div>
+              <ul id="agent">
+                <li><svg aria-hidden="true"><use href="#i-check" /></svg>Opened the savings account</li>
+                <li><svg aria-hidden="true"><use href="#i-check" /></svg>Moved your direct deposit</li>
+                <li class="you-step"><svg aria-hidden="true"><use href="#i-hand" /></svg>You: confirm it's you, press Submit</li>
+              </ul>
+            </div>
           </div>
-          <div class="scroll-hint" aria-hidden="true">SCROLL<i></i></div>
         </div>
       </section>
 
-      <section class="block" id="fee">
+      <section id="cost">
         <div class="wrap">
-          <div class="head">
-            <span class="eyebrow rv">The fee</span>
-            <h2 class="rv d1">1% sounds small. <em>Compounded, it isn't.</em></h2>
-            <p class="sub rv d2">
-              Most advisers charge a percentage of everything you have, every year: a median of
-              about 1% on the first $1 million. See what that adds up to on your own numbers.
-            </p>
+          <span class="eyebrow rv">The cost</span>
+          <h2 class="rv d1">Why pay a human <em>1% a year?</em></h2>
+          <p class="sub rv d2">
+            Advisers and wealth managers charge a share of everything you own, every year, often
+            plus a fixed fee. Most of what they do is a well-known playbook. Software can run it now.
+          </p>
+          <div class="stats rv">
+            <div><b>1%</b><span>of everything you own, every year: the typical adviser's fee.</span></div>
+            <div><b>$701k</b><span>what that 1% takes from $500,000 over 30 years.</span></div>
+            <div><b>$0</b><span>what Tidysum costs. Free and open source, for good.</span></div>
           </div>
-          <div class="fee">
-            <div class="calc rv">
+
+          <div class="calc-box rv">
+            <div class="calc">
+              <h3>Try your own numbers</h3>
               <fieldset class="seg" aria-label="Who manages the money">
                 <button type="button" data-fee="0.01" aria-pressed="true">Adviser 1%</button>
                 <button type="button" data-fee="0.0025" aria-pressed="false">Robo 0.25%</button>
@@ -3333,7 +1766,7 @@
                 <div class="share" id="r-share">That's 25% of what you'd otherwise end up with.</div>
               </div>
             </div>
-            <div class="chart rv d1">
+            <div class="chart">
               <svg id="chart" viewBox="0 0 640 330" role="img" aria-label="Growth with and without the fee"></svg>
               <div class="legend">
                 <span><i style="background: var(--brand)"></i>Index funds alone (0.05%)</span>
@@ -3351,12 +1784,90 @@
         </div>
       </section>
 
-      <section class="block" id="video" style="padding-top: 0">
+      <section class="dark" id="playbook">
         <div class="wrap">
-          <div class="head center">
-            <span class="eyebrow rv">See it</span>
-            <h2 class="rv d1">The whole thing in <em>87 seconds.</em></h2>
+          <span class="eyebrow rv">The playbook</span>
+          <h2 class="rv d1">Advisers all run the same playbook. <em>Now your AI can.</em></h2>
+          <p class="sub rv d2">
+            None of it is secret, just tedious. Tidysum checks every move against your real
+            accounts, every day, and tells you what each gap costs you in dollars a year.
+          </p>
+          <div class="moves">
+            <div class="move rv"><span class="n">01</span><h3>Make cash earn a real rate</h3><p>Money sitting in checking moves to high-yield savings. Your bill cushion stays put.</p><span class="eg">0.01% → 4%</span></div>
+            <div class="move rv d1"><span class="n">02</span><h3>Own the market cheaply</h3><p>The same fund mix you have now, in index funds that cost a fraction as much.</p><span class="eg">0.65% → 0.04% in fees</span></div>
+            <div class="move rv d2"><span class="n">03</span><h3>Take the full match</h3><p>Contribute enough to get every dollar your employer will add to your 401(k).</p><span class="eg">Free money</span></div>
+            <div class="move rv"><span class="n">04</span><h3>Rebalance with new money</h3><p>Paychecks go to whatever's behind your target mix. No needless selling, no taxes.</p><span class="eg">Stays on target</span></div>
+            <div class="move rv d1"><span class="n">05</span><h3>Use the right card</h3><p>Cards that fit how you actually spend, always paid in full.</p><span class="eg">4% back on groceries</span></div>
+            <div class="move rv d2"><span class="n">06</span><h3>Use every tax break</h3><p>Fill tax-advantaged accounts first, including a backdoor Roth when your income is too high for the normal one.</p><span class="eg">Tax-free growth</span></div>
           </div>
+          <p class="moves-foot rv">Plus sign-up bonuses, forgotten fees and subscriptions. Example numbers are illustrative.</p>
+        </div>
+      </section>
+
+      <section id="how">
+        <div class="wrap center">
+          <span class="eyebrow rv">How it works</span>
+          <h2 class="rv d1">Hands off. <em>You just approve.</em></h2>
+          <p class="sub rv d2">Three steps, and only one of them needs you.</p>
+        </div>
+        <div class="wrap">
+          <div class="how">
+            <div class="step rv">
+              <div class="pic" aria-hidden="true">
+                <ul class="accts">
+                  <li><i style="background: #4f6f8f"></i>Checking<span>synced</span><svg aria-hidden="true"><use href="#i-check" /></svg></li>
+                  <li><i style="background: #7a6a9a"></i>Credit card<span>synced</span><svg aria-hidden="true"><use href="#i-check" /></svg></li>
+                  <li><i style="background: #a8832f"></i>401(k)<span>synced</span><svg aria-hidden="true"><use href="#i-check" /></svg></li>
+                  <li><i style="background: #1e4d3d"></i>Brokerage<span>synced</span><svg aria-hidden="true"><use href="#i-check" /></svg></li>
+                  <li><i style="background: #6f8a5f"></i>Roth IRA<span>synced</span><svg aria-hidden="true"><use href="#i-check" /></svg></li>
+                </ul>
+              </div>
+              <div class="txt">
+                <span class="k">1</span>
+                <h3>Connect your accounts</h3>
+                <p>Banks, cards, 401(k)s, IRAs and brokerages, through a free Plaid account. It all lands in a database on your own computer.</p>
+              </div>
+            </div>
+            <div class="step rv d1">
+              <div class="pic" aria-hidden="true">
+                <div class="mini">
+                  <div class="t">Same 401(k) mix, a tenth of the fee</div>
+                  <div class="w">+$366 <small>a year</small></div>
+                  <div class="bt"><span>Approve</span><span>No thanks</span></div>
+                </div>
+              </div>
+              <div class="txt">
+                <span class="k">2</span>
+                <h3>Approve what makes sense</h3>
+                <p>Your agent suggests clear moves, each with what it's worth a year. Approve it, or say no thanks. Nothing happens without you.</p>
+              </div>
+            </div>
+            <div class="step rv d2">
+              <div class="pic" aria-hidden="true">
+                <ul class="log">
+                  <li><svg aria-hidden="true"><use href="#i-check" /></svg>Signed in to your 401(k)</li>
+                  <li><svg aria-hidden="true"><use href="#i-check" /></svg>Picked the four index funds</li>
+                  <li><svg aria-hidden="true"><use href="#i-check" /></svg>Filled in the exchange</li>
+                  <li class="you"><svg aria-hidden="true"><use href="#i-hand" /></svg>Waiting for you to press Submit</li>
+                </ul>
+              </div>
+              <div class="txt">
+                <span class="k">3</span>
+                <h3>Your agent does the work</h3>
+                <p>It carries out each move on the bank's own website, right up to the last screen. You only confirm it's you and press Submit.</p>
+              </div>
+            </div>
+          </div>
+          <div class="works rv">Bring your own agent:<span>Claude</span><span>ChatGPT / Codex</span><span>Gemini</span><span>Cursor</span><span>A local model</span><span>Any MCP client</span></div>
+        </div>
+      </section>
+
+      <section id="video" style="padding-top: 0">
+        <div class="wrap center">
+          <span class="eyebrow rv">See it</span>
+          <h2 class="rv d1">The whole thing in <em>87 seconds.</em></h2>
+        </div>
+        <div class="wrap">
           <div class="video" id="video-box">
             <video
               controls
@@ -3382,18 +1893,16 @@
         </div>
       </section>
 
-      <section class="block" style="padding-top: 0">
+      <section style="padding-top: 0">
         <div class="wrap">
-          <div class="head">
-            <span class="eyebrow rv">Compared</span>
-            <h2 class="rv d1">Same playbook. <em>Different deal.</em></h2>
-          </div>
+          <span class="eyebrow rv">Compared</span>
+          <h2 class="rv d1">Same playbook. <em>Different deal.</em></h2>
           <div class="table-scroll rv">
             <table class="compare">
               <thead>
                 <tr>
                   <th></th>
-                  <th>Typical adviser<small>Percentage of assets</small></th>
+                  <th>Typical adviser<small>Share of your assets</small></th>
                   <th>Robo-adviser<small>Automated portfolio</small></th>
                   <th class="us">Tidysum<small>With your own AI agent</small></th>
                 </tr>
@@ -3415,7 +1924,7 @@
                   <th>Who does the work</th>
                   <td data-l="Typical adviser">The adviser's team</td>
                   <td data-l="Robo-adviser">The robo, inside its account</td>
-                  <td class="us" data-l="Tidysum">Your agent, on each institution's own site</td>
+                  <td class="us" data-l="Tidysum">Your agent, on each bank's own site</td>
                 </tr>
                 <tr>
                   <th>Where your data lives</th>
@@ -3434,64 +1943,32 @@
           </div>
           <div class="honest rv">
             <svg aria-hidden="true"><use href="#i-info" /></svg>
-            <span>Many advisers do more than this playbook: tax and estate planning, insurance, a person to call. If you need that, an hourly or flat-fee planner can be worth it, and you can still let Tidysum handle the everyday moves.</span>
+            <span>Many advisers do more than this playbook: tax and estate planning, insurance, a person to call. If you need that, an hourly or flat-fee planner can be worth it, and Tidysum can still handle the everyday moves.</span>
           </div>
         </div>
       </section>
 
-      <section class="block" id="safe" style="padding-top: 0">
+      <section id="safe" style="padding-top: 0">
         <div class="wrap">
-          <div class="head">
-            <span class="eyebrow rv">Private and safe</span>
-            <h2 class="rv d1">Your money, your computer, <em>your call.</em></h2>
-            <p class="sub rv d2">Tidysum isn't a service you hand your money to. It's software you run, and every line of it is public.</p>
-          </div>
+          <span class="eyebrow rv">Private and safe</span>
+          <h2 class="rv d1">Your money, your computer, <em>your call.</em></h2>
+          <p class="sub rv d2">Tidysum isn't a service you hand your money to. It's software you run, and every line of it is public.</p>
           <div class="safe">
-            <div class="card rv"><span class="ic"><svg aria-hidden="true"><use href="#i-hand" /></svg></span><h3>Nothing moves without you</h3><p>Only you approve, on Tidysum's own page. On a trade, your agent stops at the review screen and you press Submit.</p></div>
-            <div class="card rv d1"><span class="ic"><svg aria-hidden="true"><use href="#i-home" /></svg></span><h3>Your data stays home</h3><p>Everything lives in a database on your own computer, not in anyone's cloud. No account to sign up for.</p></div>
-            <div class="card rv d2"><span class="ic"><svg aria-hidden="true"><use href="#i-key" /></svg></span><h3>Agents never see secrets</h3><p>They read through a read-only database role with row-level security. Bank tokens are encrypted and out of reach.</p></div>
-            <div class="card rv"><span class="ic"><svg aria-hidden="true"><use href="#i-scale" /></svg></span><h3>No referral money</h3><p>Products are ranked only by what they'd gain you, from published terms. No affiliate links, no payouts.</p></div>
-            <div class="card rv d1"><span class="ic"><svg aria-hidden="true"><use href="#i-book" /></svg></span><h3>Everything on the record</h3><p>Every suggestion, approval and agent step goes in an append-only log you can read any time.</p></div>
+            <div class="card rv"><span class="ic"><svg aria-hidden="true"><use href="#i-hand" /></svg></span><h3>Nothing moves without you</h3><p>Only you approve. On a trade, your agent stops at the review screen and you press Submit.</p></div>
+            <div class="card rv d1"><span class="ic"><svg aria-hidden="true"><use href="#i-home" /></svg></span><h3>Your data stays home</h3><p>Everything lives in a database on your own computer, not in anyone's cloud.</p></div>
             <div class="card rv d2"><span class="ic"><svg aria-hidden="true"><use href="#i-code" /></svg></span><h3>Open to inspection</h3><p>MIT licensed. Read it yourself, or ask your AI to audit it before you connect a single account.</p></div>
+            <div class="card rv"><span class="ic"><svg aria-hidden="true"><use href="#i-key" /></svg></span><h3>Agents never see secrets</h3><p>They read through a read-only database role. Bank tokens are encrypted and out of reach.</p></div>
+            <div class="card rv d1"><span class="ic"><svg aria-hidden="true"><use href="#i-scale" /></svg></span><h3>No referral money</h3><p>Products are ranked only by what they'd gain you, from published terms. No affiliate links.</p></div>
+            <div class="card rv d2"><span class="ic"><svg aria-hidden="true"><use href="#i-book" /></svg></span><h3>Everything on the record</h3><p>Every suggestion, approval and agent step goes in a log you can read any time.</p></div>
           </div>
         </div>
       </section>
 
-      <section class="block" style="padding-top: 0">
-        <div class="wrap agents-wrap">
-          <div>
-            <span class="eyebrow rv">Bring your own AI</span>
-            <h2 class="rv d1">Works with the agent <em>you already use.</em></h2>
-            <p class="sub rv d2">
-              Tidysum speaks <a href="https://modelcontextprotocol.io">MCP</a>, so any agent that
-              does can read your findings and carry out what you approve, on whichever model you
-              choose, including one on your own machine.
-            </p>
-          </div>
-          <div class="rv d2">
-            <ul class="agents">
-              <li>Claude</li>
-              <li>ChatGPT / Codex</li>
-              <li>Gemini</li>
-              <li>Cursor</li>
-              <li>A local model</li>
-              <li class="any">Any MCP client</li>
-            </ul>
-            <p class="tip">
-              <svg aria-hidden="true"><use href="#i-spark" /></svg>
-              <span>Any agent can find and explain what to fix. One that can use a browser also does the clicking for you.</span>
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <section class="block" id="get-started" style="padding-top: 0">
+      <section id="get-started" style="padding-top: 0">
         <div class="wrap">
-          <div class="head">
-            <span class="eyebrow rv">Get started</span>
-            <h2 class="rv d1">Up and running <em>in a minute.</em></h2>
-            <p class="sub rv d2">On a Mac or Linux (Windows through WSL). No Node, Docker or database to set up, and no sudo. It keeps itself up to date.</p>
-          </div>
+          <span class="eyebrow rv">Get started</span>
+          <h2 class="rv d1">Up and running <em>in a minute.</em></h2>
+          <p class="sub rv d2">On a Mac or Linux (Windows through WSL). Nothing else to set up, and it keeps itself up to date.</p>
           <div class="install">
             <div class="card wide rv">
               <h3>Install with one line</h3>
@@ -3500,12 +1977,12 @@
             </div>
             <div class="card rv">
               <h3>Try the demo first</h3>
-              <p>A made-up household at real banks, with two years of ordinary life. No accounts or keys needed.</p>
+              <p>A made-up household at real banks, with two years of ordinary life. No accounts needed.</p>
               <div class="cmd"><code id="c-demo">tidysum demo</code><button class="copy" type="button" data-copy="c-demo">Copy</button></div>
             </div>
             <div class="card rv d1">
               <h3>Connect your accounts</h3>
-              <p>With a free Plaid account, which covers 10 institutions. Or ask your agent to set it all up for you.</p>
+              <p>With a free Plaid account, which covers 10 institutions. Or ask your agent to set it all up.</p>
               <a class="link" href="https://github.com/lucidity-finance/tidysum/blob/main/docs/connect-your-accounts.md">How to connect →</a>
             </div>
           </div>
@@ -3513,14 +1990,15 @@
       </section>
 
       <section class="dark closing">
+        <div class="sun" aria-hidden="true"></div>
         <div class="wrap">
           <img class="mark rv" src="assets/logo.svg" alt="" />
           <h2 class="rv d1">Keep <em>your</em> 1%.</h2>
-          <p class="sub rv d2">The playbook, your accounts, your agent. Free, private, and yours to read.</p>
-          <div class="buttons rv d3">
-            <a class="btn btn-primary" href="#get-started">Get Tidysum</a>
-            <a class="btn btn-quiet" href="demo/">Try the live demo</a>
-            <a class="btn btn-quiet" href="https://github.com/lucidity-finance/tidysum"><svg aria-hidden="true"><use href="#i-gh" /></svg>View the code</a>
+          <p class="sub rv d2">The wealth manager's playbook, run by your own AI. Free, private, and yours to read.</p>
+          <div class="cta rv d3">
+            <a class="btn btn-gold" href="#get-started">Get Tidysum, free</a>
+            <a class="btn btn-ghost" href="demo/">Try the live demo</a>
+            <a class="btn btn-ghost" href="https://github.com/lucidity-finance/tidysum"><svg aria-hidden="true"><use href="#i-gh" /></svg>View the code</a>
           </div>
         </div>
       </section>
@@ -3530,9 +2008,9 @@
       <div class="wrap">
         <div>
           <p>
-            Tidysum is software you run yourself. It is not a financial adviser, and nothing it shows
-            is financial, tax or legal advice. You approve every action, and your own agent carries
-            it out. <a href="https://github.com/lucidity-finance/tidysum/blob/main/DISCLAIMER.md">Disclaimer</a>.
+            Tidysum is software you run yourself. It is not a registered investment adviser, and
+            nothing it shows is financial, tax or legal advice. You approve every action, and your
+            own agent carries it out. <a href="https://github.com/lucidity-finance/tidysum/blob/main/DISCLAIMER.md">Disclaimer</a>.
           </p>
           <p>MIT licensed · <a href="mailto:hello.tidysum@proton.me">hello.tidysum@proton.me</a></p>
         </div>
@@ -3550,36 +2028,69 @@
         document.body.classList.remove("no-js");
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-        // Header border once scrolled
+        // Header turns light once you scroll past the top
         const top = document.getElementById("top");
         const onScroll = () => {
-          top.classList.toggle("scrolled", window.scrollY > 8);
+          top.classList.toggle("scrolled", window.scrollY > 40);
         };
         window.addEventListener("scroll", onScroll, { passive: true });
         onScroll();
 
         // Reveal on scroll
-        const els = document.querySelectorAll(".rv, #log");
+        const els = document.querySelectorAll(".rv");
         if (reduce || !("IntersectionObserver" in window)) {
           els.forEach((el) => {
-            el.classList.add("on", "go");
+            el.classList.add("on");
           });
         } else {
           const io = new IntersectionObserver(
             (entries) => {
               entries.forEach((e) => {
                 if (e.isIntersecting) {
-                  e.target.classList.add(e.target.id === "log" ? "go" : "on");
-                  if (e.target.id === "log") e.target.classList.add("on");
+                  e.target.classList.add("on");
                   io.unobserve(e.target);
                 }
               });
             },
-            { rootMargin: "0px 0px -8% 0px", threshold: 0.12 },
+            { rootMargin: "0px 0px -8% 0px", threshold: 0.1 },
           );
           els.forEach((el) => {
             io.observe(el);
           });
+        }
+
+        // Hero: you approve, then your agent ticks off the steps (plays once)
+        const open = document.getElementById("open");
+        const approve = document.getElementById("approve");
+        const steps = document.querySelectorAll("#steps li");
+        const agent = document.querySelectorAll("#agent li");
+        const finish = () => {
+          open.classList.add("approved");
+          steps.forEach((li) => {
+            li.classList.add("done");
+          });
+          agent.forEach((li) => {
+            li.classList.add("lit");
+          });
+        };
+        if (reduce) {
+          finish();
+        } else {
+          setTimeout(() => approve.classList.add("press"), 2600);
+          setTimeout(() => {
+            approve.classList.remove("press");
+            open.classList.add("approved");
+          }, 2850);
+          [0, 1].forEach((i) => {
+            setTimeout(() => {
+              steps[i].classList.add("done");
+              agent[i].classList.add("lit");
+            }, 3800 + i * 1300);
+          });
+          setTimeout(() => {
+            steps[2].classList.add("you");
+            agent[2].classList.add("lit");
+          }, 6400);
         }
 
         // Video: a big play button, and the hero's "Watch" button starts it too
@@ -3731,198 +2242,6 @@
         yIn.addEventListener("input", paint);
         paint();
 
-        // Story: one pinned picture of your money; each chapter moves the cards and shows notes
-        const story = document.getElementById("story");
-        const world = document.getElementById("world");
-        const scene = world.parentElement;
-        const cards = {};
-        world.querySelectorAll(".acc").forEach((el) => {
-          cards[el.dataset.k] = el;
-        });
-        const order = ["chk", "cc", "k401", "brk", "ira", "sav"];
-        const notes = world.querySelectorAll(".co");
-        const slides = story.querySelectorAll(".slide");
-        const tabs = story.querySelectorAll(".tabs button");
-        const flowPath = document.getElementById("flow-path");
-        // [x, y, rotateX, rotateZ, scale, opacity, lift]
-        const iso = (x, y, s, o, lift) => order.map((_, i) => [x, y, 58, -38, s, o, i * lift]);
-        const wide = [
-          [
-            [-450, 30, 0, -12, 0.8, 1, 0],
-            [300, 140, 0, 9, 0.72, 1, 0],
-            [-200, 120, 0, 8, 0.72, 1, 0],
-            [50, 60, 0, -4, 0.78, 1, 0],
-            [500, 20, 0, 13, 0.72, 1, 0],
-            [0, 320, 0, 0, 0.6, 0, 0],
-          ],
-          iso(0, 30, 1.3, 1, 26).map((c, i) => (i === 5 ? [0, 30, 58, -38, 1.3, 0, 130] : c)),
-          order.map((_, i) => [(i - 2) * 180, 20, 58, -38, 1, i === 5 ? 0 : 1, 0]),
-          order.map((_, i) => [(i - 2) * 228, 0, 0, 0, 0.72, i === 5 ? 0 : 1, 0]),
-          [
-            [170, -140, 0, 0, 0.6, 1, 0],
-            [390, -140, 0, 0, 0.6, 1, 0],
-            [170, 30, 0, 0, 0.6, 1, 0],
-            [390, 30, 0, 0, 0.6, 1, 0],
-            [280, 195, 0, 0, 0.6, 1, 0],
-            [280, 195, 0, 0, 0.5, 0, 0],
-          ],
-          iso(0, -10, 0.8, 0.22, 16).map((c, i) => (i === 5 ? [0, -10, 58, -38, 0.8, 0, 80] : c)),
-          [
-            [-400, 150, 0, -6, 0.62, 1, 0],
-            [0, 260, 0, 0, 0.4, 0, 0],
-            [0, 260, 0, 0, 0.4, 0, 0],
-            [0, 260, 0, 0, 0.4, 0, 0],
-            [0, 260, 0, 0, 0.4, 0, 0],
-            [400, 150, 0, 6, 0.62, 1, 0],
-          ],
-          iso(0, 40, 1.15, 1, 24),
-        ];
-        const narrowStates = [
-          [
-            [-110, 40, 0, -12, 0.5, 1, 0],
-            [110, 160, 0, -8, 0.48, 1, 0],
-            [90, 0, 0, 9, 0.48, 1, 0],
-            [-60, 150, 0, 6, 0.48, 1, 0],
-            [0, 270, 0, 4, 0.45, 1, 0],
-            [0, 320, 0, 0, 0.4, 0, 0],
-          ],
-          iso(0, -95, 0.78, 1, 18).map((c, i) => (i === 5 ? [0, -95, 58, -38, 0.78, 0, 90] : c)),
-          order.map((_, i) => [(i - 2) * 64, -115, 58, -38, 0.62, i === 5 ? 0 : 1, 0]),
-          [
-            [-94, -185, 0, 0, 0.52, 1, 0],
-            [94, -185, 0, 0, 0.52, 1, 0],
-            [-94, -15, 0, 0, 0.52, 1, 0],
-            [94, -15, 0, 0, 0.52, 1, 0],
-            [0, 155, 0, 0, 0.52, 1, 0],
-            [0, 155, 0, 0, 0.4, 0, 0],
-          ],
-          iso(0, -215, 0.42, 1, 10).map((c, i) => (i === 5 ? [0, -215, 58, -38, 0.42, 0, 50] : c)),
-          iso(0, -225, 0.42, 0.3, 10).map((c, i) => (i === 5 ? [0, -225, 58, -38, 0.42, 0, 50] : c)),
-          [
-            [-95, -215, 0, -6, 0.42, 1, 0],
-            [0, -150, 0, 0, 0.3, 0, 0],
-            [0, -150, 0, 0, 0.3, 0, 0],
-            [0, -150, 0, 0, 0.3, 0, 0],
-            [0, -150, 0, 0, 0.3, 0, 0],
-            [95, -215, 0, 6, 0.42, 1, 0],
-          ],
-          iso(0, -85, 0.72, 1, 16),
-        ];
-        let ch = -1;
-        let narrow = false;
-        let timers = [];
-        const later = (ms, fn) => {
-          timers.push(setTimeout(fn, reduce ? 0 : ms));
-        };
-        function layout() {
-          narrow = window.innerWidth < 760;
-          story.classList.toggle("narrow", narrow);
-          const r = scene.getBoundingClientRect();
-          const k = narrow
-            ? Math.min(r.width / 400, r.height / 540)
-            : Math.min(r.width / 1160, r.height / 500, 1.25);
-          world.style.transform = `scale(${k.toFixed(3)})`;
-          flowPath.setAttribute(
-            "d",
-            narrow
-              ? "M -95 -215 C -40 -150, 40 -150, 95 -215"
-              : "M -400 150 C -150 300, 150 300, 400 150",
-          );
-          notes.forEach((n) => {
-            const x = narrow ? (n.dataset.nx ?? n.dataset.x) : n.dataset.x;
-            const y = narrow ? (n.dataset.ny ?? n.dataset.y) : n.dataset.y;
-            n.style.transform = `translate(-50%, -50%) translate3d(${x}px, ${y}px, 160px) scale(0.911)`;
-          });
-          place();
-        }
-        function place() {
-          const states = (narrow ? narrowStates : wide)[Math.max(ch, 0)];
-          order.forEach((key, i) => {
-            const [x, y, rx, rz, s, o, lift] = states[i];
-            const el = cards[key];
-            el.style.transform = `translate(-50%, -50%) translate3d(${x}px, ${y}px, 0) rotateX(${rx}deg) rotateZ(${rz}deg) translateZ(${lift}px) scale(${s})`;
-            el.style.opacity = o;
-            el.style.zIndex = rx ? i : 10 - Math.abs(i - 2);
-          });
-        }
-        function enter(n) {
-          timers.forEach(clearTimeout);
-          timers = [];
-          story.dataset.ch = n;
-          slides.forEach((s) => {
-            s.classList.toggle("on", +s.dataset.s === n);
-          });
-          tabs.forEach((t) => {
-            if (+t.dataset.go === n) t.setAttribute("aria-current", "step");
-            else t.removeAttribute("aria-current");
-          });
-          notes.forEach((c) => {
-            c.classList.toggle("on", +c.dataset.c === n);
-          });
-          place();
-          const pb = document.querySelectorAll("#pb li");
-          pb.forEach((li) => {
-            li.classList.remove("lit");
-          });
-          if (n === 4) pb.forEach((li, i) => {
-              later(500 + i * 320, () => li.classList.add("lit"));
-            });
-          const act = document.getElementById("act-card");
-          const btn = document.getElementById("approve-btn");
-          act.classList.remove("approved");
-          btn.classList.remove("press");
-          act.querySelectorAll(".plan li").forEach((li) => {
-            li.classList.remove("done");
-          });
-          if (n === 5) {
-            later(1300, () => btn.classList.add("press"));
-            later(1500, () => act.classList.add("approved"));
-          }
-          const browser = document.getElementById("browser");
-          const rows = browser.querySelectorAll(".field-row");
-          const log = document.querySelectorAll("#agent-log li");
-          browser.classList.remove("ready");
-          rows.forEach((r) => {
-            r.classList.remove("typed");
-          });
-          log.forEach((li) => {
-            li.classList.remove("lit");
-          });
-          if (n === 6) {
-            later(400, () => log[0].classList.add("lit"));
-            rows.forEach((r, i) => {
-              later(800 + i * 700, () => r.classList.add("typed"));
-            });
-            later(900, () => log[1].classList.add("lit"));
-            later(800 + rows.length * 700, () => {
-              browser.classList.add("ready");
-              log[2].classList.add("lit");
-            });
-            later(1400 + rows.length * 700, () => log[3].classList.add("lit"));
-            later(2000 + rows.length * 700, () => log[4].classList.add("lit"));
-          }
-        }
-        const seg = () => window.innerHeight * 0.92;
-        function onStoryScroll() {
-          const y = window.scrollY - story.offsetTop;
-          const n = Math.max(0, Math.min(7, Math.floor((y + seg() * 0.45) / seg())));
-          if (n !== ch) {
-            ch = n;
-            enter(n);
-          }
-        }
-        tabs.forEach((t) => {
-          t.addEventListener("click", () => {
-            window.scrollTo({
-              top: story.offsetTop + seg() * +t.dataset.go,
-              behavior: reduce ? "auto" : "smooth",
-            });
-          });
-        });
-        window.addEventListener("scroll", onStoryScroll, { passive: true });
-        window.addEventListener("resize", layout);
-        onStoryScroll();
-        layout();
       })();
     </script>
   </body>
