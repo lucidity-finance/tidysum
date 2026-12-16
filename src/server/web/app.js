@@ -10265,28 +10265,38 @@ function renderDisclosure() {
 }
 
 /**
- * The demo says what it is: a made-up person at real banks, with their public rates as of a day,
- * and online, a snapshot that can't change.
+ * The demo says what it is with a small tag beside the logo: a made-up person at real banks, with
+ * their public rates as of a day, and online, a snapshot nothing changes. The tag opens the rest.
  */
-function renderDemoBar() {
+function renderDemoTag() {
   const items = ok("items");
   const demo = items?.demo;
-  const bar = $("#demo-bar");
-  bar.hidden = !demo;
-  if (!demo || bar.dataset.kind === String(demo)) return;
-  bar.dataset.kind = String(demo);
+  const menu = $("#demo-menu");
+  menu.hidden = !demo;
+  if (!demo || menu.dataset.kind === String(demo)) return;
+  menu.dataset.kind = String(demo);
+  const tag = $("#demo-tag");
+  tag.title = "A made-up person at real banks";
   fill(
-    bar,
-    h("strong", {}, "Demo. "),
-    "A made-up person at real banks",
-    items.demo_checked_on
-      ? `, with their public rates as of ${day(items.demo_checked_on)}. `
-      : ". ",
-    "Not affiliated with any institution named. ",
-    demo === "online"
-      ? "Try Approve and No thanks: nothing is saved, and reloading starts over."
-      : "Approve and skip freely.",
+    $("#demo-pop"),
+    h(
+      "p",
+      {},
+      "A made-up person at real banks",
+      items.demo_checked_on
+        ? `, with their public rates as of ${day(items.demo_checked_on)}. `
+        : ". ",
+      demo === "online"
+        ? "Try Approve and No thanks: nothing is saved, and reloading starts over."
+        : "Approve and skip freely.",
+    ),
+    h("p", {}, "Not affiliated with any institution named."),
   );
+}
+
+function demoNote(open) {
+  $("#demo-pop").hidden = !open;
+  $("#demo-tag").setAttribute("aria-expanded", open ? "true" : "false");
 }
 
 /** "9:24 AM" today, "Dec 11, 9:24 AM" before. */
@@ -10329,7 +10339,7 @@ function renderAsOf() {
 }
 
 function render() {
-  renderDemoBar();
+  renderDemoTag();
   renderAsOf();
   renderDisclosure();
   renderActions();
@@ -10432,6 +10442,16 @@ function revealAction() {
 for (const el of document.querySelectorAll("[data-icon]")) el.replaceWith(icon(el.dataset.icon));
 applyTheme();
 $("#theme").addEventListener("click", () => themeMenu($("#theme-pop").hidden));
+$("#demo-tag").addEventListener("click", () => demoNote($("#demo-pop").hidden));
+document.addEventListener("click", (ev) => {
+  if (!$("#demo-pop").hidden && !ev.target.closest("#demo-menu")) demoNote(false);
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && !$("#demo-pop").hidden) {
+    demoNote(false);
+    $("#demo-tag").focus();
+  }
+});
 document.addEventListener("click", (ev) => {
   if (!$("#theme-pop").hidden && !ev.target.closest("#theme-menu")) themeMenu(false);
 });

@@ -259,14 +259,62 @@ html:not(.kbd) :is(summary, button, a):focus-visible {
   border-bottom: 1px solid var(--bar-line);
 }
 
-.demo-bar {
-  margin: 0;
-  padding: 8px 16px;
-  text-align: center;
+/* The demo says so with one small tag in the bar's corner; what it means opens under it. */
+.demo-menu {
+  position: relative;
+  flex: none;
+}
+
+.demo-tag {
+  display: block;
+  padding: 3px 8px;
+  border: 1px solid rgb(255 255 255 / 0.26);
+  border-radius: 999px;
+  background: none;
+  color: var(--bar-text);
+  font: inherit;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s,
+    border-color 0.15s;
+}
+
+.demo-tag:hover,
+.demo-tag[aria-expanded="true"] {
+  color: var(--bar-text-on);
+  border-color: rgb(255 255 255 / 0.5);
+  background: rgb(255 255 255 / 0.08);
+}
+
+.demo-pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 10px);
+  right: 0;
+  width: min(300px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  color: var(--text-2);
   font-size: var(--fs-sm);
-  color: var(--warn);
-  background: var(--warn-soft);
-  border-bottom: 1px solid color-mix(in srgb, var(--warn) 18%, transparent);
+  line-height: 1.5;
+}
+
+.demo-pop p {
+  margin: 0;
+}
+
+.demo-pop p + p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
 }
 
 /* Logo, tabs, theme icon: the tabs sit in the middle of the bar, the logo and the icon hold its
@@ -291,9 +339,12 @@ html:not(.kbd) :is(summary, button, a):focus-visible {
   grid-column: 2;
 }
 
-.top-inner > .theme-menu {
+.top-inner > .top-end {
   grid-column: 3;
   justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
 }
 
 .brand {
