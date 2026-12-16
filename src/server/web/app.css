@@ -5662,25 +5662,22 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
 }
 
 /*
- * Side by side, the card sets the panel's height and ends on its buttons: the list takes no
- * height of its own (contain: size) and scrolls when it is longer than the card. The line between
- * them is the list's own background, so the open row still covers it from inside the scroll.
+ * Side by side, the whole list shows (owner, 2026-12-16: no list scrolling in its own box): the
+ * panel is as tall as the longer of the two. The line between them is the list's own background,
+ * so the open row still covers it.
  */
 @media (min-width: 900px) {
+  /* A list taller than the window scrolls with the page, so its last rows are never pinned out of
+     sight. */
+  .decide.has-queue > .queue > * {
+    position: static;
+  }
+
   .decide.has-queue > .queue {
-    contain: size;
-    min-height: 220px;
     border-right: 0;
     background:
       linear-gradient(var(--line), var(--line)) right / 1px 100% no-repeat,
       color-mix(in srgb, var(--surface-2) 55%, var(--surface));
-  }
-
-  .decide.has-queue > .queue > * {
-    max-height: min(100%, calc(100vh - 100px));
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
   }
 
   .decide.has-queue .queue-item[aria-current="true"] {

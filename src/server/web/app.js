@@ -77,6 +77,14 @@ const CATEGORIES = {
   spending: { label: "Spending", icon: "receipt", view: "#spending" },
 };
 
+/**
+ * The kind an action shows as: its own, except that moving bank cash to a brokerage reads as Cash
+ * (owner, 2026-12-16). Its category stays securities underneath: that is what gates it.
+ */
+function shownCategory(x) {
+  return (x.finding ?? x).detector === "spare_cash" ? "cash" : x.category;
+}
+
 // Light, dark, or the computer's own setting (the default), picked from a small menu at the
 // right end of the top bar. A new key: choices saved under the old light-by-default
 // "tidysum-theme" start fresh.
@@ -410,6 +418,11 @@ function accountLabel(name, institution) {
   const inst = tidyName(String(institution ?? "").split(/\s+-\s+/)[0]);
   if (!inst || n.toLowerCase().includes(inst.toLowerCase().split(" ")[0])) return n;
   return `${inst} ${n}`;
+}
+
+/** "Chase" from "Chase - Personal": a bank's own name, without the login page's part. */
+function bankName(institution) {
+  return tidyName(String(institution ?? "").split(/\s+-\s+/)[0]);
 }
 
 /** Bare decimals in server prose become dollars ("9257.43" -> "$9,257.43"), ISO dates become days. */
@@ -1499,13 +1512,49 @@ function describe(m) {
   }
 
   if (m.detector === "spare_cash" && i.alternative) {
-    const to = i.to?.name ? accountLabel(i.to.name, i.to.institution) : "a brokerage account";
+    const to = i.to?.name ? accountLabel(i.to.name, i.to.institution) : "the brokerage account";
+    const from = i.from || [];
+    // What stays for the buffer in each account, as the step counts it (keeps are apart).
+    const parts = (i.stays || []).map((x) => {
+      const all = cents(x.amount);
+      const keep = cents(x.keep ?? "0");
+      return { ...x, part: keep < all ? all - keep : 0n };
+    });
+    const stays = parts.filter((x) => x.part >= 5000n);
+    // The step only says where the buffer stays when what stays covers it; so does the card.
+    const covered =
+      stays.length > 0 && parts.reduce((t, x) => t + x.part, 0n) + 100n >= cents(i.buffer);
+    const bankOf = (x) =>
+      bankName(x.institution ?? cashAccount(x.account_id)?.institution_name) ||
+      tidyName(shortAccountName(x.name));
+    const banks = (list) => andList([...new Set(list.map(bankOf).filter(Boolean))]);
+    const fromBanks = banks(from);
+    const stayBanks = banks(stays);
+    const toBank = bankName(i.to?.institution) || to;
     return {
       ...base,
-      title: `Move the cash above your buffer to ${to}`,
+      title: `Move the cash above your buffer to ${toBank}`,
       sub: `About ${usd0(i.spare)} sits above your ${usd0(i.buffer)} buffer${i.set_aside ? `, besides the ${usd0(i.set_aside.amount)} for ${i.set_aside.for}` : ""}, at ${rate(i.bank_apy)}. ${i.alternative.name} (${i.alternative.ticker}) pays about ${rate(i.alternative.yield)} after its fee.`,
+      // The move in one plain line on the card (owner, 2026-12-16); which account gives what is
+      // in Details, and the step itself keeps every figure for the agent.
+      stepLine: (step) =>
+        /^Move about /.test(step.text)
+          ? `Move ${usd0(i.spare)}${fromBanks ? ` from ${fromBanks}` : ""} to ${toBank}.${
+              covered ? ` ${usd0(i.buffer)} stays in ${stayBanks} as your buffer.` : ""
+            }`
+          : null,
+      facts: [
+        fact("To", to),
+        ...from.map((x) => fact(`From ${accountLabel(x.name, x.institution)}`, usd0(x.amount))),
+        ...(covered ? stays : []).map((x) =>
+          fact(
+            `Stays in ${accountLabel(x.name, cashAccount(x.account_id)?.institution_name)}`,
+            usd0(x.part),
+          ),
+        ),
+      ],
       notes: [
-        `Your ${usd0(i.buffer)} buffer stays${i.keep_in ? ` in ${i.keep_in}` : " in the bank"}, there the same day.`,
+        `Your ${usd0(i.buffer)} buffer stays in the bank, there the same day.`,
         "Only the money moves. Once it lands, investing it is its own action for you to approve.",
         m.currency === "USD"
           ? `The trade-off: ${i.alternative.ticker} sells in market hours and the money reaches your bank a business day or two later. It holds US Treasury bills, so its price barely moves, but it isn't FDIC insured.`
@@ -1769,7 +1818,7 @@ function findingRow(m) {
   const d = describe(m);
   return fixRow({
     key: `finding-${m.key}`,
-    category: m.category,
+    category: shownCategory(m),
     title: d.title,
     tag: m.state === "new" ? h("span", { class: "tag-new" }, "New") : null,
     sub: d.sub,
@@ -1882,7 +1931,7 @@ function stuckRows() {
     rows.push(
       needsYouRow(
         site ? a.progress.your_turn.url : actionHref(a.id),
-        h("span", { class: `avatar avatar-icon cat-${a.category}` }, icon("alert")),
+        h("span", { class: `avatar avatar-icon cat-${shownCategory(a)}` }, icon("alert")),
         actionTitle(a),
         a.progress.your_turn.note,
         site ? `Open ${site}` : "Open",
@@ -2046,9 +2095,11 @@ function whenLine(a) {
 /**
  * Each step with who does it: the agent (a dot), the owner (person), done, or waiting on you.
  * With `tickable` (an approved action under way), each mark is a tick box named by its step, for
- * the owner doing the steps and for an agent working from this page (decision 0036).
+ * the owner doing the steps and for an agent working from this page (decision 0036). `lineFor`
+ * may put a step in plain words for the owner (the card waiting for approval); the step itself,
+ * with every figure, is what the agent carries out.
  */
-function actionSteps(a, tickable = false) {
+function actionSteps(a, tickable = false, lineFor = null) {
   const p = a.progress;
   const turn = p?.status === "your_turn" ? p.your_turn : null;
   const pause = p?.status === "paused" ? p.paused : null;
@@ -2096,7 +2147,7 @@ function actionSteps(a, tickable = false) {
         h(
           "span",
           { class: "step-text", id: textId },
-          prose(s.text),
+          lineFor?.(s) ?? prose(s.text),
           waits
             ? h(
                 "span",
@@ -2394,7 +2445,8 @@ function actionCard(a) {
   const value = a.expected_annual_value ? cents(a.expected_annual_value) : 0n;
   const blocked = a.state === "blocked";
   const v = a.validation || { violations: [], warnings: [] };
-  const cat = CATEGORIES[a.category] || { label: a.category, icon: "info" };
+  const kind = shownCategory(a);
+  const cat = CATEGORIES[kind] || { label: kind, icon: "info" };
   const isNew = actionShown !== a.id;
   actionShown = a.id;
   const newMoney = a.finding_key === "new_money";
@@ -2406,7 +2458,7 @@ function actionCard(a) {
   ].filter(Boolean);
   return h(
     "article",
-    { class: `action-card cat-${a.category} ${isNew ? "is-new" : ""}`, id: "decide" },
+    { class: `action-card cat-${kind} ${isNew ? "is-new" : ""}`, id: "decide" },
     h(
       "header",
       { class: "action-top" },
@@ -2463,7 +2515,7 @@ function actionCard(a) {
             h("span", { class: "todo-label" }, "The plan"),
             planNote(a) ? h("span", { class: "plan-note" }, planNote(a)) : null,
           ),
-          foldsPlan(a) ? planFold(a) : actionSteps(a),
+          foldsPlan(a) ? planFold(a) : actionSteps(a, false, d?.stepLine),
           whoDoesIt(a),
         )
       : null,
@@ -2695,7 +2747,7 @@ function queueList(queue, current) {
           "button",
           {
             type: "button",
-            class: `queue-item cat-${a.category}`,
+            class: `queue-item cat-${shownCategory(a)}`,
             "aria-current": on ? "true" : null,
             onclick: () => {
               actionFocus = a.id;
@@ -2726,26 +2778,9 @@ function queueList(queue, current) {
     }),
   );
   sortable(list, "queue");
-  // Side by side the list scrolls inside the panel. Each render builds it afresh, so it takes back
-  // where the owner had scrolled it, then brings the open row into view if it's out of sight.
-  list.addEventListener("scroll", () => {
-    queueScroll = list.scrollTop;
-  });
-  requestAnimationFrame(() => {
-    list.scrollTop = queueScroll;
-    const row = list.querySelector('[aria-current="true"]');
-    if (!row || list.scrollHeight <= list.clientHeight) return;
-    const box = list.getBoundingClientRect();
-    const r = row.getBoundingClientRect();
-    if (r.top < box.top) list.scrollTop -= box.top - r.top;
-    else if (r.bottom > box.bottom) list.scrollTop += r.bottom - box.bottom;
-  });
   // The agent puts the list in order on its check-in; the order speaks for itself (owner, 2026-12-11).
   return h("nav", { class: "queue", "aria-label": "To approve" }, list);
 }
-
-/** How far the owner scrolled the list of actions to approve, kept across renders. */
-let queueScroll = 0;
 
 /** Under this, a yearly sum is small: its row reads quieter (5000 cents is $50). */
 const SMALL_CENTS = 5000n;
@@ -2979,7 +3014,7 @@ function actionRow(a, finished, movable = false) {
   const lead = (!finished || doneAs) && a.headline ? a.headline : null;
   const row = fixRow({
     key: `action-${a.id}`,
-    category: a.category,
+    category: shownCategory(a),
     title: lead ? prose(lead) : title,
     tag: finished
       ? h(
@@ -3018,8 +3053,16 @@ function actionRow(a, finished, movable = false) {
                       ? "Waiting for Tidysum's trading connection"
                       : plural(a.steps.length, "step"),
     ),
-    amount: value > 0n ? usd0(value) : null,
-    amountNote: value > 0n ? (realized ? "a year, measured" : "a year") : "",
+    // Gains read the same everywhere on the page: "+$230 a year" (owner, 2026-12-16).
+    amount: value > 0n ? `+${usd0(value)}` : null,
+    amountNote:
+      value > 0n
+        ? a.finding?.inputs?.one_time
+          ? "once"
+          : realized
+            ? "a year, measured"
+            : "a year"
+        : "",
     gain: true,
     progress: !finished && a.steps.length ? (p?.done.length || 0) / a.steps.length : null,
     body: finished
@@ -3411,7 +3454,7 @@ function scheduledRow(a) {
     : "Tidysum reminds you then.";
   return fixRow({
     key: `action-${a.id}`,
-    category: a.category,
+    category: shownCategory(a),
     title: a.headline ? prose(a.headline) : title,
     tag: h(
       "span",
@@ -3440,8 +3483,8 @@ function scheduledRow(a) {
                   : reminds.replace("then", "that day")
             }`,
     ),
-    amount: value > 0n ? usd0(value) : null,
-    amountNote: value > 0n ? "a year" : "",
+    amount: value > 0n ? `+${usd0(value)}` : null,
+    amountNote: value > 0n ? (a.finding?.inputs?.one_time ? "once" : "a year") : "",
     gain: true,
     body: [
       actionSteps(a),

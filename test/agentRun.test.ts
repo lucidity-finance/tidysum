@@ -758,6 +758,18 @@ describe("headline", () => {
     ).toBeNull();
     // A step too long for a headline leaves the title.
     expect(headlineOf({ ...base, steps: [{ text: "word ".repeat(30), by: "agent" }] })).toBeNull();
+    // Part done: the next step's whole first sentence, never one cut off mid-name.
+    expect(
+      headlineOf({
+        ...base,
+        timing: null,
+        steps: [
+          steps[0] as ActionStep,
+          { text: `${"word ".repeat(30).trim()}. Then more`, by: "agent" },
+        ],
+        progress: { status: "working", paused: null, done: [1] },
+      }),
+    ).toBe("word ".repeat(30).trim());
   });
 });
 

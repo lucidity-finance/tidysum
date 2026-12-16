@@ -2198,9 +2198,10 @@ export function headlineOf(
   if (!step) return null;
   // Part done: its title, its own or its finding's, names work that's behind it now (the owner,
   // 2026-12-04, on a Cash chip still saying "Switch bills to SoFi" after the bills had moved).
-  if (p?.done.length) return stepHeadline(step.text);
-  if (!a.finding || (a.timing !== "scheduled" && a.timing !== "waiting")) return null;
+  // The whole first sentence, never one cut off mid-name (owner, 2026-12-16): a long one wraps.
   const line = firstSentence(step.text);
+  if (p?.done.length) return line;
+  if (!a.finding || (a.timing !== "scheduled" && a.timing !== "waiting")) return null;
   return line.length <= HEADLINE_MAX ? line : null;
 }
 
