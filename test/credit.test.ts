@@ -323,8 +323,10 @@ describe("credit", () => {
     await recordCreditReport(agent, report({ pulled_on: "2026-08-01" }), TODAY);
     // Recorded today, an old report isn't asked for again at once: the site may only have that.
     expect((await readCreditPicture(agentDb, TODAY)).due).toBeNull();
+    // Recorded 40 days before TODAY (not before the real date, which keeps moving).
     await owner.db.$client.query(
-      "update credit_report set recorded_at = recorded_at - interval '40 days'",
+      "update credit_report set recorded_at = $1::date - interval '40 days'",
+      [TODAY],
     );
     expect((await readCreditPicture(agentDb, TODAY)).due?.reason).toMatch(/2026-08-01, 126 days/);
     expect((await tool("todays_work")).credit_report).toEqual({
