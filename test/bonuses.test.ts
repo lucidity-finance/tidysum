@@ -8,7 +8,7 @@ import { bonusSteps } from "../src/actions/actions.js";
 import { type BonusCatalog, parseBonusCatalog } from "../src/bonuses/catalog.js";
 import { bonusFollowUps, ownerBonuses, recordBonus, setHomeState } from "../src/bonuses/claims.js";
 import { homeStateFrom, payFrom, readBonusProgress } from "../src/bonuses/facts.js";
-import { type BonusFacts, planBonuses } from "../src/bonuses/find.js";
+import { type BonusFacts, planBonuses, withHeldBonuses } from "../src/bonuses/find.js";
 import { connect } from "../src/db/client.js";
 import {
   account,
@@ -201,6 +201,34 @@ describe("the welcome bonus catalog", () => {
 });
 
 describe("planBonuses", () => {
+  it("waits on the Bonuses page when the planner holds it back beside the owner's actions", () => {
+    const plan = planBonuses(catalog, facts());
+    const next = plan.items.find((i) => i.status === "next");
+    if (!next) throw new Error("no bonus to do next");
+    const reason = '"Get the Gold Card" comes first: one new card at a time.';
+    const held = withHeldBonuses(plan, [
+      { key: `welcome_bonus:${next.offer_id}`, reason },
+      { key: "card_wallet:other", reason: "not a bonus" },
+    ]);
+    // The schedule's dates were for doing it now: it waits without them, after dated ones.
+    expect(item_(held, next.offer_id)).toMatchObject({
+      status: "later",
+      why: reason,
+      start_on: null,
+      meet_by: null,
+      paid_by: null,
+    });
+    expect(
+      held.items.at(-1)?.status === "not_for_you" || held.items.at(-1)?.offer_id === next.offer_id,
+    ).toBe(true);
+    expect(held.total_net).toBe(new Big(plan.total_net).minus(next.net).toFixed(2));
+    // Everything else stays as the plan had it.
+    expect(held.items.filter((i) => i.offer_id !== next.offer_id)).toEqual(
+      plan.items.filter((i) => i.offer_id !== next.offer_id),
+    );
+    expect(withHeldBonuses(plan, [])).toBe(plan);
+  });
+
   it("never offers a bank bonus where the owner already has a bank account, seen paychecks or not", () => {
     // A savings account whose transactions Plaid doesn't show: no paychecks seen there.
     const savingsOnly = facts({

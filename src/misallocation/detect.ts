@@ -2,7 +2,13 @@ import { createHash } from "node:crypto";
 import Big from "big.js";
 import type { BonusCatalog } from "../bonuses/catalog.js";
 import { readBonusFacts } from "../bonuses/facts.js";
-import { type BonusPlan, type BonusPlanItem, categoryOf, planBonuses } from "../bonuses/find.js";
+import {
+  type BonusPlan,
+  type BonusPlanItem,
+  categoryOf,
+  planBonuses,
+  withHeldBonuses,
+} from "../bonuses/find.js";
 import { readFundFees, readTreasuryBenchmark } from "../facts/read.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import type { Trimmed } from "../plan/arbitrate.js";
@@ -417,6 +423,8 @@ export async function detectMisallocations(
   } catch (err) {
     warnings.push(`The planner couldn't weigh the findings together: ${String(err)}`);
   }
+  // The Bonuses page says what the planner says: a bonus it holds back waits there too.
+  if (bonusPlan) bonusPlan = withHeldBonuses(bonusPlan, held);
   return {
     as_of: today,
     ran,

@@ -6651,7 +6651,7 @@ function bonusWhen(i, asOf) {
     if (c.state === "met") return `Done; paid by ${day(i.paid_by)}`;
     return i.meet_by ? `Under way, until ${day(i.meet_by)}` : "Under way";
   }
-  if (i.status === "later") return `Around ${day(i.start_on)}`;
+  if (i.status === "later") return i.start_on ? `Around ${day(i.start_on)}` : i.why || "Later";
   if (i.start_on && i.start_on > asOf) return `From ${day(i.start_on)}`;
   return i.open_by ? `Now, open by ${day(i.open_by)}` : "Now";
 }

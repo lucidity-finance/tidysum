@@ -632,21 +632,11 @@ export function planBonuses(catalog: BonusCatalog, f: BonusFacts): BonusPlan {
   }
   for (const i of items) delete (i as BonusPlanItem & { _days?: number })._days;
 
-  const order: Record<PlanStatus, number> = { in_progress: 0, next: 1, later: 2, not_for_you: 3 };
-  items.sort(
-    (a, b) =>
-      order[a.status] - order[b.status] ||
-      (a.status === "later" ? (a.start_on ?? "").localeCompare(b.start_on ?? "") : 0) ||
-      new Big(b.net).cmp(a.net) ||
-      a.offer_id.localeCompare(b.offer_id),
-  );
-  const total = items
-    .filter((i) => i.status === "in_progress" || i.status === "next")
-    .reduce((s, i) => s.plus(i.net), new Big(0));
+  sortPlan(items);
   return {
     as_of: f.today,
     items,
-    total_net: money(total),
+    total_net: totalNet(items),
     tax_rate: f.tax_rate,
     assumptions: [
       ...ASSUMPTIONS,
@@ -661,6 +651,67 @@ export function planBonuses(catalog: BonusCatalog, f: BonusFacts): BonusPlan {
     ],
   };
 }
+
+const ORDER: Record<PlanStatus, number> = { in_progress: 0, next: 1, later: 2, not_for_you: 3 };
+
+function sortPlan(items: BonusPlanItem[]) {
+  items.sort(
+    (a, b) =>
+      ORDER[a.status] - ORDER[b.status] ||
+      (a.status === "later" ? (a.start_on ?? "~").localeCompare(b.start_on ?? "~") : 0) ||
+      new Big(b.net).cmp(a.net) ||
+      a.offer_id.localeCompare(b.offer_id),
+  );
+}
+
+/** What the bonuses under way and the ones to do now come to. */
+function totalNet(items: BonusPlanItem[]): string {
+  return money(
+    items
+      .filter((i) => i.status === "in_progress" || i.status === "next")
+      .reduce((s, i) => s.plus(i.net), new Big(0)),
+  );
+}
+
+/**
+ * The plan as the planner (decision 0030) leaves it: a bonus it holds back beside the rest of the
+ * owner's actions waits as `later`, with the planner's own reason (the owner, 2026-12-16: the
+ * Bonuses page said a card bonus was worth doing now while the planner held it behind a card
+ * application already approved). The bonus schedule alone only sees other bonuses.
+ */
+export function withHeldBonuses(
+  plan: BonusPlan,
+  held: { key: string; reason: string }[],
+): BonusPlan {
+  const why = new Map(
+    held.flatMap((h) =>
+      h.key.startsWith(BONUS_KEY) ? [[h.key.slice(BONUS_KEY.length), h.reason] as const] : [],
+    ),
+  );
+  if (!why.size) return plan;
+  // Its dates were the schedule's for doing it now: it has none until the planner lets it go.
+  const items = plan.items.map((i) =>
+    i.status === "next" && why.has(i.offer_id)
+      ? {
+          ...i,
+          status: "later" as const,
+          why: why.get(i.offer_id) ?? null,
+          plan: i.plan?.replace(/ \(your [^)]* paychecks?\)\.$/, ".") ?? null,
+          start_on: null,
+          pay_dates: null,
+          open_for_pay: null,
+          meet_by: null,
+          paid_by: null,
+          keep_until: null,
+        }
+      : i,
+  );
+  sortPlan(items);
+  return { ...plan, items, total_net: totalNet(items) };
+}
+
+/** A bonus's finding key is this plus its offer id. */
+export const BONUS_KEY = "welcome_bonus:";
 
 /**
  * When each offer can start. Bank bonuses ride on paychecks: none starts while a bonus under way
