@@ -7,7 +7,7 @@
  * CHECKED_ON to the day you looked. The products Tidysum recommends instead come from catalog/,
  * which has its own verified_on dates; refresh those at the same time.
  */
-export const CHECKED_ON = "2026-12-11";
+export const CHECKED_ON = "2026-12-17";
 
 export const CHASE = {
   institution: "Chase",
@@ -43,12 +43,12 @@ export const CITI = {
   },
 } as const;
 
-/** Closing prices on 2026-12-10. */
+/** Closing prices on 2026-12-16. */
 export const PRICES = {
-  VTI: "347.49",
-  VXUS: "78.13",
-  BND: "71.25",
-  FDEEX: "19.10",
+  VTI: "343.82",
+  VXUS: "76.91",
+  BND: "71.38",
+  FDEEX: "18.86",
 } as const;
 
 export const VANGUARD = {
@@ -69,10 +69,10 @@ export const ROBINHOOD = {
 } as const;
 
 /**
- * The 13-week Treasury bill yield (coupon equivalent) Treasury published for 2026-12-10, the
+ * The 13-week Treasury bill yield (coupon equivalent) Treasury published for 2026-12-16, the
  * yardstick a Treasury bill fund earns about.
  */
-export const TBILL_13W = { day: "2026-12-10", yield: "4.36" } as const;
+export const TBILL_13W = { day: "2026-12-16", yield: "4.39" } as const;
 
 /**
  * A 401(k) kept by Fidelity (NetBenefits) with an ordinary Fidelity lineup: the actively run

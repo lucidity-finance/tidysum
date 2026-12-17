@@ -22,6 +22,7 @@
       "lookback_months": 24,
       "eligibility": "Not for existing Chase checking customers, accounts closed in the last 90 days or closed with a negative balance in the last 3 years; one new-account bonus every two years.",
       "inquiry": "chexsystems",
+      "open_by": "2027-01-27",
       "how": "Enroll in the coupon on the offer page, then open the account online.",
       "community": [
         {
@@ -31,7 +32,7 @@
         }
       ],
       "source_url": "https://www.chase.com/personal/offers/chase-total-checking-account-offer",
-      "verified_on": "2026-12-07"
+      "verified_on": "2026-12-17"
     },
     {
       "id": "bofa-advantage-500",
@@ -60,7 +61,7 @@
       "how": "Open Advantage Plus Banking online from the offer page by January 31, 2027.",
       "open_by": "2027-01-31",
       "source_url": "https://resources.bankofamerica.com/private/render-resource/740f727744834ebc9afc113707a31ed2",
-      "verified_on": "2026-12-07"
+      "verified_on": "2026-12-17"
     },
     {
       "id": "wells-fargo-everyday-325",
@@ -86,7 +87,7 @@
       "how": "Open online with the offer page's code by January 13, 2027.",
       "open_by": "2027-01-13",
       "source_url": "https://accountoffers.wellsfargo.com/checkingoffer/",
-      "verified_on": "2026-12-07"
+      "verified_on": "2026-12-17"
     },
     {
       "id": "huntington-perks-400",
@@ -144,7 +145,7 @@
         }
       ],
       "source_url": "https://www.huntington.com/checking-account-promotions-bonuses-offers",
-      "verified_on": "2026-12-07"
+      "verified_on": "2026-12-17"
     },
     {
       "id": "capital-one-360-250",
@@ -177,7 +178,7 @@
         }
       ],
       "source_url": "https://www.capitalone.com/bank/checking250/",
-      "verified_on": "2026-12-07"
+      "verified_on": "2026-12-17"
     },
     {
       "id": "sofi-direct-deposit-400",
@@ -202,7 +203,7 @@
       "how": "Open SoFi Checking and Savings and send your paycheck there before December 31, 2026.",
       "open_by": "2026-12-31",
       "source_url": "https://www.sofi.com/banking/checking-offer/",
-      "verified_on": "2026-12-07"
+      "verified_on": "2026-12-17"
     },
     {
       "id": "etrade-brokerage-2027",
@@ -241,7 +242,7 @@
         "The deposits have to stay in the account (less any trading losses) for 12 months after the 60-day funding window, about 14 months from opening, or the credit can be taken back."
       ],
       "source_url": "https://us.etrade.com/promo/brokerage",
-      "verified_on": "2026-12-07"
+      "verified_on": "2026-12-17"
     },
     {
       "id": "chase-freedom-unlimited-200",
@@ -271,7 +272,7 @@
         }
       ],
       "source_url": "https://creditcards.chase.com/cash-back-credit-cards/freedom/unlimited",
-      "verified_on": "2026-12-07"
+      "verified_on": "2026-12-17"
     },
     {
       "id": "chase-sapphire-preferred-75k",
@@ -305,7 +306,7 @@
         }
       ],
       "source_url": "https://creditcards.chase.com/rewards-credit-cards/sapphire/preferred",
-      "verified_on": "2026-12-07"
+      "verified_on": "2026-12-17"
     }
   ]
 }

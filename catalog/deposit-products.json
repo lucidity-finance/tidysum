@@ -19,7 +19,7 @@
       "notes": "Comes with SoFi Checking (0.50% APY). Leaves out the temporary 1.10% APY boost for new members.",
       "source_url": "https://www.sofi.com/legal/banking-rate-sheet",
       "rates_as_of": "2026-10-20",
-      "verified_on": "2026-12-03"
+      "verified_on": "2026-12-17"
     },
     {
       "id": "sofi-checking",
@@ -34,7 +34,7 @@
       "notes": "Comes with SoFi Savings. No account, service or maintenance fees.",
       "source_url": "https://www.sofi.com/legal/banking-rate-sheet",
       "rates_as_of": "2026-10-20",
-      "verified_on": "2026-12-03"
+      "verified_on": "2026-12-17"
     },
     {
       "id": "ally-savings",
@@ -43,13 +43,13 @@
       "name": "Ally Savings",
       "kind": "savings",
       "insurance": "FDIC",
-      "apy": [{ "from": "0", "apy": "3.20" }],
+      "apy": [{ "from": "0", "apy": "3.35" }],
       "monthly_fee": "0.00",
       "overdraft_fees": false,
       "notes": "Same APY on every balance tier. 10 withdrawals per statement cycle.",
       "source_url": "https://www.ally.com/bank/online-savings-account/",
-      "rates_as_of": "2026-11-30",
-      "verified_on": "2026-12-03"
+      "rates_as_of": "2026-12-17",
+      "verified_on": "2026-12-17"
     },
     {
       "id": "ally-spending",
@@ -63,8 +63,8 @@
       "overdraft_fees": false,
       "notes": "Interest checking. The tier rate applies to the whole balance.",
       "source_url": "https://www.ally.com/bank/interest-checking-account/",
-      "rates_as_of": "2026-11-30",
-      "verified_on": "2026-12-07"
+      "rates_as_of": "2026-12-17",
+      "verified_on": "2026-12-17"
     },
     {
       "id": "wealthfront-cash",
@@ -73,17 +73,17 @@
       "name": "Wealthfront Cash Account",
       "kind": "cash_management",
       "insurance": "FDIC through program banks (not a bank itself)",
-      "apy": [{ "from": "0", "apy": "3.55" }],
+      "apy": [{ "from": "0", "apy": "3.80" }],
       "conditional_apy": {
-        "apy": [{ "from": "0", "apy": "3.80" }],
+        "apy": [{ "from": "0", "apy": "4.05" }],
         "requires": "Fund any Wealthfront investing account and make a monthly direct deposit of $1,000 or recurring deposits of $2,500"
       },
       "monthly_fee": "0.00",
       "overdraft_fees": false,
       "notes": "Debit card, direct deposit and bill pay, so it can replace checking. Leaves out the 3-month 0.65% boost for new clients.",
       "source_url": "https://www.wealthfront.com/cash",
-      "rates_as_of": "2026-11-13",
-      "verified_on": "2026-12-03"
+      "rates_as_of": "2026-12-11",
+      "verified_on": "2026-12-17"
     },
     {
       "id": "x-money",
@@ -104,7 +104,7 @@
       "notes": "A stored value account in the X app with a Visa debit card. Only the first $150,000 earns 6.00%; Tidysum counts a bigger balance at 4.00%. Rolling out to select US users 18+. No interest for New York residents, and not offered in Massachusetts, Montana or Wisconsin. Access goes with the X account.",
       "source_url": "https://money.x.com/en/i/interest-faq",
       "rates_as_of": "2026-12-01",
-      "verified_on": "2026-12-03"
+      "verified_on": "2026-12-17"
     }
   ]
 }
