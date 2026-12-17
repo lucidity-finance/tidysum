@@ -30,10 +30,10 @@
 
 <p align="center">
   <a href="https://lucidity-finance.github.io/tidysum/#video">
-    <img src="docs/assets/tidysum-video.gif" width="860" alt="A 30-second tour of Tidysum: what a 1% fee costs, the wealth manager's playbook, your accounts connected, better moves priced in dollars a year, you approve one, your AI agent fills in the forms and you press Submit. Keep your 1%.">
+    <img src="docs/assets/tidysum-video.gif" width="860" alt="A short tour of Tidysum: what a 1% fee costs, the simple playbook it pays for, your accounts connected, better moves priced in dollars a year, you approve one, your AI agent fills in the forms and you press Submit. Keep your 1%.">
   </a>
   <br>
-  <sub><a href="https://lucidity-finance.github.io/tidysum/#video"><strong>Watch the 30-second video with sound</strong></a></sub>
+  <sub><a href="https://lucidity-finance.github.io/tidysum/#video"><strong>Watch the video with sound (under a minute)</strong></a></sub>
   <br><br>
   <a href="https://lucidity-finance.github.io/tidysum/demo/">
     <picture>
