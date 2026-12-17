@@ -737,6 +737,51 @@ describe("screen checks", () => {
     ).not.toContain("actions.leaves_what_accounts_keep");
   });
 
+  it("catch a finished action that still reads as waiting on a step", () => {
+    const at = (over: Partial<Action>) =>
+      inputs({
+        actions: {
+          queue: [],
+          snoozed: 0,
+          extras: [],
+          in_progress: [],
+          scheduled: [],
+          finished: [
+            action({
+              id: "f",
+              title: "Move the cash to Harbor Invest",
+              state: "confirmed",
+              ...over,
+            }),
+          ],
+        },
+      });
+    const mine = (i: ScreenInputs) =>
+      runChecks(i).problems.filter((p) => p.check === "actions.done_has_nothing_next");
+    expect(
+      mine(
+        at({
+          next_step: "Check the deposits landed, then invest",
+          progress: {
+            status: "paused",
+            paused: {
+              step: 2,
+              until: "2026-12-11",
+              next: "Check the deposits landed, then invest",
+            },
+          } as unknown as Action["progress"],
+        }),
+      ),
+    ).toMatchObject([
+      {
+        key: "actions.done_has_nothing_next:f",
+        fix: "code",
+        text: '"Move the cash to Harbor Invest" is in Done but still reads as waiting on "Check the deposits landed, then invest".',
+      },
+    ]);
+    expect(mine(at({}))).toEqual([]);
+  });
+
   it("catch a Done row whose title names another percent than its agent did", () => {
     const done = (progress: Partial<NonNullable<Action["progress"]>>, over: Partial<Action> = {}) =>
       inputs({

@@ -2333,10 +2333,42 @@ async function landedIds(db: AgentDb, rows: Action[]): Promise<Set<string>> {
   );
 }
 
+/**
+ * A run that never finished on an action that is over (a spare-cash move confirmed while its run
+ * waited to invest the cash, decision 0035): it ends with the action. Nothing goes on, and no
+ * step it was paused for or waiting on reads as what happens next (owner, 2026-12-17: a Done row
+ * led with "Check the deposits landed, then invest").
+ */
+export function endedWith(
+  state: Action["state"],
+  progress: ActionProgress | null,
+): ActionProgress | null {
+  if (!progress || progress.status === "finished" || progress.status === "stopped") return progress;
+  if (isOpen(state)) return progress;
+  // Its note said what it waited for: nothing waits now.
+  return { ...progress, status: "stopped", paused: null, your_turn: null, note: null };
+}
+
+const isOpen = (state: Action["state"]) =>
+  state === "proposed" || state === "blocked" || state === "approved";
+
+/** Why a finished action's run left steps undone, when the action itself says why. */
+function leftUndone(
+  row: Pick<Action, "state" | "finding_key">,
+  steps: ActionStep[],
+  progress: ActionProgress | null,
+) {
+  if (row.state !== "confirmed" || row.finding_key !== "spare_cash") return null;
+  if (!progress || progress.status === "finished") return null;
+  if (steps.every((_, i) => progress.done.includes(i + 1))) return null;
+  return "The cash moved. Investing it is its own action.";
+}
+
 function shape(row: Action, today: string, calm: Calm | null = null, landed = false): Action {
   const steps = row.steps?.length ? row.steps : stepsFromActions(row.actions);
   const { agent_events, done, ...rest } = row;
-  const progress = progressFrom(agent_events);
+  const run = progressFrom(agent_events);
+  const progress = endedWith(row.state, run);
   const paused = startsOn(row.not_before, progress);
   // Paused for money that has now landed: it goes on today, not on the day guessed for it.
   const starts_on = landed && paused && paused > today ? today : paused;
@@ -2345,11 +2377,12 @@ function shape(row: Action, today: string, calm: Calm | null = null, landed = fa
     steps,
     progress,
     starts_on,
-    next_step: nextStep(steps, progress),
+    // A finished action has nothing next, whatever its run had left.
+    next_step: isOpen(row.state) ? nextStep(steps, progress) : null,
     market: row.wait_for === "calm_markets" ? calm : null,
     timing: timingOf({ ...row, starts_on }, today, calm),
     confirm: confirmOf(row),
-    done_note: done?.note ?? null,
+    done_note: done?.note ?? leftUndone(row, steps, run),
     done_by: done?.by ?? null,
   };
   return { ...shaped, headline: headlineOf(shaped), carried_by: carriedBy(shaped) };

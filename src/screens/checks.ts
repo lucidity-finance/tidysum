@@ -638,6 +638,25 @@ export const CHECKS: ScreenCheck[] = [
     },
   },
   {
+    id: "actions.done_has_nothing_next",
+    page: "actions",
+    rule: "A finished action has nothing still to do: no run under way or paused, and no next step to lead with.",
+    run: (i) =>
+      i.actions.finished.flatMap((a) => {
+        const s = a.progress?.status;
+        if (s !== "working" && s !== "paused" && s !== "your_turn" && !a.next_step) return [];
+        return [
+          {
+            key: `actions.done_has_nothing_next:${a.id}`,
+            check: "actions.done_has_nothing_next",
+            page: "actions" as const,
+            text: `"${titleOf(a)}" is in Done but still reads as waiting on "${a.next_step ?? a.headline ?? "a step"}".`,
+            fix: "code" as const,
+          },
+        ];
+      }),
+  },
+  {
     id: "actions.done_reads_as_done",
     page: "actions",
     rule: "A finished action reads as what was done: when its title names a percent and its agent's note names another, the Done list leads with what was done.",

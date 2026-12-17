@@ -7,6 +7,7 @@ import {
   carriedBy,
   decideAction,
   draftActions,
+  endedWith,
   getAction,
   headlineOf,
   isoToday,
@@ -717,6 +718,37 @@ describe("headline", () => {
       ),
     ).toBe("Check that a paycheck has landed in Better Bank Savings (••1234)");
     expect(stepHeadline("x ".repeat(60)).endsWith("…")).toBe(true);
+  });
+
+  it("ends a paused run with its action: a finished one leads with nothing still to do", () => {
+    const paused = progressFrom([
+      { at: "2026-12-04T21:00:00Z", actor: "mcp:a", event: "action.started", data: {} },
+      { at: "2026-12-04T21:01:00Z", actor: "mcp:a", event: "action.step_done", data: { step: 1 } },
+      {
+        at: "2026-12-04T21:02:00Z",
+        actor: "mcp:a",
+        event: "action.paused",
+        data: { step: 2, until: "2026-12-11", next: "Check the deposits landed, then invest" },
+      },
+    ]);
+    expect(paused?.status).toBe("paused");
+    // Still approved: the run goes on, and the card leads with what it waits for.
+    expect(endedWith("approved", paused)).toBe(paused);
+    const ended = endedWith("confirmed", paused);
+    expect(ended).toMatchObject({ status: "stopped", paused: null, your_turn: null, done: [1] });
+    const steps: ActionStep[] = [
+      { text: "Move the cash to the broker", by: "agent" },
+      { text: "Invest it", by: "agent" },
+    ];
+    expect(
+      headlineOf({ state: "confirmed", steps, timing: null, progress: ended, finding: {} }),
+    ).toBeNull();
+    // A finished run stays as it was.
+    const finished = progressFrom([
+      { at: "2026-12-04T21:00:00Z", actor: "mcp:a", event: "action.started", data: {} },
+      { at: "2026-12-04T21:01:00Z", actor: "mcp:a", event: "action.finished", data: {} },
+    ]);
+    expect(endedWith("done", finished)).toBe(finished);
   });
 
   it("leads a waiting or part-done finding's card with its next step, and leaves own titles", () => {

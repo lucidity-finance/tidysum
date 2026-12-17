@@ -2104,6 +2104,9 @@ function actionSteps(a, tickable = false, lineFor = null) {
   const turn = p?.status === "your_turn" ? p.your_turn : null;
   const pause = p?.status === "paused" ? p.paused : null;
   const tidysum = carriedBy(a) === "tidysum";
+  // A finished action's run that stopped short left its other steps undone: nobody is still to
+  // do them. Without a run, the accounts showed it done, steps and all.
+  const over = p?.status === "stopped" && !["proposed", "blocked", "approved"].includes(a.state);
   return h(
     "ol",
     { class: `action-steps${tickable ? " is-tickable" : ""}`, "aria-label": "Steps" },
@@ -2119,11 +2122,13 @@ function actionSteps(a, tickable = false, lineFor = null) {
           ? "Your turn"
           : waits
             ? `Waiting until ${dayShort(pause.until)}`
-            : byAgent
-              ? tidysum
-                ? "Tidysum"
-                : "Your agent"
-              : "You";
+            : over
+              ? "Not done"
+              : byAgent
+                ? tidysum
+                  ? "Tidysum"
+                  : "Your agent"
+                : "You";
       const textId = `step-${a.id}-${n}`;
       const mark = icon(
         done ? "tick" : mine ? "alert" : waits ? "clock" : byAgent ? "dot" : "user",
