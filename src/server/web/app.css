@@ -5594,7 +5594,9 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
  * to the other without a gap.
  */
 .decide.has-queue {
-  grid-template-columns: 300px minmax(0, 1fr);
+  /* Wide enough that most titles fit one line, so the list ends near the card (owner, 2026-12-16:
+     "a lot of whitespace"). */
+  grid-template-columns: 360px minmax(0, 1fr);
   gap: 0;
   align-items: stretch;
   border-radius: var(--radius);
@@ -5629,7 +5631,7 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
 /* A ledger, not a menu: square rows on hairlines, flush with the panel's edges. */
 .decide.has-queue .queue-item {
   border-radius: 0;
-  padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--panel-pad);
+  padding: var(--sp-2) var(--sp-4) var(--sp-2) var(--panel-pad);
   border-bottom: 1px solid var(--line);
   font-size: var(--fs-md);
 }
