@@ -303,6 +303,9 @@ describe("syncItem", () => {
         minimumPayment: "35",
         nextPaymentDueDate: "2026-11-15",
         isOverdue: false,
+        lastStatementIssueDate: "2026-10-20",
+        lastPaymentDate: "2026-10-28",
+        lastPaymentAmount: "512.40",
       },
     ];
     plaid.onSync(null, page({ nextCursor: "c1" }));
@@ -319,6 +322,9 @@ describe("syncItem", () => {
       kind: "credit",
       aprPercentage: "24.9900",
       minimumPayment: "35.0000",
+      lastStatementIssueDate: "2026-10-20",
+      lastPaymentDate: "2026-10-28",
+      lastPaymentAmount: "512.4000",
     });
     expect(await db.select().from(account)).toHaveLength(3);
   });

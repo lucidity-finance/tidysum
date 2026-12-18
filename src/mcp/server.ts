@@ -438,7 +438,12 @@ export function createTidysumMcpServer(
       title: "Get liabilities",
       description:
         "Credit cards, mortgages and student loans: APR, latest balance owed, statement balance, " +
-        "minimum payment and next due date. " +
+        "minimum payment, next due date, the last statement's issue date, and the last payment " +
+        "the lender has on file (date and amount). A payment shows first wherever the bank " +
+        "updates first: a card's current_balance falling well below last_statement_balance, a " +
+        "last_payment_date after last_statement_issue_date, or the payment in the transactions. " +
+        "Any one of them means a payment was made (partial if it falls short of the statement " +
+        "less credits since); a missing or older last_payment_date alone proves nothing. " +
         UNTRUSTED,
       annotations: readOnly,
     },

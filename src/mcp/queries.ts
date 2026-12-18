@@ -203,7 +203,8 @@ export async function getLiabilities(db: AgentDb) {
   const { rows } = await db.query(`
     select l.account_id, a.name as account_name, a.mask, a.currency, l.kind, l.apr_percentage,
       b.current as current_balance, l.last_statement_balance, l.minimum_payment,
-      l.next_payment_due_date, l.is_overdue, l.as_of
+      l.next_payment_due_date, l.is_overdue, l.last_statement_issue_date, l.last_payment_date,
+      l.last_payment_amount, l.as_of
     from liability l
     join account a on a.id = l.account_id
     ${LATEST_BALANCE}

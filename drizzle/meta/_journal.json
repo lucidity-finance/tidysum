@@ -477,6 +477,13 @@
       "when": 1797099792764,
       "tag": "0067_rate_never_set",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1797589655517,
+      "tag": "0068_last_payment",
+      "breakpoints": true
     }
   ]
 }

@@ -257,6 +257,9 @@ export const liability = pgTable(
     minimumPayment: money("minimum_payment"),
     nextPaymentDueDate: date("next_payment_due_date", { mode: "string" }),
     isOverdue: boolean("is_overdue"),
+    lastStatementIssueDate: date("last_statement_issue_date", { mode: "string" }),
+    lastPaymentDate: date("last_payment_date", { mode: "string" }),
+    lastPaymentAmount: money("last_payment_amount"),
     asOf: tstz("as_of").notNull(),
   },
   (t) => [

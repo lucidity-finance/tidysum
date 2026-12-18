@@ -211,6 +211,9 @@ export class PlaidApiGateway implements PlaidGateway {
         minimumPayment: dec(c.minimum_payment_amount),
         nextPaymentDueDate: c.next_payment_due_date,
         isOverdue: c.is_overdue,
+        lastStatementIssueDate: c.last_statement_issue_date,
+        lastPaymentDate: c.last_payment_date,
+        lastPaymentAmount: dec(c.last_payment_amount),
       });
     }
     for (const m of r.liabilities.mortgage ?? []) {
@@ -222,6 +225,9 @@ export class PlaidApiGateway implements PlaidGateway {
         minimumPayment: dec(m.next_monthly_payment),
         nextPaymentDueDate: m.next_payment_due_date,
         isOverdue: m.past_due_amount != null ? m.past_due_amount > 0 : null,
+        lastStatementIssueDate: null,
+        lastPaymentDate: m.last_payment_date,
+        lastPaymentAmount: dec(m.last_payment_amount),
       });
     }
     for (const s of r.liabilities.student ?? []) {
@@ -234,6 +240,9 @@ export class PlaidApiGateway implements PlaidGateway {
         minimumPayment: dec(s.minimum_payment_amount),
         nextPaymentDueDate: s.next_payment_due_date,
         isOverdue: s.is_overdue,
+        lastStatementIssueDate: s.last_statement_issue_date,
+        lastPaymentDate: s.last_payment_date,
+        lastPaymentAmount: dec(s.last_payment_amount),
       });
     }
     return out;

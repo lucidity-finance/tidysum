@@ -550,6 +550,9 @@ export function demoHousehold(today: string): DemoHousehold {
       minimumPayment: new Big(balance).gt(40) ? "40.00" : balance,
       nextPaymentDueDate: due,
       isOverdue: false,
+      lastStatementIssueDate: null,
+      lastPaymentDate: null,
+      lastPaymentAmount: null,
     };
   };
 

@@ -614,7 +614,11 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
       : "5. Nothing I approved is ready for you today, so there's nothing to carry out. ") +
     "6. Don't guess: if something looks wrong or you're unsure (a number that doesn't match, " +
     "an action that no longer makes sense), stop that action with why, or say it in your " +
-    "summary. Do nothing else. End with a short summary: the order you set and why, what you " +
+    "summary. Before you call a card statement or bill unpaid, look past the transactions, " +
+    "which often get a payment a day or two late: get_liabilities (a card's current balance " +
+    "far below its statement balance, or a last payment after the statement was issued) and " +
+    "the paying account's latest balance. Call it unpaid only when none of them shows it. " +
+    "Do nothing else. End with a short summary: the order you set and why, what you " +
     "fixed or reported on my pages, what you suggested or passed on and why, what you did " +
     "on each action and on what I told you, " +
     "what's left, and any question for me. I read it in Tidysum."

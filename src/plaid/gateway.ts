@@ -73,6 +73,14 @@ export interface PlaidLiability {
   minimumPayment: string | null;
   nextPaymentDueDate: string | null;
   isOverdue: boolean | null;
+  /** When the last statement was issued (cards and student loans; mortgages don't say). */
+  lastStatementIssueDate: string | null;
+  /**
+   * The last payment the lender has on file. It often shows before the payment's transactions
+   * reach the transactions feed.
+   */
+  lastPaymentDate: string | null;
+  lastPaymentAmount: string | null;
 }
 
 export interface PlaidItemInfo {

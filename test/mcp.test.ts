@@ -180,6 +180,9 @@ async function seed() {
     minimumPayment: "25.00",
     nextPaymentDueDate: "2026-03-01",
     isOverdue: false,
+    lastStatementIssueDate: "2026-01-25",
+    lastPaymentDate: "2026-01-30",
+    lastPaymentAmount: "180.00",
     asOf: at("2026-02-01T12:00:00Z"),
   });
   await activatePolicy(db, userId, policy);
@@ -518,6 +521,9 @@ describe("MCP tools", () => {
         apr_percentage: "24.9900",
         current_balance: "200.0000",
         next_payment_due_date: "2026-03-01",
+        last_statement_issue_date: "2026-01-25",
+        last_payment_date: "2026-01-30",
+        last_payment_amount: "180.0000",
       }),
     ]);
   });
