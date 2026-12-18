@@ -14,6 +14,8 @@ import { formatMoney } from "../region.js";
 import {
   autopayOf,
   cadenceDays,
+  cardIssuer,
+  isAutopay,
   merchantKey,
   type PayAccount,
   parseSwitchKey,
@@ -24,6 +26,8 @@ import {
   SWITCH_PREFIX,
   switchKey,
 } from "./spending.js";
+
+const CARD_PAYMENT_CATEGORY = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
 
 // Autopays (decision 0021): every charge that repeats, and every payment that leaves a bank
 // account on a schedule (a card's autopay, a loan, an investing transfer), with the account it's
@@ -341,8 +345,8 @@ export async function recordAutopaySourceAsAgent(
   source: string,
 ): Promise<SourceResult> {
   const no = (reason: string): SourceResult => ({ saved: false, merchant: input.merchant, reason });
-  const r = [...report.recurring, ...report.payments, ...report.stopped].find(
-    (x) => x.key === input.merchant,
+  const r = [...report.recurring, ...report.payments, ...report.stopped].find((x) =>
+    isAutopay(x, input.merchant),
   );
   if (!r) return no("No autopay with that key. get_spending lists them.");
   const byHand = !!input.by_hand;
@@ -394,6 +398,35 @@ const addDays = (day: string, n: number) =>
   new Date(Date.parse(day) + Math.round(n) * DAY_MS).toISOString().slice(0, 10);
 
 /**
+ * The charges a move of `merchant` to account `to` is settled by: the payee's own, and a card's
+ * payment the new bank names its own way ("CAPITAL ONE" for "CAPITAL ONE CRCARDPMT ..."), unless
+ * that name already paid something from `to` by `since` (another card of the same issuer).
+ */
+export function switchCharges<
+  T extends { payee: string; account_id: string; category_detailed: string | null; date: string },
+>(txns: T[], merchant: string, to: string, since: string): T[] {
+  const issuers = new Set(
+    txns.flatMap((t) => {
+      const issuer =
+        merchantKey(t.payee) === merchant && t.category_detailed === CARD_PAYMENT_CATEGORY
+          ? cardIssuer(t.payee)
+          : null;
+      return issuer ? [issuer] : [];
+    }),
+  );
+  const before = new Set(
+    txns.filter((t) => t.account_id === to && t.date <= since).map((t) => merchantKey(t.payee)),
+  );
+  return txns.filter((t) => {
+    const key = merchantKey(t.payee);
+    if (key === merchant) return true;
+    if (t.account_id !== to || t.category_detailed !== CARD_PAYMENT_CATEGORY) return false;
+    const issuer = cardIssuer(t.payee);
+    return issuer !== null && issuers.has(issuer) && !before.has(key);
+  });
+}
+
+/**
  * Confirms autopay moves the data shows happened: a charge from the new account after the owner's
  * yes, or, once the agent finished, no charge on the old account a cadence and a grace past it.
  * Runs after each sync. Returns how many it confirmed.
@@ -431,7 +464,7 @@ export async function settleAutopaySwitches(
     const k = parseSwitchKey(p.findingKey);
     if (!k || !p.decidedAt) continue;
     const since = p.decidedAt.toISOString().slice(0, 10);
-    const charges = txns.filter((t) => merchantKey(t.payee) === k.merchant);
+    const charges = switchCharges(txns, k.merchant, k.to, since);
     const after = charges.filter((t) => t.date > since);
     const landed = after.find((t) => t.account_id === k.to);
     let data: object | null = landed ? { charged: landed.date, account_id: k.to } : null;

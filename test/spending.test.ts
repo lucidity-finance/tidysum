@@ -17,6 +17,7 @@ import {
   settleAutopaySwitches,
   suggestAutopaySwitchAsAgent,
   switchAutopay,
+  switchCharges,
 } from "../src/spending/autopays.js";
 import { spendingFindings } from "../src/spending/findings.js";
 import {
@@ -466,6 +467,177 @@ describe("spending analysis", () => {
     });
   });
 
+  it("keeps a card's payment as one autopay across new references and a move to another bank", () => {
+    const savings = {
+      account_id: "savings-1",
+      account_type: "depository",
+      account_name: "Savings",
+    };
+    const refs = ["CA0D4C0517C06C9", "CA0ABC939D7D63C", "CA0CEACC9F69E3E", "CA0E1CAEE5A17FF"];
+    // Paid from checking with a new reference every month, then moved to savings, whose bank
+    // calls the same payment by the issuer alone.
+    const old = monthly(8, 17)
+      .slice(0, -1)
+      .map((d, i) =>
+        tx(
+          bank,
+          d,
+          (900 + i * 10).toFixed(2),
+          `CAPITAL ONE CRCARDPMT ${refs[i % refs.length]}${i} WEB ID: 9541719318`,
+          "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+          "LOAN_PAYMENTS",
+        ),
+      );
+    const moved = tx(
+      savings,
+      monthly(8, 17).at(-1) ?? "",
+      "1000.00",
+      "CAPITAL ONE",
+      "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+      "LOAN_PAYMENTS",
+    );
+    expect(merchantKey(old[0]?.payee ?? "")).toBe(merchantKey(old[1]?.payee ?? ""));
+    const r = analyzeSpending(household(), [], TODAY, "USD", { payments: [...old, moved] });
+    expect(r.payments).toHaveLength(1);
+    expect(r.payments[0]).toMatchObject({
+      key: "capital-one-crcardpmt-web",
+      aliases: ["capital-one"],
+      kind: "card_payment",
+      list: "cards",
+      payee: "Capital One card payment",
+      active: true,
+      accounts: [{ id: "savings-1" }],
+      next_from: { account_id: "savings-1", basis: "last_charge" },
+      last_date: moved.date,
+    });
+    expect(String(r.payments[0]?.next_date) > TODAY).toBe(true);
+    // A move recorded under the name the bank used then still applies.
+    const recorded = analyzeSpending(household(), [], TODAY, "USD", {
+      payments: [...old, moved],
+      sources: [
+        {
+          merchant: "capital-one",
+          account_id: "elsewhere",
+          by_hand: true,
+          set_by: "agent" as const,
+          set_at: `${moved.date} 12:00:00+00`,
+        },
+      ],
+    });
+    expect(recorded.payments[0]?.next_from).toMatchObject({
+      account_id: "elsewhere",
+      basis: "recorded",
+    });
+  });
+
+  it("joins only a payment that takes the series' turn, and keeps another card's apart", () => {
+    const savings = {
+      account_id: "savings-1",
+      account_type: "depository",
+      account_name: "Savings",
+    };
+    const days = monthly(8, 17);
+    const old = days.map((d, i) =>
+      tx(
+        bank,
+        d,
+        "900.00",
+        `CAPITAL ONE CRCARDPMT CA0D4C05${i}7C06C9 WEB ID: 9541719318`,
+        "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+        "LOAN_PAYMENTS",
+      ),
+    );
+    const last = days.at(-1) ?? "";
+    const plus = (n: number) => new Date(Date.parse(last) + n * DAY_MS).toISOString().slice(0, 10);
+    // An extra payment a week after the last one isn't the series moving.
+    const extra = tx(
+      savings,
+      plus(7),
+      "150.00",
+      "CAPITAL ONE",
+      "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+      "LOAN_PAYMENTS",
+    );
+    const r1 = analyzeSpending(household(), [], TODAY, "USD", { payments: [...old, extra] });
+    expect(r1.payments.find((x) => x.key === "capital-one-crcardpmt-web")).toMatchObject({
+      accounts: [{ id: "bank-1" }],
+      last_date: last,
+    });
+    expect(r1.payments.find((x) => x.key === "capital-one-crcardpmt-web")?.aliases).toBeUndefined();
+    // Nor is one that lands about when the old account's next payment is due, before it missed it.
+    const due = monthly(8, 5).map((d) =>
+      tx(
+        bank,
+        d,
+        "900.00",
+        "CAPITAL ONE CRCARDPMT CA0D4C0517C06C9 WEB ID: 9541719318",
+        "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+        "LOAN_PAYMENTS",
+      ),
+    );
+    const early = tx(
+      savings,
+      TODAY,
+      "150.00",
+      "CAPITAL ONE",
+      "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+      "LOAN_PAYMENTS",
+    );
+    const r3 = analyzeSpending(household(), [], TODAY, "USD", { payments: [...due, early] });
+    expect(r3.payments.find((x) => x.key === "capital-one-crcardpmt-web")).toMatchObject({
+      accounts: [{ id: "bank-1" }],
+      amount: "900.00",
+    });
+    // A second card from the same issuer with its own monthly payments stays its own.
+    const other = monthly(8, 2).map((d) =>
+      tx(savings, d, "40.00", "CAPITAL ONE", "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", "LOAN_PAYMENTS"),
+    );
+    const r2 = analyzeSpending(household(), [], TODAY, "USD", { payments: [...old, ...other] });
+    expect(r2.payments.map((x) => x.key).sort()).toEqual([
+      "capital-one",
+      "capital-one-crcardpmt-web",
+    ]);
+    expect(r2.payments.find((x) => x.key === "capital-one-crcardpmt-web")?.accounts).toMatchObject([
+      { id: "bank-1" },
+    ]);
+  });
+
+  it("settles a card payment's move by the new bank's own name for it", () => {
+    const t = (
+      account_id: string,
+      payee: string,
+      category: string | null,
+      date = "2026-12-17",
+    ) => ({
+      payee,
+      account_id,
+      category_detailed: category,
+      date,
+    });
+    const card = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
+    const txns = [
+      t("bank-1", "CAPITAL ONE CRCARDPMT CA0D4C0517C06C9 WEB ID: 9541719318", card, "2026-11-17"),
+      t("savings-1", "CAPITAL ONE", card),
+      t("savings-1", "CAPITAL ONE", null),
+      t("other-1", "CAPITAL ONE", card),
+      t("savings-1", "Gemini CardPymt", card),
+    ];
+    const key = merchantKey(txns[0]?.payee ?? "");
+    expect(switchCharges(txns, key, "savings-1", "2026-12-01")).toEqual([txns[0], txns[1]]);
+    // Not when that name already paid another card from there before the move.
+    const venture = t("savings-1", "CAPITAL ONE", card, "2026-11-20");
+    expect(switchCharges([...txns, venture], key, "savings-1", "2026-12-01")).toEqual([txns[0]]);
+    // A payee that isn't a known card's payment matches only itself.
+    expect(
+      switchCharges(
+        [t("bank-1", "Acme Loan", card), t("savings-1", "Acme", card)],
+        "acme-loan",
+        "savings-1",
+        "2026-12-01",
+      ),
+    ).toHaveLength(1);
+  });
+
   it("names a card's payment by its issuer, not the bank's code for it", () => {
     expect(cardPaymentName("Gemini CardPymt")).toBe("Gemini card payment");
     expect(cardPaymentName("Payment to Chase card ending in 1882")).toBe(
@@ -490,6 +662,14 @@ describe("spending analysis", () => {
     expect(merchantKey("Netflix")).toBe("netflix");
     expect(merchantKey("Spotify USA Inc")).toBe("spotify-usa");
     expect(merchantKey("Café Zürich")).toBe("café-zürich");
+    // A bank's reference code goes; a name with digits in it stays.
+    expect(merchantKey("CAPITAL ONE CRCARDPMT CA0D4C0517C06C9 WEB ID: 9541719318")).toBe(
+      merchantKey("CAPITAL ONE CRCARDPMT CA0ABC939D7D63C WEB ID: 9541719318"),
+    );
+    expect(merchantKey("23andMe")).toBe("23andme");
+    expect(merchantKey("Forever21")).toBe("forever21");
+    expect(merchantKey("1800 A1B2C3D4E")).toBe("a1b2c3d4e");
+    expect(merchantKey("Hotel1888 Downtown")).toBe("hotel1888-downtown");
   });
 });
 

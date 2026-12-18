@@ -94,6 +94,11 @@ export interface RecurringReview {
 export interface Recurring {
   /** Stable across runs: the payee, lowercased to its words. */
   key: string;
+  /**
+   * What the latest payment went by, when another bank named it otherwise after a move (a card's
+   * payment "CAPITAL ONE" from the new bank): records under that name apply here too.
+   */
+  aliases?: string[];
   payee: string;
   kind: AutopayKind;
   category: string;
@@ -518,14 +523,32 @@ function isBill(t: Pick<SpendTxn, "category_primary" | "category_detailed">): bo
   );
 }
 
-/** "Netflix.com #123" and "NETFLIX" are one payee: lowercased words, no numbers or web suffix. */
+/**
+ * "Netflix.com #123" and "NETFLIX" are one payee: lowercased words, no numbers, payment
+ * references or web suffix.
+ */
 export function merchantKey(payee: string): string {
   const words = payee
     .toLowerCase()
     .normalize("NFKC")
     .split(/[^\p{L}\p{N}]+/u)
-    .filter((w) => w && !/^\d+$/.test(w) && !["com", "www", "inc", "llc", "ltd"].includes(w));
+    .filter((w) => w && !/^\d+$/.test(w) && !["com", "www", "inc", "llc", "ltd"].includes(w))
+    .filter((w, i) => i === 0 || !isReference(w));
   return words.slice(0, 4).join("-") || "unknown";
+}
+
+/**
+ * A bank's reference for one payment, new each time ("CA07FD43CF21C18" in "CAPITAL ONE CRCARDPMT
+ * CA07FD43CF21C18"): letters and digits switching back and forth. A name with a number in it
+ * ("Forever21", "23andMe", "Hotel1888") switches once or twice.
+ */
+function isReference(word: string): boolean {
+  if (word.length < 7) return false;
+  let switches = 0;
+  for (let i = 1; i < word.length; i++) {
+    if (/\d/.test(word[i] as string) !== /\d/.test(word[i - 1] as string)) switches++;
+  }
+  return switches >= 3;
 }
 
 /**
@@ -888,8 +911,8 @@ function applyMoves(
 ) {
   for (const r of list) {
     const last = r.accounts[0]?.id ?? null;
-    const sw = switches.find((x) => x.merchant === r.key && x.state === "done");
-    const src = sources.find((x) => x.merchant === r.key);
+    const sw = switches.find((x) => isAutopay(r, x.merchant) && x.state === "done");
+    const src = sources.find((x) => isAutopay(r, x.merchant));
     let since: string | null = null;
     if (sw) {
       r.next_from = { account_id: sw.to_account_id, by_hand: false, basis: "switch" };
@@ -1076,6 +1099,7 @@ export function analyzeSpending(
     r.issuer = cardIssuer(r.payee);
     r.payee = cardPaymentName(r.payee);
   }
+  joinMovedCardPayments(payments, extra.payments ?? [], today);
   applyMoves(payments, today, switches, sources, seen);
   const recurring = all
     .filter((r) => r.active)
@@ -1143,5 +1167,81 @@ export async function readSpendingReport(
 
 /** Every autopay still going, spending and payments alike, by its key. */
 export function autopayOf(report: Pick<SpendingReport, "recurring" | "payments">, key: string) {
-  return [...report.recurring, ...report.payments].find((r) => r.key === key) ?? null;
+  const all = [...report.recurring, ...report.payments];
+  return all.find((r) => r.key === key) ?? all.find((r) => isAutopay(r, key)) ?? null;
+}
+
+/** Whether a merchant key, as a move, switch or review recorded it, names this autopay. */
+export function isAutopay(r: Pick<Recurring, "key" | "aliases">, merchant: string): boolean {
+  return r.key === merchant || !!r.aliases?.includes(merchant);
+}
+
+const CARD_PAYMENT = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
+
+/**
+ * A card's autopay moved to another bank, which names the payment its own way ("CAPITAL ONE"
+ * where the old bank said "CAPITAL ONE CRCARDPMT ..."): one charge there can't repeat on its
+ * own, so the autopay looked gone (owner, 2026-12-18: a card's autopay moved to savings dropped
+ * off the Spending page). The payment carries on its series when it is the same issuer's, from
+ * another account, a cadence after the series' last charge, its own name repeats nowhere, and the
+ * old account has missed its turn.
+ * The series then reads as paid from that account; its key stays, the new name an alias.
+ */
+function joinMovedCardPayments(list: Recurring[], txns: SpendTxn[], today: string) {
+  const keys = new Set(list.map((r) => r.key));
+  for (const r of list) {
+    if (r.kind !== "card_payment" || !r.issuer) continue;
+    const c = CADENCES.find((x) => x.name === r.cadence);
+    // Only once the old account missed its turn: an extra payment from elsewhere isn't a move.
+    if (!c || daysBetween(r.last_date, today) <= c.max) continue;
+    const later = txns
+      .filter(
+        (t) =>
+          t.category_detailed === CARD_PAYMENT &&
+          new Big(t.amount).gt(0) &&
+          t.date > r.last_date &&
+          !r.accounts.some((a) => a.id === t.account_id) &&
+          cardIssuer(t.payee) === r.issuer &&
+          !keys.has(merchantKey(t.payee)),
+      )
+      .sort((a, b) => a.date.localeCompare(b.date));
+    // Each one a cadence after the one before, at the account the first went to.
+    const joined: SpendTxn[] = [];
+    for (const t of later) {
+      const first = joined[0];
+      if (
+        first &&
+        (t.account_id !== first.account_id || merchantKey(t.payee) !== merchantKey(first.payee))
+      )
+        continue;
+      const gap = daysBetween(joined.at(-1)?.date ?? r.last_date, t.date);
+      if (gap < c.min || gap > c.max) break;
+      joined.push(t);
+    }
+    const next = joined.at(-1);
+    if (!next) continue;
+    const amount = money(new Big(next.amount));
+    const yearly = r.accounts[0]?.yearly ?? r.yearly;
+    r.aliases = [merchantKey(next.payee)];
+    r.amount = amount;
+    r.last_date = next.date;
+    r.next_date = addDays(next.date, c.days);
+    r.active = daysBetween(next.date, today) <= c.days + Math.max(15, c.days * 0.25);
+    r.accounts = [
+      {
+        id: next.account_id,
+        name: next.account_name,
+        institution_name: next.institution_name,
+        type: next.account_type,
+        amount,
+        yearly,
+      },
+    ];
+    r.yearly = yearly;
+    r.history = [
+      ...r.history,
+      ...joined.map((t) => ({ date: t.date, amount: money(new Big(t.amount)) })),
+    ].slice(-6);
+    r.next_from = { account_id: next.account_id, by_hand: false, basis: "last_charge" };
+  }
 }
