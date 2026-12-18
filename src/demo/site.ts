@@ -23,6 +23,22 @@ export const SNAPSHOT_ENDPOINTS = [
 
 const WEB = new URL("../server/web/", import.meta.url);
 
+/** The website, whose visit counting the online demo shares. */
+const SITE_PAGE = new URL("../../site/index.html", import.meta.url);
+
+/**
+ * The website's `<script id="analytics">` block with the comment above it, for the online demo's
+ * head. Empty when this copy of Tidysum has no site/ folder; an error when the page has no block.
+ */
+export async function siteAnalytics(page: URL = SITE_PAGE): Promise<string> {
+  const html = await readFile(page, "utf8").catch(() => null);
+  if (html === null) return "";
+  const script = html.indexOf('<script id="analytics">');
+  const start = script < 0 ? -1 : html.lastIndexOf("<!--", script);
+  if (start < 0) throw new Error("site/index.html has no analytics block for the online demo");
+  return html.slice(start, html.indexOf("</script>", script) + "</script>".length);
+}
+
 /**
  * The made-up person's age, for the money styles whose mix follows it: a static page can't ask.
  * Their 401(k) is in a 2055 target-date fund, which fits someone born around 1990.
@@ -33,7 +49,8 @@ const DEMO_AGE = 36;
  * Loaded before app.js on the online demo: answers the page's API calls from the saved snapshot.
  * Approve, No thanks, Withdraw approval, Mark done and reordering work in the visitor's browser
  * only: they change the page's copy of the actions, so the whole flow can be tried, and a reload
- * starts over. Nothing is sent anywhere. Every other change is refused, in plain words.
+ * starts over. None of it is saved or sent to anyone's agent; the page only counts visits, with the
+ * website's analytics block. Every other change is refused, in plain words.
  */
 const STATIC_JS = `// Tidysum's online demo: the real page, reading a saved snapshot of a made-up household.
 // What a visitor approves or turns down lives in this tab only; reloading starts over.
@@ -151,7 +168,11 @@ export async function writeDemoSite(
       '<script src="static.js"></script>\n    <script src="app.js"></script>',
     );
   if (!html.includes('src="static.js"')) throw new Error("index.html changed: can't add static.js");
-  await writeFile(join(outDir, "index.html"), html);
+  const analytics = await siteAnalytics();
+  await writeFile(
+    join(outDir, "index.html"),
+    analytics ? html.replace("</head>", `${analytics}\n  </head>`) : html,
+  );
   await writeFile(join(outDir, "static.js"), STATIC_JS);
   for (const f of ["app.js", "app.css", "favicon.svg", "source-serif-4.woff2"]) {
     await copyFile(new URL(f, WEB), join(outDir, f));

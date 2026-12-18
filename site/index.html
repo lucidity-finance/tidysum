@@ -1623,6 +1623,31 @@
         }
       }
     </style>
+    <!--
+      Visit counts with PostHog: nothing is kept in the browser (no cookies or storage) and no
+      sessions are recorded, so no consent banner. PostHog looks up the country, then drops the IP.
+      The online demo (src/demo/site.ts) copies this block, so its tabs count too.
+    -->
+    <script id="analytics">
+      (() => {
+        const demo = location.pathname.includes("/demo/");
+        const s = document.createElement("script");
+        s.async = true;
+        s.src = "https://us-assets.i.posthog.com/static/array.js";
+        s.onload = () => {
+          window.posthog?.init("phc_pr457CVJrLjLEvM6A2QAVsf8DqbhiN88ngfxiTTuQAjn", {
+            api_host: "https://us.i.posthog.com",
+            defaults: "2026-05-30",
+            persistence: "memory",
+            capture_pageview: demo ? { path: true, hash: true } : "history_change",
+            disable_session_recording: true,
+            disable_surveys: true,
+            advanced_disable_flags: true,
+          });
+        };
+        document.head.append(s);
+      })();
+    </script>
   </head>
   <body class="no-js">
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
@@ -2012,7 +2037,7 @@
             nothing it shows is financial, tax or legal advice. You approve every action, and your
             own agent carries it out. <a href="https://github.com/lucidity-finance/tidysum/blob/main/DISCLAIMER.md">Disclaimer</a>.
           </p>
-          <p>MIT licensed · <a href="mailto:hello.tidysum@proton.me">hello.tidysum@proton.me</a></p>
+          <p>MIT licensed · <a href="mailto:hello.tidysum@proton.me">hello.tidysum@proton.me</a> · Visits are counted with PostHog, without cookies</p>
         </div>
         <nav aria-label="Footer">
           <a href="demo/">Live demo</a>
