@@ -11,12 +11,13 @@ afterAll(async () => {
 });
 
 describe("visit counting on the website", () => {
-  it("keeps nothing in the browser and records no sessions", async () => {
+  it("keeps nothing in the browser and records nothing for visitors in Europe", async () => {
     const block = await siteAnalytics();
     expect(block).toMatch(/^<!--/);
     expect(block).toMatch(/<\/script>$/);
-    expect(block).toContain('persistence: "memory"');
-    expect(block).toContain("disable_session_recording: true");
+    expect(block).toContain('persistence: europe ? "memory" : "localStorage+cookie"');
+    expect(block).toContain("disable_session_recording: europe");
+    expect(block).toContain("maskAllInputs: true");
   });
 
   it("goes into the online demo's head, but never into the app people run with real accounts", async () => {
