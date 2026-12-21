@@ -148,9 +148,11 @@ from the agent you bring ([decision 0005](docs/decisions/0005-actions.md)):
 
 ### Built to be safe with your money
 
-- **Nothing moves without your approval.** Agents can read and propose; only you approve, on
-  Tidysum's own Actions page. There is no approve tool an agent could call. On a trade, your
-  agent stops at the review screen and you press Submit yourself.
+- **Nothing moves through Tidysum without your approval.** Agents can read and propose; only you
+  approve, on Tidysum's own Actions page. There is no approve tool an agent could call. On a
+  trade, your agent stops at the review screen and you press Submit yourself. What your agent
+  does with your own sign-ins is up to that agent and how you set it up: see
+  [what your approval covers](#what-your-approval-covers).
 - **Agents can't see your secrets.** Agent queries run as a read-only Postgres role with
   row-level security. Plaid tokens are encrypted at rest and that role is never granted them.
 - **Money is never a float.** Amounts are decimal strings in code and `numeric` in Postgres.
@@ -273,6 +275,14 @@ Tidysum works with any AI agent, at two levels:
   own website. You step in only to sign in, and to press Submit on trades. This is where Tidysum
   saves you the most time.
 
+Tidysum is at its best with a strong computer-use agent that you bring yourself: one that sees
+your browser or screen and clicks through a bank's website quickly and reliably. These agents get
+better every few months, so use the strongest one you trust; Tidysum doesn't depend on any of
+them. One recent example is OpenAI's Skydive (December 2026, in the ChatGPT desktop app on Pro
+plans), which drives your computer by voice much faster than ChatGPT's earlier computer use. An
+agent that can't connect to Tidysum over MCP can still work from the Actions page in your
+browser: it reads the approved action there and ticks off each step as it goes.
+
 A few agents that can use a browser, and what that costs (US prices, checked December 2026; they
 change often):
 
@@ -309,6 +319,17 @@ limits), for the first level. The ChatGPT and Gemini chat apps reach only MCP se
 internet, and Tidysum stays on your computer, so use Codex or Antigravity from those makers
 instead. Whichever you pick, Tidysum's rules tell it to work only on actions you approved,
 and to stop at the review screen of a trade for you to press Submit.
+
+### What your approval covers
+
+Tidysum proposes each action, and you approve it on the Actions page. That gate covers everything
+that goes through Tidysum: no agent can approve for you, and every step it reports is recorded.
+Tidysum can't gate what happens outside it. An agent signed in to your bank or broker with your
+own logins can do whatever those logins allow, and Tidysum neither sees nor stops it. Its rules
+tell your agent to work only on actions you approved and to leave a trade's Submit to you, but
+whether the agent keeps to them, and what it may do without asking you, depends on that agent and
+how you set it up (for example, whether it asks before it clicks, buys or sends anything). Give it
+only the access you're comfortable with, and watch its first few actions.
 
 ### Connect your agent
 
