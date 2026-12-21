@@ -156,6 +156,23 @@ describe("policy checks", () => {
     if (l) l.current_balance = "60.00";
     const [partly] = byCheck(evaluatePolicy(parsePolicy(base).policy, paid), "card_statement");
     expect(partly?.amount).toBe("60.00");
+    // Paid after it was issued, with new spending on the card since: the statement is paid, and
+    // the balance now belongs to the next one.
+    const cleared = snapshot();
+    const c = cleared.liabilities[0];
+    if (c) {
+      c.current_balance = "946.00";
+      c.paid_since_statement = "350.00";
+    }
+    const [done] = byCheck(evaluatePolicy(parsePolicy(base).policy, cleared), "card_statement");
+    expect(done).toMatchObject({
+      status: "ok",
+      summary: expect.stringMatching(/statement is paid/),
+    });
+    // Part of it paid: what's left of the statement, not the balance.
+    if (c) c.paid_since_statement = "100.00";
+    const [rest] = byCheck(evaluatePolicy(parsePolicy(base).policy, cleared), "card_statement");
+    expect(rest).toMatchObject({ status: "action", amount: "250.00" });
   });
 
   it("prices a card statement at a year of its APR, or the interest actually charged if more", () => {

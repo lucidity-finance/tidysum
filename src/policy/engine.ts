@@ -8,6 +8,7 @@ import {
 } from "../portfolio/investable.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
 import { formatPrice } from "../region.js";
+import { statementLeft } from "./bills.js";
 import {
   type CashPosition,
   cashAccounts,
@@ -113,12 +114,14 @@ function cardFindings(policy: Policy, snapshot: Snapshot): Finding[] {
   return snapshot.liabilities
     .filter((l) => l.kind === "credit" && big(l.last_statement_balance).gt(0))
     .map((l) => {
-      // If a payment already posted, the current balance is below the statement balance.
-      const due = min(big(l.last_statement_balance), max(big(l.current_balance), new Big(0)));
+      // Payments since the statement was issued pay it down; one the card shows only as a lower
+      // balance counts too. Spending since belongs to the next statement.
+      const due = statementLeft(l);
       const numbers = {
         last_statement_balance: l.last_statement_balance,
         current_balance: l.current_balance,
         next_payment_due_date: l.next_payment_due_date,
+        paid_since_statement: l.paid_since_statement ?? null,
         minimum_payment: l.minimum_payment,
         apr_percentage: l.apr_percentage,
         interest_charged_365d: l.interest_charged_365d,
@@ -127,7 +130,7 @@ function cardFindings(policy: Policy, snapshot: Snapshot): Finding[] {
         return {
           check: "card_statement",
           status: "ok",
-          summary: `${l.name}: nothing owed on the last statement.`,
+          summary: `${l.name}: the last statement is paid.`,
           account_ids: [l.account_id],
           numbers,
         } satisfies Finding;

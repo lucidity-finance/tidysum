@@ -297,6 +297,9 @@ type Liability = {
   next_payment_due_date: string | null;
   current_balance: string | null;
   institution_name?: string | null;
+  last_statement_issue_date?: string | null;
+  /** Payments the card took after its last statement was issued (its own record, or posted). */
+  paid_since_statement?: string | null;
 };
 
 const lower = (s: string | null | undefined) => (s ?? "").toLowerCase();
@@ -315,6 +318,21 @@ export function coverUntil(
     : { payday: null, until: addDays(today, NO_PAYDAY_DAYS), basis: "month" as const };
 }
 
+/**
+ * What's still owed on a card's last statement: its balance less the payments made since it was
+ * issued, and never more than the card's balance now (a payment the card shows only as a lower
+ * balance). New spending after the statement belongs to the next one.
+ */
+export function statementLeft(
+  l: Pick<Liability, "last_statement_balance" | "current_balance" | "paid_since_statement">,
+  owedOn: string | null = l.last_statement_balance,
+): Big {
+  const left = new Big(owedOn ?? 0).minus(l.paid_since_statement ?? 0);
+  const current = new Big(l.current_balance ?? 0);
+  const owed = current.lt(left) ? current : left;
+  return owed.gt(0) ? owed : new Big(0);
+}
+
 /** A card statement falling due by `until`, and what's still owed on it. */
 export function statementDue(l: Liability, today: string, until: string, inFull: boolean) {
   if (l.kind !== "credit" || !l.next_payment_due_date) return null;
@@ -322,9 +340,7 @@ export function statementDue(l: Liability, today: string, until: string, inFull:
   const current = new Big(l.current_balance ?? 0);
   let owed: Big;
   if (due >= today) {
-    const statement = new Big((inFull ? l.last_statement_balance : l.minimum_payment) ?? 0);
-    // A payment already made since the statement shows as a lower balance.
-    owed = current.lt(statement) ? current : statement;
+    owed = statementLeft(l, inFull ? l.last_statement_balance : l.minimum_payment);
   } else {
     // That statement's date passed: the next one is due about a month later, on what's on the
     // card now.

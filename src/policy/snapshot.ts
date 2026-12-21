@@ -59,6 +59,12 @@ export interface SnapshotLiability {
   interest_charged_365d: string;
   /** The card's bank, so its payment from a bank account can be told apart from its statement. */
   institution_name?: string | null;
+  last_statement_issue_date?: string | null;
+  /**
+   * What the card took in payments after its last statement was issued: the larger of the
+   * lender's last payment (when made after the statement) and the payments posted on the card.
+   */
+  paid_since_statement?: string | null;
 }
 
 export interface SnapshotHolding {
@@ -157,6 +163,20 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
     select l.account_id, a.name, l.kind, l.apr_percentage, l.last_statement_balance,
       l.minimum_payment, l.next_payment_due_date::text as next_payment_due_date,
       b.current as current_balance, i.institution_name,
+      l.last_statement_issue_date::text as last_statement_issue_date,
+      greatest(
+        case when l.last_payment_date > l.last_statement_issue_date
+          then l.last_payment_amount else 0 end,
+        -- Net of a payment returned unpaid (it posts back as a charge in the same category).
+        coalesce((
+          select -sum(t.amount) from transaction t
+          where t.account_id = l.account_id and t.removed_at is null and not t.pending
+            and t.date > l.last_statement_issue_date and t.date <= $1::date
+            and (t.category_primary in ('LOAN_PAYMENTS', 'TRANSFER_IN')
+              or t.category_detailed = 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT')
+        ), 0),
+        0
+      )::text as paid_since_statement,
       coalesce((
         select sum(t.amount) from transaction t
         where t.account_id = l.account_id and t.removed_at is null and not t.pending

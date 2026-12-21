@@ -191,6 +191,21 @@ describe("bills until payday", () => {
     expect(due.total.toFixed(2)).toBe("2750.00");
   });
 
+  it("leaves out a statement paid since it was issued, whatever went on the card after", () => {
+    const due = billsUntilPayday({
+      ...base,
+      liabilities: [{ ...card, paid_since_statement: "900.00" }],
+      bills: [],
+    });
+    expect(due.bills).toEqual([]);
+    const part = billsUntilPayday({
+      ...base,
+      liabilities: [{ ...card, paid_since_statement: "600.00" }],
+      bills: [],
+    });
+    expect(part.bills).toMatchObject([{ payee: "Savor statement", amount: "300.00" }]);
+  });
+
   it("holds the bills just after payday too when the owner asks (late_days)", () => {
     const due = billsUntilPayday({
       ...base,
