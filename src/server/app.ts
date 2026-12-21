@@ -183,6 +183,31 @@ const BankLinkBody = z
   })
   .strict();
 const LinkSessionBody = z.object({ linkToken: z.string().min(1).max(200) }).strict();
+/**
+ * What Plaid Link reported when it closed on an error. Each field is forgiving: a value that isn't
+ * the expected shape is left out rather than losing the whole line, which is the point of the log.
+ */
+const loose = (pattern: RegExp) => z.string().regex(pattern).optional().catch(undefined);
+const LinkExitBody = z.object({
+  repair: z.boolean().catch(false),
+  errorType: loose(/^[A-Z0-9_]{1,80}$/),
+  errorCode: loose(/^[A-Z0-9_]{1,80}$/),
+  status: loose(/^[a-z0-9_-]{1,80}$/i),
+  linkSessionId: loose(/^[a-zA-Z0-9-]{1,80}$/),
+  requestId: loose(/^[a-zA-Z0-9-]{1,80}$/),
+  // A bank's name can hold anything; keep it to one plain line in the log.
+  institution: z
+    .string()
+    .transform((n) =>
+      n
+        .replace(/[\s\p{C}]+/gu, " ")
+        .replace(/[^\p{L}\p{N} .,&'()/-]/gu, "")
+        .trim()
+        .slice(0, 120),
+    )
+    .optional()
+    .catch(undefined),
+});
 /** A SimpleFIN setup token, or none to ask the stored access URL for banks added since. */
 const SimpleFinBody = z.object({ token: z.string().trim().min(1).max(2000).optional() }).strict();
 const DepositChoiceBody = z
@@ -524,6 +549,25 @@ export function createApp(deps: AppDeps) {
       `link session: ${publicTokens.length} added, ${itemIds.length} saved, ${errors.length} failed`,
     );
     return c.json({ itemIds, errors }, itemIds.length ? 201 : 200);
+  });
+
+  // Called by the page when Plaid Link closes on an error: the error happens inside Plaid's window,
+  // so without this line serve.log shows only the link token and nothing of why it failed.
+  app.post("/api/link-exit", async (c) => {
+    const body = LinkExitBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) {
+      console.log("link exit: closed on an error the page couldn't report");
+      return c.json({ error: "invalid body" }, 400);
+    }
+    const e = body.data;
+    console.log(
+      `link exit: ${e.institution || "no bank picked"}${e.repair ? " (reconnect)" : ""}, ` +
+        `${e.errorType ?? "?"}/${e.errorCode ?? "?"}` +
+        `${e.status ? `, at ${e.status}` : ""}` +
+        `${e.linkSessionId ? `, session ${e.linkSessionId}` : ""}` +
+        `${e.requestId ? `, request ${e.requestId}` : ""}`,
+    );
+    return c.json({ logged: true });
   });
 
   app.post("/api/items", async (c) => {

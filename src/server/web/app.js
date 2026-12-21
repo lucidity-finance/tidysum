@@ -737,6 +737,25 @@ function loadPlaid() {
   return plaidScript;
 }
 
+/**
+ * What to say when Plaid Link closes on an error, in plain words rather than Plaid's codes. A
+ * failure at Plaid or a bank that's down isn't the owner's doing and changed nothing in Tidysum.
+ */
+function linkExitMessage(err, bank) {
+  const failed = bank ? `${bank} didn't connect` : "Plaid couldn't finish connecting";
+  if (err.error_type === "API_ERROR") {
+    return `Plaid had a problem on its side${bank ? `, so ${bank} didn't connect` : ""}. Nothing changed in Tidysum. Try again in a few minutes.`;
+  }
+  if (
+    err.error_type === "INSTITUTION_ERROR" &&
+    /NOT_RESPONDING|DOWN|NOT_AVAILABLE|MAINTENANCE|SERVER_ERROR/.test(err.error_code || "")
+  ) {
+    return `${bank || "Your bank"} isn't answering Plaid right now, so it couldn't connect. Nothing changed in Tidysum. Try again later.`;
+  }
+  if (err.display_message) return `${failed}: ${err.display_message}`;
+  return `${failed}. Try again, and if it keeps happening, ask your agent to look at the log.`;
+}
+
 async function openLink(itemId) {
   await loadPlaid();
   const { linkToken, multi } = await api("/api/link-token", itemId ? { itemId } : {});
@@ -774,8 +793,19 @@ async function openLink(itemId) {
         toast(e.message, "error");
       }
     },
-    onExit: (err) => {
-      if (err) toast(`Link closed: ${err.display_message || err.error_code}`, "error");
+    onExit: (err, meta) => {
+      if (!err) return;
+      const bank = meta?.institution?.name;
+      api("/api/link-exit", {
+        repair: !!itemId,
+        errorType: err.error_type || undefined,
+        errorCode: err.error_code || undefined,
+        status: meta?.status || undefined,
+        institution: bank || undefined,
+        linkSessionId: meta?.link_session_id || undefined,
+        requestId: meta?.request_id || undefined,
+      }).catch(() => {});
+      toast(linkExitMessage(err, bank), "error");
     },
   });
   handler.open();

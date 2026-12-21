@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
-import { afterAll, beforeEach, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import { saveNote } from "../src/actions/notes.js";
 import { ScheduleRefused } from "../src/actions/schedule.js";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
@@ -340,6 +340,45 @@ describe("linking", () => {
     // Calling again doesn't duplicate anything.
     await post();
     expect(await db.select().from(item)).toHaveLength(2);
+  });
+
+  it("logs why Plaid Link closed, as one plain line", async () => {
+    const { app } = setup();
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: string) => {
+      lines.push(line);
+    });
+    try {
+      const post = (body: unknown) =>
+        app.request("/api/link-exit", {
+          method: "POST",
+          headers: json,
+          body: JSON.stringify(body),
+        });
+      const res = await post({
+        repair: true,
+        errorType: "API_ERROR",
+        errorCode: "INTERNAL_SERVER_ERROR",
+        status: "requires_credentials",
+        institution: "Principal\nFinancial® Group",
+        linkSessionId: "abc-123",
+        requestId: "Req123",
+      });
+      expect(res.status).toBe(200);
+      expect(lines).toEqual([
+        "link exit: Principal Financial Group (reconnect), API_ERROR/INTERNAL_SERVER_ERROR, " +
+          "at requires_credentials, session abc-123, request Req123",
+      ]);
+      // A value of the wrong shape is left out; the rest of the line still gets logged.
+      expect(
+        (await post({ repair: false, errorType: "API_ERROR", errorCode: "bad\ncode" })).status,
+      ).toBe(200);
+      expect(lines[1]).toBe("link exit: no bank picked, API_ERROR/?");
+      expect((await post("nope")).status).toBe(400);
+      expect(lines[2]).toBe("link exit: closed on an error the page couldn't report");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("exchanges a public token, stores the item and syncs it", async () => {
