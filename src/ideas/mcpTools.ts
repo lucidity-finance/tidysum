@@ -47,7 +47,8 @@ export function registerIdeaTools(
         "What Tidysum sees that could be worth doing but doesn't turn into an action by itself, " +
         "for you to weigh the way an adviser would. ideas: catalog accounts that would add " +
         `${IDEA_MIN.toFixed(0)} or more a year on the bank cash that stays in the bank (the Cash ` +
-        "page's Better options), even beside the owner's own pick, each with annual_value, what " +
+        "page's Better options), even beside the owner's own pick (one you suggested that's still " +
+        "waiting stays listed whatever it's worth now), each with annual_value, what " +
         "it needs (a paycheck moved there, say), where the cash would come from, " +
         "why_not_an_action (why Tidysum didn't suggest it itself), catches (a sign-up bonus " +
         "under way, an old rate, who can open it), the steps an action would have, fits (null, " +

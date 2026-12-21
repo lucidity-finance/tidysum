@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import Big from "big.js";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { listActions } from "../src/actions/actions.js";
@@ -167,6 +168,26 @@ describe("ideas for the agent", () => {
     expect(zoom?.catches.join(" ")).toMatch(/drops to its 0\.80% on the \$1,000 it keeps/);
     expect(zoom?.steps.map((s) => s.text)).toContain(
       "Once the paycheck lands there, move what's above the $1,000 Pick Savings keeps into it (about $3,000 today); Pick Savings stays open",
+    );
+  });
+
+  it("prices a waiting suggestion on the cash left after the plan's own moves, however small", () => {
+    // The spare cash takes 3,000 of the pick's 4,000 out first: 1,000 is left to move.
+    const comparison = compareProducts(catalog, [savings, checking], TODAY);
+    const out = new Map([[savings.id, new Big("3000")]]);
+    const watching = watchList(catalog, comparison, out, [], new Map(), TODAY);
+    const leaving = { [savings.id]: "3000.00" };
+    const base = { ...inputs(), watching, leaving };
+    // Worth 27 a year now: not an idea of its own any more...
+    expect(buildIdeas(base).ideas.find((i) => i.key === ZOOM)).toBeUndefined();
+    // ...but a suggestion already waiting follows it, priced and stepped on what's left.
+    const actions = new Map([
+      [ZOOM, { id: "a1", state: "proposed", at: "2026-12-14T12:00:00.000Z", value: "108.00" }],
+    ]);
+    const zoom = buildIdeas({ ...base, actions }).ideas.find((i) => i.key === ZOOM);
+    expect(zoom).toMatchObject({ status: "suggested", annual_value: "27.00" });
+    expect(zoom?.steps.map((s) => s.text)).toContain(
+      "Once the paycheck lands there and the moves already planned are done, move what's left in Pick Savings into it (about $1,000 today)",
     );
   });
 

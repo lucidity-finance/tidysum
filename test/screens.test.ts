@@ -588,6 +588,48 @@ describe("screen checks", () => {
     expect(failing(i)).toEqual([]);
   });
 
+  it("catch two waiting actions that move the same dollars out of one account", () => {
+    const step = (text: string, amount: string) => ({ text, by: "agent" as const, amount });
+    const i = inputs({
+      cash: {
+        accounts: [
+          { account_id: "sofi", account_name: "SoFi Savings", today: "2187.00" },
+          { account_id: "chk", account_name: "Checking", today: "9813.25" },
+        ],
+      } as unknown as ScreenInputs["cash"],
+    });
+    const spare = action({
+      id: "s",
+      state: "proposed",
+      title: "Move the cash above your buffer to Robinhood individual",
+      // Where it comes from is in its finding, not its step.
+      steps: [{ text: "Move about $1,001 from SoFi Savings to Robinhood individual", by: "agent" }],
+      finding: {
+        detector: "spare_cash",
+        inputs: { from: [{ account_id: "sofi", amount: "1001.00" }] },
+      },
+    } as unknown as Partial<Action>);
+    const xMoney = (amount: string) =>
+      action({
+        id: "x",
+        state: "proposed",
+        title: "Move your paycheck and bank cash to X Money",
+        steps: [
+          step(
+            `Once the paycheck lands there, move everything in SoFi Savings into it (about $${amount} today)`,
+            amount,
+          ),
+        ],
+      });
+    i.actions.queue = [spare, xMoney("2187")];
+    expect(runChecks(i).problems.map((p) => p.text)).toEqual([
+      '"Move the cash above your buffer to Robinhood individual" moves $1,001 and "Move your paycheck and bank cash to X Money" moves $2,187 out of SoFi Savings, which holds $2,187.',
+    ]);
+    // What's left after the first move: both fit.
+    i.actions.queue = [spare, xMoney("1186")];
+    expect(failing(i)).toEqual([]);
+  });
+
   it("catch a cash plan that sends more than the buffer to another bank while it also invests", () => {
     const i = inputs();
     const move = (over: Record<string, unknown>) => ({

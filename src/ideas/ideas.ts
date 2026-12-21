@@ -128,7 +128,9 @@ export interface Ideas {
 
 const HOW = [
   `An idea is listed when it adds ${IDEA_MIN.toFixed(0)} or more a year as Tidysum prices it ` +
-    "(the Cash page's Better options, on the bank cash that stays in the bank after the plan's moves).",
+    "(the Cash page's Better options, on the bank cash that stays in the bank after the plan's moves). " +
+    "One you suggested that's still waiting stays listed, priced as it is now, even below that: if " +
+    "it's no longer worth doing, tell the owner.",
   "Weigh each one marked to_decide against the owner's instructions, what's approved and what's " +
     "under way, then either suggest it with suggest_idea (a plain reason, and not_before when it " +
     "should wait, say until a sign-up bonus pays) or pass with pass_on_idea and why.",
@@ -154,6 +156,8 @@ export interface IdeaInputs {
   passes: Map<string, Considered>;
   /** The latest action per idea key. */
   actions: Map<string, { id: string; state: string; at: string; value: string | null }>;
+  /** What the plan's own moves take out of each cash account first, by account id. */
+  leaving?: Record<string, string>;
 }
 
 /** The ideas, from what Tidysum already worked out: pure, for tests. */
@@ -188,9 +192,13 @@ export function buildIdeas(i: IdeaInputs): Ideas {
     const leaves = paycheck && pick && pickNeedsPaycheck ? pick : null;
     const keepLoss = leaves && pickRates ? keptLoss(leaves, pickRates) : null;
     if (keepLoss) counted = counted.minus(keepLoss);
-    if (counted.lt(IDEA_MIN)) return [];
-    const name = productLabel(w.provider, w.name);
     const key = `${IDEA_PREFIX}account:${w.product_id}`;
+    // An action suggested from it and still waiting stays priced as the idea is now, however
+    // small (nothing, even), so it follows the cash the plan already sends elsewhere (the owner, 2026-12-19: a
+    // waiting move kept counting the cash another action takes out first).
+    const waiting = ["proposed", "blocked"].includes(i.actions.get(key)?.state ?? "");
+    if (counted.lt(IDEA_MIN) && !waiting) return [];
+    const name = productLabel(w.provider, w.name);
     const why: string[] = [];
     if (pick) {
       why.push(
@@ -249,7 +257,7 @@ export function buildIdeas(i: IdeaInputs): Ideas {
           apy: w.apy,
           from: leaves ? from.filter((f) => f.account_id !== leaves.account_id) : from,
           pick: pick?.account_name ?? null,
-          whole: leaves ? wholeMove(leaves) : null,
+          whole: leaves ? wholeMove(leaves, i.leaving) : null,
         }),
         fits: null,
         fits_from: null,
@@ -355,7 +363,7 @@ export function ideaSteps(i: {
   from: { name: string; amount: string }[];
   pick: string | null;
   /** The account the paycheck leaves, which moves whole (what it keeps aside), bills first. */
-  whole?: { name: string; amount: string; keep: string | null } | null;
+  whole?: { name: string; amount: string; keep: string | null; after_plan?: boolean } | null;
 }): ActionStep[] {
   const product = /account$/i.test(i.name) ? i.name : `${i.name} account`;
   const steps: ActionStep[] = [
@@ -385,10 +393,14 @@ export function ideaSteps(i: {
       needs_you: "Sign-ins",
     });
     if (new Big(i.whole.amount).gt(0)) {
+      // The plan's own moves out of it (the spare cash, a Roth contribution) go first.
+      const when = i.whole.after_plan
+        ? "Once the paycheck lands there and the moves already planned are done"
+        : "Once the paycheck lands there";
       steps.push({
         text: i.whole.keep
-          ? `Once the paycheck lands there, move what's above the ${usd(i.whole.keep)} ${i.whole.name} keeps into it (about ${usd(i.whole.amount)} today); ${i.whole.name} stays open`
-          : `Once the paycheck lands there, move everything in ${i.whole.name} into it (about ${usd(i.whole.amount)} today)`,
+          ? `${when}, move what's above the ${usd(i.whole.keep)} ${i.whole.name} keeps into it (about ${usd(i.whole.amount)} today); ${i.whole.name} stays open`
+          : `${when}, move ${i.whole.after_plan ? "what's left" : "everything"} in ${i.whole.name} into it (about ${usd(i.whole.amount)} today)`,
         by: "agent",
         needs_you: "Two-factor code",
         amount: i.whole.amount,
@@ -427,11 +439,24 @@ export function ideaSteps(i: {
 const usd = (amount: string) =>
   `$${Number(new Big(amount).round(0, 0).toFixed(0)).toLocaleString("en-US")}`;
 
-/** What the account the paycheck leaves moves today: all of it above what it keeps. */
-function wholeMove(a: AccountComparison) {
+/**
+ * What the account the paycheck leaves moves today: all of it above what it keeps, less what the
+ * plan already sends elsewhere (`leaving`, the spare cash or a Roth contribution), so two moves
+ * never count the same dollars.
+ */
+function wholeMove(a: AccountComparison, leaving?: Record<string, string>) {
   const keep = a.keep && new Big(a.keep).gt(0) ? a.keep : null;
-  const left = new Big(a.today).minus(keep ?? "0").round(0, 0);
-  return { name: a.account_name, amount: (left.gt(0) ? left : new Big(0)).toFixed(0), keep };
+  const out = new Big(leaving?.[a.account_id] ?? "0");
+  const left = new Big(a.today)
+    .minus(keep ?? "0")
+    .minus(out)
+    .round(0, 0);
+  return {
+    name: a.account_name,
+    amount: (left.gt(0) ? left : new Big(0)).toFixed(0),
+    keep,
+    ...(out.gt(0) ? { after_plan: true } : {}),
+  };
 }
 
 /** What the pick's kept floor stops earning once its direct-deposit rate goes with the paycheck. */
@@ -482,6 +507,7 @@ export async function readIdeas(db: AgentDb, catalogs: Catalogs, today: string):
     held,
     passes: await readPasses(db),
     actions: await readIdeaActions(db),
+    leaving: compared.leaving,
   });
   for (const idea of built.ideas) {
     if (idea.status !== "to_decide") continue;

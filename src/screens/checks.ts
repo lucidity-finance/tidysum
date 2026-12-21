@@ -574,6 +574,48 @@ export const CHECKS: ScreenCheck[] = [
     },
   },
   {
+    id: "actions.moves_cash_once",
+    page: "actions",
+    rule: "The moves not yet started never take more out of a cash account than it holds: two moves never count the same dollars.",
+    run: (i) =>
+      (i.cash?.accounts ?? []).flatMap((acct) => {
+        const name = acct.account_name;
+        const takes = open(i.actions)
+          // Not yet started: once a move is under way, the bank already shows what it took.
+          .filter((x) => ["proposed", "blocked", "approved"].includes(x.state) && !x.progress)
+          .flatMap((x) => {
+            // The spare cash says where it comes from in its finding; other moves in their steps.
+            const from = (x.finding?.inputs as { from?: unknown } | undefined)?.from;
+            const part = Array.isArray(from)
+              ? (from as { account_id?: string; amount?: string }[]).find(
+                  (f) => f.account_id === acct.account_id && f.amount,
+                )
+              : undefined;
+            const step = x.steps.find(
+              (st) =>
+                st.amount &&
+                big(st.amount).gt(0) &&
+                (st.text.includes(`from ${name} `) || st.text.includes(`in ${name} `)),
+            );
+            const amount = part?.amount ?? step?.amount;
+            return amount && big(amount).gt(0) ? [{ x, amount: big(amount) }] : [];
+          });
+        if (takes.length < 2) return [];
+        const total = takes.reduce((sum, t) => sum.plus(t.amount), new Big(0));
+        // Balances move a little between the hourly passes.
+        if (total.lte(big(acct.today).times("1.01").plus(5))) return [];
+        return [
+          {
+            key: `actions.moves_cash_once:${acct.account_id}`,
+            check: "actions.moves_cash_once",
+            page: "actions" as const,
+            text: `${takes.map((t) => `"${titleOf(t.x)}" moves ${usd(t.amount)}`).join(" and ")} out of ${name}, which holds ${usd(big(acct.today))}.`,
+            fix: "code" as const,
+          },
+        ];
+      }),
+  },
+  {
     id: "actions.sale_is_current",
     page: "actions",
     rule: "A sale's steps never name a dollar amount the position is no longer worth.",

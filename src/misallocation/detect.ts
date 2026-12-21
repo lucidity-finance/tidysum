@@ -1291,5 +1291,7 @@ export async function compareWithSpare(db: AgentDb, catalog: Catalog, today: str
     ...adjusted,
     plan: cashPlan(adjusted, rows),
     watching: watchList(catalog, adjusted, leaving, bonuses, names, today),
+    /** What the plan's own moves take out of each cash account first. */
+    leaving: Object.fromEntries([...leaving].map(([id, amount]) => [id, money(amount)])),
   };
 }
