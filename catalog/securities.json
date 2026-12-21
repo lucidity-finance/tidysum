@@ -774,11 +774,11 @@
       "institutions": ["robinhood"],
       "name": "Robinhood brokerage cash",
       "apy": "0",
-      "membership": { "name": "Robinhood Gold", "apy": "3.60" },
+      "membership": { "name": "Robinhood Gold", "apy": "3.75" },
       "notes": "Uninvested cash earns interest only through the cash sweep, which is for Robinhood Gold members ($5 a month or $50 a year).",
       "source_url": "https://robinhood.com/us/en/support/articles/cash-program-interest-rate/",
-      "rates_as_of": "2026-09-17",
-      "verified_on": "2026-11-20"
+      "rates_as_of": "2026-12-10",
+      "verified_on": "2026-12-21"
     },
     {
       "institutions": ["charles schwab", "schwab"],
@@ -786,8 +786,8 @@
       "apy": "0.01",
       "notes": "The bank sweep for a regular brokerage account. Schwab money funds such as SWVXX pay far more, but must be bought.",
       "source_url": "https://www.schwab.com/cash-investments",
-      "rates_as_of": "2026-11-20",
-      "verified_on": "2026-11-20"
+      "rates_as_of": "2026-12-21",
+      "verified_on": "2026-12-21"
     }
   ],
   "risk": {

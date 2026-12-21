@@ -257,14 +257,14 @@ describe("brokerage_cash", () => {
       memberships: ["Robinhood Gold"],
     });
     const f = r.items.filter((m) => m.detector === "brokerage_cash");
-    // SGOV: 4.26% less its 0.09% fee is 4.17%; Gold pays 3.60%: 0.57% of $5,000.
+    // SGOV: 4.26% less its 0.09% fee is 4.17%; Gold pays 3.75%: 0.42% of $5,000.
     expect(f).toHaveLength(1);
     expect(f[0]).toMatchObject({
       key: `brokerage_cash:${ROBINHOOD}`,
-      annual_cost: "28.50",
-      inputs: { apy: "3.6", membership: "Robinhood Gold", alternative: { ticker: "SGOV" } },
+      annual_cost: "21.00",
+      inputs: { apy: "3.75", membership: "Robinhood Gold", alternative: { ticker: "SGOV" } },
     });
-    expect(f[0]?.summary).toMatch(/earns 3.6% with Robinhood Gold.*about 4.17%/);
+    expect(f[0]?.summary).toMatch(/earns 3.75% with Robinhood Gold.*about 4.17%/);
     expect(f[0]?.summary).not.toContain("5,000");
     expect(r.cash[VANGUARD]).toBe("0.00");
   });
@@ -275,7 +275,7 @@ describe("brokerage_cash", () => {
     });
     expect(r.items[0]).toMatchObject({
       annual_cost: "208.50",
-      inputs: { apy: "0", membership_available: { name: "Robinhood Gold", apy: "3.60" } },
+      inputs: { apy: "0", membership_available: { name: "Robinhood Gold", apy: "3.75" } },
     });
   });
 
