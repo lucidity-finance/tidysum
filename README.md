@@ -20,6 +20,7 @@
 <p align="center">
   <a href="https://lucidity-finance.github.io/tidysum/demo/"><strong>Live demo</strong></a> ·
   <a href="#why-tidysum">Why</a> ·
+  <a href="#how-tidysum-compares">Compare</a> ·
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#how-it-works">How it works</a> ·
@@ -106,6 +107,27 @@ your agent, the legwork. You make the calls.
   fee on your assets and no referral money from anyone it recommends.
 - **Calm by design.** New money does the rebalancing, so nothing you own gets sold to chase a
   target. Moves that would take money out of the market wait for calm markets.
+
+## How Tidysum compares
+
+Financial advisers and wealth managers run the playbook for a share of everything you have.
+Robo-advisers run it for the money you move into their account. Claude and ChatGPT can now read
+your accounts but can't act on them, and Monarch shows you where your money went. Tidysum looks
+at every account you have, prices each better move in dollars a year, and has your own AI agent
+carry out the ones you approve, for free, on your own computer.
+
+| Looking for                                                  | What it is                                                                          | How Tidysum differs                                                                                              | Read more                                                    |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| **A wealth manager without the 1% fee**                      | A person who manages your money for about 1% of it a year, more on smaller accounts | Free; covers every account you connect; you approve each move and your agent does it                             | [vs a financial adviser](docs/compare/financial-adviser.md)  |
+| **A free alternative to Betterment or Wealthfront**          | Robo-advisers that invest what you move into their account, for about 0.25% a year  | Your money stays where it is; it also covers cash, cards and your 401(k); no tax-loss harvesting                 | [vs robo-advisers](docs/compare/robo-advisers.md)            |
+| **Claude Personal Finance or ChatGPT Finances that can act** | Read-only views of your accounts inside Claude or ChatGPT, US only, on paid plans   | Your agent carries out what you approve; exact numbers from code; data on your computer; any AI, Claude included | [vs Claude and ChatGPT](docs/compare/ai-personal-finance.md) |
+| **An open-source Monarch Money alternative**                 | A hosted budgeting and net worth app, $99.99 a year                                 | Free and self-hosted; not a budget, it finds what's costing you and fixes it with your approval                  | [vs Monarch Money](docs/compare/monarch-money.md)            |
+| **An Open Net Worth alternative**                            | A self-hosted AGPL ledger, budget and portfolio app with its own built-in agent     | Findings priced per year, approved one at a time, carried out by the agent you already use; MIT                  | [vs Open Net Worth](docs/compare/open-net-worth.md)          |
+
+Each page also says when the other option is the better pick: an adviser for tax, estate and a
+person to call when markets fall, a robo-adviser for an account that invests itself with nothing
+to run, Monarch for a budget and phone apps. All of them side by side:
+[how Tidysum compares](docs/compare/README.md). Prices checked December 2026.
 
 ## What it looks for
 
@@ -469,6 +491,8 @@ and macOS and Linux only (Windows through WSL).
   step by step.
 - **[What advice costs](docs/what-advice-costs.md):** what advisers, planners and robo-advisers
   charge, and what a 1% fee costs over the years.
+- **[How Tidysum compares](docs/compare/README.md):** against an adviser, robo-advisers, Claude
+  and ChatGPT personal finance, Monarch Money and Open Net Worth, and when each is the better pick.
 - **[Guide](docs/guide.md):** every command, detector and rule, running on a Mac, layout and CI.
 - **[Decisions](docs/decisions):** why Tidysum is built the way it is. Start with
   [the misallocation loop](docs/decisions/0003-misallocation-loop.md) and
