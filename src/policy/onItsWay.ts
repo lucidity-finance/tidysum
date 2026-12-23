@@ -34,6 +34,8 @@ interface Row {
   steps: { text: string }[] | null;
   inputs: Record<string, unknown> | null;
   transfers: { seq: number; from_account_id: string; amount: string; to: string | null }[];
+  /** Approved, so the move may still be to come. */
+  open: boolean;
   events: { at: string; event: string; step: number | null }[];
 }
 
@@ -142,9 +144,24 @@ export function doneAt(events: Row["events"], step: number | null): string | nul
  * tidysum_agent.
  */
 export async function readOnItsWay(db: AgentDb, now = new Date()): Promise<OnItsWay[]> {
+  return (await readMoves(db, now)).out;
+}
+
+/**
+ * The same, with what else the moves say of each account's balance (src/policy/billsLeft.ts):
+ * `dropped`, what they explain of a fall no transaction shows yet, and `waiting`, the accounts an
+ * approved move leaves that isn't reported done, which may have just been made.
+ */
+export async function readMoves(
+  db: AgentDb,
+  now = new Date(),
+): Promise<{ out: OnItsWay[]; dropped: Map<string, Big>; waiting: Set<string> }> {
+  const dropped = new Map<string, Big>();
+  const waiting = new Set<string>();
   const since = new Date(now.getTime() - DAYS * 86_400_000).toISOString();
   const { rows } = await db.query<Row>(
     `select p.id, to_json(p.decided_at)#>>'{}' as decided_at, p.finding_key, p.steps,
+       p.state = 'approved' as open,
        -- What was approved; an action approved before Tidysum kept that reads its finding.
        coalesce(p.drafted_from->'inputs',
          (select m.inputs from misallocation m where m.key = p.finding_key)) as inputs,
@@ -161,14 +178,16 @@ export async function readOnItsWay(db: AgentDb, now = new Date()): Promise<OnIts
          as events
        from proposal p
       where p.state in ('approved', 'done', 'confirmed')
-        and exists (select 1 from audit_event e where e.proposal_id = p.id
-          and e.event in ('action.step_done', 'action.finished', 'action.owner_did')
-          and e.at > $1::timestamptz)`,
+        and (p.state = 'approved' or exists (select 1 from audit_event e
+          where e.proposal_id = p.id
+            and e.event in ('action.step_done', 'action.finished', 'action.owner_did')
+            and e.at > $1::timestamptz))`,
     [since],
   );
   const moves = rows.flatMap((r) =>
     movesOf(r).flatMap((m) => {
       const at = doneAt(r.events, m.step);
+      if (!at && r.open) waiting.add(m.account_id);
       return at && Date.parse(at) > Date.parse(since)
         ? [
             {
@@ -193,7 +212,7 @@ export async function readOnItsWay(db: AgentDb, now = new Date()): Promise<OnIts
         : [];
     }),
   );
-  if (!moves.length) return [];
+  if (!moves.length) return { out: [], dropped, waiting };
   const { rows: debits } = await db.query<{
     id: string;
     account_id: string;
@@ -221,7 +240,7 @@ export async function readOnItsWay(db: AgentDb, now = new Date()): Promise<OnIts
     if (match) used.add(match.id);
     else unmatched.push(m);
   }
-  if (!unmatched.length) return [];
+  if (!unmatched.length) return { out: [], dropped, waiting };
   // A bank can show a transfer in its balance before its transaction feed has it. What the
   // balance (the lower of current and available, as the pages read it) fell by since the earliest
   // of these moves could start, beyond what the account's transactions since then explain, is
@@ -265,6 +284,7 @@ export async function readOnItsWay(db: AgentDb, now = new Date()): Promise<OnIts
     const fell = drop.get(m.account_id);
     if (fell?.gte(m.amount.times("0.9"))) {
       drop.set(m.account_id, fell.minus(m.amount));
+      dropped.set(m.account_id, (dropped.get(m.account_id) ?? new Big(0)).plus(m.amount));
       continue;
     }
     out.push({
@@ -275,7 +295,7 @@ export async function readOnItsWay(db: AgentDb, now = new Date()): Promise<OnIts
       action_id: m.action_id,
     });
   }
-  return out;
+  return { out, dropped, waiting };
 }
 
 /** The money on its way out of each account, added up. */

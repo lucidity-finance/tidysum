@@ -86,7 +86,8 @@ actions a day when the fix has one.
    action it carries out that is ready (`todays_work` over MCP, `tidysum work` on the command
    line), scheduled ones that came due, ones back from a pause, and ones a run left part done and
    went quiet on for six hours. Not ones waiting for the owner (`your_turn`), stopped with a
-   reason, or past their last day. The hourly pass starts it in the first of the agent's hours,
+   reason, or past their last day (2026-12-23: unless the owner approved it on that day or later;
+   it then goes to the agent with a check to do first). The hourly pass starts it in the first of the agent's hours,
    and again that day only when something it hasn't had today becomes ready (approved, or come
    due), never while a run it started is still going; each action still goes to it at most three
    times between pauses. Each hand-over is the same `proposal.dispatched` audit event.

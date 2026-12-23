@@ -184,7 +184,9 @@ hourly pass redoes the action from it.
 Some fixes have a date ([decision 0006](decisions/0006-scheduled-actions.md)): next year's
 401(k) percent can only be set after this year's last payday, and a paystub can only be checked
 once it's out. An action can carry `not_before` (the first day it may be carried out) and `due_by`
-(the last day it still does its job). The owner approves it on the Actions page whenever they
+(the last day it still does its job). Past that day it isn't handed to the owner's agent, unless
+the owner approved it on that day or later: they saw the day had gone and want it anyway, so the
+agent gets it with `check_first`, to see that it still does its job before anything else. The owner approves it on the Actions page whenever they
 like, ahead of time included; an approved one waits under **Scheduled** until its day, then moves
 to In progress, and `start_action` refuses it before then. Detectors set the days when they know
 them (`retirement_rate` does for next year's percent). Agents add one with the MCP tool
@@ -221,7 +223,8 @@ then the actions), puts the actions waiting for approval in the order the owner 
 them (the MCP tool `order_actions`; the Actions page says so under the list, with the agent's
 reason), rewords any agent-suggested action that reads badly (`reword_action`: title and
 rationale only, while it waits for the owner; the old words stay in the audit log), and carries out everything they approved that is ready for it: actions with no day,
-scheduled ones that came due, ones back from a pause, and ones a run left part done. `pnpm tidysum
+scheduled ones that came due, ones back from a pause, ones a run left part done, and ones they
+approved on or after the last day. `pnpm tidysum
 work` (or the MCP tool `todays_work`) shows that list. The check-in starts in the first of
 `TIDYSUM_AGENT_HOURS` (default 8 to 21) while Tidysum is running, every day, ready work or not; it
 runs again that day only when something new is ready (an action approved or come due since),

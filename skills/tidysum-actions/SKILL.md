@@ -56,7 +56,8 @@ address: the page's tick boxes are for the owner and for agents without the tool
 
 An action can have a first day (`not_before`, or `starts_on` once paused) and a last day
 (`due_by`); `timing` says whether it's `scheduled`, `due` or `overdue`, and `next_step` what
-happens next. Work due and overdue ones first. When you change something
+happens next. Work due and overdue ones first. One with `check_first` was approved after its last
+day: check it still does its job before you start its steps, and `stop_action` if it doesn't. When you change something
 whose effect can only be seen later (a paystub, a statement, a payroll cutoff), or a step has to
 wait for a date, add it with `schedule_action` before you finish: the steps to check it, and what
 to do if the check fails. The owner approves it like any other action.

@@ -573,7 +573,13 @@ export interface BankCash {
         payday_basis: "workplace" | "deposits" | "month";
         plus: string;
         bills_total: string;
-        bills: { payee: string; kind: string; date: string; amount: string }[];
+        bills: {
+          payee: string;
+          kind: string;
+          date: string;
+          amount: string;
+          already_left?: string;
+        }[];
       };
   /** Measured against today's balance alone (decision 0028), not its 90-day average too. */
   today_only: boolean;
@@ -611,7 +617,13 @@ function bankCash(policy: Policy, snapshot: Snapshot, mix: Mix, catalog?: Securi
         payday_basis: "workplace" | "deposits" | "month";
         plus: string;
         bills_total: string;
-        bills: { payee: string; kind: string; date: string; amount: string }[];
+        bills: {
+          payee: string;
+          kind: string;
+          date: string;
+          amount: string;
+          already_left?: string;
+        }[];
       }
     | undefined;
   return {

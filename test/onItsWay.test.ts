@@ -226,6 +226,7 @@ describe("money on its way out", () => {
     const row = {
       id: "r",
       decided_at: null,
+      open: true,
       finding_key: "roth_ira",
       steps: [
         { text: "Contribute $7,000 to Traditional IRA for 2026, from paychecks as they come in" },

@@ -3,7 +3,14 @@ import { auditEvent } from "../db/schema.js";
 import { decisionsOf, readInstructions } from "../instructions/instructions.js";
 import { CALM_CLOSES, CALM_VIX, SPIKE_VIX } from "../market/calm.js";
 import type { AgentDb } from "../mcp/agentDb.js";
-import { type Action, carriedBy, getAction, isoToday, listActions } from "./actions.js";
+import {
+  type Action,
+  carriedBy,
+  getAction,
+  isoToday,
+  listActions,
+  pastLastDay,
+} from "./actions.js";
 import {
   type ActionProgress,
   type AgentEvent,
@@ -159,6 +166,7 @@ function brief(action: Action) {
     not_before: action.not_before,
     starts_on: action.starts_on,
     due_by: action.due_by,
+    ...(pastLastDay(action) ? { check_first: pastLastDay(action) } : {}),
     next_step: action.next_step,
     steps: action.steps.map((s, i) => ({
       step: i + 1,
@@ -422,7 +430,7 @@ export async function pauseAction(
       `Pause for at most ${MAX_PAUSE_DAYS} days; look again then and pause again if needed.`,
     );
   }
-  if (action.due_by && input.until > action.due_by) {
+  if (action.due_by && input.until > action.due_by && action.timing !== "overdue") {
     throw new ActionRefused(
       `That's after the action's last day (${action.due_by}). Pick a day before it, or stop_action and say why.`,
     );

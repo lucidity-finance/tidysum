@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { setAccountJobAsAgent } from "../accounts.js";
-import { getAction, listActions } from "../actions/actions.js";
+import { getAction, listActions, pastLastDay } from "../actions/actions.js";
 import { logWork, WORK_MAX } from "../actions/agentLog.js";
 import {
   ACTION_WRITING,
@@ -1285,7 +1285,8 @@ function registerPolicyTools(
         "What is yours to do now, in the order to do it: every action the owner approved that " +
         "you carry out and that is ready today (not started yet, back from a pause, or left " +
         "part done by a run that went quiet). Not ones waiting for the owner (your_turn), " +
-        "stopped, waiting for their day, or past it. Tidysum starts the owner's agent on this " +
+        "stopped, waiting for their day, or past it (unless the owner approved it that late: it comes " +
+        "with a check to do first). Tidysum starts the owner's agent on this " +
         "once a day when they set one up; the owner can also just ask. Carry each out with " +
         "start_action, report_step and finish_action. " +
         UNTRUSTED,
@@ -1328,6 +1329,7 @@ function registerPolicyTools(
           due_by: a.due_by,
           timing: a.timing,
           status: a.progress?.status ?? "not_started",
+          ...(pastLastDay(a) ? { check_first: pastLastDay(a) } : {}),
         })),
         next: work.length
           ? "Carry them out in this order, one at a time: start_action, then the steps as the tidysum-actions skill (or the carry_out_action prompt) says. When the owner isn't there, hand any step that needs them over with report_step status your_turn and go on to the next action."

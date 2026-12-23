@@ -2118,7 +2118,13 @@ function whenLine(a) {
             ? "Approve it now and it starts when markets are calm. You'll get a notification."
             : "Approve it now and it waits until then.",
         )
-      : null,
+      : a.timing === "overdue" && a.state !== "approved" && carriedBy(a) === "agent"
+        ? h(
+            "span",
+            { class: "action-when-note" },
+            "You can still approve it: your agent checks it still makes sense first.",
+          )
+        : null,
   );
 }
 
@@ -2254,7 +2260,7 @@ const onPage = (p) => p?.agent === "admin";
  * next agent carries on from there (agentWork on the server says the same).
  */
 const readyForAgent = (a) =>
-  a.timing !== "overdue" &&
+  (a.timing !== "overdue" || a.approved_late) &&
   (!a.progress ||
     (onPage(a.progress) &&
       a.progress.status === "working" &&
@@ -2341,6 +2347,16 @@ function whoDoesIt(a) {
       "info",
       "user",
     );
+  }
+  if (a.state === "approved" && a.timing === "overdue") {
+    return a.approved_late
+      ? line(
+          "Approved, though its last day has passed. Your agent checks it still makes sense first, then does it.",
+        )
+      : line(
+          `Its last day was ${dayShort(a.due_by)}, so your agent won't start it by itself. Ask it to if you still want it done.`,
+          "warn",
+        );
   }
   return a.state === "approved"
     ? line(
@@ -3083,7 +3099,9 @@ function actionRow(a, finished, movable = false) {
                     ? "Couldn't finish"
                     : `${agentName(p.agent)} stopped`
                   : carriedBy(a) === "agent"
-                    ? "Ready for your agent"
+                    ? a.timing === "overdue" && !a.approved_late
+                      ? "Its last day has passed"
+                      : "Ready for your agent"
                     : carriedBy(a) === "tidysum"
                       ? "Waiting for Tidysum's trading connection"
                       : plural(a.steps.length, "step"),
@@ -6552,7 +6570,13 @@ function billsFold(b) {
     h(
       "ul",
       { class: "bullets" },
-      b.bills.map((x) => h("li", null, `${dayShort(x.date)}: ${x.payee}, ${usd0(x.amount)}`)),
+      b.bills.map((x) =>
+        h(
+          "li",
+          null,
+          `${dayShort(x.date)}: ${x.payee}, ${usd0(x.amount)}${x.already_left ? ` (about ${usd0(x.already_left)} more seems to have left already)` : ""}`,
+        ),
+      ),
     ),
     h("p", { class: "muted small" }, billsBasis(b)),
   );

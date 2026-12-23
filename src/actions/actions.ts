@@ -1965,6 +1965,11 @@ export interface Action {
   headline: string | null;
   /** Where it stands against those days, today: see `timingOf`. Null when it has neither. */
   timing: Timing | null;
+  /**
+   * The owner approved it on its last day or later (they still want it done), so its agent gets
+   * it even once it's overdue: see `approvedLate`.
+   */
+  approved_late: boolean;
   /** Its place in the owner's own order (action_order), or null when they haven't placed it. */
   position: number | null;
   created_at: string;
@@ -2147,6 +2152,36 @@ export function timingOf(
   if (a.wait_for === "calm_markets" && !calm?.calm) return "waiting";
   if (a.due_by && a.due_by < today) return "overdue";
   return "due";
+}
+
+/** A day as the owner's computer reads it, YYYY-MM-DD: the agent's hours are local. */
+export function localDay(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * Whether the owner approved an action on its last day or after it. The page showed them the day
+ * had come or gone, so their yes means "do it anyway": the day no longer keeps it from their
+ * agent, which first checks that it still does its job.
+ */
+export function approvedLate(a: Pick<Action, "state" | "due_by" | "decided_at">): boolean {
+  return (
+    a.state === "approved" &&
+    !!a.due_by &&
+    !!a.decided_at &&
+    localDay(new Date(a.decided_at)) >= a.due_by
+  );
+}
+
+/** What an agent handed an overdue action is told first. Null for one still in its days. */
+export function pastLastDay(a: Pick<Action, "timing" | "due_by">): string | null {
+  if (a.timing !== "overdue") return null;
+  return (
+    `Its last day was ${a.due_by}. Before anything else, check that doing it now still does its ` +
+    "job (the reason it gives, a tax year, an offer's own deadline). If it does, carry it out. If " +
+    "it doesn't, do nothing and call stop_action with why."
+  );
 }
 
 /** The first day an action may go on: its own, or the later day its agent paused it until. */
@@ -2381,6 +2416,7 @@ function shape(row: Action, today: string, calm: Calm | null = null, landed = fa
     next_step: isOpen(row.state) ? nextStep(steps, progress) : null,
     market: row.wait_for === "calm_markets" ? calm : null,
     timing: timingOf({ ...row, starts_on }, today, calm),
+    approved_late: approvedLate(row),
     confirm: confirmOf(row),
     done_note: done?.note ?? leftUndone(row, steps, run),
     done_by: done?.by ?? null,

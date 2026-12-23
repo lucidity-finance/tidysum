@@ -18,7 +18,8 @@ import {
   upcomingBills,
   workplacePaydays,
 } from "./bills.js";
-import { lessOnItsWay, readOnItsWay, restartsAverage, totalsByAccount } from "./onItsWay.js";
+import { readUnseenDrops, takeOffBills } from "./billsLeft.js";
+import { lessOnItsWay, readMoves, restartsAverage, totalsByAccount } from "./onItsWay.js";
 
 // The numbers the policy engine works from, read in one go so every finding and every
 // validation in a call uses the same data. All money is decimal strings.
@@ -208,7 +209,7 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
   // (src/spending/spending.ts), so the two pages never disagree about what was spent.
   const spending = await readMonthlySpending(db, today, currency);
   // What leaves the bank before the next paycheck, for a "bills until payday" buffer.
-  const bills = upcomingBills(await readSpendingReport(db, today, currency), today);
+  const coming = upcomingBills(await readSpendingReport(db, today, currency), today);
   const pay = await readPayCycle(
     db,
     today,
@@ -240,12 +241,19 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
   for (const a of depository) a.average_balance = averages.get(a.id)?.average_balance ?? null;
   // Money an approved move already took out, which the bank doesn't show yet, is gone: counted
   // here too, it would be counted again where it landed.
-  const away = totalsByAccount(
-    await readOnItsWay(db).catch((err) => {
-      console.warn(`Couldn't read the money on its way out: ${String(err)}`);
-      return [];
-    }),
-  );
+  const moves = await readMoves(db).catch((err) => {
+    console.warn(`Couldn't read the money on its way out: ${String(err)}`);
+    return null;
+  });
+  const away = totalsByAccount(moves?.out ?? []);
+  // A bill the account already paid, by its balance, isn't still to come.
+  const drops = moves
+    ? await readUnseenDrops(db, coming, today, moves).catch((err) => {
+        console.warn(`Couldn't read what left before its transaction: ${String(err)}`);
+        return new Map();
+      })
+    : new Map();
+  const bills = takeOffBills(coming, liabilities.rows, drops, today);
   for (const a of depository) {
     const out = away.get(a.id);
     if (!out) continue;

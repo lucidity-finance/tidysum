@@ -32,6 +32,12 @@ still to come. With a small buffer that rule held a paycheck's leftover back for
   Bills due after payday wait for the paycheck: an owner who wants a margin for a late paycheck
   sets `late_days` (`tidysum policy buffer bills --late-days <n>`, none by default; it was two days
   until an early user asked why a statement due after payday was held).
+- **A payment that already left counts once** (2026-12-23). A bank's balance falls the day an
+  autopay goes out and its transaction can come in a day later, so the same dollars were gone from
+  the account and still held for the bill. A fall that comes as a bill is due, and that no
+  transaction, approved move or rise in another account explains, comes off that bill when it is
+  the bill's amount, or its charge is pending, or nothing but bills leaves that account
+  (`src/policy/billsLeft.ts`). Anything less sure stays held: a day too long beats a bill short.
 - **Measured against today's balance alone.** The buffer already holds the dated bills a fresh
   paycheck is about to pay, which is what the 90-day average stood in for. Above the buffer is
   `today - buffer`; short is `buffer - today`. The Cash page, the investment mix, `spare_cash`

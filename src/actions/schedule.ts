@@ -16,7 +16,7 @@ import {
 } from "../db/schema.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import type { LoadedPolicy } from "../policy/policy.js";
-import { type Action, type ActionQueue, isExtra, listActions } from "./actions.js";
+import { type Action, type ActionQueue, isExtra, listActions, localDay } from "./actions.js";
 import { checkNote } from "./agentRun.js";
 import { PAGE_ACTOR } from "./progress.js";
 
@@ -397,12 +397,16 @@ const DROPPED_AFTER_MS = 6 * 3_600_000;
  * started by a run that went quiet hours ago (a crash, a timeout), or with steps ticked on the
  * Actions page and some of the agent's left (no agent is on those: the next one carries on).
  * Not ones waiting for the
- * owner (your_turn), ones an agent stopped with a reason for them, or ones past their last day.
+ * owner (your_turn), ones an agent stopped with a reason for them, or ones past their last day,
+ * unless the owner approved it on that day or later: then they want it done all the same.
  */
 export function agentWork(queue: Pick<ActionQueue, "in_progress">, now = new Date()): Action[] {
   return queue.in_progress.filter((a) => {
-    if (a.carried_by !== "agent" || a.timing === "overdue") return false;
+    if (a.carried_by !== "agent") return false;
     const p = a.progress;
+    // Paused to a day past its last one: its agent had checked it still does its job.
+    const waited = p?.status === "paused" && !!a.due_by && (p.paused?.until ?? "") > a.due_by;
+    if (a.timing === "overdue" && !a.approved_late && !waited) return false;
     if (!p || p.status === "paused") return true;
     // Ticked on the page with the agent's steps still to do (all done: the owner says when).
     if (p.status === "working" && p.agent === PAGE_ACTOR) {
@@ -941,12 +945,6 @@ function inHours(hour: number | undefined, hours: [number, number] | undefined):
 }
 
 // The daily run, for the Actions page ------------------------------------------------------------
-
-/** A day as the owner's computer reads it, YYYY-MM-DD: the agent's hours are local. */
-export function localDay(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
 
 /** What the Actions page says about the owner's agent. */
 export interface AgentRunStatus {

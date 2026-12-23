@@ -117,6 +117,12 @@ export interface UpcomingBill {
   by_hand: boolean;
   /** A card's payment: the issuer it names, so it isn't counted twice with the card's statement. */
   issuer?: string | null;
+  /** Its charges move, so `amount` is an estimate. */
+  varies?: boolean;
+  /** The day it was due, when that has passed and `date` says today. */
+  was_due?: string;
+  /** Taken off `amount`: what already left the account before its transaction came in. */
+  already_left?: string;
 }
 
 /** The owner's next paydays, ascending, and where they were worked out from. */
@@ -175,6 +181,8 @@ export function upcomingBills(
         amount,
         account_id,
         by_hand,
+        ...(r.varies ? { varies: true } : {}),
+        ...(date < today ? { was_due: date } : {}),
         ...(r.kind === "card_payment" ? { issuer: r.issuer ?? cardIssuer(r.payee) } : {}),
       });
       k++;
@@ -284,7 +292,7 @@ export interface BillsUntilPayday {
   until: string;
   /** workplace or deposits: where the payday came from; month: none was known. */
   basis: PayCycle["basis"] | "month";
-  bills: { payee: string; kind: string; date: string; amount: string }[];
+  bills: { payee: string; kind: string; date: string; amount: string; already_left?: string }[];
   total: Big;
 }
 
@@ -300,6 +308,8 @@ type Liability = {
   last_statement_issue_date?: string | null;
   /** Payments the card took after its last statement was issued (its own record, or posted). */
   paid_since_statement?: string | null;
+  /** What probably left the bank for it, by the bank's balance alone (src/policy/billsLeft.ts). */
+  unseen_payment?: string;
 };
 
 const lower = (s: string | null | undefined) => (s ?? "").toLowerCase();
@@ -340,7 +350,13 @@ export function statementDue(l: Liability, today: string, until: string, inFull:
   const current = new Big(l.current_balance ?? 0);
   let owed: Big;
   if (due >= today) {
-    owed = statementLeft(l, inFull ? l.last_statement_balance : l.minimum_payment);
+    const paid = new Big(l.paid_since_statement ?? 0);
+    const unseen = new Big(l.unseen_payment ?? 0);
+    owed = statementLeft(
+      // The same payment, seen by the card or by the bank: whichever says more, never both.
+      { ...l, paid_since_statement: (unseen.gt(paid) ? unseen : paid).toFixed(2) },
+      inFull ? l.last_statement_balance : l.minimum_payment,
+    );
   } else {
     // That statement's date passed: the next one is due about a month later, on what's on the
     // card now.
@@ -384,6 +400,7 @@ export function billsUntilPayday(input: {
       kind: e.bill_kind ?? e.kind,
       date: e.date,
       amount: e.amount as string,
+      ...(e.already_left ? { already_left: e.already_left } : {}),
     }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.payee.localeCompare(b.payee));
   const total = bills.reduce((s, b) => s.plus(b.amount), ZERO);
@@ -403,6 +420,8 @@ export interface UpcomingEntry {
   bank_cash: boolean;
   /** A paycheck that may already be in the account (its bank pays early): not counted again. */
   may_have_landed?: boolean;
+  /** Part of the bill already left the bank, unseen in its transactions yet: `amount` is the rest. */
+  already_left?: string;
   /** For autopays and bills: the Spending page's kind (bill, subscription, card_payment...). */
   bill_kind?: string;
   /** planned_money's id and who wrote it, for one-offs. */
@@ -458,6 +477,7 @@ export function upcomingEntries(input: {
       label: b.payee,
       kind: b.by_hand ? "bill_by_hand" : "autopay",
       bill_kind: b.kind,
+      ...(b.already_left ? { already_left: b.already_left } : {}),
       account_id: b.account_id,
       bank_cash: b.account_id === null ? b.by_hand : cashAccountIds.has(b.account_id),
     });

@@ -1,7 +1,7 @@
 import type { AgentDb } from "../mcp/agentDb.js";
-import { listActions } from "./actions.js";
+import { listActions, localDay } from "./actions.js";
 import { ActionRefused } from "./agentRun.js";
-import { agentPrompt, agentWork, localDay, runOutput } from "./schedule.js";
+import { agentPrompt, agentWork, runOutput } from "./schedule.js";
 
 // Check-ins the owner's agent starts itself (decision 0031). Some agents run on a schedule of
 // their own (a scheduled task in the agent's own app, a cron job in another harness) with the

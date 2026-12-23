@@ -8,12 +8,15 @@ import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import {
   type Action,
   actionLog,
+  approvedLate,
   carriedBy,
   decideAction,
   draftActions,
   isoToday,
   lastAgentContact,
   listActions,
+  localDay,
+  pastLastDay,
   settleFinished,
   timingOf,
   windowOf,
@@ -35,7 +38,6 @@ import {
   agentRunner,
   agentWork,
   checkSchedule,
-  localDay,
   macNotify,
   type Notify,
   nextRun,
@@ -292,6 +294,55 @@ describe("a scheduled action", () => {
       "proposal.overdue",
     ]);
     expect(agentPrompt([{ id: r.id }])).toContain(r.id);
+  });
+
+  it("goes to the agent when the owner approves it after its last day", async () => {
+    const today = isoToday();
+    const add = (title: string) =>
+      scheduleAction(
+        owner.db,
+        userId,
+        parseSchedule({
+          ...check,
+          title,
+          not_before: undefined,
+          due_by: plusDays(today, -3),
+          finding_key: undefined,
+        }),
+        "owner",
+        plusDays(today, -9),
+      );
+    const late = await add("Close the old account");
+    const missed = await add("Move the old balance");
+    for (const r of [late, missed]) {
+      await approveProposal(owner.db, agentDb, userId, r.id, today, "admin");
+    }
+    // This one was approved in time, and nobody got to it.
+    await owner.db
+      .update(proposal)
+      .set({ decidedAt: new Date(`${plusDays(today, -6)}T12:00:00Z`) })
+      .where(eq(proposal.id, missed.id));
+    const { in_progress } = await listActions(agentDb, today);
+    const byId = (id: string) => in_progress.find((a) => a.id === id);
+    expect(byId(late.id)).toMatchObject({ timing: "overdue", approved_late: true });
+    expect(byId(missed.id)).toMatchObject({ timing: "overdue", approved_late: false });
+    const started: string[] = [];
+    const wake: Wake = async (work) => void started.push(...work.map((a) => a.id));
+    await checkSchedule(owner.db, agentDb, userId, today, { wake });
+    expect(started).toContain(late.id);
+    expect(started).not.toContain(missed.id);
+    // It is told to look first, and may wait for a day though its last one is behind it.
+    const brief = await startAction(agentDb, proposer, late.id, "mcp:test");
+    expect(brief).toHaveProperty("check_first", expect.stringContaining("still does its job"));
+    await pauseAction(
+      agentDb,
+      proposer,
+      { id: late.id, step: 1, until: plusDays(today, 2), next: "Look for the last statement" },
+      "mcp:test",
+    );
+    for (const r of [late, missed]) {
+      await owner.db.update(proposal).set({ state: "dismissed" }).where(eq(proposal.id, r.id));
+    }
   });
 
   it("comes due again when an agent's pause ends, and goes back to the agent", async () => {
@@ -571,13 +622,36 @@ describe("the daily run", () => {
           shaped({ id: "yours", progress: progress("your_turn") }),
           shaped({ id: "stopped", progress: progress("stopped") }),
           shaped({ id: "done", progress: progress("finished") }),
-          shaped({ id: "late", timing: "overdue" }),
+          shaped({ id: "late", timing: "overdue", approved_late: false }),
+          shaped({
+            id: "waited",
+            timing: "overdue",
+            approved_late: false,
+            due_by: "2026-12-01",
+            progress: {
+              status: "paused",
+              paused: { until: "2026-12-02", step: 1, next: "Look" },
+            } as Action["progress"],
+          }),
+          shaped({ id: "yes, late", timing: "overdue", approved_late: true }),
           shaped({ id: "owner", carried_by: "owner" }),
         ],
       },
       at,
     );
-    expect(work.map((a) => a.id)).toEqual(["new", "due", "back", "quiet"]);
+    expect(work.map((a) => a.id)).toEqual(["new", "due", "back", "quiet", "waited", "yes, late"]);
+  });
+
+  it("keeps the day of an action approved before it, and not of one approved on it or after", () => {
+    const a = { state: "approved" as const, due_by: "2026-12-23" };
+    const at = (d: number) => new Date(2026, 11, d, 21).toISOString();
+    expect(approvedLate({ ...a, decided_at: at(22) })).toBe(false);
+    expect(approvedLate({ ...a, decided_at: at(23) })).toBe(true);
+    expect(approvedLate({ ...a, decided_at: at(26) })).toBe(true);
+    expect(approvedLate({ ...a, state: "proposed", decided_at: at(26) })).toBe(false);
+    expect(approvedLate({ ...a, due_by: null, decided_at: at(26) })).toBe(false);
+    expect(pastLastDay({ timing: "overdue", due_by: "2026-12-23" })).toContain("2026-12-23");
+    expect(pastLastDay({ timing: "due", due_by: "2026-12-23" })).toBeNull();
   });
 
   it("asks for the day's work by id, through Tidysum's own tools", () => {

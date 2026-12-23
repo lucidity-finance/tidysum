@@ -323,6 +323,47 @@ export async function readPaymentTxns(db: AgentDb, today: string): Promise<Spend
   return rows.map((t) => ({ ...t, payee: cleanPayee(t.payee) }));
 }
 
+/**
+ * Transfers out of a bank account that name a card issuer: some banks file a card's payment as a
+ * plain transfer ("Gemini"), so readPaymentTxns leaves it out. Only a card's autopay known to come
+ * from that account reads them (joinMovedCardPayments); on their own they are just transfers.
+ */
+async function readIssuerTransfers(db: AgentDb, today: string): Promise<SpendTxn[]> {
+  const { rows } = await db.query<SpendTxn>(
+    `select t.account_id, a.type as account_type, a.name as account_name, i.institution_name,
+       to_char(t.date, 'YYYY-MM-DD') as date, t.amount::text as amount,
+       coalesce(nullif(t.merchant_name, ''), t.name, 'Unknown') as payee,
+       'TRANSFER_OUT' as category_primary, t.category_detailed
+     from transaction t
+     join account a on a.id = t.account_id
+     join item i on i.id = a.item_id
+     where t.removed_at is null and not t.pending and t.amount > 0
+       and a.type = 'depository'
+       and t.date > $1::date - ${RECURRING_DAYS} and t.date <= $1::date
+       and (t.category_primary = 'TRANSFER_OUT' or
+         (t.category_primary is null and t.category_detailed like 'TRANSFER_OUT%'))
+       and coalesce(t.category_detailed, '') not in
+         ('TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS', 'TRANSFER_OUT_SAVINGS')
+     order by t.date, t.id`,
+    [today],
+  );
+  // An issuer where the owner also has a bank or brokerage account: money sent there is a transfer.
+  const held = await db.query<{ institution_name: string | null; account_id: string }>(
+    `select i.institution_name, a.id as account_id
+     from account a join item i on i.id = a.item_id where a.type <> 'credit'`,
+  );
+  const others = (t: SpendTxn, issuer: string) =>
+    held.rows.some(
+      (a) => a.account_id !== t.account_id && cardIssuer(a.institution_name ?? "") === issuer,
+    );
+  return rows
+    .map((t) => ({ ...t, payee: cleanPayee(t.payee) }))
+    .filter((t) => {
+      const issuer = cardIssuer(t.payee);
+      return issuer !== null && !others(t, issuer);
+    });
+}
+
 /** The accounts an autopay can be paid from: bank accounts and cards. */
 export async function readPayAccounts(db: AgentDb): Promise<PayAccount[]> {
   const { rows } = await db.query<PayAccount>(
@@ -943,6 +984,8 @@ export function analyzeSpending(
   extra: {
     /** Payments that aren't spending, from readPaymentTxns: card, loan and investing autopays. */
     payments?: SpendTxn[];
+    /** Transfers that name a card issuer, from readIssuerTransfers. */
+    issuer_transfers?: SpendTxn[];
     pay_from?: PayAccount[];
     switches?: AutopaySwitch[];
     sources?: AutopaySource[];
@@ -1099,7 +1142,14 @@ export function analyzeSpending(
     r.issuer = cardIssuer(r.payee);
     r.payee = cardPaymentName(r.payee);
   }
-  joinMovedCardPayments(payments, extra.payments ?? [], today);
+  joinMovedCardPayments(
+    payments,
+    extra.payments ?? [],
+    extra.issuer_transfers ?? [],
+    today,
+    switches,
+    sources,
+  );
   applyMoves(payments, today, switches, sources, seen);
   const recurring = all
     .filter((r) => r.active)
@@ -1149,16 +1199,19 @@ export async function readSpendingReport(
   today: string,
   currency: string,
 ): Promise<SpendingReport> {
-  const [txns, reviews, payments, pay_from, switches, sources] = await Promise.all([
-    readSpendingTxns(db, today),
-    readReviews(db),
-    readPaymentTxns(db, today),
-    readPayAccounts(db),
-    readSwitches(db),
-    readSources(db),
-  ]);
+  const [txns, reviews, payments, issuer_transfers, pay_from, switches, sources] =
+    await Promise.all([
+      readSpendingTxns(db, today),
+      readReviews(db),
+      readPaymentTxns(db, today),
+      readIssuerTransfers(db, today),
+      readPayAccounts(db),
+      readSwitches(db),
+      readSources(db),
+    ]);
   return analyzeSpending(txns, reviews, today, currency, {
     payments,
+    issuer_transfers,
     pay_from,
     switches,
     sources,
@@ -1176,6 +1229,19 @@ export function isAutopay(r: Pick<Recurring, "key" | "aliases">, merchant: strin
   return r.key === merchant || !!r.aliases?.includes(merchant);
 }
 
+/** The account an autopay was moved to: a finished move, or one recorded since its last charge. */
+function movedTo(r: Recurring, switches: AutopaySwitch[], sources: AutopaySource[]) {
+  const sw = switches.find((x) => isAutopay(r, x.merchant) && x.state === "done");
+  if (sw) return sw.to_account_id;
+  const src = sources.find((x) => isAutopay(r, x.merchant));
+  return src && !src.by_hand && src.set_at.slice(0, 10) >= r.last_date ? src.account_id : null;
+}
+
+/** How far from its due day a transfer to the issuer may be and still be the card's autopay. */
+const TRANSFER_SLACK_DAYS = 5;
+/** And how far from what the card's payment usually comes to. */
+const TRANSFER_RANGE = ["0.25", "2"] as const;
+
 const CARD_PAYMENT = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
 
 /**
@@ -1184,20 +1250,49 @@ const CARD_PAYMENT = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
  * own, so the autopay looked gone (owner, 2026-12-18: a card's autopay moved to savings dropped
  * off the Spending page). The payment carries on its series when it is the same issuer's, from
  * another account, a cadence after the series' last charge, its own name repeats nowhere, and the
- * old account has missed its turn.
+ * old account has missed its turn. When the move itself is known (an agent did it or recorded it),
+ * the first payment from the new account counts at once, even filed as a plain transfer: waiting
+ * left the buffer holding money for a payment already made (owner, 2026-12-23).
  * The series then reads as paid from that account; its key stays, the new name an alias.
  */
-function joinMovedCardPayments(list: Recurring[], txns: SpendTxn[], today: string) {
+function joinMovedCardPayments(
+  list: Recurring[],
+  payments: SpendTxn[],
+  transfers: SpendTxn[],
+  today: string,
+  switches: AutopaySwitch[],
+  sources: AutopaySource[],
+) {
   const keys = new Set(list.map((r) => r.key));
   for (const r of list) {
     if (r.kind !== "card_payment" || !r.issuer) continue;
     const c = CADENCES.find((x) => x.name === r.cadence);
-    // Only once the old account missed its turn: an extra payment from elsewhere isn't a move.
-    if (!c || daysBetween(r.last_date, today) <= c.max) continue;
-    const later = txns
+    if (!c) continue;
+    const moved = movedTo(r, switches, sources);
+    // Without a known move, only once the old account missed its turn: an extra payment from
+    // elsewhere isn't one.
+    const missed = daysBetween(r.last_date, today) > c.max;
+    if (!missed && !moved) continue;
+    // A plain transfer counts only from the account the autopay moved to, about when it was due and
+    // for about what it comes to, and not when that name was paid from there before (the issuer may
+    // be an exchange the owner also moves money to).
+    const usual = new Big(r.accounts[0]?.yearly ?? r.yearly).div(c.per_year);
+    const theirs = transfers.filter(
+      (t) => t.account_id === moved && cardIssuer(t.payee) === r.issuer,
+    );
+    const asTransfer = new Set(
+      theirs.some((t) => t.date <= r.last_date)
+        ? []
+        : theirs.filter(
+            (t) =>
+              new Big(t.amount).gte(usual.times(TRANSFER_RANGE[0])) &&
+              new Big(t.amount).lte(usual.times(TRANSFER_RANGE[1])),
+          ),
+    );
+    const later = [...payments.filter((t) => t.category_detailed === CARD_PAYMENT), ...asTransfer]
       .filter(
         (t) =>
-          t.category_detailed === CARD_PAYMENT &&
+          (missed || t.account_id === moved) &&
           new Big(t.amount).gt(0) &&
           t.date > r.last_date &&
           !r.accounts.some((a) => a.id === t.account_id) &&
@@ -1215,7 +1310,10 @@ function joinMovedCardPayments(list: Recurring[], txns: SpendTxn[], today: strin
       )
         continue;
       const gap = daysBetween(joined.at(-1)?.date ?? r.last_date, t.date);
-      if (gap < c.min || gap > c.max) break;
+      // One before its time is something else; past it, the series ended.
+      if (gap < c.min) continue;
+      if (gap > c.max) break;
+      if (asTransfer.has(t) && Math.abs(gap - c.days) > TRANSFER_SLACK_DAYS) continue;
       joined.push(t);
     }
     const next = joined.at(-1);

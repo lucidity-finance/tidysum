@@ -530,6 +530,63 @@ describe("spending analysis", () => {
     });
   });
 
+  it("counts a moved card payment its new bank files as a plain transfer, once the move is known", () => {
+    const savings = {
+      account_id: "savings-1",
+      account_type: "depository",
+      account_name: "Savings",
+    };
+    const days = monthly(8, 2);
+    const old = days
+      .slice(0, -1)
+      .map((d) =>
+        tx(
+          bank,
+          d,
+          "180.00",
+          "Gemini CardPymt",
+          "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+          "LOAN_PAYMENTS",
+        ),
+      );
+    const transfer = (date: string, where = savings) =>
+      tx(where, date, "80.00", "Gemini", "TRANSFER_OUT_ACCOUNT_TRANSFER", "TRANSFER_OUT");
+    const paid = transfer(days.at(-1) ?? "");
+    const sources = [
+      {
+        merchant: "gemini-cardpymt",
+        account_id: "savings-1",
+        by_hand: false,
+        set_by: "agent" as const,
+        set_at: `${ago(20)} 12:00:00+00`,
+      },
+    ];
+    const read = (issuer_transfers: SpendTxn[], known = sources) =>
+      analyzeSpending(household(), [], TODAY, "USD", {
+        payments: old,
+        issuer_transfers,
+        sources: known,
+      }).payments;
+    // One in the middle of the month is something else, and doesn't hide the payment.
+    const [r, ...rest] = read([transfer(ago(14)), paid]);
+    expect(rest).toEqual([]);
+    expect(r).toMatchObject({
+      key: "gemini-cardpymt",
+      last_date: paid.date,
+      amount: "80.00",
+      accounts: [{ id: "savings-1" }],
+    });
+    expect(String(r?.next_date) > ago(-20)).toBe(true);
+    // Not from another account, in the middle of the month, or with no move known.
+    const still = { last_date: old.at(-1)?.date, amount: "180.00" };
+    expect(read([transfer(paid.date, bank)])[0]).toMatchObject(still);
+    expect(read([transfer(ago(14))])[0]).toMatchObject(still);
+    expect(read([paid], [])[0]).toMatchObject(still);
+    // Nor for far less than the card's payment, or when that name was paid from there before.
+    expect(read([{ ...paid, amount: "15.00" }])[0]).toMatchObject(still);
+    expect(read([transfer(ago(50)), paid])[0]).toMatchObject(still);
+  });
+
   it("joins only a payment that takes the series' turn, and keeps another card's apart", () => {
     const savings = {
       account_id: "savings-1",
