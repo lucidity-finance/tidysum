@@ -101,6 +101,11 @@ export interface ActionProgress {
    * says (owner, 2026-12-14: Done read "contributions to 21%" for a rate set to 28%). Agent text.
    */
   done_as: string | null;
+  /**
+   * Set on a run that goes on from one paused or stopped before any step was done: its agent is
+   * looking again at what it waited for (an invite, say), and may well pause again.
+   */
+  again?: true;
   updated_at: string;
 }
 
@@ -138,7 +143,12 @@ export function progressFrom(events: ProgressEvent[] | null | undefined): Action
     if (e.event === "action.started") {
       // A run the page holds (it took over a stopped or paused one) keeps every step done so far.
       const kept = progress?.status === "paused" || progress?.agent === PAGE_ACTOR;
+      const again =
+        !!progress &&
+        !progress.done.length &&
+        (progress.again || progress.status === "paused" || progress.status === "stopped");
       progress = fresh(e.actor, e.at, kept && progress ? progress.done : []);
+      if (again) progress.again = true;
       sawRun = true;
       continue;
     }

@@ -1215,6 +1215,59 @@ describe("approved actions follow fresh numbers", () => {
     });
   });
 
+  it("keeps a new card's value current while its agent waits for an invite", async () => {
+    const policy = await loadPolicyFile("policy.example.json");
+    const card = { category: "card" as const, action: "Get the Harbor Card", inputs: {} };
+    const [found] = await owner.db
+      .insert(misallocation)
+      .values({
+        ...card,
+        userId,
+        key: "card_wallet:harbor",
+        detector: "card_wallet",
+        summary: "Adding Harbor Card would earn almost nothing more, on top of the Zoom Card.",
+        annualCost: "0.40",
+        accountIds: [],
+        state: "open",
+      })
+      .returning({ id: misallocation.id });
+    if (!found) throw new Error("no finding");
+    const id = crypto.randomUUID();
+    await owner.db.insert(proposal).values({
+      id,
+      userId,
+      policyVersionId: policy.versionId,
+      source: "tidysum",
+      title: card.action,
+      rationale: "Adding Harbor Card would earn about $113 a year more.",
+      state: "approved",
+      category: "card",
+      expectedAnnualValue: "113.00",
+      findingKey: "card_wallet:harbor",
+      validation: { violations: [], warnings: [], numbers: {} },
+      steps: [{ text: "Apply for the Harbor Card", by: "agent" }],
+      decidedAt: new Date(),
+    });
+    await agentReport(id, "action.started");
+    await agentReport(id, "action.paused", { step: 1, until: "2026-12-11", next: "Look again" });
+    await draftActions(owner.db, userId);
+    // Its why and its value both follow; its steps stay as approved.
+    expect(await getAction(agentDb, id, TODAY)).toMatchObject({
+      state: "approved",
+      expected_annual_value: "0.40",
+      rationale: expect.stringContaining("almost nothing more"),
+      steps: [{ text: "Apply for the Harbor Card" }],
+    });
+    // Written up by the owner's agent, its value follows just the same.
+    await owner.db
+      .update(proposal)
+      .set({ source: "mcp:test", expectedAnnualValue: "113.00" })
+      .where(eq(proposal.id, id));
+    await draftActions(owner.db, userId);
+    expect((await getAction(agentDb, id, TODAY))?.expected_annual_value).toBe("0.40");
+    await owner.db.delete(misallocation).where(eq(misallocation.id, found.id));
+  });
+
   it("confirms a spare-cash move once the cash left, though its agent paused to invest it", async () => {
     const policy = await loadPolicyFile("policy.example.json");
     await owner.db.insert(misallocation).values({

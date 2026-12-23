@@ -221,12 +221,9 @@ export async function seedDemo(
     } finally {
       await proposer.end();
     }
-    // Tidysum looks again after the history, as it does every hour: what the done and approved
-    // actions changed reaches the open ones.
-    await findAndDraft();
   }
-  // The tools its agent said it has on its last check-in, two hours ago (after the history, so
-  // the log stays in order).
+  // The tools its agent said it has on its last check-in, two hours ago (after the history and
+  // before the look below, so the log stays in order).
   await db.insert(auditEvent).values({
     userId,
     at: new Date(Date.now() - 2 * 3600_000),
@@ -234,6 +231,9 @@ export async function seedDemo(
     event: TOOLS_REPORTED,
     data: { servers: DEMO_TOOL_REPORT.servers },
   });
+  // Tidysum looks again after the history, as it does every hour: what the done and approved
+  // actions changed reaches the open ones.
+  if (opts.connectProposer) await findAndDraft();
 
   return { userId, plaid, cipher, agentDb };
 }

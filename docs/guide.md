@@ -856,7 +856,7 @@ runs every detector and lists what is costing you money, ranked by cost per year
 | Detector           | Category   | Finds                                                                                                                      |
 | ------------------ | ---------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `deposit_rate`     | cash       | a cash account earning less than the best catalog product would                                                            |
-| `card_wallet`      | card       | each card worth adding, priced by what it adds on top of the ones before it                                                |
+| `card_wallet`      | card       | each card worth adding, priced by what it adds on top of the ones you'd have first                                         |
 | `card_usage`       | card       | purchases paid from a bank account that would earn rewards on your best card                                               |
 | `foreign_fees`     | card       | foreign transaction fees paid in the last year                                                                             |
 | `card_statement`   | card       | a card statement due on a card that has charged interest (a year of its APR, or the interest charged, whichever is larger) |
@@ -865,6 +865,11 @@ runs every detector and lists what is costing you money, ranked by cost per year
 | `brokerage_cash`   | securities | uninvested brokerage cash earning less than a Treasury bill fund                                                           |
 | `allocation_drift` | securities | a mix outside its drift band, priced as the risk you didn't choose                                                         |
 | `spare_cash`       | securities | bank cash above the buffer earning less than a Treasury bill fund                                                          |
+
+New cards count in the order you'd have them: ones you already applied for, approved ones you can get
+now, suggestions you can get now, approved ones still waiting (for an invite, say), then the rest.
+So two cards that pay on the same spending never both claim it, and a card you approved stays on the
+list even when it adds almost nothing (`src/misallocation/cardPlan.ts`).
 
 Each finding has a stable `key`, a `category` (`cash`, `card`, `debt`, `securities`, `spending`), the action
 that fixes it, and the `inputs` it was priced from, including the sha256 of the catalog it used.

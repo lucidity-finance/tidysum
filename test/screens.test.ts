@@ -824,6 +824,45 @@ describe("screen checks", () => {
     expect(mine(at({}))).toEqual([]);
   });
 
+  it("catch two new cards that each count the same spending", () => {
+    const get = (id: string, held: string[], over: Partial<Action> = {}) =>
+      action({
+        id,
+        title: `Get the ${id} card`,
+        category: "card",
+        finding_key: `card_wallet:${id}`,
+        finding: {
+          detector: "card_wallet",
+          state: "open",
+          inputs: { held_cards: held.map((card_id) => ({ card_id })) },
+        } as unknown as Action["finding"],
+        ...over,
+      });
+    const mine = (lists: Partial<ActionQueue>) => {
+      const i = inputs();
+      return runChecks({ ...i, actions: { ...i.actions, ...lists } }).problems.filter(
+        (p) => p.check === "actions.cards_count_once",
+      );
+    };
+    const zoom = get("zoom", ["flat"], { state: "proposed" });
+    expect(mine({ queue: [zoom], scheduled: [get("harbor", ["flat"])] })).toMatchObject([
+      {
+        key: "actions.cards_count_once:harbor:zoom",
+        fix: "code",
+        text: '"Get the zoom card" and "Get the harbor card" each count the same spending: once you have one, the other adds less than it says.',
+      },
+    ]);
+    // Either may come first.
+    expect(mine({ queue: [zoom], scheduled: [get("harbor", ["flat", "zoom"])] })).toEqual([]);
+    // One got but not linked yet still counts; once linked it's a card they have.
+    const got = (state: Action["state"]) => ({
+      queue: [zoom],
+      finished: [get("harbor", ["flat"], { state })],
+    });
+    expect(mine(got("done"))).toHaveLength(1);
+    expect(mine(got("confirmed"))).toEqual([]);
+  });
+
   it("catch a Done row whose title names another percent than its agent did", () => {
     const done = (progress: Partial<NonNullable<Action["progress"]>>, over: Partial<Action> = {}) =>
       inputs({

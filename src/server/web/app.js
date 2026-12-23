@@ -1286,7 +1286,7 @@ function describe(m) {
   }
 
   if (m.detector === "card_wallet") {
-    const name = /^Adding (.*) would earn/.exec(m.summary || "")?.[1] || "this card";
+    const name = /^Adding (.*?) would (?:earn|cost)/.exec(m.summary || "")?.[1] || "this card";
     const fee =
       i.annual_fee && cents(i.annual_fee) !== 0n
         ? `${usd0(i.annual_fee)} annual fee`
@@ -1296,6 +1296,12 @@ function describe(m) {
       title: `Get the ${name}`,
       sub: [...earnsSummary(i.earns_on || []).slice(0, 2), fee].join(" · "),
       notes: [
+        i.on_top_of?.length
+          ? `Counted on top of ${i.on_top_of.join(", ").replace(/, (?=[^,]*$)/, " and ")}, which you'd have first.`
+          : null,
+        i.annual_loss
+          ? `${i.membership && !i.membership_already_paid ? `Its fees, with ${i.membership.replace(/,.*$/, "")},` : "Its fees"} come to ${usd0(i.annual_loss)} a year more than it would add.`
+          : null,
         i.requires ? `Needs ${i.requires.replace(/^[A-Z]/, (c) => c.toLowerCase())}.` : null,
         i.verified_on ? `Terms checked ${day(i.verified_on)}.` : null,
       ],
@@ -9508,6 +9514,11 @@ function cardPart(c, cardFinds) {
                   "p",
                   { class: "muted small sp-fold-note" },
                   "Each figure is that card added on its own, so they don't add up.",
+                  recs.some(
+                    (x) => actionFor(`card_wallet:${x.card_id}`)?.finding?.inputs?.on_top_of,
+                  )
+                    ? " On the Actions page, a card counts only what it adds to the ones you'd have first."
+                    : null,
                 )
               : null,
             h("div", { class: "rec-grid" }, recs.map(recCard)),

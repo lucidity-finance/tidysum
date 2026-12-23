@@ -716,6 +716,8 @@ export function compareCards(
   interestCharged = "0",
   /** Memberships the owner pays for anyway (readPaidMemberships): not charged to a card again. */
   paidMemberships: readonly string[] = [],
+  /** Cards to list under recommendations even when they'd add nothing (one already approved). */
+  keep: ReadonlySet<string> = new Set(),
 ): CardReport {
   const warnings: string[] = [];
   if (new Big(interestCharged).gt(0)) {
@@ -943,7 +945,7 @@ export function compareCards(
 
   const singles = recommend(heldCards, baseline);
   const recommendations = singles
-    .filter((s) => s.gain.gt(0))
+    .filter((s) => s.gain.gt(0) || keep.has(s.card.id))
     .map(
       (s): CardRecommendation => ({
         card_id: s.card.id,

@@ -1,7 +1,7 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { and, eq, like, sql } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
 import { connect } from "../src/db/client.js";
@@ -14,10 +14,12 @@ import {
   liability,
   misallocation,
   policyVersion,
+  proposal,
   transaction,
 } from "../src/db/schema.js";
 import { connectAgent } from "../src/mcp/agentDb.js";
 import { createTidysumMcpServer } from "../src/mcp/server.js";
+import type { Covered } from "../src/misallocation/cardPlan.js";
 import {
   type Catalogs,
   catalogVersion,
@@ -238,6 +240,125 @@ describe("find_misallocations", () => {
     expect(r.not_covered.length).toBeGreaterThan(0);
   });
 
+  it("values a card on top of the ones the owner has first, and keeps an approved one", async () => {
+    const rate = (id: string, name: string, percent: string, kind: "credit" | "debit" = "credit") =>
+      card({ id, name, kind, rates: [{ category: "dining", label: "dining", rate: percent }] });
+    const detect = (cards: ReturnType<typeof card>[]) =>
+      detectMisallocations(
+        agentDb,
+        {
+          cards: parseCardCatalog({
+            version: 1,
+            categories: {
+              dining: { label: "Restaurants", codes: { plaid: ["FOOD_AND_DRINK_RESTAURANT"] } },
+            },
+            cards: [
+              card({ id: "flat-2", name: "Flat Two", base_rate: "2", match: ["flat two"] }),
+              ...cards,
+            ],
+          }),
+        },
+        TODAY,
+      );
+    const wallet = async (...cards: ReturnType<typeof card>[]) =>
+      (await detect(cards)).items
+        .filter((m) => m.detector === "card_wallet")
+        .map((m) => [m.product_id, m.annual_cost, m.inputs.on_top_of ?? null]);
+    const three = rate("diner-3", "Diner Three", "3");
+    const four = rate("diner-4", "Diner Four", "4");
+    const debit = rate("debit-3", "Debit Three", "3", "debit");
+    // Nothing on its way: Diner Four adds 2% over Flat Two on the 1000 of dining, and Diner Three
+    // nothing on top of it.
+    expect(await wallet(three, four)).toEqual([["diner-4", "20.00", null]]);
+    // A proposal needs a policy version; this one is gone again when the test ends.
+    const version = "cards-on-their-way-test";
+    const made: string[] = [];
+    const approve = async (cardId: string, on: string, notBefore: string | null = null) => {
+      const id = randomUUID();
+      made.push(id);
+      await owner.db.insert(proposal).values({
+        id,
+        userId,
+        policyVersionId: version,
+        source: "tidysum",
+        title: `Get ${cardId}`,
+        rationale: "Dining",
+        state: "approved",
+        validation: { violations: [], warnings: [] },
+        category: "card",
+        findingKey: `card_wallet:${cardId}`,
+        notBefore,
+        decidedAt: at(on),
+      });
+      return id;
+    };
+    try {
+      await owner.db.insert(policyVersion).values({
+        userId,
+        id: version,
+        content: (await loadPolicyFile("policy.example.json")).policy,
+        loadedAt: at("2000-01-01T00:00:00Z"),
+        activatedAt: at("2000-01-01T00:00:00Z"),
+      });
+      const first = await approve("diner-3", "2026-01-01T00:00:00Z");
+      // Diner Three is on its way: Diner Four adds only its 1% on top of it. The planner holds
+      // that second application until the first one is behind them.
+      expect(await wallet(three, four)).toEqual([["diner-3", "10.00", null]]);
+      // Waiting for a later day, it comes after a card they can get now with no application. It
+      // adds nothing on top of that one, and stays all the same: the owner said yes to it.
+      await owner.db
+        .update(proposal)
+        .set({ notBefore: "2030-01-01" })
+        .where(eq(proposal.id, first));
+      expect(await wallet(three, debit)).toEqual([
+        ["debit-3", "10.00", null],
+        ["diner-3", "0.00", ["Debit Three"]],
+      ]);
+      // A better credit card can't be had while that application waits, so it never comes before
+      // either: the planner holds it, and the others are valued without it.
+      expect(await wallet(three, debit, four)).toEqual([
+        ["debit-3", "10.00", null],
+        ["diner-3", "0.00", ["Debit Three"]],
+      ]);
+      // One with a fee would now cost more than it earns, and says so.
+      const dear = { ...three, annual_fee: "5" };
+      const loss = (await detect([dear, debit])).items.find((m) => m.product_id === "diner-3");
+      expect(loss).toMatchObject({ annual_cost: "0.00", inputs: { annual_loss: "5.00" } });
+      expect(loss?.summary).toMatch(
+        /^Adding Diner Three would cost about \$5\.00 a year more than it earns on your spending, on top of the Debit Three, which comes first\./,
+      );
+      // A card another leaves nothing to add goes because of that one, not the data.
+      const five = rate("debit-5", "Debit Five", "5", "debit");
+      expect((await detect([five, debit])).covered).toEqual([
+        {
+          key: "card_wallet:debit-3",
+          behind: null,
+          reason: "The cards that come first leave it little to add.",
+        },
+      ]);
+      // Approved too, and gettable now, the debit card still comes first.
+      const second = await approve("debit-3", "2026-01-02T00:00:00Z");
+      expect(await wallet(three, debit)).toEqual([
+        ["debit-3", "10.00", null],
+        ["diner-3", "0.00", ["Debit Three"]],
+      ]);
+      // Got but not linked yet, it counts the same.
+      await owner.db
+        .update(proposal)
+        .set({ state: "done", decidedAt: at(`${TODAY}T00:00:00Z`) })
+        .where(eq(proposal.id, second));
+      expect(await wallet(four, debit, three)).toEqual([
+        ["debit-3", "10.00", null],
+        ["diner-3", "0.00", ["Debit Three"]],
+      ]);
+    } finally {
+      await owner.db.delete(proposal).where(inArray(proposal.id, made));
+      await owner.db
+        .delete(policyVersion)
+        .where(and(eq(policyVersion.userId, userId), eq(policyVersion.id, version)));
+    }
+  });
+
   it("compare_cards warns about the interest charged", async () => {
     const r = await call<CardReport>("compare_cards");
     expect(r.warnings).toContainEqual(expect.stringMatching(/charged 50.00 in interest/));
@@ -328,6 +449,54 @@ describe("misallocation ledger", () => {
         .set({ lastSyncedAt: at("2026-10-30T08:00:00Z") })
         .where(eq(item.id, ids.item));
     }
+  });
+
+  it("lets a card suggestion go while only an investment account is out of date", async () => {
+    const [user] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Stale broker test" })
+      .returning({ id: appUser.id });
+    if (!user) throw new Error("no user");
+    const run = (items: Misallocation[], stale_spending_ids: string[], covered: Covered[] = []) =>
+      recordMisallocations(owner.db, user.id, {
+        as_of: TODAY,
+        ran: ["card_wallet"],
+        items,
+        holdings: { card_ids: [], cash_institutions: [] },
+        stale_account_ids: [randomUUID(), ...stale_spending_ids],
+        stale_spending_ids,
+        covered,
+        warnings: [],
+      });
+    const found: Misallocation = {
+      key: "card_wallet:diner-3",
+      category: "card",
+      detector: "card_wallet",
+      summary: "Adding Diner Three would earn more.",
+      annual_cost: "30.00",
+      currency: "USD",
+      account_ids: [],
+      product_id: "diner-3",
+      action: "Get the Diner Three.",
+      inputs: {},
+    };
+    await run([found], []);
+    // A card or bank account behind might hide the spending it was found on; a broker can't.
+    expect(await run([], [randomUUID()])).toMatchObject({ withdrawn: 0 });
+    expect(await run([], [])).toMatchObject({ withdrawn: 1 });
+    // One another card leaves nothing to add goes all the same: that isn't missing data. And one
+    // the owner turned down stays turned down, so it never comes back as new.
+    const covered = [{ key: found.key, behind: null, reason: "Another first." }];
+    await run([found], []);
+    expect(await run([], [randomUUID()], covered)).toMatchObject({ withdrawn: 1 });
+    await run([found], []);
+    const mine = and(eq(misallocation.userId, user.id), eq(misallocation.key, found.key));
+    await owner.db
+      .update(misallocation)
+      .set({ state: "dismissed", decidedAt: new Date() })
+      .where(mine);
+    expect(await run([], [], covered)).toMatchObject({ withdrawn: 0 });
+    expect(await run([found], [])).toMatchObject({ reopened: 0 });
   });
 
   it("resolves findings the user acted on, and measures the ones it can", async () => {

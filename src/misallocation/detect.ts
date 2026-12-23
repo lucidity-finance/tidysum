@@ -26,6 +26,7 @@ import { spareCash, withSpareCash } from "../portfolio/spareCash.js";
 import { type CardCatalog, cashPercent, withoutCryptoRewards } from "../products/cardCatalog.js";
 import {
   compareCards,
+  type HeldCardRow,
   identifyCards,
   membershipsIn,
   readCardFees,
@@ -50,6 +51,15 @@ import { readWorkplacePlans, workplaceFindings } from "../retirement/workplace.j
 import { spendingFindings } from "../spending/findings.js";
 import { cleanPayee, merchantKey, readSpendingReport } from "../spending/spending.js";
 import { readAgentRegion } from "../users.js";
+import {
+  CARD_KEY,
+  type Covered,
+  coveredCards,
+  type PlannedCard,
+  planCards,
+  readCardsUnderWay,
+  readDismissedCards,
+} from "./cardPlan.js";
 
 // Decision 0003: find money in the wrong place and price it per year. Each detector turns one
 // comparison into misallocations of one shape, so everything a user could fix ranks on one list
@@ -171,6 +181,8 @@ export interface Detection {
    * already has. Open ones are withdrawn with the reason, and come back once they fit.
    */
   held?: Held[];
+  /** Cards a card coming first leaves with nothing to add (coveredCards): gone like held ones. */
+  covered?: Covered[];
   /** Things already under way that reach for the same thing (the screen check reports them). */
   clashes?: Held[];
   /**
@@ -179,6 +191,11 @@ export interface Detection {
    * only have gone quiet, so the ledger doesn't count it as acted on.
    */
   stale_account_ids: string[];
+  /**
+   * Of those, the ones whose purchases the card findings count (cards and bank accounts): only a
+   * gap there can hide one. Left out: all of them.
+   */
+  stale_spending_ids?: string[];
   warnings: string[];
 }
 
@@ -305,6 +322,13 @@ export async function detectMisallocations(
   items.push(...foreignFeeFindings(fees, region.currency));
   ran.push("foreign_fees");
 
+  // New cards, each on top of the ones the owner has first; asked again when the planner puts one
+  // off (planCards).
+  let cardPlan: ((putOff: ReadonlySet<string>) => PlannedCard[]) | null = null;
+  let cardsAlone: ReturnType<typeof compareCards> | null = null;
+  let toCardFinding = (c: PlannedCard): Misallocation => {
+    throw new Error(`no catalog for ${c.card_id}`);
+  };
   let cardSpend: { yearly: string; reward_rate: string } | null = null;
   let cardRates = new Map<string, { name: string; base_rate: string }>();
   const avoidCards = await avoidsCreditCards(db);
@@ -321,19 +345,26 @@ export async function detectMisallocations(
     holdings.card_ids = identifyCards(cardCatalog, heldRows).held.flatMap((h) =>
       h.card_id ? [h.card_id] : [],
     );
-    const report = compareCards(
-      cardCatalog,
-      await readSpending(db, today),
-      heldRows,
-      today,
-      {},
-      totalInterest(fees),
-      [...new Set([...membershipsIn(items), ...(await readPaidMemberships(db, today))])],
-    );
+    const spending = await readSpending(db, today);
+    const memberships = [
+      ...new Set([...membershipsIn(items), ...(await readPaidMemberships(db, today))]),
+    ];
+    const compare = (among: CardCatalog, rows: HeldCardRow[], keep?: ReadonlySet<string>) =>
+      compareCards(among, spending, rows, today, {}, totalInterest(fees), memberships, keep);
+    const report = compare(cardCatalog, heldRows);
     // A style that steers away from credit cards ("Debt-free first") gets no suggestion to open
     // a card or to move bills onto one.
     if (!avoidCards) {
-      items.push(...cardFindings(report, cardCatalog, region.currency));
+      items.push(...cardUsageFindings(report, cardCatalog, region.currency));
+      // A card left out by the owner's rules isn't kept for having been approved.
+      const underWay = (await readCardsUnderWay(db, today)).filter(
+        (c) => !suppressedKeys.includes(`${CARD_KEY}${c.card_id}`),
+      );
+      const dismissed = await readDismissedCards(db);
+      cardPlan = (putOff) =>
+        planCards(cardCatalog, heldRows, holdings.card_ids, underWay, dismissed, putOff, compare);
+      cardsAlone = report;
+      toCardFinding = (c) => cardFinding(c, cardCatalog, region.currency);
       ran.push("card_wallet", "card_usage");
     } else suppressed.push("card_wallet", "card_usage");
     warnings.push(...report.warnings);
@@ -406,23 +437,45 @@ export async function detectMisallocations(
     bonusPlan = plan;
   }
 
-  const found = items
-    .filter((m) => new Big(m.annual_cost).gte(MIN_ANNUAL_COST))
-    .sort((a, b) => new Big(b.annual_cost).cmp(a.annual_cost) || a.key.localeCompare(b.key));
+  const ranked = (all: Misallocation[]) =>
+    all.sort((a, b) => new Big(b.annual_cost).cmp(a.annual_cost) || a.key.localeCompare(b.key));
+  const worthIt = items.filter((m) => new Big(m.annual_cost).gte(MIN_ANNUAL_COST));
+  const putOff = new Set<string>();
+  let cards = cardPlan?.(putOff) ?? [];
   // Decision 0030: everything found is weighed together, against the household and what is
   // already under way, before any of it reaches the owner.
-  let planned: Misallocation[] = found;
+  let planned = ranked([...worthIt, ...cards.map(toCardFinding)]);
   let held: Held[] = [];
   let clashes: Held[] = [];
   try {
-    const plan = await planFindings(db, today, found, catalogs, holdings.card_ids);
-    const trimmed = withoutParts(plan.items, plan.trimmed, region.currency);
-    planned = trimmed.items;
-    held = [...plan.held, ...trimmed.held];
-    clashes = plan.clashes;
+    for (;;) {
+      const plan = await planFindings(db, today, planned, catalogs, holdings.card_ids);
+      // A card the planner puts off can't come before one it lets through: the others are valued
+      // again without it, as they'd be had.
+      const off = new Set(plan.held.map((h) => h.key));
+      const late = cards.filter(
+        (c) =>
+          !c.under_way &&
+          !putOff.has(c.card_id) &&
+          off.has(`${CARD_KEY}${c.card_id}`) &&
+          cards.some((o) => o.after.includes(c.name) && !off.has(`${CARD_KEY}${o.card_id}`)),
+      );
+      if (cardPlan && late.length) {
+        for (const c of late) putOff.add(c.card_id);
+        cards = cardPlan(putOff);
+        planned = ranked([...worthIt, ...cards.map(toCardFinding)]);
+        continue;
+      }
+      const trimmed = withoutParts(plan.items, plan.trimmed, region.currency);
+      planned = trimmed.items;
+      held = [...plan.held, ...trimmed.held];
+      clashes = plan.clashes;
+      break;
+    }
   } catch (err) {
     warnings.push(`The planner couldn't weigh the findings together: ${String(err)}`);
   }
+  const covered = cardsAlone ? coveredCards(cardsAlone, cards) : [];
   // The Bonuses page says what the planner says: a bonus it holds back waits there too.
   if (bonusPlan) bonusPlan = withHeldBonuses(bonusPlan, held);
   return {
@@ -434,9 +487,11 @@ export async function detectMisallocations(
     items: planned,
     ...(held.length ? { held } : {}),
     ...(clashes.length ? { clashes } : {}),
+    ...(covered.length ? { covered } : {}),
     holdings,
     ...(bonusPlan ? { bonus_plan: bonusPlan } : {}),
-    stale_account_ids: stale,
+    stale_account_ids: stale.all,
+    stale_spending_ids: stale.spending,
     warnings,
   };
 }
@@ -508,16 +563,22 @@ function bonusSummary(i: BonusPlanItem): string {
 }
 
 /** Accounts on connections that need repair or haven't synced in STALE_AFTER_DAYS. */
-async function staleAccounts(db: AgentDb, today: string, warnings: string[]): Promise<string[]> {
+async function staleAccounts(
+  db: AgentDb,
+  today: string,
+  warnings: string[],
+): Promise<{ all: string[]; spending: string[] }> {
   const { rows } = await db.query<{
     institution_name: string | null;
     status: string;
     last_synced_on: string | null;
     account_ids: string[];
+    spending_ids: string[] | null;
   }>(
     `select i.institution_name, i.status,
        to_char(i.last_synced_at at time zone 'UTC', 'YYYY-MM-DD') as last_synced_on,
-       array_agg(a.id) as account_ids
+       array_agg(a.id) as account_ids,
+       array_agg(a.id) filter (where a.type in ('credit', 'depository')) as spending_ids
      from item i
      join account a on a.item_id = i.id
      where i.status <> 'active' or i.last_synced_at is null
@@ -535,7 +596,10 @@ async function staleAccounts(db: AgentDb, today: string, warnings: string[]): Pr
         "now may be missing, and findings on its accounts won't be counted as acted on until it syncs.",
     );
   }
-  return rows.flatMap((r) => r.account_ids);
+  return {
+    all: rows.flatMap((r) => r.account_ids),
+    spending: rows.flatMap((r) => r.spending_ids ?? []),
+  };
 }
 
 /**
@@ -1037,12 +1101,11 @@ export function withoutParts(
   return { items: out, held };
 }
 
-function cardFindings(
+function cardUsageFindings(
   report: ReturnType<typeof compareCards>,
   catalog: CardCatalog,
   currency: string,
 ): Misallocation[] {
-  const say = (amount: string | undefined) => formatPrice(amount, currency);
   const version = catalogVersion(catalog);
   const held = report.held_cards.map((h) => ({ account_id: h.account_id, card_id: h.card_id }));
   const out: Misallocation[] = [];
@@ -1083,47 +1146,64 @@ function cardFindings(
     });
   }
 
-  for (const pick of report.recommended_wallet.cards) {
-    const rec = report.recommendations.find((r) => r.card_id === pick.card_id);
-    out.push({
-      key: `card_wallet:${pick.card_id}`,
-      category: "card",
-      detector: "card_wallet",
-      summary:
-        `Adding ${pick.name} would earn about ${say(pick.annual_gain)} a year more on your spending, after its fees` +
-        (rec?.membership_already_paid
-          ? `. It needs ${rec.membership?.replace(/,.*$/, "")}, which you already pay for to get its IRA match`
-          : "") +
-        (rec?.kind === "debit"
-          ? `. It's a debit card that spends ${rec.spends_from ? `your ${rec.spends_from}` : "an account's"} balance, so getting it needs no credit application.` +
-            (rec.requires
-              ? ` It counts its best rate, which needs ${lowerFirst(rec.requires)}.`
-              : "")
-          : ". Applying means a hard credit check, which lowers your credit score a little for a while."),
-      annual_cost: pick.annual_gain,
-      currency,
-      account_ids: [],
-      product_id: pick.card_id,
-      action: `Get the ${pick.name} and use it where it earns the most.`,
-      inputs: {
-        catalog: { name: "credit-cards", version },
-        card_name: pick.name,
-        window: report.window,
-        wallet_order: report.recommended_wallet.card_ids,
-        held_cards: held,
-        kind: rec?.kind ?? "credit",
-        spends_from: rec?.spends_from ?? null,
-        annual_fee: rec?.annual_fee ?? null,
-        membership: rec?.membership ?? null,
-        membership_already_paid: rec?.membership_already_paid ?? false,
-        earns_on: rec?.earns_on ?? [],
-        requires: rec?.requires ?? null,
-        source_url: rec?.source_url ?? null,
-        verified_on: rec?.verified_on ?? null,
-      },
-    });
-  }
   return out;
+}
+
+/** "the X Card", "the X Card and the Gold Card". */
+const theCards = (names: string[]) =>
+  names
+    .map((n) => (/^the /i.test(n) ? n : `the ${n}`))
+    .join(", ")
+    .replace(/, (?=[^,]*$)/, " and ");
+
+function cardFinding(pick: PlannedCard, catalog: CardCatalog, currency: string): Misallocation {
+  const { report, recommendation: rec } = pick;
+  const version = catalogVersion(catalog);
+  const adds = new Big(pick.annual_gain).gte(MIN_ANNUAL_COST);
+  const first = pick.after.length
+    ? ` on top of ${theCards(pick.after)}, which ${pick.after.length > 1 ? "come" : "comes"} first`
+    : "";
+  return {
+    key: `${CARD_KEY}${pick.card_id}`,
+    category: "card",
+    detector: "card_wallet",
+    summary:
+      (adds
+        ? `Adding ${pick.name} would earn about ${formatPrice(pick.annual_gain, currency)} a year more on your spending, after its fees${first && `,${first}`}`
+        : pick.annual_loss
+          ? `Adding ${pick.name} would cost about ${formatPrice(pick.annual_loss, currency)} a year more than it earns on your spending${first && `,${first}`}`
+          : `Adding ${pick.name} would earn almost nothing more on your spending${first && `,${first}`}`) +
+      (rec?.membership_already_paid
+        ? `. It needs ${rec.membership?.replace(/,.*$/, "")}, which you already pay for to get its IRA match`
+        : "") +
+      (rec?.kind === "debit"
+        ? `. It's a debit card that spends ${rec.spends_from ? `your ${rec.spends_from}` : "an account's"} balance, so getting it needs no credit application.` +
+          (rec.requires ? ` It counts its best rate, which needs ${lowerFirst(rec.requires)}.` : "")
+        : ". Applying means a hard credit check, which lowers your credit score a little for a while."),
+    annual_cost: pick.annual_gain,
+    currency,
+    account_ids: [],
+    product_id: pick.card_id,
+    action: `Get the ${pick.name} and use it where it earns the most.`,
+    inputs: {
+      catalog: { name: "credit-cards", version },
+      card_name: pick.name,
+      window: report.window,
+      // The cards it was valued on top of: held ones, and the ones that come before it.
+      held_cards: report.held_cards.map((h) => ({ account_id: h.account_id, card_id: h.card_id })),
+      ...(pick.after.length ? { on_top_of: pick.after } : {}),
+      ...(pick.annual_loss ? { annual_loss: pick.annual_loss } : {}),
+      kind: rec?.kind ?? "credit",
+      spends_from: rec?.spends_from ?? null,
+      annual_fee: rec?.annual_fee ?? null,
+      membership: rec?.membership ?? null,
+      membership_already_paid: rec?.membership_already_paid ?? false,
+      earns_on: rec?.earns_on ?? [],
+      requires: rec?.requires ?? null,
+      source_url: rec?.source_url ?? null,
+      verified_on: rec?.verified_on ?? null,
+    },
+  };
 }
 
 function foreignFeeFindings(

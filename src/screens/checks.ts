@@ -649,6 +649,43 @@ export const CHECKS: ScreenCheck[] = [
       }),
   },
   {
+    id: "actions.cards_count_once",
+    page: "actions",
+    rule: "Two new cards never both claim the same spending: one of them is valued on top of the other.",
+    run: (i) => {
+      const cards = [
+        ...open(i.actions),
+        // Got, but not linked yet: once it is (confirmed), it counts as a card they have.
+        ...i.actions.finished.filter((a) => a.state === "done"),
+      ].flatMap((a) => {
+        const id = a.finding_key?.startsWith("card_wallet:") ? a.finding_key.slice(12) : null;
+        if (!id || a.finding?.state !== "open") return [];
+        const counts = a.finding.inputs.held_cards as { card_id?: string | null }[] | undefined;
+        return [{ a, id, counts: new Set((counts ?? []).map((h) => h.card_id)) }];
+      });
+      return cards.flatMap((x, n) => {
+        const y = cards.slice(n + 1).find(
+          (c) =>
+            c.id !== x.id &&
+            // Both got already: neither is a promise any more.
+            !(c.a.state === "done" && x.a.state === "done") &&
+            !c.counts.has(x.id) &&
+            !x.counts.has(c.id),
+        );
+        if (!y) return [];
+        return [
+          {
+            key: `actions.cards_count_once:${[x.id, y.id].sort().join(":")}`,
+            check: "actions.cards_count_once",
+            page: "actions" as const,
+            text: `"${titleOf(x.a)}" and "${titleOf(y.a)}" each count the same spending: once you have one, the other adds less than it says.`,
+            fix: "code" as const,
+          },
+        ];
+      });
+    },
+  },
+  {
     id: "actions.leaves_what_accounts_keep",
     page: "actions",
     rule: "No waiting action moves everything out of an account that keeps money on purpose: it moves only what's above the keep.",

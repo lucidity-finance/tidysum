@@ -159,13 +159,13 @@ function bonusRealized(row: Row, detection: Detection): string | null {
   return amount.times(i.net).div(i.gross).toFixed(2);
 }
 
-/** Detectors that read all of the user's spending, so any out-of-date account can hide them. */
+/** Detectors that read all of the user's spending, so any out-of-date card or bank account can hide them. */
 export const SPENDING_WIDE = new Set(["card_usage", "card_wallet"]);
 
 /** Whether a finding's absence could just be missing data rather than a change. */
-function mayBeMissingData(row: Row, stale: Set<string>): boolean {
-  if (stale.size === 0) return false;
-  return SPENDING_WIDE.has(row.detector) || row.accountIds.some((id) => stale.has(id));
+function mayBeMissingData(row: Row, stale: Set<string>, spending: Set<string>): boolean {
+  if (SPENDING_WIDE.has(row.detector) && spending.size > 0) return true;
+  return row.accountIds.some((id) => stale.has(id));
 }
 
 function fields(m: Misallocation) {
@@ -265,15 +265,19 @@ export async function recordMisallocations(
     const seen = new Set(detection.items.map((m) => m.key));
     const ran = new Set<string>(detection.ran);
     const stale = new Set(detection.stale_account_ids);
+    const staleSpending = new Set(detection.stale_spending_ids ?? detection.stale_account_ids);
     const undecided = new Set(detection.holdings.undecided_keys ?? []);
     const suppressed = new Set<string>(detection.suppressed ?? []);
     const suppressedKeys = new Set(detection.suppressed_keys ?? []);
-    const held = new Map((detection.held ?? []).map((h) => [h.key, h]));
+    const held = new Map(
+      [...(detection.covered ?? []), ...(detection.held ?? [])].map((h) => [h.key, h]),
+    );
     for (const row of existing) {
       if (seen.has(row.key) || undecided.has(row.key)) continue;
       const hold = held.get(row.key);
       if (hold) {
-        // The planner held it back (decision 0030): it doesn't fit with what comes first. Not
+        // The planner held it back (decision 0030), or a card that comes first leaves it nothing
+        // to add: it doesn't fit with what comes first. Not
         // fixed, and not the owner's no either: an owner's dismissal stays as it is.
         if (row.state !== "open") continue;
         await tx
@@ -306,7 +310,7 @@ export async function recordMisallocations(
         continue;
       }
       if (!ran.has(row.detector)) continue;
-      if (mayBeMissingData(row, stale)) continue;
+      if (mayBeMissingData(row, stale, staleSpending)) continue;
       if (row.state !== "open" && row.state !== "dismissed") continue;
       const resolved = actedOn(row, detection.holdings);
       // A fee that stopped is measured: the user no longer pays what they paid.

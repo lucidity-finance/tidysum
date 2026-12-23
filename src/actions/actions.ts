@@ -1215,6 +1215,16 @@ export async function draftActions(
           by: theirs.map((p) => p.id),
         });
         result.superseded += replaced.length;
+        // What a new card is worth depends on which other card comes first, whoever wrote it up.
+        const value = new Big(f.annualCost).toFixed(2);
+        for (const p of f.detector === "card_wallet" ? theirs : []) {
+          if (p.state === "done" || sameValue(p.expectedAnnualValue, value)) continue;
+          await tx
+            .update(proposal)
+            .set({ expectedAnnualValue: value })
+            .where(eq(proposal.id, p.id));
+          result.updated++;
+        }
         continue;
       }
 
@@ -1389,8 +1399,15 @@ export async function draftActions(
       // finding does now: the same pages show both, and a stale why (an old yearly figure, an
       // older wording) would disagree with them. Words only, so nothing for the owner to approve.
       for (const p of ours.filter((x) => x.state === "approved" && inHand.has(x.id))) {
-        if (p.rationale === draft.rationale) continue;
-        await tx.update(proposal).set({ rationale: draft.rationale }).where(eq(proposal.id, p.id));
+        // A new card's value follows too: it depends on which other card comes first, not on how
+        // far along this one is.
+        const value =
+          f.detector === "card_wallet" ? draft.expectedAnnualValue : p.expectedAnnualValue;
+        if (p.rationale === draft.rationale && sameValue(p.expectedAnnualValue, value)) continue;
+        await tx
+          .update(proposal)
+          .set({ rationale: draft.rationale, expectedAnnualValue: value })
+          .where(eq(proposal.id, p.id));
         result.updated++;
       }
       for (const p of ours.filter((x) => x.state === "proposed")) {
