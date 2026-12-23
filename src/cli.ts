@@ -1086,6 +1086,12 @@ async function runPreview(h: DbHandle, asJson: boolean): Promise<number> {
       await allocationNow(agentDb),
       await readWorkplacePlans(agentDb),
     );
+    // As serve does: without it, an idea's old steps read as moving cash the pass just planned.
+    await restepIdeaActions(
+      h.db,
+      userId,
+      await readIdeas(agentDb, await loadCatalogs(sources), day),
+    );
     await settleAutopaySwitches(h.db, agentDb, userId, day);
     const diff = diffPreview(before, await capturePreview(agentDb, sources, day));
     console.log(asJson ? JSON.stringify(diff, null, 2) : previewText(diff));
