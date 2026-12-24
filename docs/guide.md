@@ -525,6 +525,13 @@ rewards in crypto count as earning nothing and are never suggested, and proposal
 crypto funds are blocked. Styles keep it. It has no switch on the page: tell your agent, which
 turns it on with `pnpm tidysum policy prefer no-crypto on` (or run that yourself).
 
+`preferences.own_picks` is for owners who pick their own investments (decision 0043). There is no
+target mix: no drift finding, no split for new money, no moves, and no fund named as the place for
+idle cash. The Investments page and `get_allocation` lead with `free_to_invest` instead: how much
+cash could be invested today and where it is (bank cash above the buffer, uninvested brokerage
+cash, funds that hold only cash). Turn it on with `pnpm tidysum policy prefer own-picks on`; picking
+a money style with a mix turns it off.
+
 Agents get `get_policy`, `check_policy`, `list_styles`, `list_proposals` and `create_proposal` over
 MCP. Only the owner switches styles.
 `create_proposal` and the reports on approved actions above are the only writes any agent can

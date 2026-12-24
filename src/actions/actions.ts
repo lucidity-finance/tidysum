@@ -15,8 +15,8 @@ import {
 } from "../db/schema.js";
 import { type Calm, readCalm } from "../market/calm.js";
 import type { AgentDb } from "../mcp/agentDb.js";
-import { canonical } from "../policy/policy.js";
-import type { AllocationResult } from "../portfolio/allocation.js";
+import { canonical, parsePolicy } from "../policy/policy.js";
+import { type AllocationResult, picksOwn } from "../portfolio/allocation.js";
 import { productLabel } from "../products/compare.js";
 import { formatMoney } from "../region.js";
 import { addToIraYear, type RothIraInputs, recordedBy } from "../retirement/ira.js";
@@ -149,6 +149,7 @@ interface BrokerageCashInputs {
   account?: { name?: string };
   alternative?: { ticker?: string };
   invest_toward_mix?: boolean;
+  own_picks?: boolean;
 }
 
 interface SpareCashInputs {
@@ -169,7 +170,12 @@ const NEW_MONEY_FINDINGS = new Set(["allocation_drift"]);
  * The steps that fix a finding, in order, and who does each once the owner's agent can carry
  * them out (decision 0005): it stops for whatever only the owner can do, named in `needs_you`.
  */
-export function stepsFor(f: Finding, accountName: (id: string) => string | null): ActionStep[] {
+export function stepsFor(
+  f: Finding,
+  accountName: (id: string) => string | null,
+  /** The owner picks what to buy (decision 0043), so no step names it. */
+  ownPicks = false,
+): ActionStep[] {
   const from = f.accountIds[0] ? accountName(f.accountIds[0]) : null;
   switch (f.detector) {
     case "deposit_rate": {
@@ -373,7 +379,7 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
         steps.push({
           text: i.paychecks_mirror
             ? `Stop sending paychecks to ${i.window_fund ?? "the brokerage window"}: invest each whole paycheck ${describeSplit(i.paychecks_mirror.into)}, a copy of ${i.paychecks_mirror.fund}`
-            : `Stop sending paychecks to ${i.window_fund ?? "the brokerage window"}: give its share to the funds on the new-money card`,
+            : `Stop sending paychecks to ${i.window_fund ?? "the brokerage window"}: give its share to ${ownPicks ? "the plan funds you pick" : "the funds on the new-money card"}`,
           by: "agent",
           needs_you: "Sign-in",
         });
@@ -415,6 +421,19 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
       const i = f.inputs as BrokerageCashInputs;
       const acct = i.account?.name ?? from ?? "the brokerage account";
       const alt = i.alternative?.ticker ?? "a Treasury bill fund";
+      if (ownPicks) {
+        return [
+          {
+            text: `Tell your agent what to buy with the uninvested cash in ${acct}, or that it stays as cash`,
+            by: "you",
+          },
+          {
+            text: `In ${acct}, fill in the order for what you picked, and nothing else`,
+            by: "agent",
+            needs_you: SUBMIT,
+          },
+        ];
+      }
       return [
         {
           text: i.invest_toward_mix
@@ -474,7 +493,7 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
           // Investing it is never part of the move (owner, 2026-12-08: "the investing stuff
           // should be an action ... it shouldn't be automatic"): once the cash lands, the broker's
           // uninvested cash is its own action (brokerage_cash), for the owner to approve.
-          text: `Move about ${dollars(i.spare)}${fromText} to ${to ?? "the brokerage account"}${where}. Don't invest it: once it lands, investing it is its own action for you to approve`,
+          text: `Move about ${dollars(i.spare)}${fromText} to ${to ?? "the brokerage account"}${where}. Don't invest it: ${ownPicks ? "it waits there until you pick what to buy" : "once it lands, investing it is its own action for you to approve"}`,
           by: "agent",
           needs_you: "Two-factor code",
         },
@@ -527,7 +546,7 @@ export function stepsFor(f: Finding, accountName: (id: string) => string | null)
       ];
     }
     case "welcome_bonus":
-      return bonusSteps(f.inputs as Partial<BonusPlanItem>);
+      return bonusSteps(f.inputs as Partial<BonusPlanItem>, ownPicks);
     default:
       return [{ text: f.action, by: "you" }];
   }
@@ -555,7 +574,7 @@ function payWhich(dates: string[] | null | undefined, n: number): string {
  * A welcome bonus (decision 0029), from opening the account to winding it down. The owner signs
  * every application and does every identity check; the agent does the rest and checks the payout.
  */
-export function bonusSteps(i: Partial<BonusPlanItem>): ActionStep[] {
+export function bonusSteps(i: Partial<BonusPlanItem>, ownPicks = false): ActionStep[] {
   const name = i.name ?? "the account";
   const gross = i.gross ? dollars(i.gross) : "the";
   const code = i.promo_code ? ` with promo code ${i.promo_code}` : "";
@@ -613,7 +632,9 @@ export function bonusSteps(i: Partial<BonusPlanItem>): ActionStep[] {
         needs_you: "Two-factor code",
       },
       {
-        text: "Invest it the way the new-money action splits each paycheck",
+        text: ownPicks
+          ? "Invest it in what you pick, and nothing else"
+          : "Invest it the way the new-money action splits each paycheck",
         by: "agent",
         needs_you: SUBMIT,
       },
@@ -872,7 +893,7 @@ export function newMoneyDraft(
         return {
           classes: bucket?.classes ?? [r.bucket],
           share: new Big(r.percent),
-          target: bucket ? new Big(bucket.target) : undefined,
+          target: bucket?.target ? new Big(bucket.target) : undefined,
         };
       }),
       1,
@@ -1053,11 +1074,17 @@ export async function draftActions(
   const result: DraftResult = { drafted: 0, updated: 0, superseded: 0, confirmed: 0, withdrawn: 0 };
   await db.transaction(async (tx) => {
     const [policy] = await tx
-      .select({ id: policyVersion.id })
+      .select({ id: policyVersion.id, content: policyVersion.content })
       .from(policyVersion)
       .where(eq(policyVersion.userId, userId))
       .orderBy(desc(policyVersion.activatedAt))
       .limit(1);
+    const ownPicks = !!policy && picksOwn(parsePolicy(policy.content).policy);
+    // Idle cash follows its finding: whether a fund was named is part of what the owner said yes to.
+    const namesNoFund = (f: { detector: string; inputs: unknown }) =>
+      f.detector === "brokerage_cash"
+        ? (f.inputs as BrokerageCashInputs).own_picks === true
+        : ownPicks;
     const findings = await tx
       .select()
       .from(misallocation)
@@ -1233,7 +1260,7 @@ export async function draftActions(
         rationale: f.summary,
         category: f.category,
         expectedAnnualValue: new Big(f.annualCost).toFixed(2),
-        steps: stepsFor(f, accountName),
+        steps: stepsFor(f, accountName, namesNoFund(f)),
         ...windowOf(f),
       };
       const from: DraftedFrom = { action: f.action, inputs: f.inputs, account_ids: f.accountIds };
@@ -1297,6 +1324,7 @@ export async function draftActions(
                     accountIds: p.draftedFrom.account_ids,
                   },
                   accountName,
+                  namesNoFund({ detector: f.detector, inputs: p.draftedFrom.inputs }),
                 ),
               }
             : { title: p.title, steps: p.steps ?? [] };
@@ -1458,7 +1486,7 @@ export async function draftActions(
       expectedAnnualValue: drift ? new Big(drift.annualCost).toFixed(2) : null,
     };
     if (!draft) {
-      if (allocation.state === "ready") {
+      if (allocation.state === "ready" && !ownPicks) {
         // The mix reached its target: what the owner approved worked.
         const done = live.filter((p) => p.state === "approved" || p.state === "done");
         await close(
@@ -1469,12 +1497,17 @@ export async function draftActions(
         );
         result.confirmed += done.length;
       }
-      const waiting = live.filter((p) => p.state === "proposed" || p.state === "blocked");
+      // An owner who picks their own investments (decision 0043) dropped the target, so an
+      // approved split no longer stands either.
+      const waiting = live.filter(
+        (p) =>
+          p.state === "proposed" || p.state === "blocked" || (ownPicks && p.state === "approved"),
+      );
       await close(
         waiting.map((p) => p.id),
         "dismissed",
         "withdrawn",
-        { ...ref, allocation_state: allocation.state },
+        { ...ref, allocation_state: ownPicks ? "own_picks" : allocation.state },
       );
       result.withdrawn += waiting.length;
       return;

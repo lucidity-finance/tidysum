@@ -107,7 +107,9 @@ export function cashPlan(comparison: Comparison, findings: PlanSource[]): CashPl
           from_institution: inst(id),
           to: str(to) ?? "your brokerage",
           amount: money(new Big(amount)),
-          why: "Cash above your buffer, to be invested",
+          why: f.inputs.own_picks
+            ? "Cash above your buffer, free to invest in what you pick"
+            : "Cash above your buffer, to be invested",
           annual_gain: n === 0 ? f.annual_cost : null,
         });
       });

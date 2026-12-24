@@ -248,9 +248,14 @@ export function screensDigest(
               })),
               bank_cash: a.bank_cash,
               new_money: a.new_money,
+              own_picks: a.own_picks,
+              free_to_invest: a.free_to_invest ?? null,
             }
           : a
-            ? { state: a.state }
+            ? {
+                state: a.state,
+                ...(a.own_picks ? { own_picks: true, free_to_invest: a.free_to_invest } : {}),
+              }
             : null,
       spending: {
         monthly: i.spending.monthly,

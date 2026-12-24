@@ -1505,8 +1505,12 @@ function describe(m) {
     const now = cents(i.apy) === 0n ? "earns nothing" : `earns ${rate(i.apy)}`;
     return {
       ...base,
-      title: `Put idle cash in ${where} to work`,
-      sub: `It ${now}${i.membership ? ` with ${i.membership}` : ""}. ${i.alternative.name} pays about ${rate(i.alternative.yield)} after its fee.`,
+      title: i.own_picks
+        ? `Cash in ${where} is free to invest`
+        : `Put idle cash in ${where} to work`,
+      sub: i.own_picks
+        ? `${usd0(i.cash)} sits there uninvested and ${now}${i.membership ? ` with ${i.membership}` : ""}. What to buy, and when, is your call.`
+        : `It ${now}${i.membership ? ` with ${i.membership}` : ""}. ${i.alternative.name} pays about ${rate(i.alternative.yield)} after its fee.`,
       notes: [
         i.invest_toward_mix
           ? "Invest it like the new-money action splits each paycheck; keep in the Treasury bill fund only what should stay cash."
@@ -1515,7 +1519,10 @@ function describe(m) {
           ? `${i.membership_available.name} would pay ${rate(i.membership_available.apy)} on it, for the membership's fee.`
           : null,
         i.terms?.rates_as_of ? `Its cash rate as of ${day(i.terms.rates_as_of)}.` : null,
-        i.alternative.fee_assumed
+        i.own_picks
+          ? `Priced against what ${i.benchmark?.name ?? "a Treasury bill"} pays, ${rate(i.benchmark?.yield)}: a yardstick, not a suggestion.`
+          : null,
+        i.alternative.fee_assumed && !i.own_picks
           ? "The fund's fee isn't recorded, so a typical cash fund fee is taken off."
           : null,
       ],
@@ -1570,7 +1577,11 @@ function describe(m) {
     return {
       ...base,
       title: `Move the cash above your buffer to ${toBank}`,
-      sub: `About ${usd0(i.spare)} sits above your ${usd0(i.buffer)} buffer${i.set_aside ? `, besides the ${usd0(i.set_aside.amount)} for ${i.set_aside.for}` : ""}, at ${rate(i.bank_apy)}. ${i.alternative.name} (${i.alternative.ticker}) pays about ${rate(i.alternative.yield)} after its fee.`,
+      sub: `About ${usd0(i.spare)} sits above your ${usd0(i.buffer)} buffer${i.set_aside ? `, besides the ${usd0(i.set_aside.amount)} for ${i.set_aside.for}` : ""}, at ${rate(i.bank_apy)}. ${
+        i.own_picks
+          ? "It's free to invest; what to buy, and when, is your call."
+          : `${i.alternative.name} (${i.alternative.ticker}) pays about ${rate(i.alternative.yield)} after its fee.`
+      }`,
       // The move in one plain line on the card (owner, 2026-12-16); which account gives what is
       // in Details, and the step itself keeps every figure for the agent.
       stepLine: (step) =>
@@ -1591,14 +1602,21 @@ function describe(m) {
       ],
       notes: [
         `Your ${usd0(i.buffer)} buffer stays in the bank, there the same day.`,
-        "Only the money moves. Once it lands, investing it is its own action for you to approve.",
-        m.currency === "USD"
-          ? `The trade-off: ${i.alternative.ticker} sells in market hours and the money reaches your bank a business day or two later. It holds US Treasury bills, so its price barely moves, but it isn't FDIC insured.`
-          : `The trade-off: ${i.alternative.ticker} sells in market hours and the money reaches your bank a business day or two later. Its price barely moves, but deposit insurance doesn't cover it.`,
-        m.currency === "USD"
+        i.own_picks
+          ? "Only the money moves. It waits there until you pick what to buy."
+          : "Only the money moves. Once it lands, investing it is its own action for you to approve.",
+        i.own_picks
+          ? `The gain is counted against what ${i.benchmark?.name ?? "a Treasury bill"} pays, ${rate(i.benchmark?.yield)}: a yardstick, not a suggestion.`
+          : null,
+        i.own_picks
+          ? null
+          : m.currency === "USD"
+            ? `The trade-off: ${i.alternative.ticker} sells in market hours and the money reaches your bank a business day or two later. It holds US Treasury bills, so its price barely moves, but it isn't FDIC insured.`
+            : `The trade-off: ${i.alternative.ticker} sells in market hours and the money reaches your bank a business day or two later. Its price barely moves, but deposit insurance doesn't cover it.`,
+        m.currency === "USD" && !i.own_picks
           ? "Treasury bill income is free of state income tax, which adds to the gain in states that have one."
           : null,
-        i.alternative.fee_assumed
+        i.alternative.fee_assumed && !i.own_picks
           ? "The fund's fee isn't recorded, so a typical cash fund fee is taken off."
           : null,
       ],
@@ -5881,6 +5899,16 @@ function actLink(act) {
 function spareMove(m) {
   if (!m) return null;
   const i = m.inputs || {};
+  if (i.own_picks) {
+    return [
+      h(
+        "p",
+        { class: "cash-move" },
+        `Above your ${usd0(i.buffer)} buffer, about ${usd0(i.spare)} is free to invest in what you pick.`,
+      ),
+      actLink(actionFor(m.key)),
+    ];
+  }
   const fund = i.alternative?.ticker
     ? `a Treasury bill fund (${i.alternative.ticker})`
     : "a Treasury bill fund";
@@ -7107,6 +7135,129 @@ function mixStory(r, amounts) {
   );
 }
 
+/**
+ * Investments for an owner who picks their own (decision 0043): the cash that is free to invest
+ * and where it is, then what they hold now. No target, no split, and nothing named to buy.
+ */
+function ownPicksStory(r, amounts) {
+  const classes = mixClasses(r.buckets);
+  const free = r.free_to_invest;
+  const places = free?.places ?? [];
+  const where = {
+    bank: "One transfer away from your brokerage",
+    cash: "Ready to use in the account",
+    cash_fund: "In a fund that holds only cash, sold first",
+  };
+  const parts = r.buckets
+    .map((b, i) => ({ b, cls: classes[i] }))
+    .filter(({ b }) => Number(b.current) >= 0.5);
+  return h(
+    "section",
+    { class: "summary story" },
+    h(
+      "div",
+      { class: "story-head" },
+      h(
+        "div",
+        null,
+        h(
+          "p",
+          { class: "summary-title" },
+          places.length
+            ? `${usd0(free.total)} is free to invest`
+            : "No cash is waiting to be invested",
+        ),
+        h(
+          "p",
+          { class: "muted" },
+          "You pick what to buy, and when. Tidysum finds the cash and says where it is.",
+        ),
+      ),
+      parts.length ? h("span", { class: "mix-tools" }, amountsSwitch(!!amounts)) : null,
+    ),
+    places.length
+      ? h(
+          "div",
+          { class: "story-rows" },
+          places.map((p) =>
+            h(
+              "div",
+              { class: "story-row" },
+              h(
+                "div",
+                { class: "story-what" },
+                h(
+                  "span",
+                  { class: "story-name" },
+                  p.kind === "bank" ? p.name : accountLabel(p.name, p.institution),
+                ),
+                h("span", { class: "story-now muted" }, where[p.kind]),
+              ),
+              h(
+                "div",
+                { class: "story-pay" },
+                h("span", { class: "story-pct num" }, usd0(p.amount)),
+              ),
+            ),
+          ),
+        )
+      : null,
+    parts.length
+      ? [
+          h(
+            "div",
+            { class: "story-bars" },
+            storyBar(
+              "You have now",
+              "All your accounts",
+              parts.map(({ b, cls }) => ({
+                percent: Math.round(Number(b.current)),
+                label: b.label,
+                cls,
+              })),
+            ),
+          ),
+          h(
+            "div",
+            { class: "story-rows" },
+            parts.map(({ b, cls }) =>
+              h(
+                "div",
+                { class: "story-row" },
+                h(
+                  "div",
+                  { class: "story-what" },
+                  h(
+                    "span",
+                    { class: "story-name" },
+                    h("span", { class: `swatch ${cls}` }),
+                    b.label,
+                    amounts?.buckets[b.key] != null
+                      ? h("span", { class: "alloc-amount num" }, usd0(amounts.buckets[b.key]))
+                      : null,
+                  ),
+                ),
+                h(
+                  "div",
+                  { class: "story-pay" },
+                  h("span", { class: "story-pct num" }, share(b.current)),
+                ),
+              ),
+            ),
+            amounts
+              ? h(
+                  "div",
+                  { class: "alloc-total" },
+                  h("span", null, "Total"),
+                  h("span", { class: "num" }, usd0(amounts.in_mix)),
+                )
+              : null,
+          ),
+        ]
+      : null,
+  );
+}
+
 const ALLOCATION_EMPTY = {
   no_policy: [
     "Set a policy to get a target",
@@ -7464,6 +7615,10 @@ function renderInvestments() {
   if (r.error) return fill(root, failed("Investments", r), style);
   if (r.state === "off")
     return fill(root, style ?? empty("info", "Investments are off for this account"));
+  // With no mix to show there is still the cash to invest, for an owner who picks their own.
+  if (r.state !== "ready" && r.own_picks) {
+    return fill(root, style, ownPicksStory({ ...r, buckets: [] }, null));
+  }
   if (r.state !== "ready") {
     const [title, text] = ALLOCATION_EMPTY[r.state] || ["Nothing to show", null];
     return fill(root, empty("up", title, text), style);
@@ -7479,7 +7634,7 @@ function renderInvestments() {
   fill(
     root,
     style,
-    mixStory(r, amounts),
+    r.own_picks ? ownPicksStory(r, amounts) : mixStory(r, amounts),
     bankCashNote(r, amounts),
     Number(r.unclassified.percent) > 0
       ? h(
@@ -7752,14 +7907,26 @@ function styleNow(now, mine, toggle) {
       "div",
       { class: "style-now-name" },
       h("span", { class: "style-now-label" }, icon("check"), "Now using"),
-      h("strong", null, now ? now.name : "Your own rules"),
+      h(
+        "strong",
+        null,
+        now ? now.name : data.styles?.own_picks ? "Your own style" : "Your own rules",
+      ),
       tweaks.length
         ? h(
             "span",
             { class: "muted small" },
             `With your changes: ${tweaks.map((t) => `${t.rule.toLowerCase()} ${t.to}`).join(", ")}`,
           )
-        : h("span", { class: "muted small" }, now ? now.advocates : "Rules you set yourself"),
+        : h(
+            "span",
+            { class: "muted small" },
+            now
+              ? now.advocates
+              : data.styles?.own_picks
+                ? "You pick your investments, so there's no target mix"
+                : "Rules you set yourself",
+          ),
     ),
     styleChips(mine),
     toggle,
@@ -8303,7 +8470,9 @@ function instructionsPanel() {
       h(
         "p",
         { class: "muted small instructions-where" },
-        "Your target mix and cash buffer come from your money style on ",
+        ok("styles")?.own_picks
+          ? "You pick your own investments. Your cash buffer shows on "
+          : "Your target mix and cash buffer come from your money style on ",
         h("a", { class: "inline-link", href: "#investments" }, "Investments"),
         ", and what each account is for sits next to it on ",
         h("a", { class: "inline-link", href: "#accounts" }, "Accounts"),

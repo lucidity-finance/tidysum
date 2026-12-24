@@ -523,7 +523,14 @@ export function applyStyle(
     };
   }
   if (preset.debt) next.debt = { ...base.debt, ...preset.debt };
-  if (preset.allocation) next.allocation = mergeAllocation(base, preset.allocation);
+  if (preset.allocation) {
+    next.allocation = mergeAllocation(base, preset.allocation);
+    // Picking a style with a mix is asking for its targets again (decision 0043).
+    const { own_picks: _old, ...preferences } = base.preferences ?? {};
+    // Left out when empty, not set to undefined: the policy's version is a hash of its keys.
+    if (Object.keys(preferences).length) next.preferences = preferences;
+    else delete next.preferences;
+  }
   return PolicySchema.parse(next);
 }
 
@@ -618,8 +625,13 @@ function facts(p: Policy): Record<string, string> {
       : p.cards.pay_statement_in_full
         ? "pay in full, use for rewards"
         : "no rule",
-    "Target mix": describeMix(p.allocation),
-    "Drift flagged at": p.allocation ? `${pct(p.allocation.drift_band)} off target` : "n/a",
+    "Target mix": p.preferences?.own_picks
+      ? "none, you pick your own investments"
+      : describeMix(p.allocation),
+    "Drift flagged at":
+      p.allocation && !p.preferences?.own_picks
+        ? `${pct(p.allocation.drift_band)} off target`
+        : "n/a",
   };
 }
 
@@ -690,15 +702,16 @@ const bucketLabel = (key: string) =>
     .replace(/^./, (c) => c.toUpperCase());
 
 export function glance(p: Policy): Glance {
-  const mix = p.allocation
-    ? Object.entries(p.allocation.buckets)
-        .filter(([, b]) => new Big(b.target).gt(0))
-        .map(([key, b]) => ({
-          key,
-          label: bucketLabel(key),
-          percent: new Big(b.target).times(100).toString(),
-        }))
-    : null;
+  const mix =
+    p.allocation && !p.preferences?.own_picks
+      ? Object.entries(p.allocation.buckets)
+          .filter(([, b]) => new Big(b.target).gt(0))
+          .map(([key, b]) => ({
+            key,
+            label: bucketLabel(key),
+            percent: new Big(b.target).times(100).toString(),
+          }))
+      : null;
   const buffer = p.cash.buffer;
   return {
     mix,
@@ -743,6 +756,8 @@ export function listStyles(current: Policy | null, opts: { age?: number; country
     current: current ? styleStatus(current) : null,
     /** The owner's rules as they are now, for the "Your own rules" card. */
     mine: current ? glance(current) : null,
+    /** The owner picks their own investments, so their rules hold no target mix (decision 0043). */
+    own_picks: current?.preferences?.own_picks === true,
     note: NOT_AFFILIATED,
     styles: STYLES.map((s) => {
       const { preset: _preset, ...about } = s;

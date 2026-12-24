@@ -88,7 +88,9 @@ export async function setStyle(
 /**
  * Changes the owner's standing preferences (only the owner: the command line or the admin page)
  * and makes that the active policy; the rest of the rules stay as they are. A preference set to
- * false is dropped, so turning one off restores the earlier version.
+ * false is dropped, so turning one off restores the earlier version. Turning on `own_picks` also
+ * drops the money style's label: with its mix gone the rules are the owner's own. Turning it off
+ * brings the targets back, not the label.
  */
 export async function setPreferences(
   db: Db,
@@ -99,7 +101,8 @@ export async function setPreferences(
   if (!current) throw new Error("pick a money style or set a policy first");
   const merged: Record<string, boolean> = { ...current.policy.preferences, ...changes };
   const kept = Object.fromEntries(Object.entries(merged).filter(([, v]) => v === true));
-  const { preferences: _old, ...rest } = current.policy;
+  const { preferences: _old, style, ...rules } = current.policy;
+  const rest = style && !changes.own_picks ? { ...rules, style } : rules;
   const next = parsePolicy(Object.keys(kept).length ? { ...rest, preferences: kept } : rest);
   const changed = next.versionId !== current.versionId;
   if (changed) await activatePolicy(db, userId, next);

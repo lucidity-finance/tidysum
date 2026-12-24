@@ -1,14 +1,18 @@
 import Big from "big.js";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { listActions } from "../src/actions/actions.js";
+import { draftActions, listActions } from "../src/actions/actions.js";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
 import { connect } from "../src/db/client.js";
 import { DemoPlaid } from "../src/demo/gateway.js";
 import { demoHousehold } from "../src/demo/household.js";
 import { resetDemoDatabase, seedDemo } from "../src/demo/seed.js";
 import { type AgentDb, connectAgent, connectProposer } from "../src/mcp/agentDb.js";
-import { listMisallocations } from "../src/misallocation/ledger.js";
+import { loadCatalogs } from "../src/misallocation/detect.js";
+import { listMisallocations, refreshMisallocations } from "../src/misallocation/ledger.js";
 import { PlaidWebhookVerifier } from "../src/plaid/webhookVerifier.js";
+import { parsePolicy } from "../src/policy/policy.js";
+import { activatePolicy, loadActivePolicy, setPreferences } from "../src/policy/store.js";
+import { allocationForPage, readAllocation } from "../src/portfolio/allocation.js";
 import { loadSecurityCatalogFile } from "../src/portfolio/securityCatalog.js";
 import { loadCardCatalogFile } from "../src/products/cardCatalog.js";
 import { loadCatalogFile } from "../src/products/catalog.js";
@@ -167,6 +171,48 @@ describe("tidysum demo", () => {
     };
     const first = must(listed.items[0]);
     expect((await post(`/api/items/${first.id}/remove`)).status).toBe(403);
+  });
+
+  // Decision 0043: the same household once its owner picks their own investments.
+  it("drops the target and finds free cash for an owner who picks their own investments", async () => {
+    await setPreferences(h.db, userId, { own_picks: true });
+    await refreshMisallocations(h.db, agentDb, userId, await loadCatalogs(products), TODAY);
+    const allocation = await readAllocation(agentDb, await products.loadSecurityCatalog(), TODAY);
+    const at = new Date(`${TODAY}T18:30:00Z`);
+    await draftActions(h.db, userId, at, allocation);
+
+    if (allocation.state !== "ready") throw new Error(allocation.state);
+    expect(allocation).toMatchObject({ own_picks: true, rebalance: false, moves: [] });
+    const free = must(allocation.free_to_invest);
+    expect(free.places.length).toBeGreaterThan(0);
+    expect(free.places.reduce((s, p) => s.plus(p.amount), new Big(0)).toFixed(2)).toBe(free.total);
+
+    // The approved split is withdrawn, not counted as reached, and nothing open steers a purchase.
+    const { rows } = await agentDb.query<{ state: string }>(
+      "select state from proposal where finding_key = 'new_money'",
+    );
+    expect(rows.map((r) => r.state)).toEqual(["dismissed"]);
+    const lists = await listActions(agentDb, TODAY);
+    const waiting = JSON.stringify(
+      [...lists.queue, ...lists.in_progress, ...lists.scheduled].map((a) => [
+        a.title,
+        a.rationale,
+        a.steps,
+      ]),
+    );
+    expect(waiting).not.toMatch(/new-money|target mix|SGOV/);
+    const open = await listMisallocations(agentDb, { state: "open", limit: 100 });
+    expect(open.misallocations.map((m) => m.detector)).not.toContain("allocation_drift");
+
+    const inputs = await readScreenInputs(agentDb, products, TODAY, at);
+    expect(runChecks(inputs).problems).toEqual([]);
+
+    // With no allocation in the policy at all, the cash still shows.
+    const { allocation: _none, ...rules } = (await loadActivePolicy(agentDb)).policy;
+    await activatePolicy(h.db, userId, parsePolicy(rules));
+    const bare = await readAllocation(agentDb, await products.loadSecurityCatalog(), TODAY);
+    expect(bare).toMatchObject({ state: "no_target", own_picks: true, free_to_invest: free });
+    expect(JSON.stringify(allocationForPage(bare))).not.toContain('"fund"');
   });
 
   it("only resets a database named tidysum_demo, on a server holding nothing else", async () => {

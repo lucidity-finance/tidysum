@@ -64,6 +64,8 @@ export interface SpareCashInput {
   brokerages: SnapshotAccount[];
   /** Whether the owner has a target mix, so the money is invested toward it. */
   investTowardMix: boolean;
+  /** The owner picks their own investments (decision 0043): no fund is named as the place for it. */
+  ownPicks?: boolean;
   /**
    * The buffer is measured against today's balances (a bills-until-payday buffer, decision 0028),
    * so what each account can give is what it holds today, not its 90-day average.
@@ -268,9 +270,12 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
       (claimed.gt(0) && input.setAside
         ? `, besides the ${say(claimed)} for ${input.setAside.for},`
         : "") +
-      ` can be invested; it earns about ${trim(bankApy.toFixed(2))}% in the bank. ` +
-      `${fundName} pays about ${fund.yardstick.toFixed(2)}% after its fee, in line with the ${benchmark.name} ` +
-      `(${trim(benchmark.yield)}% on ${benchmark.as_of}).`,
+      (input.ownPicks
+        ? ` is free to invest, in whatever you pick; it earns about ${trim(bankApy.toFixed(2))}% in the bank. ` +
+          `For comparison, the ${benchmark.name} is ${trim(benchmark.yield)}% (${benchmark.as_of}).`
+        : ` can be invested; it earns about ${trim(bankApy.toFixed(2))}% in the bank. ` +
+          `${fundName} pays about ${fund.yardstick.toFixed(2)}% after its fee, in line with the ${benchmark.name} ` +
+          `(${trim(benchmark.yield)}% on ${benchmark.as_of}).`),
     annual_cost: money(gain),
     currency: region.currency,
     account_ids: [...from.map((f) => f.account_id), ...(to ? [to.id] : [])],
@@ -296,6 +301,7 @@ export function spareCash(input: SpareCashInput): SpareCashResult {
         yield: fund.yardstick.toFixed(2),
       },
       invest_toward_mix: input.investTowardMix,
+      own_picks: input.ownPicks === true,
     },
   };
   return out;

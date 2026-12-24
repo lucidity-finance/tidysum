@@ -110,7 +110,11 @@ style (get_policy's style, list_styles): keep advice in that style's spirit too,
 rules it leaves to them (left_to_you), and never present a style as endorsed by the people it is
 named after. get_policy's preferences are the owner's standing wishes, whatever the style: with
 no_crypto, never suggest crypto in any form (coins, crypto funds, cards or accounts paying
-rewards or interest in crypto, crypto exchanges), and Tidysum blocks proposals to buy it.
+rewards or interest in crypto, crypto exchanges), and Tidysum blocks proposals to buy it. With
+own_picks, the owner picks their own investments: find the cash that is free to invest
+(get_allocation's free_to_invest) and tell them how much and where it is, then stop. Never suggest
+or propose what to buy, a target mix or an index fund, and never invest anything, unless they ask
+for that very purchase.
 
 Tidysum's job is to find money in the wrong place, say what that costs per year, and propose the
 fix. To suggest where money should go: call check_policy, base each action on its findings and
@@ -213,7 +217,8 @@ For investments, get_allocation compares holdings with the target allocation. Le
 how to split each new contribution so the mix reaches its target without selling. The owner keeps
 holdings he believes in, so suggest selling (moves) only when he asks or when a holding really
 doesn't fit. Keep it calm: percentages, no talk of what is up or down, and dollar amounts only when
-show_amounts is true (the owner turned amounts on in Investments).`;
+show_amounts is true (the owner turned amounts on in Investments). When own_picks is true there is
+no target: lead with free_to_invest instead, whose amounts are cash and always fine to name.`;
 
 /** Only for owners who run investment-miner: everyone else never hears of it. */
 const RESEARCH_INSTRUCTIONS = `The owner may keep a small research sleeve, capped as a share of investable assets, for picks from
@@ -565,7 +570,7 @@ function registerPolicyTools(
     {
       title: "Get policy",
       description:
-        "The owner's current rules: cash buffer, card and debt priorities, target allocation, hard limits, and standing preferences (preferences.no_crypto: leave crypto out of every suggestion).",
+        "The owner's current rules: cash buffer, card and debt priorities, target allocation, hard limits, and standing preferences (preferences.no_crypto: leave crypto out of every suggestion; preferences.own_picks: the owner picks their own investments, so only say how much cash is free to invest and where).",
       annotations: readOnly,
     },
     async () => {
@@ -1459,7 +1464,11 @@ function registerProductTools(
         "classes are split using the security catalog. bank_cash says how bank cash counts: the " +
         "buffer stays outside the mix as emergency money, and cash above it (both today and on " +
         "average over 90 days) counts in the cash bucket, the same amount check_policy and the " +
-        "spare_cash finding use. Percentages by default: present it in " +
+        "spare_cash finding use. free_to_invest is the cash the owner could invest today and " +
+        "where it is: bank cash above the buffer (less what a debt or a Roth IRA claims), cash in " +
+        "their brokerage accounts, and funds holding only cash. With own_picks true the owner " +
+        "picks their own investments: there is no target, drift, split or move, so tell them " +
+        "what is free to invest and leave what to buy to them. Percentages by default: present it in " +
         "percentages too. Only when show_amounts is true (the owner turned amounts on) does it " +
         "carry amounts (what each bucket and the whole portfolio hold, in amounts.currency); " +
         "then you may name them. state 'off' means " +

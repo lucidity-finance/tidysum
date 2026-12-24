@@ -403,8 +403,11 @@ export const CHECKS: ScreenCheck[] = [
     run: (i) => {
       const a = i.allocation;
       if (a?.state !== "ready" || a.buckets.length === 0) return [];
-      const sum = (k: "current" | "target") => a.buckets.reduce((s, b) => s.plus(b[k]), new Big(0));
-      return (["current", "target"] as const).flatMap((k) => {
+      const sum = (k: "current" | "target") =>
+        a.buckets.reduce((s, b) => s.plus(b[k] ?? 0), new Big(0));
+      // An owner who picks their own investments has no target to add up.
+      const parts = a.own_picks ? (["current"] as const) : (["current", "target"] as const);
+      return parts.flatMap((k) => {
         const total = sum(k);
         if (total.minus(100).abs().lte("0.5")) return [];
         return [

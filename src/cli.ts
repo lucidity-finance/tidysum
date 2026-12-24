@@ -294,6 +294,8 @@ const USAGE = `tidysum <command>
                                    the research sleeve stay. Tweak it afterwards with policy set
   policy prefer no-crypto on|off   leave crypto out of every suggestion (crypto-reward cards earn
                                    nothing, no coins or crypto funds), whatever the style
+  policy prefer own-picks on|off   you pick your own investments: no target mix, and Tidysum
+                                   says how much cash is free to invest, never what to buy
   policy buffer bills [--plus <amount>] [--late-days <n>] | months <n> | amount <amount>
                                    how much cash stays in the bank: the bills due before your
                                    next paycheck plus a margin (default 1000), months of
@@ -1363,17 +1365,36 @@ async function runAllocation() {
   const db = connectAgent(url, await currentUser(url));
   try {
     const r = await readAllocation(db, await loadSecurityCatalogFile(securitiesPath()), today());
-    if (r.state !== "ready") {
+    if (r.state !== "ready" && !r.own_picks) {
       console.log(`allocation: ${r.state}`);
       return;
     }
+    const free = r.free_to_invest;
+    if (free) {
+      console.log(`Free to invest: ${free.total} ${free.currency}`);
+      for (const p of free.places) {
+        console.log(`  ${p.amount} ${p.name}${p.fund ? ` (in ${p.fund})` : ""}`);
+      }
+    }
+    if (r.state !== "ready") {
+      console.log("You pick your own investments, so there is no target mix.");
+      return;
+    }
     for (const b of r.buckets) {
+      if (b.target === null || b.drift === null) {
+        console.log(`  ${b.label}: ${b.current}%`);
+        continue;
+      }
       const sign = b.drift.startsWith("-") ? "" : "+";
       console.log(`  ${b.label}: ${b.current}% (target ${b.target}%, ${sign}${b.drift})`);
     }
     if (r.unclassified.percent !== "0.0") {
       const which = r.unclassified.holdings.map((x) => x.ticker ?? x.name).join(", ");
       console.log(`  not classified: ${r.unclassified.percent}% (${which})`);
+    }
+    if (r.own_picks) {
+      console.log("You pick your own investments, so there is no target mix.");
+      return;
     }
     if (!r.rebalance) console.log(`Within ${r.drift_band} points of every target.`);
     const nm = r.new_money;
@@ -2040,16 +2061,15 @@ async function runPolicy(h: DbHandle, args: string[]) {
     console.log(
       `${rest === "on" ? "Crypto is left out" : "Crypto can be suggested"}${r.changed ? `; active policy ${r.versionId.slice(0, 12)}` : " (already so)"}.`,
     );
-    if (r.changed) {
-      const agentDb = connectAgent(loadDbConfig().DATABASE_URL, userId);
-      try {
-        const catalogs = await loadCatalogs(productTools(agentDb));
-        await refreshMisallocations(h.db, agentDb, userId, catalogs, today());
-        await draftActions(h.db, userId);
-      } finally {
-        await agentDb.end();
-      }
-    }
+    if (r.changed) await refreshAfterPolicy(h.db, userId);
+    return;
+  }
+  if (sub === "prefer" && file === "own-picks" && (rest === "on" || rest === "off")) {
+    const r = await setPreferences(h.db, userId, { own_picks: rest === "on" });
+    console.log(
+      `${rest === "on" ? "You pick your own investments; there is no target mix" : "Your target mix applies"}${r.changed ? `; active policy ${r.versionId.slice(0, 12)}` : " (already so)"}.`,
+    );
+    if (r.changed) await refreshAfterPolicy(h.db, userId);
     return;
   }
   if (sub === "set" && file) {
@@ -2084,7 +2104,7 @@ async function runPolicy(h: DbHandle, args: string[]) {
     return;
   }
   throw new Error(
-    `usage: tidysum policy set <file> [--if-missing] | policy show | policy styles [--age <n>] | policy style <id> [--age <n>] [--dry-run] | policy prefer no-crypto on|off | policy buffer bills [--plus <amount>] | months <n> | amount <amount> | policy spare-to <account_id>|default\n\n${USAGE}`,
+    `usage: tidysum policy set <file> [--if-missing] | policy show | policy styles [--age <n>] | policy style <id> [--age <n>] [--dry-run] | policy prefer no-crypto|own-picks on|off | policy buffer bills [--plus <amount>] | months <n> | amount <amount> | policy spare-to <account_id>|default\n\n${USAGE}`,
   );
 }
 

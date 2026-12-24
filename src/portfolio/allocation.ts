@@ -5,6 +5,7 @@ import type { Policy } from "../policy/policy.js";
 import { readSnapshot, type Snapshot, type SnapshotHolding } from "../policy/snapshot.js";
 import { loadActivePolicy } from "../policy/store.js";
 import { fundMarket } from "../region.js";
+import { type FreeToInvest, readFreeToInvest } from "./freeToInvest.js";
 import {
   BANK_CASH_ID,
   hasCashBucket,
@@ -185,9 +186,10 @@ export interface AllocationBucket {
   classes: string[];
   /** Percent of the classified portfolio, like "41.2". */
   current: string;
-  target: string;
-  /** Percentage points off target; negative is under. */
-  drift: string;
+  /** Null when the owner picks their own investments: there is no target. */
+  target: string | null;
+  /** Percentage points off target; negative is under. Null without a target. */
+  drift: string | null;
   status: "ok" | "over" | "under";
   /** The biggest holdings counted here, with the percent of the portfolio each adds. */
   holdings: { ticker: string | null; name: string | null; percent: string }[];
@@ -222,7 +224,8 @@ export interface Move {
  * all reach their targets together; after that, contributions follow the targets.
  */
 export interface NewMoney {
-  basis: "catch_up" | "target";
+  /** own_picks: the owner decides what to buy, so there is no split. */
+  basis: "catch_up" | "target" | "own_picks";
   /**
    * How much new money closing the gap takes, as a percent of today's portfolio, like "39".
    * Null when it can't be closed by contributions alone or there is no gap.
@@ -393,6 +396,11 @@ export function sleeveSummary(policy: Policy, snapshot: Snapshot): SleeveSummary
 
 export interface AllocationReport {
   as_of: string;
+  /**
+   * The owner picks their own investments (decision 0043): the mix is shown as it is, with no
+   * target, drift, split of new money or moves.
+   */
+  own_picks: boolean;
   drift_band: string;
   /** Whether any bucket is outside the drift band. */
   rebalance: boolean;
@@ -501,6 +509,9 @@ export interface Mix {
   accountIds: Set<string>;
   overlaps: Overlap[];
 }
+
+/** Whether the owner picks their own investments, so no target applies (decision 0043). */
+export const picksOwn = (policy: Policy | null): boolean => policy?.preferences?.own_picks === true;
 
 export function measureMix(
   policy: Policy,
@@ -692,20 +703,21 @@ export function buildAllocationReport(
   const notes: string[] = [];
   if (total.lte(0)) return { as_of: snapshot.today, empty: "nothing_classified" };
 
+  const ownPicks = picksOwn(policy);
   const band = new Big(allocation.drift_band);
   const weights = Object.entries(allocation.buckets).map(([key, b]) => {
     const weight = (values.get(key) ?? ZERO).div(total);
     return { key, b, weight, drift: weight.minus(b.target) };
   });
-  const rebalance = weights.some((w) => w.drift.abs().gt(band));
+  const rebalance = !ownPicks && weights.some((w) => w.drift.abs().gt(band));
   const buckets: AllocationBucket[] = weights.map((w) => ({
     key: w.key,
     label: labelOf(w.key, catalog),
     classes: bucketClasses(w.key, w.b),
     current: pct(w.weight),
-    target: pct(new Big(w.b.target)),
-    drift: pct(w.drift),
-    status: w.drift.abs().lte(band) ? "ok" : w.drift.gt(0) ? "over" : "under",
+    target: ownPicks ? null : pct(new Big(w.b.target)),
+    drift: ownPicks ? null : pct(w.drift),
+    status: ownPicks || w.drift.abs().lte(band) ? "ok" : w.drift.gt(0) ? "over" : "under",
     holdings: topBySecurity(inBucket.get(w.key) ?? [], total, 8),
   }));
 
@@ -770,14 +782,16 @@ export function buildAllocationReport(
     .filter((w) => w.b.taxable_new_money)
     .map((w) => ({ key: w.key, target: new Big(w.b.target), weight: w.weight }));
   const keptOut = weights.filter((w) => !w.b.taxable_new_money).map((w) => w.key);
-  const newMoney: NewMoney = {
-    ...newMoneySplit(
-      newMoneyWeights,
-      buyFor,
-      allocation.new_money_max_share ? new Big(allocation.new_money_max_share) : undefined,
-    ),
-    ...(keptOut.length ? { kept_out: keptOut } : {}),
-  };
+  const newMoney: NewMoney = ownPicks
+    ? { basis: "own_picks", catch_up: null, split: [] }
+    : {
+        ...newMoneySplit(
+          newMoneyWeights,
+          buyFor,
+          allocation.new_money_max_share ? new Big(allocation.new_money_max_share) : undefined,
+        ),
+        ...(keptOut.length ? { kept_out: keptOut } : {}),
+      };
 
   const moves: Move[] = [];
   if (rebalance) {
@@ -849,6 +863,7 @@ export function buildAllocationReport(
 
   return {
     as_of: snapshot.today,
+    own_picks: ownPicks,
     drift_band: pct(band),
     rebalance,
     buckets,
@@ -892,8 +907,20 @@ export function buildAllocationReport(
 }
 
 export type AllocationResult =
-  | (AllocationReport & { state: "ready"; show_amounts?: boolean })
-  | { state: "off" | "no_policy" | Empty; as_of: string; show_amounts?: boolean };
+  | (AllocationReport & {
+      state: "ready";
+      show_amounts?: boolean;
+      /** The cash the owner could invest today, and where it is. */
+      free_to_invest?: FreeToInvest;
+    })
+  | {
+      state: "off" | "no_policy" | Empty;
+      as_of: string;
+      show_amounts?: boolean;
+      /** Set for an owner who picks their own investments: there is free cash even with no mix. */
+      own_picks?: true;
+      free_to_invest?: FreeToInvest;
+    };
 
 /** The session user's allocation, read through row-level security. */
 export async function readAllocation(
@@ -908,8 +935,14 @@ export async function readAllocation(
   const { policy } = await loadActivePolicy(db);
   const amounts = await showsInvestmentAmounts(db);
   const report = buildAllocationReport(policy, snapshot, catalog, { amounts });
-  if ("empty" in report) return { state: report.empty, as_of: today, show_amounts: amounts };
-  return { state: "ready", show_amounts: amounts, ...report };
+  if ("empty" in report) {
+    const none = { state: report.empty, as_of: today, show_amounts: amounts };
+    if (!picksOwn(policy)) return none;
+    const free_to_invest = await readFreeToInvest(db, policy, snapshot, catalog);
+    return { ...none, own_picks: true, free_to_invest };
+  }
+  const free = await readFreeToInvest(db, policy, snapshot, catalog);
+  return { state: "ready", show_amounts: amounts, ...report, free_to_invest: free };
 }
 
 /** The session user's choice to see investment amounts; row-level security leaves their row. */
@@ -927,12 +960,25 @@ export async function showsInvestmentAmounts(db: AgentDb): Promise<boolean> {
  * are totals by bucket only. Agents still get the full report.
  */
 export function allocationForPage(r: AllocationResult) {
-  if (r.state !== "ready") return r;
+  // Cash, which the Cash page shows anyway, so it needs no amounts switch. Only the fund's name
+  // stays out: the page names no holdings.
+  const free =
+    r.own_picks && r.free_to_invest
+      ? {
+          free_to_invest: {
+            ...r.free_to_invest,
+            places: r.free_to_invest.places.map(({ fund: _, ...p }) => p),
+          },
+        }
+      : {};
+  if (r.state !== "ready") return { ...r, ...free };
   return {
     state: r.state,
     as_of: r.as_of,
     show_amounts: r.show_amounts ?? false,
     ...(r.amounts ? { amounts: r.amounts } : {}),
+    own_picks: r.own_picks,
+    ...free,
     drift_band: r.drift_band,
     rebalance: r.rebalance,
     buckets: r.buckets.map(({ holdings: _, ...b }) => b),

@@ -211,6 +211,13 @@ export const PolicySchema = z
          * no buying coins or crypto funds. Absent: false.
          */
         no_crypto: z.boolean().optional(),
+        /**
+         * The owner picks their own investments (decision 0043): the allocation's targets are
+         * ignored (its buckets still say what the mix is made of), nothing is called off target,
+         * and Tidysum finds the cash that is free to invest without saying what to buy. Picking a
+         * money style with a mix turns it off. Absent: false.
+         */
+        own_picks: z.boolean().optional(),
       })
       .strict()
       .optional(),

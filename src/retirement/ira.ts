@@ -278,6 +278,56 @@ export function openTaxYears(today: string): number[] {
   return today <= `${year}-04-15` ? [year - 1, year] : [year];
 }
 
+/** The IRAs that aren't really a workplace plan or its brokerage window. */
+function iraAccounts(accounts: SnapshotAccount[], holdings: SnapshotHolding[], planIds: string[]) {
+  // A 401(k)'s brokerage window can come through as an "ira" account; it isn't one.
+  const windows = new Set(findOverlaps(accounts, holdings).map((o) => o.same_as_account_id));
+  const plans = new Set(planIds);
+  const investment = accounts.filter(
+    (a) =>
+      a.type === "investment" && !windows.has(a.id) && !plans.has(a.id) && !WINDOW.test(label(a)),
+  );
+  const roth = investment.filter((a) => a.subtype === "roth").sort(byBalance)[0];
+  const pretax = investment.filter((a) => PRETAX_IRA.has(a.subtype ?? ""));
+  const traditional =
+    pretax.find((a) => a.subtype === "ira" && a.institution_name === roth?.institution_name) ??
+    pretax.find((a) => a.subtype === "ira");
+  return { roth, pretax, traditional };
+}
+
+/**
+ * The traditional IRA backdoor Roth money goes through, by what was recorded this year and last:
+ * one holding no more than that (with its match and earnings) holds backdoor money, converted or
+ * on its way. One holding more has other money too, like an old rollover, whose idle cash is idle.
+ */
+function conduitOf(
+  traditional: SnapshotAccount | undefined,
+  years: Map<number, IraYear>,
+  today: string,
+): string | null {
+  const thisYear = Number(today.slice(0, 4));
+  const putInOfLate = [...years]
+    .filter(([year]) => year >= thisYear - 1)
+    .reduce((s, [, r]) => s.plus(r.traditional_contributed), new Big(0));
+  return traditional &&
+    putInOfLate.gt(0) &&
+    balance(traditional).lte(putInOfLate.times(WITH_EARNINGS))
+    ? traditional.id
+    : null;
+}
+
+/** `conduitOf` for a snapshot, for readers that don't run the whole detector. */
+export function backdoorConduit(p: {
+  today: string;
+  accounts: SnapshotAccount[];
+  holdings: SnapshotHolding[];
+  planAccountIds: string[];
+  years: Map<number, IraYear>;
+}): string | null {
+  const { traditional } = iraAccounts(p.accounts, p.holdings, p.planAccountIds);
+  return conduitOf(traditional, p.years, p.today);
+}
+
 export function rothIraFindings(p: {
   today: string;
   accounts: SnapshotAccount[];
@@ -298,21 +348,11 @@ export function rothIraFindings(p: {
   };
   for (const [year, r] of p.years) out.recorded[String(year)] = recordedTotal(r).toFixed();
 
-  // A 401(k)'s brokerage window can come through as an "ira" account; it isn't one.
-  const windows = new Set(findOverlaps(p.accounts, p.holdings).map((o) => o.same_as_account_id));
-  const planAccounts = new Set(p.plans.map((x) => x.account_id));
-  const investment = p.accounts.filter(
-    (a) =>
-      a.type === "investment" &&
-      !windows.has(a.id) &&
-      !planAccounts.has(a.id) &&
-      !WINDOW.test(label(a)),
+  const { roth, pretax, traditional } = iraAccounts(
+    p.accounts,
+    p.holdings,
+    p.plans.map((x) => x.account_id),
   );
-  const roth = investment.filter((a) => a.subtype === "roth").sort(byBalance)[0];
-  const pretax = investment.filter((a) => PRETAX_IRA.has(a.subtype ?? ""));
-  const traditional =
-    pretax.find((a) => a.subtype === "ira" && a.institution_name === roth?.institution_name) ??
-    pretax.find((a) => a.subtype === "ira");
   const from =
     p.cash?.from ??
     p.accounts
@@ -325,18 +365,7 @@ export function rothIraFindings(p: {
     new Big(0),
   );
   const thisYear = Number(p.today.slice(0, 4));
-  // What went in as backdoor money this year and last: a traditional IRA holding no more than
-  // that (with its match and earnings) holds backdoor money, converted or on its way; one holding
-  // more has other money too, like an old rollover, whose idle cash is idle.
-  const putInOfLate = [...p.years]
-    .filter(([year]) => year >= thisYear - 1)
-    .reduce((s, [, r]) => s.plus(r.traditional_contributed), new Big(0));
-  if (
-    traditional &&
-    putInOfLate.gt(0) &&
-    balance(traditional).lte(putInOfLate.times(WITH_EARNINGS))
-  )
-    out.backdoor_account_id = traditional.id;
+  out.backdoor_account_id = conduitOf(traditional, p.years, p.today);
   // Put in for every open year and not converted yet: from January to April 15 two years' backdoor
   // contributions can sit in the same traditional IRA, and neither is pre-tax money.
   const waiting = (year: number) => {

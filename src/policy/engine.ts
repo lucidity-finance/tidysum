@@ -1,5 +1,5 @@
 import Big from "big.js";
-import { measureMix } from "../portfolio/allocation.js";
+import { measureMix, picksOwn } from "../portfolio/allocation.js";
 import {
   investableHoldings,
   sleevePosition,
@@ -211,7 +211,7 @@ function allocationFindings(
   const allocation = policy.allocation;
   // The same measurement the Investments page shows (src/portfolio/allocation.ts).
   const mix = measureMix(policy, snapshot, securities);
-  if (!allocation || !mix) return [];
+  if (!allocation || !mix || picksOwn(policy)) return [];
   const accountIds = mix.accountIds;
   const holdings = mix.core;
   const buckets = Object.entries(allocation.buckets);

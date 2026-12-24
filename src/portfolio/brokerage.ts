@@ -4,7 +4,7 @@ import type { Policy } from "../policy/policy.js";
 import type { Snapshot, SnapshotAccount, SnapshotHolding } from "../policy/snapshot.js";
 import { atInstitution } from "../products/catalog.js";
 import { fundMarket, type Region } from "../region.js";
-import { buildAllocationReport, isTaxAdvantaged } from "./allocation.js";
+import { buildAllocationReport, isTaxAdvantaged, picksOwn } from "./allocation.js";
 import { findOverlaps } from "./overlap.js";
 import {
   type CatalogSecurity,
@@ -364,6 +364,7 @@ function idleCash(input: BrokerageInput, accounts: SnapshotAccount[], out: Broke
   const { ticker: altTicker, security: alt, fee: fundFee, assumed, yardstick } = fund;
   out.ran.push("brokerage_cash");
   const held = new Set(input.memberships.map((m) => m.toLowerCase()));
+  const ownPicks = picksOwn(input.policy);
 
   for (const a of withCash) {
     const cash = new Big(out.cash[a.id] ?? 0);
@@ -392,12 +393,16 @@ function idleCash(input: BrokerageInput, accounts: SnapshotAccount[], out: Broke
       key,
       category: "securities",
       detector: "brokerage_cash",
-      summary: `Uninvested cash in ${where(a)} ${earns}. ${alt.name} (${altTicker}) pays about ${yardstick.toFixed(2)}% after its fee, in line with the ${benchmark.name} (${trim(benchmark.yield)}% on ${benchmark.as_of}).`,
+      summary: ownPicks
+        ? `Uninvested cash in ${where(a)} is free to invest, and it ${earns}. For comparison, the ${benchmark.name} is ${trim(benchmark.yield)}% (${benchmark.as_of}).`
+        : `Uninvested cash in ${where(a)} ${earns}. ${alt.name} (${altTicker}) pays about ${yardstick.toFixed(2)}% after its fee, in line with the ${benchmark.name} (${trim(benchmark.yield)}% on ${benchmark.as_of}).`,
       annual_cost: money(annual),
       currency: region.currency,
       account_ids: [a.id],
       product_id: null,
-      action: `Put the uninvested cash in ${a.name} to work`,
+      action: ownPicks
+        ? `Decide what to do with the uninvested cash in ${a.name}`
+        : `Put the uninvested cash in ${a.name} to work`,
       inputs: {
         account: accountRef(a),
         cash: money(cash),
@@ -421,7 +426,8 @@ function idleCash(input: BrokerageInput, accounts: SnapshotAccount[], out: Broke
           fee_assumed: assumed,
           yield: yardstick.toFixed(2),
         },
-        invest_toward_mix: !!input.policy?.allocation,
+        invest_toward_mix: !!input.policy?.allocation && !ownPicks,
+        own_picks: ownPicks,
       },
     });
   }
@@ -489,7 +495,7 @@ export function driftCost(
 
 function allocationDrift(input: BrokerageInput, out: BrokerageResult) {
   const { policy, catalog, snapshot, region } = input;
-  if (!policy?.allocation || !catalog.risk) return;
+  if (!policy?.allocation || !catalog.risk || picksOwn(policy)) return;
   const report = buildAllocationReport(policy, snapshot, catalog, { amounts: true });
   out.ran.push("allocation_drift");
   if ("empty" in report || !report.rebalance || !report.amounts) return;
@@ -498,7 +504,7 @@ function allocationDrift(input: BrokerageInput, out: BrokerageResult) {
     label: b.label,
     classes: b.classes,
     current: new Big(b.current).div(100),
-    target: new Big(b.target).div(100),
+    target: new Big(b.target ?? 0).div(100),
     status: b.status,
     drift: b.drift,
   }));

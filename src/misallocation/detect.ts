@@ -20,6 +20,7 @@ import { cashPosition, evaluatePolicy, type KeyedFinding } from "../policy/engin
 import { canonical } from "../policy/policy.js";
 import { readSnapshot, type SnapshotAccount } from "../policy/snapshot.js";
 import { loadActivePolicy, readPreferences } from "../policy/store.js";
+import { picksOwn } from "../portfolio/allocation.js";
 import { brokerageFindings, cashFund, type Fee, pricedAccounts } from "../portfolio/brokerage.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
 import { spareCash, withSpareCash } from "../portfolio/spareCash.js";
@@ -291,6 +292,7 @@ export async function detectMisallocations(
       ran,
       warnings,
       holdings,
+      suppressed,
     );
     items.push(...withoutBackdoorCash(invest, items, claims.backdoor));
     if (deposits) {
@@ -746,6 +748,7 @@ async function investmentFindings(
   ran: Detector[],
   warnings: string[],
   holdings: Detection["holdings"],
+  suppressed: Detector[],
 ): Promise<Misallocation[]> {
   const snapshot = await readSnapshot(db, today);
   if (!snapshot.investing_enabled) return [];
@@ -788,6 +791,8 @@ async function investmentFindings(
     planAccountIds: plans.map((p) => p.account_id),
   });
   ran.push(...found.ran);
+  // No target, so no drift: an open one is withdrawn, not counted as fixed.
+  if (picksOwn(policy)) suppressed.push("allocation_drift");
   warnings.push(...found.warnings);
   holdings.undecided_keys = [...(holdings.undecided_keys ?? []), ...found.undecided];
   holdings.brokerage_tickers = found.tickers;
@@ -842,7 +847,8 @@ async function spareCashFindings(
     fund: cashFund({ region, catalog: securities, secFees, benchmark }),
     benchmark,
     brokerages: pricedAccounts({ snapshot, planAccountIds: plans.map((p) => p.account_id) }),
-    investTowardMix: !!policy.allocation,
+    investTowardMix: !!policy.allocation && !picksOwn(policy),
+    ownPicks: picksOwn(policy),
     todayOnly: cash.todayOnly,
     spareTo: policy.cash.spare_cash_to ?? null,
     setAside: { amount: claims.roth_ira, for: "your Roth IRA" },
