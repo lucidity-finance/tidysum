@@ -274,7 +274,7 @@ export const CHECKS: ScreenCheck[] = [
             key: `cash.shows_free_to_invest:${p.account_id}:${p.kind}`,
             check: "cash.shows_free_to_invest",
             page: "cash" as const,
-            text: `Investments counts ${usd(big(p.amount))} in ${p.name} as free to invest, but Cash shows ${usd(big(same?.amount ?? "0"))} there.`,
+            text: `${usd(big(p.amount))} in ${p.name} is free to invest, but Cash shows ${usd(big(same?.amount ?? "0"))} there.`,
             fix: "code" as const,
           },
         ];

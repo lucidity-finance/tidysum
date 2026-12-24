@@ -960,25 +960,17 @@ export async function showsInvestmentAmounts(db: AgentDb): Promise<boolean> {
  * are totals by bucket only. Agents still get the full report.
  */
 export function allocationForPage(r: AllocationResult) {
-  // Cash, which the Cash page shows anyway, so it needs no amounts switch. Only the fund's name
-  // stays out: the page names no holdings.
-  const free =
-    r.own_picks && r.free_to_invest
-      ? {
-          free_to_invest: {
-            ...r.free_to_invest,
-            places: r.free_to_invest.places.map(({ fund: _, ...p }) => p),
-          },
-        }
-      : {};
-  if (r.state !== "ready") return { ...r, ...free };
+  // What is free to invest is for agents (get_allocation): the owner sees that cash on Cash.
+  if (r.state !== "ready") {
+    const { free_to_invest: _, ...rest } = r;
+    return rest;
+  }
   return {
     state: r.state,
     as_of: r.as_of,
     show_amounts: r.show_amounts ?? false,
     ...(r.amounts ? { amounts: r.amounts } : {}),
     own_picks: r.own_picks,
-    ...free,
     drift_band: r.drift_band,
     rebalance: r.rebalance,
     buckets: r.buckets.map(({ holdings: _, ...b }) => b),

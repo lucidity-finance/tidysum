@@ -402,12 +402,12 @@ function tidyName(s) {
 
 /**
  * Some banks name accounts "Owner Name - Cash Plus Account - ****2572". Keep the product part:
- * mask-only parts go, and of the rest the last part is the account's own name.
+ * mask-only parts go ("****0041 (Margin)" too), and of the rest the last part is the account's own name.
  */
 function shortAccountName(s) {
   const parts = String(s ?? "")
     .split(/\s+-\s+/)
-    .filter((p) => !/^[*x•]+\d*$/i.test(p.trim()));
+    .filter((p) => !/^[*x•]+\d*(?:\s*\([^)]*\))?$/i.test(p.trim()));
   return parts.length > 1 ? parts[parts.length - 1] : parts[0] || "";
 }
 
@@ -1527,7 +1527,9 @@ function describe(m) {
           : null,
       ],
       todo: prose(m.action),
-      primary: { label: "Investments", href: "#investments" },
+      primary: i.own_picks
+        ? { label: "Cash", href: "#cash" }
+        : { label: "Investments", href: "#investments" },
       secondary: i.terms?.source_url ? { label: "Its cash rate", href: i.terms.source_url } : null,
     };
   }
@@ -6593,7 +6595,7 @@ function cashBuffer(c, leaving) {
 
 /**
  * Cash outside the bank: uninvested in brokerage accounts and IRAs, by the amounts Investments
- * calls free to invest, plus backdoor Roth money and payment apps. The buffer never counts them.
+ * and get_allocation count, plus backdoor Roth money and payment apps. The buffer never counts them.
  */
 function cashOutside(places) {
   const KIND = { "cash management": "Cash management", ira: "IRA", roth: "Roth IRA" };
@@ -7226,18 +7228,11 @@ function mixStory(r, amounts) {
 }
 
 /**
- * Investments for an owner who picks their own (decision 0043): the cash that is free to invest
- * and where it is, then what they hold now. No target, no split, and nothing named to buy.
+ * Investments for an owner who picks their own (decision 0043): what they hold now, with no
+ * target, no split, and nothing named to buy. The cash they could invest is on the Cash page.
  */
 function ownPicksStory(r, amounts) {
   const classes = mixClasses(r.buckets);
-  const free = r.free_to_invest;
-  const places = free?.places ?? [];
-  const where = {
-    bank: "One transfer away from your brokerage",
-    cash: "Ready to use in the account",
-    cash_fund: "In a fund that holds only cash, sold first",
-  };
   const parts = r.buckets
     .map((b, i) => ({ b, cls: classes[i] }))
     .filter(({ b }) => Number(b.current) >= 0.5);
@@ -7250,48 +7245,18 @@ function ownPicksStory(r, amounts) {
       h(
         "div",
         null,
-        h(
-          "p",
-          { class: "summary-title" },
-          places.length
-            ? `${usd0(free.total)} is free to invest`
-            : "No cash is waiting to be invested",
-        ),
+        h("p", { class: "summary-title" }, parts.length ? "Your mix now" : "No mix to show yet"),
         h(
           "p",
           { class: "muted" },
-          "You pick what to buy, and when. Tidysum finds the cash and says where it is.",
+          "You pick what to buy, and when.",
+          parts.length
+            ? null
+            : [" ", h("a", { class: "inline-link", href: "#cash" }, "See your cash"), "."],
         ),
       ),
       parts.length ? h("span", { class: "mix-tools" }, amountsSwitch(!!amounts)) : null,
     ),
-    places.length
-      ? h(
-          "div",
-          { class: "story-rows" },
-          places.map((p) =>
-            h(
-              "div",
-              { class: "story-row" },
-              h(
-                "div",
-                { class: "story-what" },
-                h(
-                  "span",
-                  { class: "story-name" },
-                  p.kind === "bank" ? p.name : accountLabel(p.name, p.institution),
-                ),
-                h("span", { class: "story-now muted" }, where[p.kind]),
-              ),
-              h(
-                "div",
-                { class: "story-pay" },
-                h("span", { class: "story-pct num" }, usd0(p.amount)),
-              ),
-            ),
-          ),
-        )
-      : null,
     parts.length
       ? [
           h(
@@ -7705,7 +7670,7 @@ function renderInvestments() {
   if (r.error) return fill(root, failed("Investments", r), style);
   if (r.state === "off")
     return fill(root, style ?? empty("info", "Investments are off for this account"));
-  // With no mix to show there is still the cash to invest, for an owner who picks their own.
+  // An owner who picks their own needs no target: never tell them to set one.
   if (r.state !== "ready" && r.own_picks) {
     return fill(root, style, ownPicksStory({ ...r, buckets: [] }, null));
   }

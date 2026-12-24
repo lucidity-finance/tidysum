@@ -26,8 +26,9 @@ but left an empty Investments page and still named a Treasury bill fund for ever
   account keeps on purpose and what a debt or a Roth IRA contribution claims; cash in brokerage
   accounts and IRAs; and funds that hold only cash, which are sold first, less any margin loan in the
   same account. A workplace plan's cash is left out, and so is the traditional IRA backdoor Roth money
-  goes through, by the rule the idle-cash finding uses. `get_allocation` has it for everyone; the
-  Investments page leads with it for these owners, even when the policy has no allocation.
+  goes through, by the rule the idle-cash finding uses. `get_allocation` has it for everyone. The
+  Investments page led with it for a few hours; once the Cash page listed all cash, brokerage
+  accounts included, that said the same thing twice, so the figure is for agents only.
 - **An approval names what it approved**: the idle-cash action is redrawn with the preference as it
   stood, so turning it on or off after approving sends the action back to the owner.
 - **Fund fees stay**: swapping a fund for a cheaper copy of the same index keeps the owner's pick and

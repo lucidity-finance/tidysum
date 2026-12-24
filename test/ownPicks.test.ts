@@ -255,16 +255,15 @@ describe("owners who pick their own investments", () => {
     expect(conduit("7500.00", new Map())).toBeNull();
   });
 
-  it("gives the page the places without naming a fund, and only for these owners", () => {
-    const free = freeToInvest(mine, snapshot, catalog);
-    const page = (policy: typeof mine) => {
-      const r = buildAllocationReport(policy, snapshot, catalog);
-      if ("empty" in r) throw new Error("no report");
-      return allocationForPage({ state: "ready", ...r, free_to_invest: free });
-    };
-    expect(page(mine)).toMatchObject({ own_picks: true, free_to_invest: { total: free.total } });
-    expect(JSON.stringify(page(mine))).not.toContain("SGOV");
-    expect(page(base)).not.toHaveProperty("free_to_invest");
+  it("leaves free cash to agents: the Investments page gets the mix without it", () => {
+    const free_to_invest = freeToInvest(mine, snapshot, catalog);
+    const r = buildAllocationReport(mine, snapshot, catalog);
+    if ("empty" in r) throw new Error("no report");
+    const page = allocationForPage({ state: "ready", ...r, free_to_invest });
+    expect(page).toMatchObject({ own_picks: true });
+    expect(page).not.toHaveProperty("free_to_invest");
+    const none = { state: "no_target" as const, as_of: TODAY, own_picks: true as const };
+    expect(allocationForPage({ ...none, free_to_invest })).toEqual(none);
   });
 
   it("prices idle brokerage cash without naming a fund, and finds no drift", () => {

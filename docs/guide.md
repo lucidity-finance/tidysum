@@ -527,7 +527,8 @@ turns it on with `pnpm tidysum policy prefer no-crypto on` (or run that yourself
 
 `preferences.own_picks` is for owners who pick their own investments (decision 0043). There is no
 target mix: no drift finding, no split for new money, no moves, and no fund named as the place for
-idle cash. The Investments page and `get_allocation` lead with `free_to_invest` instead: how much
+idle cash. The Cash page shows all the cash there is, and agents get `free_to_invest` from
+`get_allocation`: how much
 cash could be invested today and where it is (bank cash above the buffer, uninvested brokerage
 cash, funds that hold only cash). Turn it on with `pnpm tidysum policy prefer own-picks on`; picking
 a money style with a mix turns it off.

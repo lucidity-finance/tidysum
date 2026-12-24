@@ -207,12 +207,12 @@ describe("tidysum demo", () => {
     const inputs = await readScreenInputs(agentDb, products, TODAY, at);
     expect(runChecks(inputs).problems).toEqual([]);
 
-    // With no allocation in the policy at all, the cash still shows.
+    // With no allocation in the policy at all, agents still get the cash, and the page doesn't.
     const { allocation: _none, ...rules } = (await loadActivePolicy(agentDb)).policy;
     await activatePolicy(h.db, userId, parsePolicy(rules));
     const bare = await readAllocation(agentDb, await products.loadSecurityCatalog(), TODAY);
     expect(bare).toMatchObject({ state: "no_target", own_picks: true, free_to_invest: free });
-    expect(JSON.stringify(allocationForPage(bare))).not.toContain('"fund"');
+    expect(allocationForPage(bare)).not.toHaveProperty("free_to_invest");
   });
 
   it("only resets a database named tidysum_demo, on a server holding nothing else", async () => {
