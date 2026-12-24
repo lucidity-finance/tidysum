@@ -1,5 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import { type Action, listActions } from "../actions/actions.js";
+import { GONE_FOR_HOURS, goneFor, readSoldSales } from "../actions/ownSuggestion.js";
 import type { BonusCatalog } from "../bonuses/catalog.js";
 import type { Db } from "../db/client.js";
 import { auditEvent } from "../db/schema.js";
@@ -101,6 +102,10 @@ export async function readScreenInputs(
     console.warn(`Couldn't read the money on its way out: ${String(err)}`);
     return [];
   });
+  const soldSales = await readSoldSales(db).catch((err) => {
+    console.warn(`Couldn't look for sales of what's no longer held: ${String(err)}`);
+    return [];
+  });
   const cashOutside = cash
     ? await (async () =>
         readCashElsewhere(
@@ -116,6 +121,8 @@ export async function readScreenInputs(
   return {
     fit,
     cash_elsewhere: cashOutside,
+    // The pass before these checks takes them off after a day; an hour more, and it didn't.
+    sold_sales: goneFor(soldSales, GONE_FOR_HOURS + 1, now),
     today,
     now,
     agent_text: jobs.map((j) => ({
@@ -160,6 +167,7 @@ function brief(a: Action) {
       .filter((s, n) => !done.has(n + 1) && (s.by === "you" || s.needs_you))
       .map((s) => s.needs_you ?? s.text),
     finding_state: a.finding?.state ?? null,
+    ...(a.change ? { changed: { at: a.change.at, how: a.change.kind, why: a.change.note } } : {}),
   };
 }
 

@@ -8,7 +8,7 @@ import {
 } from "../portfolio/investable.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
 import { formatPrice } from "../region.js";
-import { statementLeft } from "./bills.js";
+import { statementLeft, statementToKeep } from "./bills.js";
 import {
   type CashPosition,
   cashAccounts,
@@ -114,14 +114,15 @@ function cardFindings(policy: Policy, snapshot: Snapshot): Finding[] {
   return snapshot.liabilities
     .filter((l) => l.kind === "credit" && big(l.last_statement_balance).gt(0))
     .map((l) => {
-      // Payments since the statement was issued pay it down; one the card shows only as a lower
-      // balance counts too. Spending since belongs to the next statement.
-      const due = statementLeft(l);
+      // Payments and refunds since the statement was issued pay it down; one the card shows only as
+      // a lower balance counts too. Spending since belongs to the next statement.
+      const due = statementLeft(l, l.last_statement_balance, l.refunded_since_statement);
       const numbers = {
         last_statement_balance: l.last_statement_balance,
         current_balance: l.current_balance,
         next_payment_due_date: l.next_payment_due_date,
         paid_since_statement: l.paid_since_statement ?? null,
+        refunded_since_statement: l.refunded_since_statement ?? null,
         minimum_payment: l.minimum_payment,
         apr_percentage: l.apr_percentage,
         interest_charged_365d: l.interest_charged_365d,
@@ -130,7 +131,9 @@ function cardFindings(policy: Policy, snapshot: Snapshot): Finding[] {
         return {
           check: "card_statement",
           status: "ok",
-          summary: `${l.name}: the last statement is paid.`,
+          summary: statementToKeep(l).gt(0)
+            ? `${l.name}: refunds since the last statement cover it.`
+            : `${l.name}: the last statement is paid.`,
           account_ids: [l.account_id],
           numbers,
         } satisfies Finding;
@@ -381,9 +384,12 @@ export function evaluatePolicy(
 ): KeyedFinding[] {
   const cash = cashPosition(policy, snapshot);
   const cards = cardFindings(policy, snapshot);
-  const cardsDue = cards
-    .filter((f) => f.status === "action")
-    .reduce((sum, f) => sum.plus(f.amount ?? 0), new Big(0));
+  // The bank may still take a refunded part: that money isn't spare until the payment.
+  const cardsDue = policy.cards.pay_statement_in_full
+    ? snapshot.liabilities
+        .filter((l) => l.kind === "credit")
+        .reduce((sum, l) => sum.plus(statementToKeep(l)), new Big(0))
+    : new Big(0);
   const extra = extraPaymentFinding(policy, snapshot, cash, cardsDue);
   const findings = [
     cashBufferFinding(policy, cash, snapshot),

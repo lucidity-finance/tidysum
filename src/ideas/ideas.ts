@@ -678,10 +678,15 @@ export async function readIdeaActions(db: AgentDb) {
     at: Date;
     value: string | null;
   }>(
-    `select distinct on (finding_key) id, finding_key, state,
+    `select distinct on (finding_key) id, finding_key,
+        state,
         coalesce(decided_at, created_at) as at, expected_annual_value::text as value
        from proposal
       where finding_key like $1
+        -- One its agent took back is no one's no, and doesn't undo the owner's on one before.
+        and not (state = 'dismissed' and exists (select 1 from audit_event e
+          where e.proposal_id = proposal.id and e.event = 'proposal.withdrawn'
+            and e.data ->> 'by_agent' = 'true'))
       order by finding_key, created_at desc`,
     [`${IDEA_PREFIX}%`],
   );

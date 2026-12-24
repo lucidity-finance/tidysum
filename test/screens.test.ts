@@ -411,6 +411,48 @@ describe("screen checks", () => {
     ]);
   });
 
+  it("catch a sale of something no longer held, and words that may still count one taken off", () => {
+    const change = {
+      id: 1,
+      at: NOW.toISOString(),
+      actor: "tidysum",
+      kind: "sale_dropped" as const,
+      note: "You no longer hold GONE in Brokerage, so that sale came off.",
+      settled: false,
+    };
+    const waiting = (over = {}) =>
+      inputs({
+        actions: {
+          queue: [
+            action({
+              id: "s1",
+              state: "proposed",
+              title: "Sell two losers",
+              source: "mcp:claude-code",
+              change,
+              ...over,
+            }),
+          ],
+          snoozed: 0,
+          extras: [],
+          in_progress: [],
+          scheduled: [],
+          finished: [],
+        },
+        sold_sales: [{ proposal_id: "s2", title: "Sell it", symbol: "GONE", account: "Brokerage" }],
+      });
+    expect(runChecks(waiting()).problems).toMatchObject([
+      {
+        check: "actions.sells_what_you_hold",
+        fix: "code",
+        text: '"Sell it" still sells GONE, which you no longer hold in Brokerage.',
+      },
+      { check: "actions.sold_still_counted", fix: "agent" },
+    ]);
+    const settled = { ...waiting({ change: { ...change, settled: true } }), sold_sales: [] };
+    expect(runChecks(settled).problems).toEqual([]);
+  });
+
   it("catch an action that leaves the owner a look-up their agent can do", () => {
     const steps = [
       { text: "Sign in to Robinhood", by: "agent" as const, needs_you: "Two-factor code" },

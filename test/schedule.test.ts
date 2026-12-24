@@ -561,7 +561,7 @@ describe("a scheduled action", () => {
     // The proposer role can't move it to approved.
     await expect(
       proposer.query("update proposal set state = 'approved' where id = $1", [r.id]),
-    ).rejects.toThrow(/permission denied/);
+    ).rejects.toThrow(/row-level security/);
   });
 });
 

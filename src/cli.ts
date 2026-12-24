@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import Big from "big.js";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
@@ -10,6 +11,7 @@ import { z } from "zod";
 import { setAccountJob } from "./accounts.js";
 import { decideAction, draftActions, listActions, localDay } from "./actions/actions.js";
 import { workReport } from "./actions/agentLog.js";
+import { dropSoldSales } from "./actions/ownSuggestion.js";
 import {
   AgentRuns,
   agentRunner,
@@ -28,8 +30,10 @@ import {
 import { tellWatches } from "./actions/watches.js";
 import {
   addBrokersNow,
+  installedFromEnv,
   listAgents,
   readAgentServers,
+  repoRoot,
   runOnAgentPath,
   setupAgent,
 } from "./agentSetup.js";
@@ -112,6 +116,7 @@ import {
 } from "./instructions/instructions.js";
 import { refreshVix } from "./market/calm.js";
 import { type AgentDb, connectAgent, connectProposer } from "./mcp/agentDb.js";
+import { FOLLOWED_ENV, followUpdates, versionOnDisk } from "./mcp/followUpdates.js";
 import { createTidysumMcpServer, type PolicyTools, type ProductTools } from "./mcp/server.js";
 import { compareWithSpare, loadCatalogs, misallocationReport } from "./misallocation/detect.js";
 import {
@@ -594,6 +599,10 @@ async function runServer(h: DbHandle) {
         }
       })
       .catch((err) => console.error("action pass failed:", err));
+    // Something an agent's waiting action would sell that the owner no longer holds.
+    await dropSoldSales(h.db, agentDb, userId, today())
+      .then((n) => n && console.log(`actions: ${n} without a sale of something no longer held`))
+      .catch((err) => console.error("sold positions pass failed:", err));
     // Suggested ideas still waiting for the owner take their idea's steps as they are now.
     await loadCatalogs(products)
       .then((all) => readIdeas(agentDb, all, today()))
@@ -1088,6 +1097,7 @@ async function runPreview(h: DbHandle, asJson: boolean): Promise<number> {
       await allocationNow(agentDb),
       await readWorkplacePlans(agentDb),
     );
+    await dropSoldSales(h.db, agentDb, userId, today());
     // As serve does: without it, an idea's old steps read as moving cash the pass just planned.
     await restepIdeaActions(
       h.db,
@@ -1236,7 +1246,17 @@ async function runMcp() {
     void db.end();
     void policy.proposer.end();
   };
-  await server.connect(new StdioServerTransport());
+  // The server that started this one for an update does the watching (src/mcp/followUpdates.ts).
+  if (process.env[FOLLOWED_ENV]) return void (await server.connect(new StdioServerTransport()));
+  const [mine, theirs] = InMemoryTransport.createLinkedPair();
+  await server.connect(theirs);
+  const end = await followUpdates({
+    client: new StdioServerTransport(),
+    server: mine,
+    ...versionOnDisk(installedFromEnv(), repoRoot()),
+  });
+  // The agent's app closed.
+  process.stdin.once("end", end);
 }
 
 async function runFacts() {

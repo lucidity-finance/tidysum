@@ -484,6 +484,13 @@
       "when": 1797589655517,
       "tag": "0068_last_payment",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798136357544,
+      "tag": "0069_agent_own_suggestions",
+      "breakpoints": true
     }
   ]
 }

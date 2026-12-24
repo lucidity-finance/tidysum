@@ -206,6 +206,25 @@ describe("bills until payday", () => {
     expect(part.bills).toMatchObject([{ payee: "Savor statement", amount: "300.00" }]);
   });
 
+  it("is done with a statement once the payment left only what was refunded since", () => {
+    const left = (over: object, payStatementInFull = true) =>
+      billsUntilPayday({
+        ...base,
+        payStatementInFull,
+        liabilities: [{ ...card, refunded_since_statement: "100.00", ...over }],
+        bills: [],
+      }).bills.map((b) => b.amount);
+    // The autopay took the statement less a refund that posted the day after it was issued.
+    expect(left({ paid_since_statement: "800.00" })).toEqual([]);
+    expect(left({ unseen_payment: "800.00" })).toEqual([]);
+    // Before it does, all of the statement is held: some banks' autopays take it whole.
+    expect(left({})).toEqual(["900.00"]);
+    expect(left({ paid_since_statement: "300.00" })).toEqual(["600.00"]);
+    // A refund never counts toward the minimum, and a bank may give no statement at all.
+    expect(left({}, false)).toEqual(["40.00"]);
+    expect(left({ last_statement_balance: null }, false)).toEqual(["40.00"]);
+  });
+
   it("holds the bills just after payday too when the owner asks (late_days)", () => {
     const due = billsUntilPayday({
       ...base,

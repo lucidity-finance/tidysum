@@ -1013,13 +1013,29 @@ export function createApp(deps: AppDeps) {
   app.post("/api/proposals/:id/approve", async (c) => {
     const id = z.uuid().safeParse(c.req.param("id"));
     if (!id.success) return c.json({ error: "invalid id" }, 400);
-    const r = await approveProposal(deps.db, deps.agentDb, deps.userId, id.data, today(), "admin");
+    // `change`: the last change to it the page showed, so nobody says yes to steps they never saw.
+    const body = z
+      .object({ change: z.number().int().nullable().optional() })
+      .safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) return c.json({ error: "invalid change" }, 400);
+    const r = await approveProposal(
+      deps.db,
+      deps.agentDb,
+      deps.userId,
+      id.data,
+      today(),
+      "admin",
+      body.data.change ?? null,
+    );
     if (r.approved) {
       // The owner's agent gets to it in a few minutes, not at tomorrow's check-in.
       const agent_at = deps.agentRuns?.afterApproval()?.toISOString() ?? null;
       return c.json({ ok: true, validation: r.validation, agent_at });
     }
     if (r.reason === "not_open") return c.json({ error: "no open proposal with that id" }, 404);
+    if (r.reason === "changed") {
+      return c.json({ error: "This action just changed. Look it over again, then approve." }, 409);
+    }
     return c.json({ error: `Your rules block it now: ${r.validation.violations.join("; ")}` }, 409);
   });
 

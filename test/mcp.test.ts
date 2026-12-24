@@ -7,6 +7,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { listActions, plainAccount } from "../src/actions/actions.js";
 import { listNotes } from "../src/actions/notes.js";
+import { dropSoldSales, readSoldSales } from "../src/actions/ownSuggestion.js";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
 import { connect } from "../src/db/client.js";
 import {
@@ -20,11 +21,12 @@ import {
   security,
   transaction,
 } from "../src/db/schema.js";
+import { readIdeaActions } from "../src/ideas/ideas.js";
 import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
 import { createTidysumMcpServer } from "../src/mcp/server.js";
 import { PlaidWebhookVerifier } from "../src/plaid/webhookVerifier.js";
 import { parsePolicy } from "../src/policy/policy.js";
-import { createProposal } from "../src/policy/proposals.js";
+import { approveProposal, createProposal } from "../src/policy/proposals.js";
 import { readSnapshot } from "../src/policy/snapshot.js";
 import { activatePolicy } from "../src/policy/store.js";
 import { readAllocation, showsInvestmentAmounts } from "../src/portfolio/allocation.js";
@@ -257,6 +259,8 @@ describe("MCP tools", () => {
       "order_actions",
       "owner_did_action",
       "reword_action",
+      "revise_action",
+      "withdraw_action",
       "set_account_job",
       "save_owner_note",
       "update_owner_note",
@@ -301,6 +305,7 @@ describe("MCP tools", () => {
       "remove_upcoming_money",
       "report_step",
       "report_tools",
+      "revise_action",
       "reword_action",
       "save_owner_note",
       "schedule_action",
@@ -311,6 +316,7 @@ describe("MCP tools", () => {
       "stop_watch",
       "todays_work",
       "update_owner_note",
+      "withdraw_action",
     ]);
     for (const t of tools) {
       expect(t.annotations?.readOnlyHint, t.name).toBe(!writes.includes(t.name));
@@ -812,8 +818,13 @@ describe("policy and proposals", () => {
       before: { rationale: expect.stringContaining("rule 3") },
       after: { rationale: expect.stringContaining("owe no interest") },
     });
-    // Only words: the role can't touch amounts or state, or a decided action.
-    await expect(proposer.query("update proposal set state = 'approved'")).rejects.toThrow(
+    // Never the owner's yes, its days or a decided action, whatever it asks the database.
+    for (const state of ["approved", "done", "confirmed"]) {
+      await expect(proposer.query("update proposal set state = $1", [state])).rejects.toThrow(
+        /row-level security/,
+      );
+    }
+    await expect(proposer.query("update proposal set due_by = null")).rejects.toThrow(
       /permission denied/,
     );
     await owner.db.execute(sql`update proposal set state = 'dismissed' where id = ${id}`);
@@ -824,6 +835,293 @@ describe("policy and proposals", () => {
       id,
     ]);
     expect(rowCount).toBe(0);
+  });
+
+  it("lets the agent change what its waiting action does, or take it back, saying why", async () => {
+    const pay = (amount: string) => ({
+      kind: "payment",
+      from_account_id: ids.checking,
+      to_account_id: ids.card,
+      amount,
+    });
+    const { proposal_id: id } = await call("create_proposal", {
+      title: "Pay the card twice",
+      rationale: "Two payments this week.",
+      expected_annual_value: "20.00",
+      actions: [pay("50"), pay("60")],
+    });
+    const find = async () =>
+      (await listActions(agentDb, "2026-03-01")).queue.find((a) => a.id === id);
+    expect((await find())?.change).toBeNull();
+    const revised = await call("revise_action", {
+      id,
+      reason: "You already made the second payment.",
+      title: "Pay the card",
+      expected_annual_value: "10.00",
+      actions: [pay("50")],
+    });
+    expect(revised).toMatchObject({ state: "proposed", title: "Pay the card" });
+    const now = await find();
+    expect(now?.steps.map((s) => s.text)).toEqual([expect.stringMatching(/^Pay \$50 from /)]);
+    expect(now).toMatchObject({
+      expected_annual_value: "10.00",
+      change: {
+        kind: "revised",
+        actor: "mcp:test",
+        note: "You already made the second payment.",
+        settled: true,
+      },
+    });
+    // The owner's page still showed the two payments: that yes isn't for this one.
+    const yes = (seen?: number | null) =>
+      approveProposal(owner.db, agentDb, userId, id, "2026-03-01", "admin", seen);
+    expect(await yes(null)).toEqual({ approved: false, reason: "changed" });
+
+    // Checked against the rules like a new one.
+    const big = await call("revise_action", {
+      id,
+      reason: "Pay more.",
+      actions: [pay("1400")],
+    });
+    expect(big.state).toBe("blocked");
+    expect(big.validation.violations.length).toBeGreaterThan(0);
+    await call("revise_action", { id, reason: "Back to fifty.", actions: [pay("50")] });
+
+    await expect(call("revise_action", { id, reason: "Words only." })).rejects.toThrow(
+      /all of this action's actions/,
+    );
+    await expect(
+      call("revise_action", { id, reason: "x 123456789", actions: [pay("50")] }),
+    ).rejects.toThrow(/account numbers/);
+
+    expect(await call("withdraw_action", { id, reason: "You paid it yourself." })).toMatchObject({
+      withdrawn: true,
+    });
+    expect(await find()).toBeUndefined();
+    const { rows } = await owner.db.execute(
+      sql`select actor, data from audit_event
+           where proposal_id = ${id} and event = 'proposal.withdrawn'`,
+    );
+    expect(rows).toEqual([
+      { actor: "mcp:test", data: { note: "You paid it yourself.", by_agent: true } },
+    ]);
+    await expect(call("withdraw_action", { id, reason: "Again." })).rejects.toThrow(
+      /already decided/,
+    );
+    // Taking back an idea isn't the owner's no to it.
+    const idea = await call("create_proposal", {
+      title: "Pay the card, an idea",
+      rationale: "One payment this week.",
+      finding_key: "idea:test",
+      actions: [pay("50")],
+    });
+    const state = async () => (await readIdeaActions(agentDb)).get("idea:test")?.state;
+    expect(await state()).toBe("proposed");
+    await call("withdraw_action", { id: idea.proposal_id, reason: "Not now." });
+    expect(await state()).toBeUndefined();
+  });
+
+  it("leaves the owner's, Tidysum's and approved actions as they are", async () => {
+    const { proposal_id: id } = await call("create_proposal", {
+      title: "Pay the card again",
+      rationale: "One payment this week.",
+      actions: [
+        { kind: "payment", from_account_id: ids.checking, to_account_id: ids.card, amount: "50" },
+      ],
+    });
+    const tries = async (why: RegExp) => {
+      await expect(call("withdraw_action", { id, reason: "Not needed." })).rejects.toThrow(why);
+      await expect(
+        call("revise_action", {
+          id,
+          reason: "Another amount.",
+          actions: [
+            {
+              kind: "payment",
+              from_account_id: ids.checking,
+              to_account_id: ids.card,
+              amount: "40",
+            },
+          ],
+        }),
+      ).rejects.toThrow(why);
+      // Nor straight through the database.
+      const gone = await proposer.query("delete from proposal_action where proposal_id = $1", [id]);
+      expect(gone.rowCount).toBe(0);
+      const taken = await proposer.query(
+        "update proposal set state = 'dismissed', decided_at = now() where id = $1",
+        [id],
+      );
+      expect(taken.rowCount).toBe(0);
+      await expect(
+        proposer.query(
+          `insert into proposal_action (user_id, proposal_id, seq, kind, from_account_id,
+             to_account_id, amount)
+           values (tidysum_session_user(), $1, 9, 'transfer', $2, $3, 1)`,
+          [id, ids.checking, ids.brokerage],
+        ),
+      ).rejects.toThrow(/row-level security/);
+    };
+    await owner.db.execute(sql`update proposal set source = 'owner' where id = ${id}`);
+    await tries(/owner wrote/);
+    await owner.db.execute(sql`update proposal set source = 'tidysum' where id = ${id}`);
+    await tries(/Tidysum drafted/);
+    await owner.db.execute(
+      sql`update proposal set source = 'mcp:test', state = 'approved' where id = ${id}`,
+    );
+    await tries(/approved this action as it stands/);
+    await owner.db.execute(sql`update proposal set state = 'dismissed' where id = ${id}`);
+  });
+
+  it("changes the steps of one it scheduled", async () => {
+    const { id } = await call("schedule_action", {
+      title: "Check the paycheck landed",
+      rationale: "The paycheck should be in checking by now.",
+      category: "cash",
+      steps: [
+        { text: "Look for the paycheck", by: "agent" },
+        { text: "Move the rest to savings", by: "agent" },
+      ],
+      due_by: "2026-04-01",
+    });
+    await expect(
+      call("revise_action", {
+        id,
+        reason: "Wrong list.",
+        actions: [
+          { kind: "payment", from_account_id: ids.checking, to_account_id: ids.card, amount: "5" },
+        ],
+      }),
+    ).rejects.toThrow(/all of this action's steps/);
+    await call("revise_action", {
+      id,
+      reason: "You moved the rest already.",
+      steps: [{ text: "Look for the paycheck", by: "agent" }],
+    });
+    const listed = await listActions(agentDb, "2026-03-01");
+    expect(listed.queue.find((a) => a.id === id)?.steps.map((s) => s.text)).toEqual([
+      "Look for the paycheck",
+    ]);
+    await call("withdraw_action", { id, reason: "Done with it." });
+  });
+
+  it("takes a sale off a waiting action once the position is gone", async () => {
+    const [sold] = await owner.db
+      .insert(security)
+      .values({ id: "sec-gone", name: "Gone Inc", tickerSymbol: "GONE" })
+      .returning();
+    const position = {
+      userId,
+      accountId: ids.brokerage,
+      securityId: sold?.id ?? "",
+      quantity: "3",
+      institutionPrice: "3.00",
+      institutionValue: "9.00",
+      currency: "USD",
+      asOf: new Date(),
+    };
+    await owner.db.insert(holding).values(position);
+    const sell = (symbol: string) => ({
+      kind: "trade",
+      from_account_id: ids.brokerage,
+      side: "sell",
+      symbol,
+      amount: "9",
+      sell_all: true,
+    });
+    const make = async (title: string, symbols: string[]) =>
+      (
+        await call("create_proposal", {
+          title,
+          rationale: "Book the losses.",
+          actions: symbols.map(sell),
+        })
+      ).proposal_id as string;
+    const both = await make("Sell two losers", ["VTI", "GONE"]);
+    const one = await make("Sell one loser", ["GONE"]);
+    // Never seen held here: nothing says it was sold.
+    const unseen = await make("Sell something else", ["ELSE"]);
+    const hours = (n: number) => new Date(Date.now() + n * 3_600_000);
+    const pass = (at: number) => dropSoldSales(owner.db, agentDb, userId, "2026-03-01", hours(at));
+    const [from] = await owner.db
+      .select({ itemId: account.itemId })
+      .from(account)
+      .where(eq(account.id, ids.brokerage));
+    const bank = eq(item.id, from?.itemId ?? "");
+    const [before] = await owner.db.select().from(item).where(bank);
+    const synced = (at: number) =>
+      owner.db
+        .update(item)
+        .set({ source: "plaid", lastSyncedAt: hours(at) })
+        .where(bank);
+    // A sync, then the pass after it.
+    const drop = async (at: number) => {
+      await synced(at);
+      return pass(at);
+    };
+    expect(await drop(0)).toBe(0);
+    const gone = async () => (await readSoldSales(agentDb)).map((s) => [s.proposal_id, s.symbol]);
+    expect(await gone()).toEqual([]);
+
+    // Its ticker missing from one sync: still the same holding.
+    const ticker = (tickerSymbol: string | null) =>
+      owner.db.update(security).set({ tickerSymbol }).where(eq(security.id, "sec-gone"));
+    await ticker(null);
+    expect(await gone()).toEqual([]);
+    await ticker("GONE");
+
+    // Missing from a sync and back in the next: nothing comes off, however long after.
+    const remove = () => owner.db.delete(holding).where(eq(holding.securityId, "sec-gone"));
+    await remove();
+    expect(await gone()).toEqual([
+      [both, "GONE"],
+      [one, "GONE"],
+    ]);
+    expect(await drop(1)).toBe(0);
+    await owner.db.insert(holding).values(position);
+    expect(await drop(2)).toBe(0);
+    await remove();
+    expect(await drop(26)).toBe(0);
+    expect(await drop(49)).toBe(0);
+    // Its bank stopped syncing: the days since say nothing.
+    expect(await pass(200)).toBe(0);
+    // Revised while it's missing, the sale still in it.
+    await call("revise_action", {
+      id: one,
+      reason: "Clearer steps.",
+      actions: [sell("GONE")],
+    });
+    // Gone for a day of syncs: sold.
+    expect(await drop(51)).toBe(2);
+    expect(await drop(52)).toBe(0);
+    const { queue } = await listActions(agentDb, "2026-03-01");
+    const left = queue.find((a) => a.id === both);
+    expect(left?.actions.map((a) => a.symbol)).toEqual(["VTI"]);
+    expect(left?.change).toMatchObject({
+      kind: "sale_dropped",
+      actor: "tidysum",
+      note: "You no longer hold GONE in Brokerage, so that sale came off.",
+      settled: false,
+    });
+    expect(queue.some((a) => a.id === one)).toBe(false);
+    expect(queue.find((a) => a.id === unseen)?.actions).toHaveLength(1);
+    // Its agent goes over its words.
+    await call("reword_action", { id: both, title: "Sell one loser of two" });
+    const after = await listActions(agentDb, "2026-03-01");
+    expect(after.queue.find((a) => a.id === both)?.change?.settled).toBe(true);
+
+    // A sync that missed the whole account's holdings isn't a sale.
+    const kept = await owner.db
+      .delete(holding)
+      .where(eq(holding.accountId, ids.brokerage))
+      .returning();
+    expect(await readSoldSales(agentDb)).toEqual([]);
+    await owner.db.insert(holding).values(kept);
+    for (const id of [both, unseen]) await call("withdraw_action", { id, reason: "Test over." });
+    await owner.db
+      .update(item)
+      .set({ source: before?.source, lastSyncedAt: before?.lastSyncedAt })
+      .where(bank);
   });
 
   it("rejects malformed actions before they reach the database", async () => {
@@ -845,9 +1143,10 @@ describe("policy and proposals", () => {
     ).rejects.toThrow();
   });
 
-  it("the proposer role can insert but never change or delete", async () => {
+  it("the proposer role can insert but never change what was decided or delete one", async () => {
+    // Only its own waiting suggestions, and only with the day it took one back.
     await expect(proposer.query("update proposal set state = 'dismissed'")).rejects.toThrow(
-      /permission denied/,
+      /row-level security/,
     );
     await expect(proposer.query("delete from audit_event")).rejects.toThrow(/permission denied/);
     await expect(proposer.query("update item set status = 'active'")).rejects.toThrow(
@@ -1144,7 +1443,7 @@ describe("HTTP /mcp", () => {
 
   describe("approving a proposal on the admin API", () => {
     const basic = `Basic ${Buffer.from(`owner:${ADMIN}`).toString("base64")}`;
-    const post = (path: string) =>
+    const post = (path: string, body: object = {}) =>
       app.request(path, {
         method: "POST",
         headers: {
@@ -1152,7 +1451,7 @@ describe("HTTP /mcp", () => {
           Origin: "http://localhost",
           "Content-Type": "application/json",
         },
-        body: "{}",
+        body: JSON.stringify(body),
       });
     const propose = (amount: string) =>
       call("create_proposal", {
@@ -1173,6 +1472,27 @@ describe("HTTP /mcp", () => {
           sql`select event from audit_event where proposal_id = ${id} order by id`,
         )
       ).rows.map((r) => r.event);
+
+    it("only counts for the version the page showed", async () => {
+      const { proposal_id: id } = await propose("400");
+      const { actions } = (
+        await owner.db.execute(
+          sql`select data->'actions' as actions from audit_event where proposal_id = ${id}`,
+        )
+      ).rows[0] as { actions: { amount: string }[] };
+      await call("revise_action", {
+        id,
+        reason: "A bit less.",
+        actions: actions.map((a) => ({ ...a, amount: "300" })),
+      });
+      const stale = await post(`/api/proposals/${id}/approve`, { change: null });
+      expect(stale.status).toBe(409);
+      expect(await stale.json()).toMatchObject({ error: expect.stringMatching(/just changed/) });
+      const listed = await listActions(agentDb, "2026-03-01");
+      const change = listed.queue.find((a) => a.id === id)?.change?.id;
+      expect((await post(`/api/proposals/${id}/approve`, { change })).status).toBe(200);
+      await owner.db.execute(sql`update proposal set state = 'dismissed' where id = ${id}`);
+    });
 
     it("re-checks it, records the approval with evidence, and moves nothing", async () => {
       const { proposal_id: id } = await propose("400");

@@ -42,6 +42,8 @@ export interface ScreenInputs {
   /** The cash the Cash page lists outside those accounts. */
   cash_elsewhere?: CashElsewhere | null;
   allocation: AllocationResult | null;
+  /** Sales in waiting actions of something no longer held (src/actions/ownSuggestion.ts). */
+  sold_sales?: { proposal_id: string; title: string; symbol: string; account: string }[];
   /** Each linked connection: what the pages' numbers are only as fresh as. */
   banks: {
     id: string;
@@ -684,6 +686,39 @@ export const CHECKS: ScreenCheck[] = [
           },
         ];
       }),
+  },
+  {
+    id: "actions.sells_what_you_hold",
+    page: "actions",
+    rule: "A waiting action never sells something you no longer hold.",
+    run: (i) =>
+      (i.sold_sales ?? []).map((s) => ({
+        key: `actions.sells_what_you_hold:${s.proposal_id}:${s.symbol}`,
+        check: "actions.sells_what_you_hold",
+        page: "actions" as const,
+        text: `"${s.title}" still sells ${s.symbol}, which you no longer hold in ${s.account}.`,
+        fix: "code" as const,
+      })),
+  },
+  {
+    id: "actions.sold_still_counted",
+    page: "actions",
+    rule: "An action that lost a sale is gone over by the agent that suggested it: its title, reason and value may still count what was sold.",
+    run: (i) =>
+      open(i.actions)
+        .filter(
+          (a) =>
+            (a.state === "proposed" || a.state === "blocked") &&
+            a.change?.kind === "sale_dropped" &&
+            !a.change.settled,
+        )
+        .map((a) => ({
+          key: `actions.sold_still_counted:${a.id}`,
+          check: "actions.sold_still_counted",
+          page: "actions" as const,
+          text: `"${titleOf(a)}" lost a sale of something you no longer hold. Its title, reason and yearly value may still count it: go over them with revise_action.`,
+          fix: "agent" as const,
+        })),
   },
   {
     id: "actions.cards_count_once",

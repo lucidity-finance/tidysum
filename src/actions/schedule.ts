@@ -573,8 +573,9 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     "numbers or chat dates), reword it with reword_action: same facts, plain words. " +
     "Read the list as one plan, next to what's approved and what I told you: the same cash " +
     "promised twice, a paycheck split two ways, several card applications at once, an account " +
-    "I already have, a step that's already done. Stop an approved one that no longer fits " +
-    "(stop_action) and report any that contradict each other with report_problem, kind code. " +
+    "I already have, a step that's already done. Change or take back one an agent suggested that " +
+    "still waits for me (revise_action, withdraw_action), stop an approved one that no longer fits " +
+    "(stop_action), and report any that contradict each other with report_problem, kind code. " +
     "Then call get_spending and review each repeating charge in its to_review list with " +
     "review_recurring: keep, cancel or cheaper, with one short reason written to me. When " +
     "unsure, keep it and ask me in your summary. If an autopay there (recurring or payments) " +
@@ -585,7 +586,7 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     "told you, what you did in my browser): anything stale, two pages that disagree, an autopay " +
     "or account still showing what was true before, an action that no longer makes sense or " +
     "asks me to do what you could do. Fix what your tools can (record_autopay_source, add_upcoming_money, " +
-    "reword_action, stop_action, set_account_job), report the rest with report_problem (not " +
+    "reword_action, revise_action, withdraw_action, stop_action, set_account_job), report the rest with report_problem (not " +
     "what checks.failing already lists; kind code when Tidysum gets it wrong for everyone, " +
     "data when it's only my own data), and close reported problems that are fixed with " +
     "close_problem. " +

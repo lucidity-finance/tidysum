@@ -593,6 +593,8 @@ async function act(button, fn, okMessage, reload) {
   } catch (e) {
     toast(e.message, "error");
     button.disabled = false;
+    // It moved on since the page last looked: show how it stands now.
+    if (e.status === 409) await load(...reload).catch(() => {});
   }
 }
 
@@ -2435,11 +2437,20 @@ function withdrawApproval(button, a) {
   );
 }
 
+/** What changed in a waiting action since it was suggested, and why, or null. Agent text. */
+function changedLine(a) {
+  const c = a.change;
+  if (!c || (a.state !== "proposed" && a.state !== "blocked")) return null;
+  return c.kind === "sale_dropped"
+    ? prose(c.note)
+    : `${agentName(c.actor)} changed this ${dayShort(c.at)}: ${prose(c.note)}`;
+}
+
 async function approveAction(button, a) {
   actionFocus = null;
   await act(
     button,
-    () => api(`/api/proposals/${a.id}/approve`, {}),
+    () => api(`/api/proposals/${a.id}/approve`, { change: a.change?.id ?? null }),
     a.timing === "scheduled"
       ? `Approved. It waits under Scheduled until ${dayShort(a.not_before)}.`
       : a.timing === "waiting"
@@ -2561,6 +2572,7 @@ function actionCard(a) {
           "You approved this before, but its numbers have changed since, so it needs your yes again.",
         )
       : null,
+    changedLine(a) ? notice("info", changedLine(a)) : null,
     value > 0n
       ? h(
           "p",
@@ -4354,7 +4366,13 @@ function activityText(e, count) {
     case "proposal.withdrawn":
       return e.data?.was === "confirmed"
         ? `took ${t} off Done: ${e.data.note || "it was never approved"}`
-        : `withdrew ${t}: the problem went away`;
+        : e.note
+          ? `withdrew ${t}`
+          : `withdrew ${t}: the problem went away`;
+    case "suggestion.revised":
+      return `changed what ${t} does`;
+    case "suggestion.sale_dropped":
+      return `took a sale off ${t}`;
     case "proposal.revised":
       return `sent ${t} back to you: its numbers changed after you approved it`;
     case "proposal.refreshed":
@@ -5984,7 +6002,10 @@ function cashPlanView(plan, buffer) {
   if (!plan?.moves?.length) return null;
   const keys = [...new Set(plan.moves.map((m) => m.finding_key))];
   const acts = keys.map((k) => actionFor(k)).filter(Boolean);
-  const waiting = acts.filter((a) => a.list === "queue" && a.state === "proposed");
+  // One its agent changed is approved on its own card, which says what changed.
+  const waiting = acts.filter(
+    (a) => a.list === "queue" && a.state === "proposed" && !changedLine(a),
+  );
   const status = (a) =>
     !a
       ? null
@@ -6076,7 +6097,7 @@ async function approvePlan(button, waiting) {
     async () => {
       try {
         for (const a of waiting) {
-          const r = await api(`/api/proposals/${a.id}/approve`, {});
+          const r = await api(`/api/proposals/${a.id}/approve`, { change: a.change?.id ?? null });
           if (carriedBy(a) === "agent" && !r?.agent_at) rememberForAgent([a.id]);
         }
       } catch (e) {
@@ -6861,16 +6882,19 @@ function bonusControl(i) {
   const act = actionFor(`welcome_bonus:${i.offer_id}`);
   if (!act) return null;
   if (act.list === "bonus_queue")
-    return h(
-      "button",
-      {
-        class: "btn btn-primary btn-sm",
-        type: "button",
-        onclick: (ev) => approveAction(ev.currentTarget, act),
-      },
-      icon("tick"),
-      "Approve",
-    );
+    return [
+      changedLine(act) ? h("span", { class: "muted small" }, changedLine(act)) : null,
+      h(
+        "button",
+        {
+          class: "btn btn-primary btn-sm",
+          type: "button",
+          onclick: (ev) => approveAction(ev.currentTarget, act),
+        },
+        icon("tick"),
+        "Approve",
+      ),
+    ];
   return h(
     "a",
     { class: "small", href: actionHref(act.id) },
@@ -8622,6 +8646,8 @@ const TRY_LABELS = {
   report_step: "to report a step",
   finish_action: "to finish an action",
   stop_action: "to stop an action",
+  revise_action: "to change an action it suggested",
+  withdraw_action: "to take back an action it suggested",
   pause_action: "to pause an action",
   order_actions: "to order the actions waiting for you",
   save_owner_note: "to save something you told it",
@@ -9058,6 +9084,8 @@ const CHANGES_OF_A_KIND = {
   "agent.refused": (n) => `was turned down ${n} times`,
   "card.identified": (n) => `worked out ${n} cards`,
   "action.reworded": (n) => `reworded ${n} actions`,
+  "suggestion.revised": (n) => `changed ${n} actions it suggested`,
+  "proposal.withdrawn": (n) => `took back ${n} actions it suggested`,
   "proposal.created": (n) => `suggested ${n} actions`,
   "idea.passed": (n) => `passed on ${n} ideas for now`,
   "screens.problem": (n) => `reported ${n} problems on the pages`,

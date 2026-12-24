@@ -31,6 +31,7 @@ import { SWITCH_PREFIX } from "../spending/spending.js";
 import {
   type ActionProgress,
   AGENT_EVENTS,
+  CHANGED_EVENTS,
   DONE_AS,
   OWNER_DID,
   type ProgressEvent,
@@ -2032,6 +2033,19 @@ export interface Action {
    * it (`proposal.revised`), or null.
    */
   revised_at: string | null;
+  /**
+   * The last change to what it does since it was suggested: its agent revised it (with why), or
+   * Tidysum took off a sale of something no longer held. `settled` once its agent has gone over
+   * its words since. Null when it stands as first written.
+   */
+  change?: {
+    id: number;
+    at: string;
+    actor: string;
+    kind: "revised" | "sale_dropped";
+    note: string | null;
+    settled: boolean;
+  } | null;
   /** Who carries it out once approved: see `carriedBy`. */
   carried_by: CarriedBy;
   /** The agent's reports, as stored; `progress` is what they add up to. */
@@ -2077,6 +2091,13 @@ const ACTION_SELECT = `
     p.created_at, p.decided_at,
     (select max(r.at) from audit_event r
       where r.proposal_id = p.id and r.event = 'proposal.revised') as revised_at,
+    (select json_build_object('id', c.id, 'at', c.at, 'actor', c.actor,
+        'kind', split_part(c.event, '.', 2), 'note', c.data ->> 'note',
+        'settled', c.event = 'suggestion.revised' or exists (select 1 from audit_event w
+          where w.proposal_id = p.id and w.event = 'action.reworded' and w.id > c.id))
+      from audit_event c
+      where c.proposal_id = p.id and c.event in ('suggestion.revised', 'suggestion.sale_dropped')
+      order by c.id desc limit 1) as change,
     (select o.position from action_order o
       where o.user_id = p.user_id and o.key = coalesce(p.finding_key, p.id::text)) as position,
     coalesce((
@@ -2717,6 +2738,7 @@ const ACTIVITY_EVENTS = [
   "proposal.overdue",
   "proposal.dispatched",
   "proposal.waiting",
+  ...CHANGED_EVENTS,
   ...AGENT_EVENTS,
   "misallocation.found",
   "misallocation.resolved",

@@ -308,6 +308,8 @@ type Liability = {
   last_statement_issue_date?: string | null;
   /** Payments the card took after its last statement was issued (its own record, or posted). */
   paid_since_statement?: string | null;
+  /** Refunds and credits the card got after it. */
+  refunded_since_statement?: string | null;
   /** What probably left the bank for it, by the bank's balance alone (src/policy/billsLeft.ts). */
   unseen_payment?: string;
 };
@@ -331,16 +333,30 @@ export function coverUntil(
 /**
  * What's still owed on a card's last statement: its balance less the payments made since it was
  * issued, and never more than the card's balance now (a payment the card shows only as a lower
- * balance). New spending after the statement belongs to the next one.
+ * balance). New spending after the statement belongs to the next one. Refunds since (`refunds`)
+ * clear a statement as payments do, but don't count toward a minimum payment.
  */
 export function statementLeft(
   l: Pick<Liability, "last_statement_balance" | "current_balance" | "paid_since_statement">,
   owedOn: string | null = l.last_statement_balance,
+  refunds: string | null = null,
 ): Big {
-  const left = new Big(owedOn ?? 0).minus(l.paid_since_statement ?? 0);
+  const left = new Big(owedOn ?? 0).minus(l.paid_since_statement ?? 0).minus(refunds ?? 0);
   const current = new Big(l.current_balance ?? 0);
   const owed = current.lt(left) ? current : left;
   return owed.gt(0) ? owed : new Big(0);
+}
+
+/**
+ * What to keep for a statement. Some banks' autopays take it less what was refunded since, others
+ * all of it. So a refund frees nothing before the payment; after one that left only the refund,
+ * it's done.
+ */
+export function statementToKeep(l: Liability): Big {
+  const done =
+    new Big(l.paid_since_statement ?? 0).gt(0) &&
+    statementLeft(l, l.last_statement_balance, l.refunded_since_statement).lte(0);
+  return done ? new Big(0) : statementLeft(l);
 }
 
 /** A card statement falling due by `until`, and what's still owed on it. */
@@ -352,11 +368,10 @@ export function statementDue(l: Liability, today: string, until: string, inFull:
   if (due >= today) {
     const paid = new Big(l.paid_since_statement ?? 0);
     const unseen = new Big(l.unseen_payment ?? 0);
-    owed = statementLeft(
-      // The same payment, seen by the card or by the bank: whichever says more, never both.
-      { ...l, paid_since_statement: (unseen.gt(paid) ? unseen : paid).toFixed(2) },
-      inFull ? l.last_statement_balance : l.minimum_payment,
-    );
+    // The same payment, seen by the card or by the bank: whichever says more, never both.
+    const most = unseen.gt(paid) ? unseen : paid;
+    const now = { ...l, paid_since_statement: most.toFixed(2) };
+    owed = inFull ? statementToKeep(now) : statementLeft(now, l.minimum_payment);
   } else {
     // That statement's date passed: the next one is due about a month later, on what's on the
     // card now.

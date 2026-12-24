@@ -71,6 +71,13 @@ user service) and install-macos (under launchd) make, by hand and by itself, and
 updates finish with the new version answering. `TIDYSUM_UPDATE_LATEST` (a release to pretend is
 out) and `TIDYSUM_UPDATE_FIRST_CHECK_SECONDS` exist for it.
 
+**An agent's app left open** (2026-12-24): it keeps its own `tidysum mcp` running for days, which
+went on with the old code after an update, until a setting it didn't know failed every tool. That
+server now watches the version on disk (an install's `.commit`, or a git checkout's commit). A
+minute after it changes, and between two calls, it starts the new version's server and passes the
+conversation on to it, so the app needs no restart (`src/mcp/followUpdates.ts`). If the new one
+won't start, the old one carries on and it tries again ten minutes later.
+
 **Existing installs** get it with their next `tidysum upgrade`: the updater is part of the app, and
 the installer it runs is always the newest one from the website.
 

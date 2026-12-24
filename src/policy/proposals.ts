@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { CHANGED_EVENTS } from "../actions/progress.js";
 import type { Db } from "../db/client.js";
 import { auditEvent, proposal } from "../db/schema.js";
 import type { AgentDb } from "../mcp/agentDb.js";
@@ -141,9 +142,28 @@ export async function listProposals(
   return { proposals: rows };
 }
 
+/** The last change to what a waiting action does (`Action.change`), by its audit event's id. */
+async function lastChange(db: Pick<Db, "select">, userId: string, id: string) {
+  const [row] = await db
+    .select({ id: auditEvent.id })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.userId, userId),
+        eq(auditEvent.proposalId, id),
+        inArray(auditEvent.event, [...CHANGED_EVENTS]),
+      ),
+    )
+    .orderBy(desc(auditEvent.id))
+    .limit(1);
+  return row?.id ?? null;
+}
+
 export type Approval =
   | { approved: true; policy_version: string; validation: Validation }
   | { approved: false; reason: "not_open" }
+  /** What it does changed after the owner's page last showed it: they look again first. */
+  | { approved: false; reason: "changed" }
   | { approved: false; reason: "blocked_now"; validation: Validation };
 
 /**
@@ -151,7 +171,9 @@ export type Approval =
  * latest synced data, because balances move between proposing and approving; if it breaks a
  * limit now it stays open, and the refusal is logged with its evidence. Otherwise it becomes
  * `approved`, with the evidence in the audit log. Nothing executes: that is Phase 4, which must
- * check once more before moving anything.
+ * check once more before moving anything. Its agent may revise it while it waits, so the yes only
+ * counts for the version that was checked, and with `seen` (the id of the last change the owner's
+ * page showed, null for none) for the version they saw.
  */
 export async function approveProposal(
   db: Db,
@@ -160,7 +182,10 @@ export async function approveProposal(
   id: string,
   today: string,
   actor: string,
+  seen?: number | null,
 ): Promise<Approval> {
+  const checked = await lastChange(db, userId, id);
+  if (seen !== undefined && seen !== checked) return { approved: false, reason: "changed" };
   const { rows } = await agentDb.query<{ state: string; guided: boolean }>(
     "select state, jsonb_array_length(coalesce(steps, '[]')) > 0 as guided from proposal where id = $1",
     [id],
@@ -200,6 +225,15 @@ export async function approveProposal(
   }
 
   return db.transaction(async (tx) => {
+    // Held from here on, so nothing changes it between this look and the yes.
+    await tx
+      .select({ id: proposal.id })
+      .from(proposal)
+      .where(and(eq(proposal.id, id), eq(proposal.userId, userId)))
+      .for("update");
+    if ((await lastChange(tx, userId, id)) !== checked) {
+      return { approved: false as const, reason: "changed" as const };
+    }
     const updated = await tx
       .update(proposal)
       .set({ state: "approved", decidedAt: new Date() })

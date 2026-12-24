@@ -35,6 +35,7 @@ const OTHER_EVENTS = [
   "proposal.revised",
   "proposal.refreshed",
   "proposal.waiting",
+  "suggestion.sale_dropped",
   "misallocation.found",
   "misallocation.resolved",
   "misallocation.dismissed",

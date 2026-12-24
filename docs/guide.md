@@ -222,7 +222,9 @@ check-in: the agent drives, the owner approves. It looks everything over (stale 
 then the actions), puts the actions waiting for approval in the order the owner should decide
 them (the MCP tool `order_actions`; the Actions page says so under the list, with the agent's
 reason), rewords any agent-suggested action that reads badly (`reword_action`: title and
-rationale only, while it waits for the owner; the old words stay in the audit log), and carries out everything they approved that is ready for it: actions with no day,
+rationale only, while it waits for the owner; the old words stay in the audit log), changes or
+takes back one that no longer fits (`revise_action`, `withdraw_action`: only an agent's own
+suggestion, only while it waits, and the owner sees why), and carries out everything they approved that is ready for it: actions with no day,
 scheduled ones that came due, ones back from a pause, ones a run left part done, and ones they
 approved on or after the last day. `pnpm tidysum
 work` (or the MCP tool `todays_work`) shows that list. The check-in starts in the first of
@@ -929,7 +931,8 @@ An installed Tidysum keeps itself on the newest release ([decision 0037](decisio
 isn't at work, then switches: it copies the database first when the update changes it
 (`~/.tidysum/backups`, the newest three), checks the new version answers, and goes back to the old
 version and that copy if it doesn't (`~/.tidysum/logs/update.log`). `tidysum status` says what the
-last update did. A git checkout never updates itself.
+last update did. A git checkout never updates itself. An agent's app that was open during an update
+moves on to the new version by itself about a minute later; it doesn't need a restart.
 
 The installer's settings are environment variables, listed at the top of `install.sh`:
 `TIDYSUM_HOME` (another folder), `TIDYSUM_REF` (a branch, tag or commit), `TIDYSUM_BIN_DIR`,

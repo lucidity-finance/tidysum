@@ -16,7 +16,13 @@ import {
 } from "../actions/agentRun.js";
 import { finishCheckIn, SUMMARY_MAX, startCheckIn } from "../actions/checkIn.js";
 import { listNotes, NOTE_MAX, saveNote, updateNote } from "../actions/notes.js";
-import { agentWork, parseSchedule, scheduleActionAsAgent } from "../actions/schedule.js";
+import { reviseAction, withdrawAction } from "../actions/ownSuggestion.js";
+import {
+  agentWork,
+  parseSchedule,
+  ScheduleInput,
+  scheduleActionAsAgent,
+} from "../actions/schedule.js";
 import {
   addWatch,
   checkWatch,
@@ -893,6 +899,57 @@ function registerPolicyTools(
         annotations: { ...write, idempotentHint: true },
       },
       async (a) => json(await rewordAction(p.proposer, a, agent())),
+    );
+
+    server.registerTool(
+      "revise_action",
+      {
+        title: "Change an action you suggested",
+        description:
+          "Changes what an action an agent suggested does (create_proposal or schedule_action), " +
+          "while it still waits for the owner's approval: one step no longer applies, an amount " +
+          "or an account is different, the owner told you to leave something out. Give the whole " +
+          "list as it should now stand: actions for one made with create_proposal, steps for one " +
+          "made with schedule_action. Rewrite the title, rationale and expected_annual_value too " +
+          "when they no longer match. It's checked against the owner's rules like a new one, and " +
+          "its card tells the owner it changed and why. For its words alone use reword_action; " +
+          "to take it back, withdraw_action.",
+        inputSchema: {
+          id: z.uuid().describe("the action's id from list_actions (queue)"),
+          reason: note.min(3).describe("why it changed, to the owner, in a line"),
+          actions: z.array(ProposedAction).min(1).max(10).optional(),
+          steps: ScheduleInput.shape.steps.optional(),
+          title: z.string().min(3).max(120).optional(),
+          rationale: z.string().min(10).max(4000).optional().describe(ACTION_WRITING),
+          expected_annual_value: z
+            .string()
+            .regex(/^\d{1,15}(\.\d{1,4})?$/, "must be a non-negative decimal string like 120.00")
+            .optional()
+            .describe("what it's worth a year now; leave it out only if that didn't change"),
+        },
+        annotations: { ...write, idempotentHint: true },
+      },
+      async (a) => json(await reviseAction(p.proposer, await p.loadPolicy(), a, agent(), now())),
+    );
+
+    server.registerTool(
+      "withdraw_action",
+      {
+        title: "Take back an action you suggested",
+        description:
+          "Takes back an action an agent suggested while it still waits for the owner's " +
+          "approval: it no longer makes sense, the owner did it themselves in another way, or " +
+          "they told you to drop it. It leaves their list and the history says you withdrew it " +
+          "and why. What it would have fixed stays open, so it can be suggested again later. " +
+          "For one the owner did themselves, use owner_did_action. For an approved one, " +
+          "stop_action.",
+        inputSchema: {
+          id: z.uuid().describe("the action's id from list_actions (queue)"),
+          reason: note.min(3).describe("why, to the owner, in a line"),
+        },
+        annotations: write,
+      },
+      async (a) => json(await withdrawAction(p.proposer, a, agent())),
     );
 
     server.registerTool(

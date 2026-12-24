@@ -173,6 +173,10 @@ describe("policy checks", () => {
     if (c) c.paid_since_statement = "100.00";
     const [rest] = byCheck(evaluatePolicy(parsePolicy(base).policy, cleared), "card_statement");
     expect(rest).toMatchObject({ status: "action", amount: "250.00" });
+    // The rest came back as a refund: an autopay takes the statement less that, so it's paid.
+    if (c) c.refunded_since_statement = "250.00";
+    const [refunded] = byCheck(evaluatePolicy(parsePolicy(base).policy, cleared), "card_statement");
+    expect(refunded).toMatchObject({ status: "ok" });
   });
 
   it("prices a card statement at a year of its APR, or the interest actually charged if more", () => {
@@ -303,6 +307,36 @@ describe("policy checks", () => {
       category: "debt",
       annual_cost: "102.46",
     });
+  });
+
+  it("keeps a refunded statement's money until the bank has taken the payment", () => {
+    const on = parsePolicy({ ...base, debt: { extra_payments: "highest_apr" } }).policy;
+    const at = (over: object) => {
+      const s = withDebts();
+      s.liabilities = s.liabilities.map((l) =>
+        l.account_id === CARD
+          ? { ...l, current_balance: "9000.00", last_statement_balance: "3000.00", ...over }
+          : l,
+      );
+      const found = evaluatePolicy(on, s);
+      const card = byCheck(found, "card_statement").find((f) => f.account_ids[0] === CARD);
+      return [card?.summary, byCheck(found, "extra_payment")[0]?.amount];
+    };
+    // 12000.10 cash - 5000 buffer - 3000 statement.
+    expect(at({})).toEqual([expect.stringMatching(/pay \$3,000 by/), "4000.10"]);
+    expect(at({ refunded_since_statement: "2500.00" })).toEqual([
+      expect.stringMatching(/pay \$500 by/),
+      "4000.10",
+    ]);
+    // Nothing paid it, so it doesn't read as paid.
+    expect(at({ refunded_since_statement: "3000.00" })).toEqual([
+      expect.stringMatching(/refunds since the last statement cover it/),
+      "4000.10",
+    ]);
+    expect(at({ refunded_since_statement: "2500.00", paid_since_statement: "500.00" })).toEqual([
+      expect.stringMatching(/statement is paid/),
+      "7000.10",
+    ]);
   });
 
   it("pays the smallest debt first with the snowball, mortgage aside", () => {

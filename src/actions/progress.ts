@@ -1,6 +1,12 @@
 // Where an owner's agent has got to on an approved action (decision 0005), derived from the
 // audit events it writes through the MCP tools in agentRun.ts.
 
+/**
+ * Changes to what a waiting action does (src/actions/ownSuggestion.ts): its agent revised it, or a
+ * sale of something no longer held came off. The owner sees the last one on its card.
+ */
+export const CHANGED_EVENTS = ["suggestion.revised", "suggestion.sale_dropped"] as const;
+
 /** Audit events an agent writes while carrying out an action, oldest first. */
 export const AGENT_EVENTS = [
   "action.started",

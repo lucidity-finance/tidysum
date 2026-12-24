@@ -96,6 +96,11 @@ Tidysum.
    `finish_action` and `stop_action`, progress on the Actions page, and the packaged skill
    `skills/tidysum-actions` (also the MCP prompt `carry_out_action`). First job: the operator's agent opens the
    better-paying savings account behind a `deposit_rate` action and moves the spare cash there.
+   While an action an agent suggested waits for the owner, the agent can reword it
+   (`reword_action`), change what it does (`revise_action`) or take it back (`withdraw_action`),
+   each with why (2026-12-24). The database holds it to its own waiting suggestions and never lets
+   it approve one; the card says what changed, and a yes to the version before is refused. Tidysum
+   takes a sale off a waiting action once the position is no longer held.
 3. Trades prepared by the owner's agent up to the review screen, submitted by the owner (done,
    2026-11-19). Trades placed by Tidysum's own executor stay Phase 4 (needs the agentic
    Robinhood account and the spike).

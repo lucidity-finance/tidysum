@@ -66,6 +66,11 @@ export interface SnapshotLiability {
    * lender's last payment (when made after the statement) and the payments posted on the card.
    */
   paid_since_statement?: string | null;
+  /**
+   * What else came back to the card after that statement (refunds, credits): it clears the
+   * statement as a payment does, but doesn't count toward the minimum payment.
+   */
+  refunded_since_statement?: string | null;
 }
 
 export interface SnapshotHolding {
@@ -178,6 +183,21 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
         ), 0),
         0
       )::text as paid_since_statement,
+      coalesce((
+        select -sum(t.amount) from transaction t
+        where t.account_id = l.account_id and t.removed_at is null and not t.pending
+          and t.amount < 0
+          and t.date > l.last_statement_issue_date and t.date <= $1::date
+          -- Only what's plainly not a payment, which counts above: one the bank left without a
+          -- category, or filed as a transfer, would count twice.
+          and t.category_primary not in ('LOAN_PAYMENTS', 'TRANSFER_IN', 'TRANSFER_OUT', 'INCOME')
+          and coalesce(t.category_detailed, '') <> 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT'
+          and -t.amount is distinct from l.last_payment_amount
+          -- A credit taken back, or for something bought after the statement: neither pays it.
+          and not exists (select 1 from transaction c
+            where c.account_id = t.account_id and c.removed_at is null
+              and c.amount = -t.amount and c.date > l.last_statement_issue_date)
+      ), 0)::text as refunded_since_statement,
       coalesce((
         select sum(t.amount) from transaction t
         where t.account_id = l.account_id and t.removed_at is null and not t.pending

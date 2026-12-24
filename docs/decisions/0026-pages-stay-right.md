@@ -56,7 +56,8 @@ have caught the next one. The causes were the same three every time:
   hand; card payments; connections and when each synced; the last check-in), with the failing
   checks and the problems already reported. The daily check-in has a step for it: read it as the
   owner would, next to what the agent knows (what the owner told it, what it did in their
-  browser), fix what its tools can (`record_autopay_source`, `reword_action`, `stop_action`,
+  browser), fix what its tools can (`record_autopay_source`, `reword_action`, `revise_action`,
+  `withdraw_action`, `stop_action`,
   `set_account_job`), and report the rest with `report_problem`. A report says its kind (the
   owner, the next day: "maybe everything is actually category 1, and can be fixed in tidysum
   itself?"). Most are `code`: Tidysum works something out, lists or words it wrong, and a change
