@@ -290,6 +290,19 @@ describe("screen checks", () => {
     ]);
   });
 
+  it("catch cash that is free to invest missing from the Cash page", () => {
+    const place = { account_id: "vg", name: "Brokerage", kind: "cash", amount: "4988.66" };
+    const i = inputs();
+    i.allocation = {
+      ...i.allocation,
+      free_to_invest: { total: "4988.66", currency: "USD", places: [place] },
+    } as typeof i.allocation;
+    i.cash_elsewhere = { places: [place] } as unknown as typeof i.cash_elsewhere;
+    expect(failing(i)).toEqual([]);
+    i.cash_elsewhere = { places: [] } as unknown as typeof i.cash_elsewhere;
+    expect(runChecks(i).problems).toMatchObject([{ check: "cash.shows_free_to_invest" }]);
+  });
+
   it("catch money an approved action already sent still counted in the bank it left", () => {
     const sent = [{ account_id: "chase", amount: "4000.00", to: "Brokerage" }];
     const i = inputs({

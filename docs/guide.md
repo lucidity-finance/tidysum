@@ -583,6 +583,13 @@ costs per year.
   catalog is read on every request, so `tidysum serve` picks it up without a restart.
   `TIDYSUM_PRODUCTS_FILE` points at a different file.
 
+- **All your cash is on the page.** Under the bank accounts, the Cash page lists the cash outside
+  them, and its total counts both: uninvested cash and money market funds in brokerage accounts and
+  IRAs, funds that hold only cash, and payment app balances. They are the amounts Investments and
+  `free_to_invest` use (`cashInAccounts` in `src/portfolio/freeToInvest.ts`), plus backdoor Roth
+  money waiting to be converted, which is cash but not free. A workplace plan's cash stays out, and
+  so do CDs and HSAs; the buffer is measured on the bank accounts alone. `compare_products` has it as `elsewhere`.
+
 The headline is the best gain per account summed, with conditions met; a second total uses only
 rates that need no conditions. Figures are before tax.
 

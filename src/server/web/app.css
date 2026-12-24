@@ -2393,6 +2393,21 @@ a.task:hover .task-cta svg {
   border-top: 1px solid var(--line);
 }
 
+/* All the cash there is, the answer the page opens with. */
+.cash-total {
+  font: 500 var(--fs-title) / 1.2 var(--font-display);
+  color: var(--text);
+}
+
+/* Cash in brokerage accounts and payment apps, under the bank's: same rows, its own subtotal. */
+.cash-outside {
+  margin-top: var(--sp-5);
+}
+
+.cash-outside .sub-head {
+  margin-bottom: 0;
+}
+
 /* The buffer: the last line of the accounts it sits in, set apart by a firmer rule. */
 .cash-buffer {
   border-top: 1px solid var(--line-strong);

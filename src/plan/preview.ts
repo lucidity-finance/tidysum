@@ -1,5 +1,6 @@
 import { listActions } from "../actions/actions.js";
 import type { AgentDb } from "../mcp/agentDb.js";
+import type { CashElsewhere } from "../portfolio/freeToInvest.js";
 import type { Comparison } from "../products/compare.js";
 import type { Watching } from "../products/watching.js";
 import { runChecks, type ScreenProblem } from "../screens/checks.js";
@@ -32,10 +33,18 @@ const signed = (v: string) => (v.startsWith("-") ? `-${usd(v.slice(1))}` : `+${u
 const usd = (v: string) => `$${Number(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 
 /** The Cash page's plan and notes as a reviewer reads them. */
-function cashLines(cash: (Comparison & { plan?: CashPlan; watching?: Watching }) | null): string[] {
+function cashLines(
+  cash: (Comparison & { plan?: CashPlan; watching?: Watching }) | null,
+  outside?: CashElsewhere | null,
+): string[] {
   if (!cash) return [];
   const plan = cash.plan;
   return [
+    ...cash.accounts.map((a) => `in the bank ${usd(a.today)}: ${a.account_name}`),
+    ...(outside?.places ?? []).map(
+      (p) =>
+        `outside the bank ${usd(p.amount)}: ${p.name} (${p.kind}${p.to_roth ? ", on its way to a Roth IRA" : ""})`,
+    ),
     ...(plan?.moves ?? []).map((m) => `move ${usd(m.amount)}: ${m.from} -> ${m.to} (${m.why})`),
     ...(plan?.stays ?? []).map(
       (x) => `stays ${usd(x.amount)} in ${x.name}${x.keep ? ` (keeps ${usd(x.keep)})` : ""}`,
@@ -90,7 +99,10 @@ export async function capturePreview(
     findings: rows,
     actions: actions.sort((a, b) => a.key.localeCompare(b.key)),
     problems,
-    cash: cashLines(inputs.cash as (Comparison & { plan?: CashPlan; watching?: Watching }) | null),
+    cash: cashLines(
+      inputs.cash as (Comparison & { plan?: CashPlan; watching?: Watching }) | null,
+      inputs.cash_elsewhere,
+    ),
   };
 }
 

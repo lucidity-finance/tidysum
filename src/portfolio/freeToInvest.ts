@@ -1,9 +1,14 @@
 import Big from "big.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { cashRooms, readKeeps } from "../plan/household.js";
-import { cashPosition } from "../policy/cash.js";
+import { cashPosition, spendable } from "../policy/cash.js";
 import type { Policy } from "../policy/policy.js";
-import type { Snapshot, SnapshotAccount, SnapshotHolding } from "../policy/snapshot.js";
+import {
+  readSnapshot,
+  type Snapshot,
+  type SnapshotAccount,
+  type SnapshotHolding,
+} from "../policy/snapshot.js";
 import { backdoorConduit, readIraYears } from "../retirement/ira.js";
 import { isIdleCash, pricedAccounts } from "./brokerage.js";
 import type { SecurityCatalog } from "./securityCatalog.js";
@@ -50,42 +55,18 @@ function cashKind(h: SnapshotHolding, catalog?: SecurityCatalog): "cash" | "cash
   return mix?.cash && new Big(mix.cash).eq(1) ? "cash_fund" : null;
 }
 
-export function freeToInvest(
-  policy: Policy,
+/**
+ * The cash in each investment account outside workplace plans, by account and kind: uninvested
+ * cash, money market funds and funds that hold only cash. The one place it is worked out, for both
+ * what is free to invest and what the Cash page shows outside the bank.
+ */
+export function cashInAccounts(
   snapshot: Snapshot,
   catalog: SecurityCatalog | undefined,
-  opts: {
-    /** Workplace plans invest by their own elections: their cash isn't the owner's to place. */
-    planAccountIds?: string[];
-    /** Accounts whose cash is on its way somewhere (a backdoor Roth's traditional IRA). */
-    skip?: (a: SnapshotAccount) => boolean;
-    /** Bank cash above the buffer that already has a job, or "all" when a debt claims it. */
-    bankClaimed?: Big | "all";
-    /** What each bank account keeps on purpose (account.keep), apart from the buffer. */
-    keeps?: Map<string, string | null>;
-  } = {},
-): FreeToInvest {
+  planAccountIds: string[] = [],
+): FreeCash[] {
   const places: FreeCash[] = [];
-  // The same cash the spare-cash move takes: above the buffer, less what accounts keep.
-  const room = cashRooms(policy, snapshot, opts.keeps ?? new Map()).reduce(
-    (s, r) => s.plus(r.room),
-    ZERO,
-  );
-  const position = cashPosition(policy, snapshot).aboveBuffer;
-  const above = room.lt(position) ? room : position;
-  const bank = opts.bankClaimed === "all" ? ZERO : above.minus(opts.bankClaimed ?? 0);
-  if (bank.gte(MIN_PLACE)) {
-    places.push({
-      account_id: null,
-      name: "Bank cash above your buffer",
-      institution: null,
-      amount: bank.toFixed(2),
-      kind: "bank",
-      fund: null,
-    });
-  }
-  for (const a of pricedAccounts({ snapshot, planAccountIds: opts.planAccountIds ?? [] })) {
-    if (opts.skip?.(a)) continue;
+  for (const a of pricedAccounts({ snapshot, planAccountIds })) {
     const found = new Map<string, FreeCash & { value: Big }>();
     for (const h of snapshot.holdings) {
       if (h.account_id !== a.id || h.plan_fund) continue;
@@ -113,12 +94,77 @@ export function freeToInvest(
       if (left.gte(MIN_PLACE)) places.push({ ...place, amount: left.toFixed(2) });
     }
   }
+  return places;
+}
+
+export function freeToInvest(
+  policy: Policy,
+  snapshot: Snapshot,
+  catalog: SecurityCatalog | undefined,
+  opts: {
+    /** Workplace plans invest by their own elections: their cash isn't the owner's to place. */
+    planAccountIds?: string[];
+    /** Accounts whose cash is on its way somewhere (a backdoor Roth's traditional IRA). */
+    skip?: (a: SnapshotAccount) => boolean;
+    /** Bank cash above the buffer that already has a job, or "all" when a debt claims it. */
+    bankClaimed?: Big | "all";
+    /** What each bank account keeps on purpose (account.keep), apart from the buffer. */
+    keeps?: Map<string, string | null>;
+  } = {},
+): FreeToInvest {
+  const places: FreeCash[] = [];
+  const skipped = new Set<string | null>(
+    snapshot.accounts.filter((a) => opts.skip?.(a)).map((a) => a.id),
+  );
+  // The same cash the spare-cash move takes: above the buffer, less what accounts keep.
+  const room = cashRooms(policy, snapshot, opts.keeps ?? new Map()).reduce(
+    (s, r) => s.plus(r.room),
+    ZERO,
+  );
+  const position = cashPosition(policy, snapshot).aboveBuffer;
+  const above = room.lt(position) ? room : position;
+  const bank = opts.bankClaimed === "all" ? ZERO : above.minus(opts.bankClaimed ?? 0);
+  if (bank.gte(MIN_PLACE)) {
+    places.push({
+      account_id: null,
+      name: "Bank cash above your buffer",
+      institution: null,
+      amount: bank.toFixed(2),
+      kind: "bank",
+      fund: null,
+    });
+  }
+  places.push(
+    ...cashInAccounts(snapshot, catalog, opts.planAccountIds).filter(
+      (p) => !skipped.has(p.account_id),
+    ),
+  );
   places.sort((x, y) => new Big(y.amount).cmp(x.amount));
   return {
     total: places.reduce((s, p) => s.plus(p.amount), ZERO).toFixed(2),
     currency: snapshot.currency ?? "USD",
     places,
   };
+}
+
+/** The workplace plans, and the traditional IRAs whose cash is on its way to a Roth IRA. */
+async function readCashAccountRoles(db: AgentDb, snapshot: Snapshot, claimed: string[]) {
+  const { rows: plans } = await db.query<{ account_id: string }>(
+    "select account_id from workplace_plan",
+  );
+  const planAccountIds = plans.map((p) => p.account_id);
+  // Money put in a traditional IRA for a backdoor Roth is converted as cash, not invested there:
+  // the same accounts the idle-cash finding leaves alone (withoutBackdoorCash).
+  const backdoor = new Set(claimed);
+  const conduit = backdoorConduit({
+    today: snapshot.today,
+    accounts: snapshot.accounts,
+    holdings: snapshot.holdings,
+    planAccountIds,
+    years: await readIraYears(db),
+  });
+  if (conduit) backdoor.add(conduit);
+  return { planAccountIds, backdoor };
 }
 
 /** `freeToInvest` for the session user, less the bank cash an open finding already claims. */
@@ -128,9 +174,6 @@ export async function readFreeToInvest(
   snapshot: Snapshot,
   catalog: SecurityCatalog | undefined,
 ): Promise<FreeToInvest> {
-  const { rows: plans } = await db.query<{ account_id: string }>(
-    "select account_id from workplace_plan",
-  );
   const { rows: claims } = await db.query<{
     detector: string;
     now: string | null;
@@ -141,18 +184,11 @@ export async function readFreeToInvest(
      from misallocation
      where state = 'open' and detector in ('extra_payment', 'roth_ira')`,
   );
-  const planAccountIds = plans.map((p) => p.account_id);
-  // Money put in a traditional IRA for a backdoor Roth is converted as cash, not invested there:
-  // the same accounts the idle-cash finding leaves alone (withoutBackdoorCash).
-  const backdoor = new Set(claims.flatMap((c) => c.traditional ?? []));
-  const conduit = backdoorConduit({
-    today: snapshot.today,
-    accounts: snapshot.accounts,
-    holdings: snapshot.holdings,
-    planAccountIds,
-    years: await readIraYears(db),
-  });
-  if (conduit) backdoor.add(conduit);
+  const { planAccountIds, backdoor } = await readCashAccountRoles(
+    db,
+    snapshot,
+    claims.flatMap((c) => c.traditional ?? []),
+  );
   return freeToInvest(policy, snapshot, catalog, {
     planAccountIds,
     keeps: await readKeeps(db),
@@ -161,4 +197,100 @@ export async function readFreeToInvest(
       ? "all"
       : claims.reduce((s, c) => s.plus(c.now ?? 0), ZERO),
   });
+}
+
+/** Cash outside the bank accounts the buffer is measured on, as the Cash page lists it. */
+export interface CashElsewhere {
+  total: string;
+  currency: string;
+  /** Biggest first. */
+  places: {
+    account_id: string;
+    name: string;
+    institution: string | null;
+    subtype: string | null;
+    amount: string;
+    /**
+     * cash: uninvested in an investment account, money market funds included. cash_fund: in a fund
+     * that holds only cash. wallet: a payment app or prepaid balance.
+     */
+    kind: "cash" | "cash_fund" | "wallet";
+    /** Backdoor Roth money waiting to be converted: cash, but not free to invest. */
+    to_roth: boolean;
+  }[];
+}
+
+/** Balances that are money to spend, though no bank account the buffer counts. */
+const WALLETS = new Set(["paypal", "prepaid"]);
+
+/**
+ * All the cash that isn't in the bank accounts above: in investment accounts, by the same figures
+ * `freeToInvest` uses, and in payment apps. Workplace plans stay out, as they do there.
+ */
+export function cashElsewhere(
+  snapshot: Snapshot,
+  catalog: SecurityCatalog | undefined,
+  opts: { planAccountIds?: string[]; backdoor?: Set<string>; bankIds?: Set<string> } = {},
+): CashElsewhere {
+  const byId = new Map(snapshot.accounts.map((a) => [a.id, a]));
+  const places: CashElsewhere["places"] = [];
+  for (const p of cashInAccounts(snapshot, catalog, opts.planAccountIds)) {
+    if (p.account_id === null || p.kind === "bank") continue;
+    // Funds aren't named here, so two cash funds in one account are one line.
+    const same = places.find((x) => x.account_id === p.account_id && x.kind === p.kind);
+    if (same) {
+      same.amount = new Big(same.amount).plus(p.amount).toFixed(2);
+      continue;
+    }
+    places.push({
+      account_id: p.account_id,
+      name: p.name,
+      institution: p.institution,
+      subtype: byId.get(p.account_id)?.subtype ?? null,
+      amount: p.amount,
+      kind: p.kind,
+      to_roth: opts.backdoor?.has(p.account_id) ?? false,
+    });
+  }
+  for (const a of snapshot.accounts) {
+    if (a.type !== "depository" || !WALLETS.has(a.subtype ?? "") || opts.bankIds?.has(a.id))
+      continue;
+    const amount = spendable(a);
+    if (amount.lt(MIN_PLACE)) continue;
+    places.push({
+      account_id: a.id,
+      name: a.name,
+      institution: a.institution_name ?? null,
+      subtype: a.subtype,
+      amount: amount.toFixed(2),
+      kind: "wallet",
+      to_roth: false,
+    });
+  }
+  places.sort((x, y) => new Big(y.amount).cmp(x.amount));
+  return {
+    total: places.reduce((s, p) => s.plus(p.amount), ZERO).toFixed(2),
+    currency: snapshot.currency ?? "USD",
+    places,
+  };
+}
+
+/** `cashElsewhere` for the session user. `bankIds`: the accounts the Cash page already lists. */
+export async function readCashElsewhere(
+  db: AgentDb,
+  catalog: SecurityCatalog | undefined,
+  today: string,
+  bankIds: string[],
+): Promise<CashElsewhere> {
+  const snapshot = await readSnapshot(db, today);
+  const { rows } = await db.query<{ id: string | null }>(
+    `select inputs->'traditional_account'->>'id' as id
+     from misallocation where state = 'open' and detector = 'roth_ira'`,
+  );
+  const roles = await readCashAccountRoles(
+    db,
+    snapshot,
+    rows.flatMap((r) => r.id ?? []),
+  );
+  return cashElsewhere(snapshot, catalog, { ...roles, bankIds: new Set(bankIds) });
 }

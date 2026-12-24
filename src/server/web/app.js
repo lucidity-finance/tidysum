@@ -6092,8 +6092,9 @@ async function approvePlan(button, waiting) {
  * One bar for all the cash, against the buffer: a segment per account (green when it earns a good
  * rate, soft cost colour when it could earn more), a line where the buffer ends, and a hatched gap
  * when today's cash falls short of it. Without a buffer it shows only when the two kinds mix.
+ * `titled`: a heading above already names the total, so the key doesn't repeat it.
  */
-function cashChart(rows, c) {
+function cashChart(rows, c, titled = false) {
   const held = rows.filter((x) => x.st.kind !== "empty");
   const idleKind = (st) => st.kind === "move" || st.kind === "spare";
   let total = 0n;
@@ -6108,7 +6109,7 @@ function cashChart(rows, c) {
   const scale = total + short > buffer ? total + short : buffer;
   const at = buffer ? Number((buffer * 10000n) / scale) / 100 : null;
   const label = [
-    `${usd0(total)} of cash`,
+    `${usd0(total)} in the bank`,
     idle > 0n && idle < total ? `${usd0(idle)} of it could earn more` : null,
     buffer ? `buffer ${usd0(c.buffer)}` : null,
     short ? `${usd0(c.short)} short of it` : null,
@@ -6194,13 +6195,15 @@ function cashChart(rows, c) {
               h("span", { class: "num" }, usd0(idle)),
             ),
           ]
-        : h(
-            "li",
-            { class: idle > 0n ? "is-move" : "is-good" },
-            h("span", { class: "swatch" }),
-            "Your cash ",
-            h("span", { class: "num" }, usd0(total)),
-          ),
+        : titled
+          ? null
+          : h(
+              "li",
+              { class: idle > 0n ? "is-move" : "is-good" },
+              h("span", { class: "swatch" }),
+              "In the bank ",
+              h("span", { class: "num" }, usd0(total)),
+            ),
       short
         ? h(
             "li",
@@ -6588,6 +6591,52 @@ function cashBuffer(c, leaving) {
   );
 }
 
+/**
+ * Cash outside the bank: uninvested in brokerage accounts and IRAs, by the amounts Investments
+ * calls free to invest, plus backdoor Roth money and payment apps. The buffer never counts them.
+ */
+function cashOutside(places) {
+  const KIND = { "cash management": "Cash management", ira: "IRA", roth: "Roth IRA" };
+  const where = (p) =>
+    p.to_roth
+      ? "waiting to be converted to your Roth IRA"
+      : p.kind === "wallet"
+        ? null
+        : p.kind === "cash_fund"
+          ? "in a fund that holds only cash"
+          : "not invested";
+  return h(
+    "div",
+    { class: "cash-rows" },
+    places.map((p) => {
+      const name = accountLabel(p.name, p.institution);
+      const kind =
+        p.kind === "wallet"
+          ? "Payment balance"
+          : (KIND[p.subtype] ?? titleCase(String(p.subtype || "investment").replace(/_/g, " ")));
+      const ending = maskOf(p.account_id);
+      return h(
+        "div",
+        { class: "cash-row" },
+        instTile(p.institution || name),
+        h(
+          "div",
+          { class: "cash-id" },
+          h("div", { class: "cash-name" }, name),
+          h(
+            "div",
+            { class: "cash-kind" },
+            kind,
+            ending ? h("span", { class: "acct-mask" }, ending) : null,
+            where(p) ? h("span", null, `· ${where(p)}`) : null,
+          ),
+        ),
+        h("div", { class: "cash-balance" }, h("span", { class: "num" }, usd(p.amount))),
+      );
+    }),
+  );
+}
+
 /** Which bills a bills-until-payday buffer counts, in a sentence. */
 function billsBasis(b) {
   const oneOffs = b.bills?.some((x) => x.kind === "planned")
@@ -6630,6 +6679,10 @@ function renderCash() {
       ...(history?.window ? history.assumptions : []),
     ],
   };
+  // The rest of the cash: in brokerage accounts, IRAs and payment apps.
+  const outside = r.elsewhere?.places ?? [];
+  const outsideTotal = r.elsewhere?.total ?? "0";
+  const outsideCount = new Set(outside.map((p) => p.account_id)).size;
   if (!r.accounts.length) {
     return fill(
       root,
@@ -6638,6 +6691,14 @@ function renderCash() {
         "No checking or savings linked",
         toConnections("Link a bank to see what your cash could earn."),
       ),
+      outside.length
+        ? h(
+            "section",
+            { class: "section", id: "cash-now" },
+            sectionHead("Your cash", `${usd(outsideTotal)} in ${plural(outsideCount, "account")}`),
+            h("article", { class: "panel cash-panel" }, cashOutside(outside)),
+          )
+        : null,
       fineprint(notes),
     );
   }
@@ -6674,11 +6735,21 @@ function renderCash() {
     h(
       "section",
       { class: "section", id: "cash-now" },
-      sectionHead("Your cash", `${usd0(total)} in ${plural(shown.length, "account")}`),
+      sectionHead(
+        "Your cash",
+        // To the cent when it is a sum of two groups, so it is exactly what they add up to.
+        outside.length
+          ? [
+              h("b", { class: "cash-total num" }, usd(total + cents(outsideTotal))),
+              ` in ${plural(shown.length + outsideCount, "account")}`,
+            ]
+          : `${usd0(total)} in ${plural(shown.length, "account")}`,
+      ),
       h(
         "article",
         { class: "panel cash-panel" },
-        cashChart(rows, bank),
+        outside.length ? subHead("In the bank", usd(total)) : null,
+        cashChart(rows, bank, outside.length > 0),
         h(
           "div",
           { class: "cash-head", "aria-hidden": "true" },
@@ -6693,6 +6764,25 @@ function renderCash() {
               "div",
               { class: "cash-foot muted small" },
               h("p", null, `No balance: ${empties.map((x) => cashName(x.a)).join(", ")}.`),
+            )
+          : null,
+        r.elsewhere === null
+          ? h(
+              "div",
+              { class: "cash-foot muted small" },
+              h(
+                "p",
+                null,
+                "Cash in your brokerage accounts couldn't be read, so it isn't counted here.",
+              ),
+            )
+          : null,
+        outside.length
+          ? h(
+              "div",
+              { class: "cash-outside" },
+              subHead("Outside the bank", usd(outsideTotal)),
+              cashOutside(outside),
             )
           : null,
       ),

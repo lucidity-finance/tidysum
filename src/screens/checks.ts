@@ -5,6 +5,7 @@ import { hasFigures } from "../agentText.js";
 import type { Arbitration } from "../plan/arbitrate.js";
 import type { CashPlan } from "../plan/cashPlan.js";
 import type { AllocationResult } from "../portfolio/allocation.js";
+import type { CashElsewhere } from "../portfolio/freeToInvest.js";
 import type { Comparison } from "../products/compare.js";
 import { formatMoney } from "../region.js";
 import { boughtInPerson, type Recurring, type SpendingReport } from "../spending/spending.js";
@@ -38,6 +39,8 @@ export interface ScreenInputs {
   spending: SpendingReport;
   /** The Cash page's accounts, or null without a product catalog. */
   cash: Comparison | null;
+  /** The cash the Cash page lists outside those accounts. */
+  cash_elsewhere?: CashElsewhere | null;
   allocation: AllocationResult | null;
   /** Each linked connection: what the pages' numbers are only as fresh as. */
   banks: {
@@ -245,6 +248,37 @@ export const CHECKS: ScreenCheck[] = [
           fix: "code",
         },
       ];
+    },
+  },
+  {
+    id: "cash.shows_free_to_invest",
+    page: "cash",
+    rule: "Cash that is free to invest in an investment account shows on the Cash page, with the same amount.",
+    run: (i) => {
+      const free = i.allocation?.free_to_invest;
+      if (!i.cash_elsewhere || !free) return [];
+      const shown = i.cash_elsewhere.places;
+      // Two cash funds in one account are two places to invest from, and one line on Cash.
+      const wanted = new Map<string, (typeof free.places)[number]>();
+      for (const p of free.places) {
+        if (p.kind === "bank") continue;
+        const key = `${p.account_id}:${p.kind}`;
+        const amount = big(wanted.get(key)?.amount ?? "0").plus(p.amount);
+        wanted.set(key, { ...p, amount: amount.toFixed(2) });
+      }
+      return [...wanted.values()].flatMap((p) => {
+        const same = shown.find((x) => x.account_id === p.account_id && x.kind === p.kind);
+        if (same && big(same.amount).minus(p.amount).abs().lte(1)) return [];
+        return [
+          {
+            key: `cash.shows_free_to_invest:${p.account_id}:${p.kind}`,
+            check: "cash.shows_free_to_invest",
+            page: "cash" as const,
+            text: `Investments counts ${usd(big(p.amount))} in ${p.name} as free to invest, but Cash shows ${usd(big(same?.amount ?? "0"))} there.`,
+            fix: "code" as const,
+          },
+        ];
+      });
     },
   },
   {

@@ -8,6 +8,7 @@ import { compareWithSpare } from "../misallocation/detect.js";
 import { arbitrateActions } from "../plan/plan.js";
 import { readOnItsWay } from "../policy/onItsWay.js";
 import { readAllocation } from "../portfolio/allocation.js";
+import { readCashElsewhere } from "../portfolio/freeToInvest.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
 import type { CardCatalog } from "../products/cardCatalog.js";
 import type { Catalog } from "../products/catalog.js";
@@ -100,8 +101,21 @@ export async function readScreenInputs(
     console.warn(`Couldn't read the money on its way out: ${String(err)}`);
     return [];
   });
+  const cashOutside = cash
+    ? await (async () =>
+        readCashElsewhere(
+          db,
+          await sources.loadSecurityCatalog?.(),
+          today,
+          cash.accounts.map((a) => a.account_id),
+        ))().catch((err) => {
+        console.warn(`Couldn't read the cash outside the bank: ${String(err)}`);
+        return null;
+      })
+    : null;
   return {
     fit,
+    cash_elsewhere: cashOutside,
     today,
     now,
     agent_text: jobs.map((j) => ({
@@ -218,6 +232,8 @@ export function screensDigest(
                   }
                 : null,
             })),
+            // Listed under the bank accounts, and in the page's total.
+            outside_the_bank: i.cash_elsewhere ?? null,
             buffer: a?.state === "ready" ? a.bank_cash.buffer : null,
             counted_in_mix: a?.state === "ready" ? a.bank_cash.counted : null,
           }

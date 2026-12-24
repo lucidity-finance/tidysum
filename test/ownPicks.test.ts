@@ -7,7 +7,7 @@ import type { Snapshot, SnapshotAccount, SnapshotHolding } from "../src/policy/s
 import { applyStyle, changesBetween, glance, listStyles } from "../src/policy/styles.js";
 import { allocationForPage, buildAllocationReport } from "../src/portfolio/allocation.js";
 import { brokerageFindings } from "../src/portfolio/brokerage.js";
-import { freeToInvest } from "../src/portfolio/freeToInvest.js";
+import { cashElsewhere, freeToInvest } from "../src/portfolio/freeToInvest.js";
 import { loadSecurityCatalogFile } from "../src/portfolio/securityCatalog.js";
 import { regionOf } from "../src/region.js";
 import { backdoorConduit, type IraYear } from "../src/retirement/ira.js";
@@ -162,6 +162,47 @@ describe("owners who pick their own investments", () => {
     });
     const inDebt = freeToInvest(mine, snapshot, catalog, { bankClaimed: "all" });
     expect(inDebt.places.some((p) => p.kind === "bank")).toBe(false);
+  });
+
+  it("shows all the cash outside the bank, by the amounts free to invest uses", () => {
+    const wallet = account(
+      "00000000-0000-4000-8000-000000000006",
+      "PayPal",
+      "depository",
+      "paypal",
+      "100.00",
+    );
+    const s = { ...snapshot, accounts: [...snapshot.accounts, wallet] };
+    const skip = (a: SnapshotAccount) => a.id === TRAD;
+    const r = cashElsewhere(s, catalog, {
+      planAccountIds: [PLAN],
+      backdoor: new Set([TRAD]),
+      bankIds: new Set([BANK]),
+    });
+    // Backdoor Roth money is cash though not free to invest; the workplace plan and the bank
+    // account listed above it are left out.
+    expect(r.total).toBe("17200.00");
+    expect(r.places.map((p) => [p.account_id, p.amount, p.kind, p.to_roth])).toEqual([
+      [ROTH, "7600.00", "cash_fund", false],
+      [TRAD, "7500.00", "cash", true],
+      [BROKER, "2000.00", "cash", false],
+      [wallet.id, "100.00", "wallet", false],
+    ]);
+    expect(JSON.stringify(r)).not.toContain("SGOV");
+    const free = freeToInvest(mine, s, catalog, { planAccountIds: [PLAN], skip });
+    for (const p of free.places.filter((x) => x.kind !== "bank"))
+      expect(r.places.find((x) => x.account_id === p.account_id)?.amount).toBe(p.amount);
+  });
+
+  it("shows two cash funds in one account as one line of cash", () => {
+    const funds = [
+      holding(BROKER, "SGOV", "etf", "200.00"),
+      holding(BROKER, "VMFXX", "etf", "100.00"),
+    ];
+    const s = { ...snapshot, holdings: funds };
+    expect(cashElsewhere(s, catalog).places).toMatchObject([
+      { account_id: BROKER, amount: "300.00", kind: "cash_fund" },
+    ]);
   });
 
   it("leaves out what a bank account keeps on purpose", () => {

@@ -43,6 +43,7 @@ import { readSnapshot } from "../policy/snapshot.js";
 import { findStyle, listStyles, styleStatus } from "../policy/styles.js";
 import { registerUpcomingTools } from "../policy/upcomingTools.js";
 import { readAllocation } from "../portfolio/allocation.js";
+import { readCashElsewhere } from "../portfolio/freeToInvest.js";
 import type { SecurityCatalog } from "../portfolio/securityCatalog.js";
 import type { CardCatalog } from "../products/cardCatalog.js";
 import {
@@ -1443,11 +1444,27 @@ function registerProductTools(
         "after the plan's moves (on_balance), with annual_gain against what it earns now, what " +
         "the rate requires and its catches (a sign-up bonus under way, an old rate). It is what " +
         "the Cash page shows under 'Better options'; use it when the owner asks how " +
-        "another bank compares, even beside their own pick. " +
+        "another bank compares, even beside their own pick. elsewhere: the cash outside these " +
+        "accounts (uninvested in brokerage accounts and IRAs, in payment apps), which the Cash " +
+        "page lists too. When the owner asks how much cash they have, add its total to the " +
+        "accounts' today balances. " +
         UNTRUSTED,
       annotations: readOnly,
     },
-    async () => json(await compareWithSpare(db, await p.loadCatalog(), now())),
+    async () => {
+      const compared = await compareWithSpare(db, await p.loadCatalog(), now());
+      const elsewhere = await (async () =>
+        readCashElsewhere(
+          db,
+          await p.loadSecurityCatalog?.(),
+          now(),
+          compared.accounts.map((a) => a.account_id),
+        ))().catch((err) => {
+        console.warn(`Couldn't read the cash outside the bank: ${String(err)}`);
+        return null;
+      });
+      return json({ ...compared, elsewhere });
+    },
   );
 
   server.registerTool(

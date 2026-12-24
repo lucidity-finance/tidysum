@@ -62,6 +62,7 @@ import { approveProposal, listProposals } from "../policy/proposals.js";
 import { readOwnerPolicy, readPreferences, setStyle } from "../policy/store.js";
 import { listStyles } from "../policy/styles.js";
 import { allocationForPage, readAllocation } from "../portfolio/allocation.js";
+import { readCashElsewhere } from "../portfolio/freeToInvest.js";
 import { withoutCryptoRewards } from "../products/cardCatalog.js";
 import {
   compareCards,
@@ -770,6 +771,17 @@ export function createApp(deps: AppDeps) {
     const compared = await compareWithSpare(deps.agentDb, catalog, today);
     return c.json({
       ...compared,
+      // The rest of the owner's cash, so the page shows all of it: in brokerage accounts and IRAs.
+      elsewhere: await (async () =>
+        readCashElsewhere(
+          deps.agentDb,
+          await products.loadSecurityCatalog?.(),
+          today,
+          compared.accounts.map((a) => a.account_id),
+        ))().catch((err) => {
+        console.warn(`Couldn't read the cash outside the bank: ${String(err)}`);
+        return null;
+      }),
       // What the owner's agent said about each better account (decision 0042).
       idea_notes: await ideaNotes(deps.agentDb, catalog, compared.watching, today),
       benchmark: await readTreasuryBenchmark(deps.agentDb),
