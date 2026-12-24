@@ -341,7 +341,7 @@ describe("linking and syncing through SimpleFIN Bridge", () => {
       userId,
       agentDb,
       simplefin: client,
-      plaidConfigured: false,
+      plaidKeys: { configured: false, save: async () => {} },
     });
     const local = "http://127.0.0.1:8080";
     const post = (path: string, body: unknown) =>

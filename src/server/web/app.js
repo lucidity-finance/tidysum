@@ -758,7 +758,64 @@ function linkExitMessage(err, bank) {
   return `${failed}. Try again, and if it keeps happening, ask your agent to look at the log.`;
 }
 
+/** This Tidysum has no Plaid keys yet: linking through Plaid starts by asking for them. */
+const plaidMissing = () => ok("items")?.plaid === false;
+
+/**
+ * The two keys of the owner's own Plaid account (decision 0044). Tidysum checks them with Plaid and
+ * uses them right away, so Plaid's window opens as soon as they're saved.
+ */
+function openPlaidKeys(itemId) {
+  const dialog = $("#plaid-keys");
+  const clientId = $("#plaid-client-id");
+  const secret = $("#plaid-secret");
+  const save = $("#plaid-keys-save");
+  const error = $("#plaid-keys-error");
+  clientId.value = "";
+  secret.value = "";
+  error.hidden = true;
+  $("#plaid-keys-cancel").onclick = () => dialog.close();
+  // The secret doesn't stay in the page once the dialog is gone, however it closed.
+  dialog.onclose = () => {
+    secret.value = "";
+  };
+  save.onclick = async () => {
+    const empty = [clientId, secret].find((el) => !el.value.trim());
+    if (empty) return empty.focus();
+    save.disabled = true;
+    save.textContent = "Checking…";
+    error.hidden = true;
+    try {
+      await api("/api/plaid-keys", { clientId: clientId.value, secret: secret.value });
+    } catch (e) {
+      // 409: another tab or the phone saved keys since this page looked. Carry on with those.
+      if (e.status !== 409) {
+        error.textContent = e.message;
+        error.hidden = false;
+        return;
+      }
+    } finally {
+      save.disabled = false;
+      save.textContent = "Save";
+    }
+    // Closed while Plaid was checking: the keys are saved, but don't open its window unasked.
+    const stillHere = dialog.open;
+    dialog.close();
+    await load("items");
+    if (stillHere) openLink(itemId).catch((e) => toast(e.message, "error"));
+    else toast("Plaid is set up.", "ok");
+  };
+  const enter = (ev) => {
+    if (ev.key === "Enter" && !save.disabled) save.click();
+  };
+  clientId.onkeydown = enter;
+  secret.onkeydown = enter;
+  dialog.showModal();
+  clientId.focus();
+}
+
 async function openLink(itemId) {
+  if (plaidMissing()) return openPlaidKeys(itemId);
   await loadPlaid();
   const { linkToken, multi } = await api("/api/link-token", itemId ? { itemId } : {});
   let saved = false;
@@ -943,25 +1000,18 @@ function providers() {
   return out;
 }
 
-/** Plaid's keys aren't in .env yet: the choice says so instead of failing after a click. */
-const plaidMissing = () => ok("items")?.plaid === false;
-
 function chooseProvider() {
   const dialog = $("#providers");
-  const choice = (title, text, onpick, opts = {}) =>
+  const choice = (title, text, onpick) =>
     h(
-      opts.href ? "a" : "button",
+      "button",
       {
-        class: `provider-choice ${opts.muted ? "is-muted" : ""}`,
-        ...(opts.href
-          ? { href: opts.href, target: "_blank", rel: "noreferrer" }
-          : {
-              type: "button",
-              onclick: () => {
-                dialog.close();
-                onpick().catch((e) => toast(e.message, "error"));
-              },
-            }),
+        class: "provider-choice",
+        type: "button",
+        onclick: () => {
+          dialog.close();
+          onpick().catch((e) => toast(e.message, "error"));
+        },
       },
       h("span", { class: "avatar", style: { "--hue": hue(title) } }, initials(title)),
       h("span", null, h("strong", null, title), h("span", { class: "muted small" }, text)),
@@ -977,21 +1027,13 @@ function chooseProvider() {
     if (p === "enable_banking") {
       return choice("Your bank, directly", "UK and EU banks, through Enable Banking.", pickBank);
     }
-    return plaidMissing()
-      ? choice(
-          "Plaid",
-          "Free with your own Plaid account. Add its keys to Tidysum's .env first: see how.",
-          null,
-          {
-            href: "https://github.com/lucidity-finance/tidysum/blob/main/docs/connect-your-accounts.md",
-            muted: true,
-          },
-        )
-      : choice(
-          "Plaid",
-          "Sign in to each bank in Plaid's window, several in one go. Free with your Plaid account.",
-          () => openLink(),
-        );
+    return choice(
+      "Plaid",
+      plaidMissing()
+        ? "Free with your own Plaid account, which takes a few minutes to make. Sign in to each bank in Plaid's window."
+        : "Sign in to each bank in Plaid's window, several in one go. Free with your Plaid account.",
+      () => openLink(),
+    );
   });
   fill($("#providers-list"), options);
   $("#providers-cancel").onclick = () => dialog.close();

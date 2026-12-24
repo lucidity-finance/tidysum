@@ -24,7 +24,6 @@ function gateway(api: Record<string, () => Promise<unknown>>) {
     PLAID_CLIENT_ID: "client",
     PLAID_SECRET: "secret",
     PLAID_ENV: "sandbox",
-    TIDYSUM_TOKEN_KEY: Buffer.alloc(32).toString("base64"),
   });
   Object.assign((g as unknown as { api: object }).api, api);
   return g;

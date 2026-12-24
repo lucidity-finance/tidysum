@@ -35,8 +35,8 @@ Your agent will:
 1. Install Tidysum with its one-line installer, if it isn't installed yet.
 2. Open Plaid's sign-up page in your browser and fill in what it can.
 3. Hand the page to you for the parts that are yours (see below), then carry on.
-4. Copy your Plaid keys from the dashboard into Tidysum's `.env` file.
-5. Restart Tidysum, open its **Accounts** page and wait while you sign in to each bank.
+4. Copy your Plaid keys from the dashboard into Tidysum's settings.
+5. Open Tidysum's **Accounts** page and wait while you sign in to each bank.
 6. Run the first sync and tell you what Tidysum found.
 
 What only you do, because it is your identity and your agreement:
@@ -83,44 +83,35 @@ Working on Tidysum's code instead? Clone it, `pnpm install`, and `cp .env.exampl
 New U.S. and Canadian accounts start on the **Trial plan**, which includes real ("Production")
 access. There is nothing to apply for.
 
-### 3. Put your keys in `.env`
-
-Open `~/.tidysum/.env` (in a checkout, `.env` in the repository). In the Plaid dashboard, open
-**Developers → Keys**. Copy:
-
-- **client_id** into `PLAID_CLIENT_ID`
-- the **Production** secret into `PLAID_SECRET`
-
-Then set `PLAID_ENV=production`. Your `.env` now has these lines filled in:
+### 3. Say where you live, if it isn't the US
 
 ```sh
-PLAID_CLIENT_ID=...
-PLAID_SECRET=...
-PLAID_ENV=production
-TIDYSUM_TOKEN_KEY=...
-```
-
-Never paste the secret anywhere else.
-
-### 4. Restart Tidysum
-
-```sh
-tidysum user country CA               # only if you don't live in the US: CA, GB, DE, FR, ...
-tidysum restart                       # picks up the keys; open http://127.0.0.1:8080
+tidysum user country CA               # CA, GB, DE, FR, ...
 ```
 
 Your country sets the currency Tidysum counts in, which banks Plaid offers, and which advice
-applies (see [Outside the US](#outside-the-us)).
+applies (see [Outside the US](#outside-the-us)). In a checkout, run it as `pnpm tidysum ...`, after
+`pnpm tidysum migrate`; `pnpm tidysum serve` starts the page, or on a Mac `bash
+deploy/macos-setup.sh` keeps it running in the background
+([guide](guide.md#running-on-your-mac-from-a-checkout)).
 
-In a checkout, run the same commands as `pnpm tidysum ...`, with `pnpm tidysum migrate` and
-`pnpm tidysum serve` in place of `restart`. On a Mac, `bash deploy/macos-setup.sh` runs a checkout
-in the background instead ([guide](guide.md#running-on-your-mac-from-a-checkout)).
+### 4. Paste your keys
+
+1. Open [http://127.0.0.1:8080/#connections](http://127.0.0.1:8080/#connections), click
+   **Link institutions** and pick **Plaid**.
+2. In the Plaid dashboard, open **Developers → Keys**. Copy the **client_id** and the
+   **Production** secret into the two boxes, and click **Save**.
+
+Tidysum checks the keys with Plaid, saves them in its settings file (`~/.tidysum/.env`, or `.env` in
+a checkout) and uses them right away. Never paste the secret anywhere else.
+
+To change them later, edit `PLAID_CLIENT_ID` and `PLAID_SECRET` in that file and run
+`tidysum restart`.
 
 ### 5. Connect your accounts
 
-1. Open [http://127.0.0.1:8080/#connections](http://127.0.0.1:8080/#connections) and click
-   **Link institutions**.
-2. Plaid's window opens. Add your phone number when it asks; Plaid uses it to remember you, so you
+1. Once the keys are saved, Plaid's window opens by itself. **Link institutions** opens it again.
+2. Add your phone number when it asks; Plaid uses it to remember you, so you
    enter one code per session, not one per bank.
 3. Search for your bank, sign in, and pick the accounts to share. Plaid then offers to add another
    institution: keep going until they're all in. You can add them all in one session.
@@ -138,9 +129,9 @@ me?"_. To connect your agent to Tidysum, see [Connect your agent](../README.md#c
   link it again.
 - **More than 10?** Upgrade from the Trial plan to a paid plan in the Plaid dashboard (**Get full
   access**). Plaid then bills per connection per month. Upgrading can't be undone.
-- **Want to try it first?** Leave `PLAID_ENV=sandbox`, use the Sandbox secret from the same Keys
-  page, and run `tidysum link-sandbox` for a test bank with two years of made-up history. Sandbox
-  connections don't count toward your 10.
+- **Want to try it first?** Put the client_id and the Sandbox secret from the same Keys page in
+  `.env` with `PLAID_ENV=sandbox`, run `tidysum restart`, and then `tidysum link-sandbox` for a test
+  bank with two years of made-up history. Sandbox connections don't count toward your 10.
 - **An institution Plaid can't reach?** Try [SimpleFIN Bridge](#without-plaid-simplefin-bridge),
   or export a CSV from its website and run `tidysum import-csv`
   ([guide](guide.md#institutions-plaid-cant-reach)).
@@ -244,8 +235,10 @@ If you are an agent following this page for someone:
 - Install with the one-line installer above unless the person already has Tidysum (`tidysum
   status` answers) or wants a checkout. Its `.env` is `~/.tidysum/.env`, and after changing it run
   `tidysum restart`.
-- Write `PLAID_SECRET` and `TIDYSUM_TOKEN_KEY` straight into `.env`. Never print them, repeat them
-  in chat or put them in a command line that gets logged.
+- Write `PLAID_CLIENT_ID`, `PLAID_SECRET` and `PLAID_ENV=production` straight into `.env` and
+  restart, or have the person paste the two keys on the Accounts page, which needs no restart.
+  Never print `PLAID_SECRET` or `TIDYSUM_TOKEN_KEY`, repeat them in chat or put them in a command
+  line that gets logged.
 - Hand the browser to the person for their Plaid password and codes, Plaid's identity check,
   accepting Plaid's terms, and every bank sign-in inside Plaid Link. Don't type those for them.
 - Never remove a connection to fix it: that spends one of the 10 free connections. Use

@@ -252,8 +252,8 @@ and connect my accounts. Stop and hand over to me whenever a step needs my passw
 a code, my identity or my agreement to terms.
 ```
 
-It installs Tidysum, opens Plaid's sign-up for you, puts your keys in place, restarts Tidysum and
-opens the page where you link your banks. You only step in for what is yours: your Plaid password
+It installs Tidysum, opens Plaid's sign-up for you, puts your keys in place and opens the page
+where you link your banks. You only step in for what is yours: your Plaid password
 and codes, Plaid's identity check and terms, and signing in to each bank inside Plaid's window.
 Your bank passwords never pass through your agent or Tidysum.
 
@@ -262,14 +262,13 @@ Your bank passwords never pass through your agent or Tidysum.
 1. **Make a free Plaid account** at [dashboard.plaid.com/signup](https://dashboard.plaid.com/signup)
    and choose **Personal use**. New U.S. and Canadian accounts start on the Trial plan, with real
    data included.
-2. **Fill in `~/.tidysum/.env`:** from **Developers → Keys** in the Plaid dashboard,
-   `PLAID_CLIENT_ID` and the Production secret as `PLAID_SECRET`, and set `PLAID_ENV=production`.
-   The installer already put a fresh `TIDYSUM_TOKEN_KEY` there. Keep a copy of it somewhere safe:
-   losing it means linking every account again.
-3. **Restart Tidysum:** `tidysum restart`.
-4. **Connect your accounts:** on the **Accounts** page, click **Link institutions** and sign in
-   to each bank, card and brokerage in Plaid's window. Tidysum syncs two years of history right
-   away, then every six hours.
+2. **Paste its two keys:** on Tidysum's **Accounts** page, click **Link institutions**, pick
+   **Plaid**, and paste the client ID and the Production secret from **Developers → Keys** in the
+   Plaid dashboard.
+3. **Connect your accounts:** sign in to each bank, card and brokerage in Plaid's window, which
+   opens next. Tidysum syncs two years of history right away, then every six hours.
+4. **Keep a copy of `TIDYSUM_TOKEN_KEY`** from `~/.tidysum/.env` somewhere safe. The installer made
+   it, and losing it means linking every account again.
 
 **Outside the US?** Canada works with the same free Plaid account: run
 `tidysum user country CA` before you link, and amounts, banks and funds follow. In the UK and

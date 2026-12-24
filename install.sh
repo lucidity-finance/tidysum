@@ -227,8 +227,8 @@ write_env() {
 # Tidysum's settings. Every setting is explained in $home/app/current/.env.example.
 # After a change: tidysum restart
 
-# Your free Plaid account's keys (Developers -> Keys at dashboard.plaid.com), and
-# PLAID_ENV=production for your real accounts. Step by step:
+# Your free Plaid account's keys (Developers -> Keys at dashboard.plaid.com). Pasting them on the
+# Accounts page fills these in, with PLAID_ENV=production for your real accounts. Step by step:
 # https://github.com/$REPO/blob/main/docs/connect-your-accounts.md
 PLAID_CLIENT_ID=
 PLAID_SECRET=
@@ -704,7 +704,7 @@ Tidysum is installed in $home.
 
   Open it:            http://127.0.0.1:${port:-8080}
   Try the demo:       tidysum demo        (a made-up household, no bank needed)
-  Connect your banks: a free Plaid account, two keys in $home/.env, then tidysum restart.
+  Connect your banks: a free Plaid account; paste its two keys on the Accounts page.
                       Your AI agent can do it: https://github.com/$REPO/blob/main/docs/connect-your-accounts.md
   Connect your agent: tidysum agent setup  (finds Claude Code, Codex, Gemini, Cursor, ...)
                       Any other MCP client: tidysum agent list

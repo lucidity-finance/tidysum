@@ -135,8 +135,7 @@ import {
   turnPhoneOff,
   turnPhoneOn,
 } from "./phone/phone.js";
-import { PlaidApiGateway } from "./plaid/plaidApiGateway.js";
-import { unconfiguredPlaid } from "./plaid/unconfigured.js";
+import { PlaidKeys } from "./plaid/keys.js";
 import { PlaidWebhookVerifier } from "./plaid/webhookVerifier.js";
 import { capturePreview, diffPreview, previewText } from "./plan/preview.js";
 import { evaluatePolicy } from "./policy/engine.js";
@@ -449,11 +448,9 @@ function plaidDeps() {
       )
     : undefined;
   const simplefin = new SimpleFinClient();
+  const plaidKeys = new PlaidKeys(config.plaid, envFile());
   const plaid = withSimpleFin(
-    withEnableBanking(
-      config.plaid ? new PlaidApiGateway(config.plaid) : unconfiguredPlaid(),
-      eb ? new EnableBankingGateway(eb) : undefined,
-    ),
+    withEnableBanking(plaidKeys.gateway, eb ? new EnableBankingGateway(eb) : undefined),
     new SimpleFinGateway(simplefin),
   );
   const bankLinks = eb
@@ -464,7 +461,7 @@ function plaidDeps() {
     cipher: new TokenCipher(config.tokenKey),
     bankLinks,
     simplefin,
-    plaidConfigured: !!config.plaid,
+    plaidKeys,
   };
 }
 
@@ -485,7 +482,7 @@ async function runServer(h: DbHandle) {
   const server = loadServerConfig();
   const userId = await resolveUserId(h.db);
   const agentDb = connectAgent(loadDbConfig().DATABASE_URL, userId);
-  const { plaid, cipher, bankLinks, simplefin, plaidConfigured } = plaidDeps();
+  const { plaid, cipher, bankLinks, simplefin, plaidKeys } = plaidDeps();
   const scheduler = new SyncScheduler(h.db, plaid, cipher, (r) => {
     const detail = r.status === "succeeded" ? `+${r.added} ~${r.modified} -${r.removed}` : r.error;
     console.log(`sync ${r.itemId}: ${r.status} ${detail}`);
@@ -556,7 +553,7 @@ async function runServer(h: DbHandle) {
     plaidEurope: plaidEurope(),
     ...(bankLinks ? { bankLinks } : {}),
     simplefin,
-    plaidConfigured,
+    plaidKeys,
     linkSessionRetryMs: 1000,
     userId,
     agentDb,

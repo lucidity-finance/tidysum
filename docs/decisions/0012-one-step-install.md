@@ -92,6 +92,6 @@ that database, and `deploy/macos-setup.sh` and auto-deploy work as before.
 
 ## Later
 
-- Saving Plaid keys from the page instead of `.env`.
+- Saving Plaid keys from the page instead of `.env` (done since: [0044](0044-plaid-keys-on-the-page.md)).
 - Automatic updates, and installing tagged releases instead of `main`.
 - A desktop app that wraps this runtime, once the project can pay for signing.

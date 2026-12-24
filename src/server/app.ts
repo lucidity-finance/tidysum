@@ -55,6 +55,7 @@ import {
 } from "../misallocation/ledger.js";
 import { PHONE_HEADER, type PhoneStatus, qrSvg } from "../phone/phone.js";
 import { PlaidApiError, type PlaidGateway } from "../plaid/gateway.js";
+import { type PlaidKeys, PlaidKeysRefused } from "../plaid/keys.js";
 import { handlePlaidWebhook } from "../plaid/webhooks.js";
 import { type PlaidWebhookVerifier, WebhookVerificationError } from "../plaid/webhookVerifier.js";
 import { STYLE_IDS } from "../policy/policy.js";
@@ -106,9 +107,9 @@ import {
 } from "./page.js";
 
 export const PLAID_SETUP_HINT =
-  "Plaid isn't set up yet. Make a free Plaid account, put its two keys (PLAID_CLIENT_ID and " +
-  "PLAID_SECRET) in Tidysum's .env, and restart Tidysum (tidysum restart). Your agent can do it " +
-  "for you: docs/connect-your-accounts.md in Tidysum's repository walks through it.";
+  "Plaid isn't set up yet. On the Accounts page, click Link institutions, pick Plaid and paste your " +
+  "free Plaid account's client ID and Production secret. docs/connect-your-accounts.md in " +
+  "Tidysum's repository walks through it.";
 
 export interface AppDeps {
   db: Db;
@@ -131,8 +132,8 @@ export interface AppDeps {
   bankLinks?: BankLinks;
   /** SimpleFIN Bridge (decision 0013): needs no keys, so it is there unless a test leaves it out. */
   simplefin?: SimpleFinClient;
-  /** False when Plaid's keys aren't set: the page then offers the other ways to connect. */
-  plaidConfigured?: boolean;
+  /** Plaid's keys: without them the page asks for them (decision 0044). Unset: they are there. */
+  plaidKeys?: Pick<PlaidKeys, "configured" | "save">;
   /** Wait between /link/token/get retries while a finished session's results appear; 0 = no retry. */
   linkSessionRetryMs?: number;
   /**
@@ -175,6 +176,9 @@ export interface PhoneAccess {
 }
 
 const PhoneAccessBody = z.object({ on: z.boolean() }).strict();
+const PlaidKeysBody = z
+  .object({ clientId: z.string().trim().max(200), secret: z.string().trim().max(200) })
+  .strict();
 const LinkTokenBody = z.object({ itemId: z.uuid().optional() }).strict();
 const BankLinkBody = z
   .object({
@@ -369,6 +373,7 @@ export function createApp(deps: AppDeps) {
       );
     for (const path of [
       "/api/phone",
+      "/api/plaid-keys",
       "/api/link-token",
       "/api/link-sessions",
       "/api/items",
@@ -460,7 +465,7 @@ export function createApp(deps: AppDeps) {
       country: region.country,
       currency: region.currency,
       bankLinks: deps.bankLinks !== undefined,
-      plaid: deps.plaidConfigured ?? true,
+      plaid: deps.plaidKeys?.configured ?? true,
       simplefin: deps.simplefin !== undefined,
       phoneEnding: phone ? phone.slice(-4) : null,
       // The demo's banks are real; the page says when their public rates were last checked.
@@ -480,6 +485,24 @@ export function createApp(deps: AppDeps) {
     if (!phone) return c.json({ error: "That isn't a phone number Plaid can use." }, 400);
     await setPhone(deps.db, deps.userId, phone);
     return c.json({ phoneEnding: phone.slice(-4) });
+  });
+
+  // The two keys of the owner's Plaid account, pasted on the Accounts page. They go in and never
+  // come back out: no answer, log line or error here holds them.
+  app.post("/api/plaid-keys", async (c) => {
+    if (!deps.plaidKeys || deps.plaidKeys.configured) {
+      return c.json({ error: "Plaid is already set up." }, 409);
+    }
+    const body = PlaidKeysBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "invalid body" }, 400);
+    try {
+      await deps.plaidKeys.save(body.data.clientId, body.data.secret);
+    } catch (err) {
+      if (err instanceof PlaidKeysRefused) return c.json({ error: err.message }, 400);
+      throw err;
+    }
+    console.log("plaid: keys saved from the Accounts page");
+    return c.json({ ok: true });
   });
 
   app.post("/api/link-token", async (c) => {

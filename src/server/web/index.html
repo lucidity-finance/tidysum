@@ -174,9 +174,36 @@
         <button class="btn" type="button" id="providers-cancel">Cancel</button>
       </div>
     </dialog>
+    <dialog class="dialog" id="plaid-keys">
+      <h2>Connect through Plaid</h2>
+      <ol class="link-steps">
+        <li>
+          <a href="https://dashboard.plaid.com/signup" target="_blank" rel="noreferrer">Make a free Plaid account</a>
+          for personal use.
+        </li>
+        <li>
+          Copy these two from its
+          <a href="https://dashboard.plaid.com/developers/keys" target="_blank" rel="noreferrer">Keys page</a>.
+        </li>
+      </ol>
+      <label class="key-field">
+        <span>Client ID</span>
+        <input class="input" id="plaid-client-id" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      </label>
+      <label class="key-field">
+        <span>Production secret</span>
+        <input class="input" id="plaid-secret" type="password" autocomplete="off" />
+      </label>
+      <p class="muted small">Tidysum keeps them on the computer it runs on.</p>
+      <p class="dialog-error small" id="plaid-keys-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="btn" type="button" id="plaid-keys-cancel">Cancel</button>
+        <button class="btn btn-primary" type="button" id="plaid-keys-save">Save</button>
+      </div>
+    </dialog>
     <dialog class="dialog" id="simplefin">
       <h2>Connect through SimpleFIN</h2>
-      <ol class="simplefin-steps">
+      <ol class="link-steps">
         <li>
           <a id="simplefin-bridge" href="https://bridge.simplefin.org/simplefin/create" target="_blank" rel="noreferrer">Open SimpleFIN Bridge</a>,
           connect your banks there, and create a setup token for Tidysum.

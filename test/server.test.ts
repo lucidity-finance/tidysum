@@ -16,6 +16,7 @@ import {
 import { setInstructions } from "../src/instructions/instructions.js";
 import { connectAgent, connectProposer } from "../src/mcp/agentDb.js";
 import type { PhoneStatus } from "../src/phone/phone.js";
+import { PlaidKeysRefused } from "../src/plaid/keys.js";
 import { PlaidWebhookVerifier } from "../src/plaid/webhookVerifier.js";
 import { type AppDeps, createApp } from "../src/server/app.js";
 import { linkItem } from "../src/sync/items.js";
@@ -55,6 +56,7 @@ function setup({
   agentRuns = undefined as AppDeps["agentRuns"],
   phone = undefined as AppDeps["phone"],
   research = undefined as AppDeps["research"],
+  plaidKeys = undefined as AppDeps["plaidKeys"],
 } = {}) {
   const plaid = new FakePlaid();
   plaid.accounts = [checking("100.00")];
@@ -77,6 +79,7 @@ function setup({
     ...(agentRuns ? { agentRuns } : {}),
     ...(phone ? { phone } : {}),
     ...(research ? { research } : {}),
+    ...(plaidKeys ? { plaidKeys } : {}),
   });
   return { plaid, app, scheduler, signer };
 }
@@ -844,5 +847,69 @@ describe("phone access (decision 0018)", () => {
         .subarray(1, 4)
         .toString(),
     ).toBe("PNG");
+  });
+});
+
+describe("Plaid's keys from the Accounts page", () => {
+  const KEYS = { clientId: " made-up-client ", secret: "made-up-secret\n" };
+  const post = (app: ReturnType<typeof createApp>, body: unknown, headers = json) =>
+    app.request("/api/plaid-keys", { method: "POST", headers, body: JSON.stringify(body) });
+  /** Plaid's keys as `serve` holds them, refusing whatever `refuses` says. */
+  function held(refuses?: string) {
+    const saved: string[][] = [];
+    const plaidKeys = {
+      configured: false,
+      save: async (...pair: [string, string]) => {
+        if (refuses) throw new PlaidKeysRefused(refuses);
+        saved.push(pair);
+        plaidKeys.configured = true;
+      },
+    };
+    return { plaidKeys, saved };
+  }
+
+  it("saves them once, trimmed, and never says them back", async () => {
+    const { plaidKeys, saved } = held();
+    const { app } = setup({ plaidKeys });
+    const items = async () => (await app.request("/api/items", { headers: auth })).json();
+    expect(await items()).toMatchObject({ plaid: false });
+
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const res = await post(app, KEYS);
+    const logged = JSON.stringify(log.mock.calls);
+    log.mockRestore();
+    expect([res.status, await res.json()]).toEqual([200, { ok: true }]);
+    expect(saved).toEqual([["made-up-client", "made-up-secret"]]);
+    expect(logged).not.toContain("made-up");
+    const after = await items();
+    expect(after).toMatchObject({ plaid: true });
+    expect(JSON.stringify(after)).not.toContain("made-up");
+
+    expect((await post(app, KEYS)).status).toBe(409);
+    expect(saved).toHaveLength(1);
+  });
+
+  it("says why Plaid refused them", async () => {
+    const { app } = setup({ plaidKeys: held("Plaid doesn't recognize these keys.").plaidKeys });
+    const res = await post(app, KEYS);
+    expect([res.status, await res.json()]).toEqual([
+      400,
+      { error: "Plaid doesn't recognize these keys." },
+    ]);
+    expect((await post(app, { clientId: "x" })).status).toBe(400);
+  });
+
+  it("takes them only from the owner's own page", async () => {
+    const { plaidKeys, saved } = held();
+    const { app } = setup({ plaidKeys });
+    expect((await post(app, KEYS, { ...json, Authorization: "" })).status).toBe(401);
+    // A JSON body can't cross sites without a preflight; a form-like one can, and is refused.
+    const elsewhere = { ...json, "Content-Type": "text/plain", Origin: "https://elsewhere.test" };
+    expect((await post(app, KEYS, elsewhere)).status).toBe(403);
+    expect(saved).toEqual([]);
+  });
+
+  it("isn't there for a Tidysum that has them", async () => {
+    expect((await post(setup().app, KEYS)).status).toBe(409);
   });
 });

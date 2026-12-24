@@ -68,7 +68,11 @@ async function call<T>(fn: () => Promise<{ data: T }>): Promise<T> {
     return (await fn()).data;
   } catch (err) {
     // The Plaid client throws axios errors; the Plaid error body is on response.data.
-    const e = err as { response?: { data?: Record<string, string> }; config?: { url?: string } };
+    const e = err as {
+      message?: string;
+      response?: { data?: Record<string, string> };
+      config?: { url?: string };
+    };
     const d = e.response?.data;
     if (d?.error_code) {
       throw new PlaidApiError(
@@ -78,7 +82,9 @@ async function call<T>(fn: () => Promise<{ data: T }>): Promise<T> {
         endpointOf(e.config?.url),
       );
     }
-    throw err;
+    // Not axios's own error: it carries the request's headers, and with them the secret, into
+    // whatever logs it.
+    throw new Error(e.message ?? "no answer from Plaid");
   }
 }
 
@@ -94,7 +100,7 @@ function endpointOf(url: string | undefined): string | undefined {
 export class PlaidApiGateway implements PlaidGateway {
   private readonly api: PlaidApi;
 
-  constructor(config: PlaidConfig) {
+  constructor(config: Omit<PlaidConfig, "TIDYSUM_TOKEN_KEY">) {
     this.api = new PlaidApi(
       new Configuration({
         basePath: PlaidEnvironments[config.PLAID_ENV],
@@ -107,6 +113,17 @@ export class PlaidApiGateway implements PlaidGateway {
             "PLAID-SECRET": config.PLAID_SECRET,
           },
         },
+      }),
+    );
+  }
+
+  /** A call that costs nothing and touches no bank: it fails when Plaid doesn't accept the keys. */
+  async checkKeys(): Promise<void> {
+    await call(() =>
+      this.api.institutionsGet({
+        count: 1,
+        offset: 0,
+        country_codes: [CountryCode.Us, CountryCode.Ca],
       }),
     );
   }
