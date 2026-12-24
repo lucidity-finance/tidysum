@@ -42,6 +42,9 @@ POLL_EVERY="${TIDYSUM_POLL_EVERY:-15}"
 # Fetch failures are usually just the Mac being offline or asleep; only say so after this many
 # in a row (about a quarter of an hour).
 FETCH_FAILURES_BEFORE_NOTICE=60
+# A download from GitHub gets this many seconds. One cut off when the Mac slept can otherwise wait
+# forever, and launchd starts no other run while it does, so nothing would deploy again.
+FETCH_SECONDS="${TIDYSUM_FETCH_SECONDS:-120}"
 # Copies of the database from before each update that brought migrations; the newest are kept.
 BACKUPS="${TIDYSUM_BACKUP_DIR:-$HOME/Library/Application Support/tidysum/db-backups}"
 KEEP_BACKUPS=10
@@ -120,13 +123,13 @@ fetch_branch() {
     export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=20}"
   fi
   export GIT_TERMINAL_PROMPT=0
-  if git fetch --quiet origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>"$STATE/fetch.err"; then return 0; fi
+  if with_timeout "$FETCH_SECONDS" git fetch --quiet origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>"$STATE/fetch.err"; then return 0; fi
   # launchd jobs don't always see the SSH agent that a terminal does; gh's token works anywhere.
   local url https
   url="$(git remote get-url origin)"
   https="$(sed -E 's#^(ssh://)?git@github\.com[:/]#https://github.com/#' <<<"$url")"
   if [[ "$https" == https://github.com/* ]] && command -v gh >/dev/null &&
-    git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+    with_timeout "$FETCH_SECONDS" git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
       fetch --quiet "$https" "+refs/heads/$branch:refs/remotes/origin/$branch" 2>>"$STATE/fetch.err"; then
     return 0
   fi

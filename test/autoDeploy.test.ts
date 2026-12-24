@@ -214,6 +214,25 @@ describe("auto-deploy", () => {
     expect(backups[0]).toMatch(/-before-[0-9a-f]+\.dump$/);
   });
 
+  it("gives up on a download that hangs, so the next check can deploy", async () => {
+    const second = await commit("app.txt", "v2", "second");
+    // A connection cut off while the Mac slept: ssh stays up and never hears back.
+    writeFileSync(join(root, "ssh.sh"), 'echo hung >> "$CALLS.ssh"\nsleep 60\n', { mode: 0o755 });
+    const origin = await git(mac, "remote", "get-url", "origin");
+    await git(mac, "remote", "set-url", "origin", "ssh://git@github.invalid/app.git");
+    await git(mac, "config", "core.sshCommand", `bash ${join(root, "ssh.sh")}`);
+    const started = Date.now();
+    await autoDeploy({ TIDYSUM_FETCH_SECONDS: "1" });
+    expect(Date.now() - started).toBeLessThan(20_000);
+    expect(readLines(`${calls()}.ssh`)).toEqual(["hung"]);
+    expect(readLines(join(mac, ".deploy/fetch-failures"))).toEqual(["1"]);
+    expect(existsSync(join(mac, ".deploy/lock"))).toBe(false);
+
+    await git(mac, "remote", "set-url", "origin", origin);
+    await autoDeploy();
+    expect(await git(mac, "rev-parse", "HEAD")).toBe(second);
+  });
+
   it("waits for Docker without spending a retry", async () => {
     const second = await commit("app.txt", "v2", "second");
     for (let i = 0; i < 20; i++) await autoDeploy({ TIDYSUM_READY_CHECK: "false" });
