@@ -5,9 +5,10 @@
 <h1 align="center">Tidysum</h1>
 
 <p align="center">
-  <strong>The wealth manager's playbook, without the wealth manager's fee.</strong><br>
-  Tidysum connects all your accounts, finds where your money is costing you and how much a year,<br>
-  and has your own AI agent carry out the fixes you approve. You only step in to sign in or press Submit.
+  <strong>Turn your AI agent into your wealth manager.</strong><br>
+  Tidysum connects all your accounts and finds where your money is costing you and how much a year.<br>
+  Your agent carries out the fixes you approve. You only step in to sign in or press Submit.<br>
+  It's the playbook wealth managers charge about 1% a year for, free.
 </p>
 
 <p align="center">
