@@ -1,4 +1,5 @@
 import Big from "big.js";
+import { loggable } from "../db/loggable.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { AVERAGE_BALANCE_DAYS, readAverageBalances } from "../policy/balances.js";
 import {
@@ -127,7 +128,7 @@ export async function readCashAccounts(db: AgentDb, today: string): Promise<Cash
   // The same money on its way out that the shared cash position leaves out (readSnapshot).
   const away = totalsByAccount(
     await readOnItsWay(db).catch((err) => {
-      console.warn(`Couldn't read the money on its way out: ${String(err)}`);
+      console.warn(`Couldn't read the money on its way out: ${loggable(err)}`);
       return [];
     }),
   );

@@ -1056,3 +1056,93 @@ export const creditTradeline = pgTable(
     }).onDelete("cascade"),
   ],
 );
+
+// Several people on one server (`tidysum host`, decision 0045). None of these tables is granted to
+// any agent or tenant role: only the sign-in and OAuth code, on the owner connection, reads them.
+// Every secret in them is a hash, except the authenticator secret, which is encrypted.
+
+/** How a person signs in. A user without one (a single-user install) can't sign in at all. */
+export const hostedLogin = pgTable("hosted_login", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => appUser.id, { onDelete: "cascade" }),
+  /** Lower case. */
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  /** The authenticator app's secret, AES-256-GCM, bound to the user. */
+  totpCiphertext: bytea("totp_ciphertext").notNull(),
+  /** Unset until the first code from the authenticator app is typed in: no access before that. */
+  totpConfirmedAt: tstz("totp_confirmed_at"),
+  /** The last code's 30-second step, so a code works once. */
+  totpLastStep: integer("totp_last_step").notNull().default(0),
+  /** SHA-256 of each recovery code left. */
+  recoveryHashes: text("recovery_hashes").array().notNull().default([]),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+});
+
+/** A signed-in browser. The cookie holds the token; this holds its SHA-256. */
+export const hostedSession = pgTable(
+  "hosted_session",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    userId: userId(),
+    /** Password checked, authenticator not set up yet: may only finish setting it up. */
+    enrolling: boolean("enrolling").notNull(),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+    lastSeenAt: tstz("last_seen_at").notNull().defaultNow(),
+  },
+  (t) => [index("hosted_session_user").on(t.userId)],
+);
+
+/** Sign-up needs an invite; each works once. */
+export const hostedInvite = pgTable("hosted_invite", {
+  codeHash: text("code_hash").primaryKey(),
+  /** Who it is for, in the operator's words. */
+  note: text("note").notNull(),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+  expiresAt: tstz("expires_at").notNull(),
+  usedAt: tstz("used_at"),
+});
+
+/** An agent that registered itself (RFC 7591). Agents known by a metadata URL aren't stored. */
+export const oauthClient = pgTable("oauth_client", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  redirectUris: text("redirect_uris").array().notNull(),
+  createdAt: tstz("created_at").notNull().defaultNow(),
+});
+
+/** One agent one person let in. Deleting it cuts the agent off at once. */
+export const oauthGrant = pgTable(
+  "oauth_grant",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: userId(),
+    clientId: text("client_id").notNull(),
+    clientName: text("client_name").notNull(),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+    lastUsedAt: tstz("last_used_at"),
+  },
+  (t) => [index("oauth_grant_user").on(t.userId)],
+);
+
+export const oauthTokenKind = ["code", "access", "refresh"] as const;
+
+/** Codes and tokens of a grant, by SHA-256. */
+export const oauthToken = pgTable(
+  "oauth_token",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    grantId: uuid("grant_id")
+      .notNull()
+      .references(() => oauthGrant.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: oauthTokenKind }).notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    /** A code or refresh token works once; using it again later ends the grant. */
+    usedAt: tstz("used_at"),
+    /** Codes only: what the exchange must match. */
+    redirectUri: text("redirect_uri"),
+    codeChallenge: text("code_challenge"),
+  },
+  (t) => [index("oauth_token_grant").on(t.grantId)],
+);

@@ -66,6 +66,22 @@ export const loadDbConfig = (env = process.env) => parse(DbEnv, env);
 export const loadPlaidConfig = (env = process.env) => parse(PlaidEnv, env);
 export const loadServerConfig = (env = process.env) => parse(ServerEnv, env);
 
+const HostedEnv = z.object({
+  /** The https origin people and their agents reach this server at (`tidysum host`). */
+  TIDYSUM_HOSTED_URL: z
+    .url()
+    .refine((u) => u === new URL(u).origin, "must be only the origin, like https://tidysum.example")
+    .refine(
+      (u) => u.startsWith("https://") || isLoopbackHost(new URL(u).hostname),
+      "must be https",
+    ),
+  HOST: z.string().default("127.0.0.1"),
+  PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+  SYNC_INTERVAL_MINUTES: z.coerce.number().int().min(15).default(360),
+  SYNC_RETRY_MINUTES: z.coerce.number().int().min(15).default(30),
+});
+export const loadHostedConfig = (env = process.env) => parse(HostedEnv, env);
+
 const EnableBankingEnv = z.object({
   /** The application id from Enable Banking's Control Panel (the key file is named after it). */
   ENABLE_BANKING_APP_ID: z.string().min(1),

@@ -27,6 +27,7 @@ import { isLoopbackHost } from "../config.js";
 import { readCreditPicture } from "../credit/credit.js";
 import type { TokenCipher } from "../crypto/tokenCipher.js";
 import type { Db } from "../db/client.js";
+import { loggable } from "../db/loggable.js";
 import { item } from "../db/schema.js";
 import { CHECKED_ON as DEMO_CHECKED_ON } from "../demo/realWorld.js";
 import type { BankLinks } from "../enableBanking/link.js";
@@ -123,6 +124,12 @@ export interface AppDeps {
    * must then name a loopback host, so a web page can't reach it by DNS rebinding.
    */
   adminToken?: string;
+  /**
+   * Whoever calls this app has already signed the person in and checked the request's host and
+   * origin (`tidysum host`, decision 0045), so it asks for nothing itself. Never set it on an app
+   * that is served directly.
+   */
+  signedIn?: boolean;
   /** Where Plaid should send webhooks, or undefined to not register one. */
   webhookUrl?: string;
   daysRequested: number;
@@ -166,6 +173,13 @@ export interface AppDeps {
    * institutions is refused, so the demo is never mixed with real accounts.
    */
   demo?: boolean;
+  /** One of several people on a shared server (decision 0045). */
+  hosted?: {
+    /** Whether the operator offers Plaid; nobody can paste keys of their own here. */
+    plaid: boolean;
+    /** The address they give their agent. */
+    mcpUrl: string;
+  };
 }
 
 export interface PhoneAccess {
@@ -256,6 +270,23 @@ function bearerMatches(header: string | undefined, expected: string): boolean {
   return !!header?.startsWith("Bearer ") && secretMatches(header.slice(7), expected);
 }
 
+/** Answers one MCP request over HTTP. Stateless: a server of its own, closed again afterwards. */
+export async function serveMcp(
+  request: Request,
+  server: ReturnType<typeof createTidysumMcpServer>,
+): Promise<Response> {
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  await server.connect(transport);
+  try {
+    return await transport.handleRequest(request);
+  } finally {
+    await server.close();
+  }
+}
+
 export function createApp(deps: AppDeps) {
   const today = (deps.products?.today ??
     deps.mcp?.policy?.today ??
@@ -316,19 +347,12 @@ export function createApp(deps: AppDeps) {
         c.header("WWW-Authenticate", 'Bearer realm="Tidysum MCP"');
         return c.text("unauthorized", 401);
       }
-      const server = createTidysumMcpServer(deps.agentDb, mcp.policy, mcp.products, {
-        research: !!deps.research,
-      });
-      const transport = new WebStandardStreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-      });
-      await server.connect(transport);
-      try {
-        return await transport.handleRequest(c.req.raw);
-      } finally {
-        await server.close();
-      }
+      return serveMcp(
+        c.req.raw,
+        createTidysumMcpServer(deps.agentDb, mcp.policy, mcp.products, {
+          research: !!deps.research,
+        }),
+      );
     });
   }
 
@@ -337,7 +361,9 @@ export function createApp(deps: AppDeps) {
   const adminToken = deps.adminToken;
   const fromPhone = (c: Context) => deps.phone?.matches(c.req.header(PHONE_HEADER)) ?? false;
   app.use("*", async (c, next) => {
-    if (adminToken === undefined) {
+    if (deps.signedIn) {
+      // Checked by the server in front.
+    } else if (adminToken === undefined) {
       if (!isLoopbackHost(new URL(c.req.url).hostname) && !fromPhone(c)) {
         return c.text("forbidden", 403);
       }
@@ -466,6 +492,8 @@ export function createApp(deps: AppDeps) {
       currency: region.currency,
       bankLinks: deps.bankLinks !== undefined,
       plaid: deps.plaidKeys?.configured ?? true,
+      // Several people share this server: linking and connecting an agent read differently.
+      ...(deps.hosted ? { hosted: { plaid: deps.hosted.plaid, mcp_url: deps.hosted.mcpUrl } } : {}),
       simplefin: deps.simplefin !== undefined,
       phoneEnding: phone ? phone.slice(-4) : null,
       // The demo's banks are real; the page says when their public rates were last checked.
@@ -585,7 +613,7 @@ export function createApp(deps: AppDeps) {
     }
     const e = body.data;
     console.log(
-      `link exit: ${e.institution || "no bank picked"}${e.repair ? " (reconnect)" : ""}, ` +
+      `link exit: ${!e.institution ? "no bank picked" : deps.hosted ? "a bank" : e.institution}${e.repair ? " (reconnect)" : ""}, ` +
         `${e.errorType ?? "?"}/${e.errorCode ?? "?"}` +
         `${e.status ? `, at ${e.status}` : ""}` +
         `${e.linkSessionId ? `, session ${e.linkSessionId}` : ""}` +
@@ -802,7 +830,7 @@ export function createApp(deps: AppDeps) {
           today,
           compared.accounts.map((a) => a.account_id),
         ))().catch((err) => {
-        console.warn(`Couldn't read the cash outside the bank: ${String(err)}`);
+        console.warn(`Couldn't read the cash outside the bank: ${loggable(err)}`);
         return null;
       }),
       // What the owner's agent said about each better account (decision 0042).
@@ -1212,7 +1240,7 @@ export function createApp(deps: AppDeps) {
     if (err instanceof PlaidApiError && err.errorCode === "PLAID_NOT_CONFIGURED") {
       return c.json({ error: PLAID_SETUP_HINT }, 409);
     }
-    console.error(err);
+    console.error(loggable(err));
     return c.json({ error: "internal error" }, 500);
   });
 

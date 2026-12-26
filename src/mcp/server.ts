@@ -37,6 +37,7 @@ import { readBonusProgress } from "../bonuses/facts.js";
 import { registerBonusTools } from "../bonuses/mcpTools.js";
 import { readCreditPicture } from "../credit/credit.js";
 import { HOW_TO_READ, registerCreditTools } from "../credit/mcpTools.js";
+import { loggable } from "../db/loggable.js";
 import { registerFactTools } from "../facts/mcpTools.js";
 import { registerIdeaTools } from "../ideas/mcpTools.js";
 import { readInstructions } from "../instructions/instructions.js";
@@ -1517,7 +1518,7 @@ function registerProductTools(
           now(),
           compared.accounts.map((a) => a.account_id),
         ))().catch((err) => {
-        console.warn(`Couldn't read the cash outside the bank: ${String(err)}`);
+        console.warn(`Couldn't read the cash outside the bank: ${loggable(err)}`);
         return null;
       });
       return json({ ...compared, elsewhere });

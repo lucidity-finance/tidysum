@@ -1,7 +1,9 @@
 import Big from "big.js";
 import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import type { TokenCipher } from "../crypto/tokenCipher.js";
 import type { Db } from "../db/client.js";
+import { loggable } from "../db/loggable.js";
 import {
   account,
   balanceSnapshot,
@@ -82,7 +84,12 @@ export async function syncItem(
       .where(eq(syncRun.id, run.id));
     return { itemId, status: "succeeded", ...counts };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message =
+      err instanceof DrizzleQueryError
+        ? loggable(err)
+        : err instanceof Error
+          ? err.message
+          : String(err);
     if (err instanceof PlaidApiError) {
       const relink = RELINK_ERROR_CODES.has(err.errorCode);
       await db

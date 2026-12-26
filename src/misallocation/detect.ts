@@ -9,6 +9,7 @@ import {
   planBonuses,
   withHeldBonuses,
 } from "../bonuses/find.js";
+import { loggable } from "../db/loggable.js";
 import { readFundFees, readTreasuryBenchmark } from "../facts/read.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import type { Trimmed } from "../plan/arbitrate.js";
@@ -475,7 +476,9 @@ export async function detectMisallocations(
       break;
     }
   } catch (err) {
-    warnings.push(`The planner couldn't weigh the findings together: ${String(err)}`);
+    warnings.push(
+      `The planner couldn't weigh the findings together: ${loggable(err).split("\n")[0]}`,
+    );
   }
   const covered = cardsAlone ? coveredCards(cardsAlone, cards) : [];
   // The Bonuses page says what the planner says: a bonus it holds back waits there too.
@@ -885,7 +888,7 @@ async function householdRooms(
   try {
     return cashRooms(policy, snapshot, await readKeeps(db));
   } catch (err) {
-    console.warn(`Couldn't read what each bank account can give: ${String(err)}`);
+    console.warn(`Couldn't read what each bank account can give: ${loggable(err)}`);
     return null;
   }
 }

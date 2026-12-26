@@ -995,7 +995,8 @@ function providers() {
   const r = ok("items");
   const out = [];
   if (viaEnableBanking()) out.push("enable_banking");
-  else out.push("plaid");
+  // On a shared server Plaid is there only when its operator set it up (decision 0045).
+  else if (!r?.hosted || r.hosted.plaid) out.push("plaid");
   if (r?.simplefin) out.push("simplefin");
   return out;
 }
@@ -1054,7 +1055,9 @@ function startLink(button, itemId, bank, source) {
             ? chooseProvider()
             : viaEnableBanking()
               ? pickBank()
-              : openLink(itemId);
+              : providers()[0] === "simplefin"
+                ? openSimpleFin()
+                : openLink(itemId);
   run
     .catch((e) => toast(e.message, "error"))
     .finally(() => {
@@ -3662,7 +3665,11 @@ const FOR_AGENTS_URL = `${PAGE_URL}#for-agents`;
  * this page for an agent with a browser but no MCP, and the rules page only agents are sent to,
  * where an agent that works from screenshots finds them (decision 0036).
  */
-const AGENT_ASK = `Carry out my approved Tidysum actions at ${PAGE_URL}. Read ${FOR_AGENTS_URL} first.`;
+const agentAsk = () =>
+  // On a shared server the agent is signed in to Tidysum itself, not to this browser.
+  ok("items")?.hosted
+    ? "Carry out my approved Tidysum actions."
+    : `Carry out my approved Tidysum actions at ${PAGE_URL}. Read ${FOR_AGENTS_URL} first.`;
 
 /**
  * How to carry the actions out from this page, for an agent that has a browser but no MCP
@@ -3690,7 +3697,7 @@ const PAGE_RULES_INTRO =
  * The rules above in the Actions page, for agents only (decision 0036): out of sight, but in the
  * page's text and accessibility tree, which agents that read the page get. Not display: none or
  * hidden, which would take them out of both. Agents that only look at screenshots are sent to the
- * #for-agents page by the message the owner gives them (AGENT_ASK).
+ * #for-agents page by the message the owner gives them (agentAsk).
  */
 function pageRules() {
   return h(
@@ -3810,8 +3817,8 @@ function renderAgentNudge() {
         "div",
         { class: "agent-nudge-text" },
         h("strong", null, title),
-        h("span", null, "Tell it: ", h("q", null, AGENT_ASK)),
-        h("span", { class: "agent-nudge-actions" }, copyButton(AGENT_ASK, "Copy message")),
+        h("span", null, "Tell it: ", h("q", null, agentAsk())),
+        h("span", { class: "agent-nudge-actions" }, copyButton(agentAsk(), "Copy message")),
       ),
       h(
         "button",
@@ -3937,8 +3944,8 @@ function agentHandoff(going) {
         "div",
         { class: "handoff-text" },
         h("strong", null, title),
-        h("span", null, "Ask your AI agent: ", h("q", null, AGENT_ASK)),
-        st
+        h("span", null, "Ask your AI agent: ", h("q", null, agentAsk())),
+        st && !ok("items")?.hosted
           ? h(
               "span",
               { class: "handoff-note" },
@@ -3948,7 +3955,7 @@ function agentHandoff(going) {
             )
           : null,
       ),
-      copyButton(AGENT_ASK, "Copy"),
+      copyButton(agentAsk(), "Copy"),
     );
   }
   const last = st.last
@@ -5238,9 +5245,22 @@ function renderAccounts() {
   sub.hidden = true;
   if (!r) return fill(root, skeleton(1));
   if (r.error) return fill(root, failed("Accounts", r));
+  // On a shared server: who you are here, your password and leaving (decision 0045).
+  const signedIn = r.hosted
+    ? h(
+        "section",
+        { class: "section" },
+        sectionHead("Your account"),
+        h(
+          "p",
+          null,
+          h("a", { href: "/account" }, "Sign-in, connected agents and deleting your account"),
+        ),
+      )
+    : null;
   // Plaid remembers a phone number; Enable Banking and SimpleFIN have no such thing.
   const phone =
-    r.demo || viaEnableBanking() || r.plaid === false
+    r.demo || viaEnableBanking() || r.plaid === false || r.hosted?.plaid === false
       ? null
       : h(
           "section",
@@ -5259,6 +5279,7 @@ function renderAccounts() {
       ),
       phone,
       phoneAccessSection(),
+      signedIn,
     );
   }
   const broken = r.items.filter(needsAttention);
@@ -5304,6 +5325,7 @@ function renderAccounts() {
     ),
     phone,
     phoneAccessSection(),
+    signedIn,
   );
   oneAccountHint();
 }
@@ -5603,7 +5625,24 @@ function agentPanel() {
       "Can't approve anything or see your bank logins, and every trade waits for you",
     ),
   );
-  const connect = [
+  const hosted = ok("items")?.hosted;
+  const connectHosted = () => [
+    commandRow("Your agent's address", hosted.mcp_url),
+    h(
+      "p",
+      { class: "muted small" },
+      "Add it to your agent as a custom connector (Claude, ChatGPT) or an MCP server (Claude Code, Codex, Cursor and others). It sends you here to sign in and say yes, and needs no key. None of Tidysum's tools can move money, and only you approve moves.",
+    ),
+    commandRow("Then ask it", agentAsk()),
+    h(
+      "p",
+      { class: "muted small" },
+      "Tidysum doesn't start your agent. For a daily look, give it a scheduled task in its own app that opens a Tidysum check-in. ",
+      h("a", { href: "/account" }, "See or disconnect your agents"),
+      ".",
+    ),
+  ];
+  const connectOwn = () => [
     commandRow("On this computer", "tidysum agent setup"),
     h(
       "p",
@@ -5620,7 +5659,7 @@ function agentPanel() {
           ),
         ]
       : null,
-    commandRow("An agent with a browser", AGENT_ASK),
+    commandRow("An agent with a browser", agentAsk()),
     h(
       "p",
       { class: "muted small" },
@@ -5643,6 +5682,7 @@ function agentPanel() {
         ]
       : null,
   ];
+  const connect = hosted ? connectHosted() : connectOwn();
   return h(
     "section",
     { class: "section agent-top" },

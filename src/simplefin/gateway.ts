@@ -215,12 +215,17 @@ const CASH_TICKERS = new Set([
   "CORE",
 ]);
 
-/** A holding and its security. Securities are shared by everyone, so the id is the ticker's. */
+/**
+ * A holding and its security. The id is the ticker's, which every bank and person here shares;
+ * with `apart` (a server for several people) it is one connection's own, so how one person's
+ * broker describes a fund never changes how someone else's is counted.
+ */
 export function mapHolding(
   plaidAccountId: string,
   h: SfHolding,
   asOf: string,
   fallbackCurrency: string,
+  apart?: string,
 ): { holding: PlaidHolding; security: PlaidSecurity } | null {
   if (!h.shares || !h.market_value) return null;
   const quantity = new Big(h.shares);
@@ -232,7 +237,8 @@ export function mapHolding(
   const cash =
     (ticker !== null && CASH_TICKERS.has(ticker)) ||
     /money market|cash sweep|\bsweep\b|^cash$/i.test(name ?? "");
-  const securityId = ticker ? `sf:${ticker}` : `sf:x:${sha(name ?? h.id ?? "")}`;
+  const shared = ticker ? `sf:${ticker}` : `sf:x:${sha(name ?? h.id ?? "")}`;
+  const securityId = apart ? `sf:o:${sha(`${apart}:${shared}`)}` : shared;
   return {
     holding: {
       accountId: plaidAccountId,
@@ -284,6 +290,8 @@ export class SimpleFinGateway implements SyncGateway {
   constructor(
     private readonly client: SimpleFinClient,
     private readonly now: () => Date = () => new Date(),
+    /** Keeps each connection's securities to itself (a server for several people). */
+    private readonly apart = false,
   ) {}
 
   /** The newest window: the last WINDOW_DAYS days through today, the same for every bank. */
@@ -387,7 +395,13 @@ export class SimpleFinGateway implements SyncGateway {
       const mapped = mapAccount(t.k, a);
       if (mapped.type !== "investment") continue;
       for (const h of a.holdings ?? []) {
-        const m = mapHolding(mapped.accountId, h, day(a["balance-date"]), a.currency);
+        const m = mapHolding(
+          mapped.accountId,
+          h,
+          day(a["balance-date"]),
+          a.currency,
+          this.apart ? t.k : undefined,
+        );
         if (!m) continue;
         holdings.push(m.holding);
         securities.set(m.security.securityId, m.security);

@@ -1,12 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import type { Server } from "node:http";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { serve } from "@hono/node-server";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import Big from "big.js";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { setAccountJob } from "./accounts.js";
 import { decideAction, draftActions, listActions, localDay } from "./actions/actions.js";
@@ -55,6 +56,7 @@ import {
   liveEnv,
   loadConnectionConfig,
   loadDbConfig,
+  loadHostedConfig,
   loadServerConfig,
   minerDir,
   minerIntervalHours,
@@ -68,7 +70,7 @@ import {
 import { ownerCredit, readCreditPicture, recordCreditReport } from "./credit/credit.js";
 import { reportShape } from "./credit/mcpTools.js";
 import { TokenCipher } from "./crypto/tokenCipher.js";
-import { connect, type DbHandle, runMigrations } from "./db/client.js";
+import { connect, type DbHandle, outliveDatabase, runMigrations } from "./db/client.js";
 import {
   ensureLocalPostgres,
   localPostgresUrl,
@@ -76,6 +78,7 @@ import {
   stopLocalPostgresLater,
   tidysumHome,
 } from "./db/localPostgres.js";
+import { loggable } from "./db/loggable.js";
 import {
   account,
   appUser,
@@ -106,6 +109,13 @@ import {
   readTreasuryBenchmark,
 } from "./facts/read.js";
 import { refreshFacts } from "./facts/refresh.js";
+import { createHostedApp } from "./hosted/app.js";
+import { fetchClientMetadata } from "./hosted/clientMetadata.js";
+import { within } from "./hosted/limits.js";
+import { Logins } from "./hosted/logins.js";
+import { OAuth } from "./hosted/oauth.js";
+import { People } from "./hosted/people.js";
+import { hostedSimpleFin } from "./hosted/simplefin.js";
 import { readIdeas, restepIdeaActions } from "./ideas/ideas.js";
 import { importCsv } from "./ingest/csv.js";
 import {
@@ -124,6 +134,7 @@ import {
   refreshMisallocations,
   setMisallocationState,
 } from "./misallocation/ledger.js";
+import { allocationNow, reassessUser } from "./passes.js";
 import {
   describePhone,
   type PhoneContext,
@@ -230,6 +241,9 @@ const USAGE = `tidysum <command>
   sync                             sync every active Item once
   serve                            admin page (Plaid Link), Plaid webhooks, scheduled sync, and
                                    the agent MCP endpoint at /mcp when TIDYSUM_MCP_TOKEN is set
+  host                             one server for several people, each with their own sign-in,
+                                   accounts and agent (TIDYSUM_HOSTED_URL, behind https)
+  invite <who it is for>           host: a link one person can join with, once
   start [--open] | stop | restart  installed with install.sh: run serve in the background (at
                                    login too) and wait for the page; stop it and its database
   upcoming [--json] | upcoming add <YYYY-MM-DD> <amount> <in|out> <what it is> [--account <id>]
@@ -439,7 +453,7 @@ const DAYS_REQUESTED = 730;
  * banks when it is set up (decision 0011), and SimpleFIN, which needs nothing set up (decision
  * 0013). Sync and removal calls reach whichever one an item belongs to.
  */
-function plaidDeps() {
+function plaidDeps({ simplefin = new SimpleFinClient(), apart = false } = {}) {
   const config = loadConnectionConfig();
   const eb = config.enableBanking
     ? EnableBankingClient.fromFile(
@@ -447,11 +461,10 @@ function plaidDeps() {
         config.enableBanking.ENABLE_BANKING_KEY_FILE,
       )
     : undefined;
-  const simplefin = new SimpleFinClient();
   const plaidKeys = new PlaidKeys(config.plaid, envFile());
   const plaid = withSimpleFin(
     withEnableBanking(plaidKeys.gateway, eb ? new EnableBankingGateway(eb) : undefined),
-    new SimpleFinGateway(simplefin),
+    new SimpleFinGateway(simplefin, undefined, apart),
   );
   const bankLinks = eb
     ? new BankLinks(eb, config.enableBanking?.ENABLE_BANKING_REDIRECT_URL)
@@ -567,66 +580,13 @@ async function runServer(h: DbHandle) {
     console.log(`tidysum listening on ${server.HOST}:${info.port}`),
   );
   const products = productTools(agentDb);
-  // Record what the data shows is in the wrong place, then turn what's open into actions.
-  const reassess = async () => {
-    await refreshMisallocations(h.db, agentDb, userId, await loadCatalogs(products), today())
-      .then((r) => {
-        if (r.found + r.changed + r.reopened + r.resolved + r.withdrawn > 0) {
-          console.log(
-            `misallocations: ${r.found} found, ${r.changed} changed, ${r.reopened} reopened, ` +
-              `${r.resolved} resolved, ${r.withdrawn} withdrawn`,
-          );
-        }
-      })
-      .catch((err) => console.error("misallocation pass failed:", err));
-    // Then turn what's open into actions for the owner to decide, one at a time.
-    await draftActions(
-      h.db,
-      userId,
-      new Date(),
-      await allocationNow(agentDb),
-      await readWorkplacePlans(agentDb),
-    )
-      .then((r) => {
-        if (r.drafted + r.updated + r.superseded + r.confirmed + r.withdrawn > 0) {
-          console.log(
-            `actions: ${r.drafted} drafted, ${r.updated} updated, ${r.superseded} superseded, ` +
-              `${r.confirmed} confirmed, ${r.withdrawn} withdrawn`,
-          );
-        }
-      })
-      .catch((err) => console.error("action pass failed:", err));
-    // Something an agent's waiting action would sell that the owner no longer holds.
-    await dropSoldSales(h.db, agentDb, userId, today())
-      .then((n) => n && console.log(`actions: ${n} without a sale of something no longer held`))
-      .catch((err) => console.error("sold positions pass failed:", err));
-    // Suggested ideas still waiting for the owner take their idea's steps as they are now.
-    await loadCatalogs(products)
-      .then((all) => readIdeas(agentDb, all, today()))
-      .then((ideas) => restepIdeaActions(h.db, userId, ideas))
-      .then((n) => n && console.log(`ideas: ${n} waiting action(s) brought up to date`))
-      .catch((err) => console.error("idea pass failed:", err));
-    // Autopays the owner moved: confirmed once a charge comes from the new account.
-    await settleAutopaySwitches(h.db, agentDb, userId, today())
-      .then((n) => n && console.log(`autopays: ${n} move${n === 1 ? "" : "s"} confirmed`))
-      .catch((err) => console.error("autopay pass failed:", err));
-    // A broker just linked: its own MCP server goes to the owner's agents (decision 0039).
-    await addLinkedBrokers(h.db, userId, { env: liveEnv(), run: runOnAgentPath })
-      .then((r) => {
-        if (r.added) console.log(`brokers: added ${r.added} broker MCP server(s) to your agents`);
-      })
-      .catch((err) => console.error("broker servers pass failed:", err));
-    // Last, with everything above settled: what any page now gets wrong (decision 0026).
-    await recordScreenChecks(h.db, agentDb, userId, products, today())
-      .then((r) => {
-        if (r.found + r.cleared > 0) {
-          console.log(
-            `screens: ${r.found} problem(s) found, ${r.cleared} cleared, ${r.failing} open`,
-          );
-        }
-      })
-      .catch((err) => console.error("screen checks failed:", err));
-  };
+  const reassess = () =>
+    reassessUser({ db: h.db, agentDb, userId, products, today, addBrokers: addBrokerServers });
+  // A broker just linked: its own MCP server goes to the owner's agents (decision 0039).
+  const addBrokerServers = () =>
+    addLinkedBrokers(h.db, userId, { env: liveEnv(), run: runOnAgentPath }).then((r) => {
+      if (r.added) console.log(`brokers: added ${r.added} broker MCP server(s) to your agents`);
+    });
   // Syncs go by the clock, checked every minute: each connection every SYNC_INTERVAL_MINUTES,
   // and one whose sync failed (the bank or Plaid having a bad hour, or no network in a dark
   // wake) again after SYNC_RETRY_MINUTES. Timers alone stop counting while a Mac sleeps.
@@ -733,6 +693,131 @@ async function runServer(h: DbHandle) {
   }
   // Keep the pool open for the life of the process.
   await new Promise(() => {});
+}
+
+/** How long one person's checks may hold up the next person's. */
+const PASS_LIMIT_MS = 5 * 60_000;
+
+/**
+ * `tidysum host`: one server for several people, each with their own sign-in, accounts and agent
+ * (decision 0045). Needs TIDYSUM_HOSTED_URL and a reverse proxy in front that speaks https. People
+ * join with a code from `tidysum invite`.
+ */
+async function runHost(h: DbHandle) {
+  const config = loadHostedConfig();
+  const origin = config.TIDYSUM_HOSTED_URL;
+  const { plaid, cipher, simplefin, plaidKeys } = plaidDeps({
+    simplefin: hostedSimpleFin(),
+    apart: true,
+  });
+  outliveDatabase(h.db.$client);
+  // Whose accounts changed since they were last looked over.
+  const synced = new Set<string>();
+  const scheduler = new SyncScheduler(h.db, plaid, cipher, (r) => {
+    synced.add(r.itemId);
+    // The message can name someone's bank; it is kept with their sync.
+    const code = /^[A-Z_]+\/[A-Z_0-9]+/.exec(r.error ?? "")?.[0] ?? "see sync_run";
+    const detail = r.status === "succeeded" ? `+${r.added} ~${r.modified} -${r.removed}` : code;
+    console.log(`sync ${r.itemId}: ${r.status} ${detail}`);
+  });
+  const logins = new Logins(h.db, cipher);
+  const oauth = new OAuth(h.db, origin, fetchClientMetadata);
+  const people = new People({
+    databaseUrl: loadDbConfig().DATABASE_URL,
+    origin,
+    plaid,
+    offersPlaid: plaidKeys.configured,
+    cipher,
+    scheduler,
+    verifier: new PlaidWebhookVerifier(plaid),
+    simplefin,
+    daysRequested: DAYS_REQUESTED,
+    products: productTools,
+    today,
+  });
+  const app = createHostedApp({
+    origin,
+    logins,
+    oauth,
+    people,
+    deletePerson: (userId) => deleteUser(h.db, plaid, cipher, userId, "admin"),
+  });
+  const server = serve({ fetch: app.fetch, hostname: config.HOST, port: config.PORT }, (info) =>
+    console.log(`tidysum host listening on ${config.HOST}:${info.port} for ${origin}`),
+  );
+  // Longer than the proxy in front keeps a connection, so it never sends into one just closed.
+  (server as Server).keepAliveTimeout = 120_000;
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 5000);
+    });
+  }
+
+  const lookOver = async (userIds: string[]) => {
+    // One person at a time: these passes are the heaviest thing the server does. And only so
+    // long for each, so one that hangs doesn't end everyone's.
+    for (const id of userIds) {
+      await within(people.reassess(id), PASS_LIMIT_MS).catch((err) =>
+        console.error(`checks for ${id} failed:`, loggable(err)),
+      );
+    }
+  };
+  /** Runs `job` now and every `ms`, never twice at once, and outlives its failures. */
+  const every = (ms: number, what: string, job: () => Promise<unknown>) => {
+    let going = false;
+    const run = async () => {
+      if (going) return;
+      going = true;
+      await job()
+        .catch((err) => console.error(`${what} failed:`, loggable(err)))
+        .finally(() => {
+          going = false;
+        });
+    };
+    void run();
+    setInterval(run, ms);
+  };
+  every(60_000, "sync pass", async () => {
+    await scheduler.syncDue({
+      everyMs: config.SYNC_INTERVAL_MINUTES * 60_000,
+      retryMs: config.SYNC_RETRY_MINUTES * 60_000,
+    });
+    const items = [...synced];
+    synced.clear();
+    if (!items.length) return;
+    const rows = await h.db
+      .selectDistinct({ userId: item.userId })
+      .from(item)
+      .where(inArray(item.id, items));
+    await lookOver(rows.map((r) => r.userId));
+  });
+  every(60 * 60_000, "hourly pass", async () => {
+    await refreshVix(h.db, today()).catch((err) =>
+      console.error("VIX fetch failed:", (err as Error).message),
+    );
+    for (const r of await refreshFacts(h.db, today())) {
+      if (r.status === "failed") console.error(`facts: ${r.source} failed: ${r.error}`);
+    }
+    await lookOver(await logins.everyone());
+    await logins.prune();
+    await oauth.prune();
+    await people.closeIdle();
+    // Funds only a deleted connection held (SimpleFIN's are kept apart per connection).
+    await h.db.execute(sql`delete from security s where s.id like 'sf:o:%'
+      and not exists (select 1 from holding h where h.security_id = s.id)`);
+  });
+  // Keep the pool open for the life of the process.
+  await new Promise(() => {});
+}
+
+/** `tidysum invite <who it is for>`: a code one person can join `tidysum host` with, once. */
+async function runInvite(h: DbHandle, note: string) {
+  if (!note) throw new Error("usage: tidysum invite <who it is for>");
+  const { tokenKey } = loadConnectionConfig();
+  const code = await new Logins(h.db, new TokenCipher(tokenKey)).invite(note);
+  console.log(`${loadHostedConfig().TIDYSUM_HOSTED_URL}/join?invite=${code}`);
+  console.log("Works once, for 14 days. It isn't shown again.");
 }
 
 /**
@@ -1091,7 +1176,7 @@ async function runPreview(h: DbHandle, asJson: boolean): Promise<number> {
       h.db,
       userId,
       new Date(),
-      await allocationNow(agentDb),
+      await allocationNow(agentDb, today()),
       await readWorkplacePlans(agentDb),
     );
     await dropSoldSales(h.db, agentDb, userId, today());
@@ -1180,16 +1265,6 @@ async function runActions(h: DbHandle) {
     }
   } finally {
     await agentDb.end();
-  }
-}
-
-/** The allocation for the investing action; undefined (leave it alone) if it can't be read. */
-async function allocationNow(db: AgentDb) {
-  try {
-    return await readAllocation(db, await loadSecurityCatalogFile(securitiesPath()), today());
-  } catch (err) {
-    console.error("allocation read failed:", err);
-    return undefined;
   }
 }
 
@@ -1692,7 +1767,7 @@ async function runMisallocations(h: DbHandle) {
       h.db,
       userId,
       new Date(),
-      await allocationNow(db),
+      await allocationNow(db, today()),
       await readWorkplacePlans(db),
     );
     await settleAutopaySwitches(h.db, db, userId, day);
@@ -2426,7 +2501,11 @@ async function main(argv: string[]) {
   if (command === "card-for") return runCardFor(argv.slice(1));
   if (command === "bonuses") return runBonuses();
   if (command === "ideas") return runIdeas();
-  const h = connect(loadDbConfig().DATABASE_URL);
+  // A server for several people fails a request it has no connection for, and goes on.
+  const h = connect(
+    loadDbConfig().DATABASE_URL,
+    command === "host" ? { connectionTimeoutMillis: 20_000 } : {},
+  );
   try {
     switch (command) {
       case "facts": {
@@ -2488,6 +2567,12 @@ async function main(argv: string[]) {
         break;
       case "serve":
         await runServer(h);
+        break;
+      case "host":
+        await runHost(h);
+        break;
+      case "invite":
+        await runInvite(h, argv.slice(1).join(" ").trim());
         break;
       case "import-csv":
         await runImportCsv(h, argv.slice(1));

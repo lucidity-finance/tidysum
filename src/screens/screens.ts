@@ -3,6 +3,7 @@ import { type Action, listActions } from "../actions/actions.js";
 import { GONE_FOR_HOURS, goneFor, readSoldSales } from "../actions/ownSuggestion.js";
 import type { BonusCatalog } from "../bonuses/catalog.js";
 import type { Db } from "../db/client.js";
+import { loggable } from "../db/loggable.js";
 import { auditEvent } from "../db/schema.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { compareWithSpare } from "../misallocation/detect.js";
@@ -92,18 +93,18 @@ export async function readScreenInputs(
     bonuses: await sources.loadBonusCatalog?.().catch(() => undefined),
     cards: await sources.loadCardCatalog?.().catch(() => undefined),
   }).catch((err) => {
-    console.warn(`Couldn't weigh the open actions together: ${String(err)}`);
+    console.warn(`Couldn't weigh the open actions together: ${loggable(err)}`);
     return null;
   });
   const { rows: jobs } = await db.query<{ id: string; name: string; job: string }>(
     "select id, name, job from account where job_by = 'agent' and job is not null order by name",
   );
   const onItsWay = await readOnItsWay(db, now).catch((err) => {
-    console.warn(`Couldn't read the money on its way out: ${String(err)}`);
+    console.warn(`Couldn't read the money on its way out: ${loggable(err)}`);
     return [];
   });
   const soldSales = await readSoldSales(db).catch((err) => {
-    console.warn(`Couldn't look for sales of what's no longer held: ${String(err)}`);
+    console.warn(`Couldn't look for sales of what's no longer held: ${loggable(err)}`);
     return [];
   });
   const cashOutside = cash
@@ -114,7 +115,7 @@ export async function readScreenInputs(
           today,
           cash.accounts.map((a) => a.account_id),
         ))().catch((err) => {
-        console.warn(`Couldn't read the cash outside the bank: ${String(err)}`);
+        console.warn(`Couldn't read the cash outside the bank: ${loggable(err)}`);
         return null;
       })
     : null;

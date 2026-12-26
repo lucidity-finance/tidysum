@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { loggable } from "../db/loggable.js";
 import type { AgentDb } from "./agentDb.js";
 
 // The agent's activity log (decision 0020): every tool call the owner's agent makes leaves an audit
@@ -12,7 +13,14 @@ export const REFUSED = "agent.refused";
 
 /** Who is calling, as audit events name an agent: `mcp:` and the client's own name. */
 export const clientActor = (server: McpServer) =>
-  `mcp:${server.server.getClientVersion()?.name ?? "unknown"}`;
+  `mcp:${signedInAs.get(server) ?? server.server.getClientVersion()?.name ?? "unknown"}`;
+
+/**
+ * Agents that signed in (OAuth, decision 0045) are named by what the person let in, since a
+ * stateless HTTP request carries no client name of its own.
+ */
+const signedInAs = new WeakMap<McpServer, string>();
+export const nameClient = (server: McpServer, name: string) => void signedInAs.set(server, name);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TEXT_MAX = 80;
@@ -71,7 +79,7 @@ export async function recordAgentEvent(
       [actor, event, proposalId, data],
     );
   } catch (err) {
-    console.error(`tidysum: couldn't log ${event}:`, err instanceof Error ? err.message : err);
+    console.error(`tidysum: couldn't log ${event}:`, loggable(err));
   }
 }
 

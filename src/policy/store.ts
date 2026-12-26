@@ -32,7 +32,10 @@ export async function loadActivePolicy(db: AgentDb): Promise<LoadedPolicy> {
     "select id, content from policy_version order by activated_at desc limit 1",
   );
   const [row] = rows;
-  if (!row) throw new Error("no policy set for this user; run `tidysum policy set <file>`");
+  if (!row)
+    throw new Error(
+      "no policy set for this user; the owner picks a money style on the Investments page, or runs `tidysum policy set <file>`",
+    );
   const loaded = parsePolicy(row.content);
   if (loaded.versionId !== row.id) {
     // Defaults added since the version was stored change the canonical form; keep the stored id

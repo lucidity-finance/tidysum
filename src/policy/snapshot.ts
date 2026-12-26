@@ -1,3 +1,4 @@
+import { loggable } from "../db/loggable.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { regionOf } from "../region.js";
 import { type Pay, readWorkplacePlans, withPlanFunds } from "../retirement/workplace.js";
@@ -262,14 +263,14 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
   // Money an approved move already took out, which the bank doesn't show yet, is gone: counted
   // here too, it would be counted again where it landed.
   const moves = await readMoves(db).catch((err) => {
-    console.warn(`Couldn't read the money on its way out: ${String(err)}`);
+    console.warn(`Couldn't read the money on its way out: ${loggable(err)}`);
     return null;
   });
   const away = totalsByAccount(moves?.out ?? []);
   // A bill the account already paid, by its balance, isn't still to come.
   const drops = moves
     ? await readUnseenDrops(db, coming, today, moves).catch((err) => {
-        console.warn(`Couldn't read what left before its transaction: ${String(err)}`);
+        console.warn(`Couldn't read what left before its transaction: ${loggable(err)}`);
         return new Map();
       })
     : new Map();

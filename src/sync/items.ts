@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { TokenCipher } from "../crypto/tokenCipher.js";
 import type { Db } from "../db/client.js";
+import { loggable } from "../db/loggable.js";
 import { appUser, item, itemSecret } from "../db/schema.js";
 import type { PlaidGateway } from "../plaid/gateway.js";
 
@@ -76,7 +77,7 @@ export async function ensurePlaidUser(
     await db.update(appUser).set({ plaidUserId }).where(eq(appUser.id, userId));
     return plaidUserId;
   } catch (err) {
-    console.warn(`Plaid /user/create failed, linking one institution at a time: ${String(err)}`);
+    console.warn(`Plaid /user/create failed, linking one institution at a time: ${loggable(err)}`);
     return undefined;
   }
 }

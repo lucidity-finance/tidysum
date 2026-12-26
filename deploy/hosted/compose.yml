@@ -1,0 +1,78 @@
+# One server for several people (decision 0045), behind a Traefik that already runs on the machine
+# and speaks https. Beside this file, a .env only root can read:
+#
+#   TIDYSUM_HOSTED_HOST=tidysum.example       the hostname, already pointing here
+#   POSTGRES_PASSWORD=...                     openssl rand -hex 32
+#   TIDYSUM_TOKEN_KEY=...                     openssl rand -base64 32; keep a copy elsewhere:
+#                                             without it every bank has to be linked again
+#   TRAEFIK_NETWORK=...                       the Docker network Traefik reaches apps on
+#   TRAEFIK_RESOLVER=...                      its certificate resolver
+#
+#   docker compose -f deploy/hosted/compose.yml up -d --build
+#   docker compose -f deploy/hosted/compose.yml exec app node_modules/.bin/tsx src/cli.ts invite "Sam"
+name: tidysum-host
+
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: deploy/hosted/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://tidysum:${POSTGRES_PASSWORD:?}@db:5432/tidysum
+      TIDYSUM_TOKEN_KEY: ${TIDYSUM_TOKEN_KEY:?}
+      TIDYSUM_HOSTED_URL: https://${TIDYSUM_HOSTED_HOST:?}
+      HOST: 0.0.0.0
+      PORT: "8080"
+      NODE_OPTIONS: --max-old-space-size=512
+      # Only when the operator pays for Plaid for everyone here; empty means SimpleFIN alone.
+      PLAID_CLIENT_ID: ${PLAID_CLIENT_ID:-}
+      PLAID_SECRET: ${PLAID_SECRET:-}
+      PLAID_ENV: ${PLAID_ENV:-production}
+    networks: [inside, proxy]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 200
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${TRAEFIK_NETWORK:?}
+      traefik.http.routers.tidysum-host.rule: Host(`${TIDYSUM_HOSTED_HOST}`)
+      traefik.http.routers.tidysum-host.entrypoints: websecure
+      traefik.http.routers.tidysum-host.tls.certresolver: ${TRAEFIK_RESOLVER:?}
+      traefik.http.services.tidysum-host.loadbalancer.server.port: "8080"
+
+  # On a network of its own: no other app on the machine can reach it, and nothing is published.
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    # Up to five for each person using it at the same moment, given back after a second.
+    command: ["postgres", "-c", "max_connections=300"]
+    environment:
+      POSTGRES_USER: tidysum
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: tidysum
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    networks: [inside]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "tidysum", "-d", "tidysum"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+networks:
+  inside:
+    internal: true
+  proxy:
+    external: true
+    name: ${TRAEFIK_NETWORK}
+
+volumes:
+  pgdata:

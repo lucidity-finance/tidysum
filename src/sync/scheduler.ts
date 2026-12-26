@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { TokenCipher } from "../crypto/tokenCipher.js";
 import type { Db } from "../db/client.js";
+import { loggable } from "../db/loggable.js";
 import { item } from "../db/schema.js";
 import type { PlaidGateway } from "../plaid/gateway.js";
 import { type SyncResult, syncItem } from "./syncItem.js";
@@ -37,7 +38,7 @@ export class SyncScheduler {
           this.onResult(await syncItem(this.db, this.plaid, this.cipher, itemId));
         } catch (err) {
           // syncItem records Plaid failures itself; this is the database being unreachable.
-          console.error(`sync of item ${itemId} crashed:`, err);
+          console.error(`sync of item ${itemId} crashed:`, loggable(err));
         }
       } while (this.again.has(itemId));
     })().finally(() => this.running.delete(itemId));
