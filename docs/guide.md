@@ -592,6 +592,14 @@ costs per year.
   `free_to_invest` use (`cashInAccounts` in `src/portfolio/freeToInvest.ts`), plus backdoor Roth
   money waiting to be converted, which is cash but not free. A workplace plan's cash stays out, and
   so do CDs and HSAs; the buffer is measured on the bank accounts alone. `compare_products` has it as `elsewhere`.
+- **Money on its way counts once.** A brokerage often shows a transfer days before the bank does.
+  Until the bank shows it leaving, the Cash page takes it off the bank account and says how much is
+  on its way out. Tidysum knows of it from an action reported done (for up to 10 days), or, when
+  you moved an account's whole balance yourself, from a brokerage's cash rising by exactly that
+  (`src/policy/arrivals.ts`, for up to 7 days). Any other rise in a brokerage's cash
+  could be a sale or a paycheck, so Tidysum doesn't guess: part of a balance or a round amount
+  moved by hand counts in both places until your bank shows it leaving. If an action suggested the
+  move, telling your agent you made it, or ticking its step, settles it at once.
 
 The headline is the best gain per account summed, with conditions met; a second total uses only
 rates that need no conditions. Figures are before tax.

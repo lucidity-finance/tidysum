@@ -1,8 +1,10 @@
 import Big from "big.js";
+import { loggable } from "../db/loggable.js";
 import type { AgentDb } from "../mcp/agentDb.js";
+import { readArrivals } from "./arrivals.js";
 import { RESTART_SHARE } from "./balances.js";
 
-// Money an approved action already sent from a bank account that the bank doesn't show yet.
+// Money already sent from a bank account that the bank doesn't show leaving yet.
 //
 // A transfer the owner's agent starts (a move to the brokerage, an IRA contribution) leaves the
 // bank at once, but the bank's balance can show it a day or more later, while the brokerage often
@@ -13,6 +15,9 @@ import { RESTART_SHARE } from "./balances.js";
 // pending) or as a balance that dropped by about that much since the report, or until DAYS have
 // passed (a move that never shows by then is the bank's to explain, not money to keep
 // subtracting).
+//
+// An account's whole balance that the owner moved to a brokerage themselves is seen from the other
+// end (src/policy/arrivals.ts), and counts the same way for a shorter while.
 
 /** How long a reported move counts as on its way when the bank never shows it. */
 export const DAYS = 10;
@@ -22,9 +27,10 @@ export interface OnItsWay {
   amount: string;
   /** Where it went, as the action names it. */
   to: string | null;
-  /** When the agent (or the owner) reported the move done. */
+  /** When the agent (or the owner) reported the move done, or the brokerage first showed it. */
   since: string;
-  action_id: string;
+  /** Null for a move seen only where it arrived. */
+  action_id: string | null;
 }
 
 interface Row {
@@ -140,8 +146,8 @@ export function doneAt(events: Row["events"], step: number | null): string | nul
  * done in the last DAYS days that the bank doesn't show yet. A move shows as an outgoing
  * transaction on that account (within 5% or a dollar, dated from the day before the action was
  * approved on, as the owner may have done it before saying so; each transaction matches one
- * move), or as the account's balance having dropped by about that much since the report. Runs as
- * tidysum_agent.
+ * move), or as the account's balance having dropped by about that much since the report. With
+ * them, balances a brokerage shows arriving that no action reported. Runs as tidysum_agent.
  */
 export async function readOnItsWay(db: AgentDb, now = new Date()): Promise<OnItsWay[]> {
   return (await readMoves(db, now)).out;
@@ -212,7 +218,20 @@ export async function readMoves(
         : [];
     }),
   );
-  if (!moves.length) return { out: [], dropped, waiting };
+  const seen: Pending[] = [...moves];
+  const arrivals = await readArrivals(db, now).catch((err) => {
+    // What was reported still counts.
+    console.warn(`Couldn't read what reached the brokerages: ${loggable(err)}`);
+    return [];
+  });
+  for (const a of arrivals) {
+    // A move reported around then is this one, at the amount the action gives.
+    const around = Date.parse(a.start) - 3 * 86_400_000;
+    if (moves.some((m) => m.account_id === a.account_id && Date.parse(m.since) > around)) continue;
+    const from = new Date(Date.parse(a.start) - 86_400_000).toISOString().slice(0, 10);
+    seen.push({ ...a, action_id: null, from });
+  }
+  if (!seen.length) return { out: [], dropped, waiting };
   const { rows: debits } = await db.query<{
     id: string;
     account_id: string;
@@ -223,12 +242,12 @@ export async function readMoves(
        from transaction t
       where t.account_id = any($1::uuid[]) and t.removed_at is null and t.amount > 0
         and t.date >= $2::date - 1`,
-    [[...new Set(moves.map((m) => m.account_id))], since.slice(0, 10)],
+    [[...new Set(seen.map((m) => m.account_id))], since.slice(0, 10)],
   );
   const used = new Set<string>();
-  const unmatched: typeof moves = [];
+  const unmatched: Pending[] = [];
   // Oldest first, so an earlier move takes the earlier debit.
-  for (const m of moves.sort((a, b) => a.since.localeCompare(b.since))) {
+  for (const m of seen.sort((a, b) => a.since.localeCompare(b.since))) {
     const slack = m.amount.times("0.02").gt(1) ? m.amount.times("0.02") : new Big(1);
     const match = debits.find(
       (d) =>
@@ -257,11 +276,18 @@ export async function readMoves(
     before_day: string | null;
     latest: string | null;
     explained: string | null;
+    lowest: string | null;
+    spent: string | null;
   }>(
     `select a.id as account_id, b.today::text as before, b.day as before_day,
        l.today::text as latest,
        (select coalesce(sum(t.amount), 0)::text from transaction t
-         where t.account_id = a.id and t.removed_at is null and t.date >= b.day::date) as explained
+         where t.account_id = a.id and t.removed_at is null and t.date >= b.day::date) as explained,
+       (select min(least(s.current, coalesce(s.available, s.current)))::text from balance_snapshot s
+         where s.account_id = a.id and s.as_of > a.since) as lowest,
+       (select coalesce(sum(t.amount), 0)::text from transaction t
+         where t.account_id = a.id and t.removed_at is null and t.amount > 0
+           and t.date >= b.day::date) as spent
        from unnest($1::uuid[], $2::timestamptz[]) as a(id, since)
        left join lateral (select least(current, coalesce(available, current)) as today,
            to_char(as_of at time zone 'UTC', 'YYYY-MM-DD') as day
@@ -273,17 +299,23 @@ export async function readMoves(
     [accounts, accounts.map(startOf)],
   );
   const drop = new Map<string, Big>();
+  // The furthest it fell, whatever came in after: an emptied account may have been filled again.
+  const lowest = new Map<string, Big>();
   for (const b of balances) {
     if (b.before === null || b.latest === null || b.before_day === null) continue;
     // Transactions are positive going out: a balance that fell by exactly them left nothing over.
     const left = new Big(b.before).minus(b.latest).minus(b.explained ?? 0);
     if (left.gt(0)) drop.set(b.account_id, left);
+    if (b.lowest !== null)
+      lowest.set(b.account_id, new Big(b.before).minus(b.lowest).minus(b.spent ?? 0));
   }
   const out: OnItsWay[] = [];
   for (const m of unmatched) {
     const fell = drop.get(m.account_id);
-    if (fell?.gte(m.amount.times("0.9"))) {
-      drop.set(m.account_id, fell.minus(m.amount));
+    // A reported amount is about what left; an arrival is exactly it.
+    const least = m.amount.times(m.action_id ? "0.9" : "0.98");
+    if (fell?.gte(least) || (!m.action_id && lowest.get(m.account_id)?.gte(least))) {
+      drop.set(m.account_id, (fell ?? new Big(0)).minus(m.amount));
       dropped.set(m.account_id, (dropped.get(m.account_id) ?? new Big(0)).plus(m.amount));
       continue;
     }
@@ -296,6 +328,18 @@ export async function readMoves(
     });
   }
   return { out, dropped, waiting };
+}
+
+/** A move being matched with what the bank shows. */
+interface Pending {
+  account_id: string;
+  amount: Big;
+  to: string | null;
+  since: string;
+  action_id: string | null;
+  /** When the money could start to leave, and the first day a debit counts from. */
+  start: string;
+  from: string;
 }
 
 /** The money on its way out of each account, added up. */

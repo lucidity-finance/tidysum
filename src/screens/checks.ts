@@ -59,7 +59,7 @@ export interface ScreenInputs {
    */
   fit?: Arbitration | null;
   /**
-   * Money approved actions reported sent that the bank doesn't show leaving yet
+   * Money already sent, by an approved action or the owner, that the bank doesn't show leaving yet
    * (src/policy/onItsWay.ts): gone from the account it left, on every page.
    */
   on_its_way?: { account_id: string; amount: string; to: string | null }[];
@@ -286,7 +286,7 @@ export const CHECKS: ScreenCheck[] = [
   {
     id: "cash.sent_counted_once",
     page: "cash",
-    rule: "Money an approved action already sent isn't shown as still in the bank it left.",
+    rule: "Money already sent to another account isn't shown as still in the bank it left.",
     run: (i) => {
       if (!i.cash || !i.on_its_way?.length) return [];
       const away = new Map<string, { total: Big; to: Set<string> }>();
@@ -305,7 +305,7 @@ export const CHECKS: ScreenCheck[] = [
             key: `cash.sent_counted_once:${a.account_id}`,
             check: "cash.sent_counted_once",
             page: "cash" as const,
-            text: `${a.account_name} still counts ${usd(e.total)} that an approved action already sent${to}.`,
+            text: `${a.account_name} still counts ${usd(e.total)} already sent${to}.`,
             fix: "code" as const,
           },
         ];

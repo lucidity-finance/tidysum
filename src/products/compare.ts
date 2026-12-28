@@ -56,7 +56,7 @@ export interface CashAccountFacts {
   currency: string | null;
   latest_balance: string | null;
   /**
-   * What an approved action already sent from here that the bank doesn't show yet
+   * What was already sent from here that the bank doesn't show leaving yet
    * (src/policy/onItsWay.ts); latest_balance and today_balance are already net of it.
    */
   on_its_way?: string;

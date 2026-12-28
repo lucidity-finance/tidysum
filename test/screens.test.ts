@@ -303,7 +303,7 @@ describe("screen checks", () => {
     expect(runChecks(i).problems).toMatchObject([{ check: "cash.shows_free_to_invest" }]);
   });
 
-  it("catch money an approved action already sent still counted in the bank it left", () => {
+  it("catch money already sent still counted in the bank it left", () => {
     const sent = [{ account_id: "chase", amount: "4000.00", to: "Brokerage" }];
     const i = inputs({
       on_its_way: sent,
@@ -318,7 +318,7 @@ describe("screen checks", () => {
       {
         check: "cash.sent_counted_once",
         key: "cash.sent_counted_once:chase",
-        text: "Chase Checking still counts $4,000 that an approved action already sent to Brokerage.",
+        text: "Chase Checking still counts $4,000 already sent to Brokerage.",
         fix: "code",
       },
     ]);

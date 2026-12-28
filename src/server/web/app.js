@@ -6372,11 +6372,14 @@ function cashRow({ a, st }) {
       "div",
       { class: "cash-balance" },
       h("span", { class: "num" }, usd(a.today)),
-      // Money an approved move already sent, which the bank doesn't show yet: left out above.
+      // Money already sent, which the bank doesn't show leaving yet: left out above.
       a.on_its_way
         ? h(
             "small",
-            { class: "muted", title: "Sent by an approved action; your bank doesn't show it yet." },
+            {
+              class: "muted",
+              title: "It was sent or has arrived elsewhere; your bank doesn't show it leaving yet.",
+            },
             `${usd0(a.on_its_way)} on its way out`,
           )
         : null,

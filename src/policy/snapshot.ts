@@ -42,8 +42,8 @@ export interface SnapshotAccount {
    */
   average_balance?: string | null;
   /**
-   * Bank accounts only: what an approved action already sent from here that the bank doesn't show
-   * yet (src/policy/onItsWay.ts). `current` and `available` are already net of it.
+   * Bank accounts only: what was already sent from here that the bank doesn't show leaving yet
+   * (src/policy/onItsWay.ts). `current` and `available` are already net of it.
    */
   on_its_way?: string;
 }
@@ -260,7 +260,7 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
     depository.map((a) => a.id),
   );
   for (const a of depository) a.average_balance = averages.get(a.id)?.average_balance ?? null;
-  // Money an approved move already took out, which the bank doesn't show yet, is gone: counted
+  // Money that already left for another account, which the bank doesn't show yet, is gone: counted
   // here too, it would be counted again where it landed.
   const moves = await readMoves(db).catch((err) => {
     console.warn(`Couldn't read the money on its way out: ${loggable(err)}`);
