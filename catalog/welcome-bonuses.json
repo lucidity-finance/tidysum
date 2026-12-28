@@ -2,16 +2,20 @@
   "version": 1,
   "offers": [
     {
-      "id": "chase-total-checking-400",
+      "id": "chase-total-checking-900",
       "kind": "bank",
       "provider": "JPMorgan Chase Bank, N.A.",
       "institutions": ["chase"],
       "name": "Chase Total Checking",
-      "bonus": [{ "needs": "1000", "amount": "400" }],
+      "bonus": [
+        { "needs": "2500", "amount": "425" },
+        { "needs": "5000", "amount": "600" },
+        { "needs": "10000", "amount": "900" }
+      ],
       "requirement": {
         "type": "direct_deposit",
         "within_days": 90,
-        "text": "Direct deposits totaling $1,000 or more within 90 days of coupon enrollment"
+        "text": "Direct deposits totaling $2,500 ($425), $5,000 ($600) or $10,000 ($900) within 90 days of coupon enrollment"
       },
       "paid_by_day": 105,
       "monthly_fee": "15.00",
@@ -23,7 +27,7 @@
       "eligibility": "Not for existing Chase checking customers, accounts closed in the last 90 days or closed with a negative balance in the last 3 years; one new-account bonus every two years.",
       "inquiry": "chexsystems",
       "open_by": "2027-01-27",
-      "how": "Enroll in the coupon on the offer page, then open the account online.",
+      "how": "Enroll in the coupon on the offer page, then open the account online. If less than $2,500 will land in 90 days, Chase's other Total Checking page pays $400 for $1,000; only one of them can be had.",
       "community": [
         {
           "note": "Readers report that transfers which code as person-to-person no longer count as direct deposit at Chase.",
@@ -31,8 +35,8 @@
           "seen_on": "2026-12-04"
         }
       ],
-      "source_url": "https://www.chase.com/personal/offers/chase-total-checking-account-offer",
-      "verified_on": "2026-12-17"
+      "source_url": "https://www.chase.com/personal/offers/checking-tier",
+      "verified_on": "2026-12-28"
     },
     {
       "id": "bofa-advantage-500",
@@ -61,15 +65,15 @@
       "how": "Open Advantage Plus Banking online from the offer page by January 31, 2027.",
       "open_by": "2027-01-31",
       "source_url": "https://resources.bankofamerica.com/private/render-resource/740f727744834ebc9afc113707a31ed2",
-      "verified_on": "2026-12-17"
+      "verified_on": "2026-12-28"
     },
     {
-      "id": "wells-fargo-everyday-325",
+      "id": "wells-fargo-everyday-500",
       "kind": "bank",
       "provider": "Wells Fargo Bank, N.A.",
       "institutions": ["wells fargo"],
       "name": "Wells Fargo Everyday Checking",
-      "bonus": [{ "needs": "1000", "amount": "325" }],
+      "bonus": [{ "needs": "1000", "amount": "500" }],
       "requirement": {
         "type": "direct_deposit",
         "within_days": 90,
@@ -84,10 +88,17 @@
       "lookback_months": 12,
       "eligibility": "New Wells Fargo consumer checking customers only; not if you got a Wells Fargo checking bonus in the last 12 months.",
       "inquiry": "chexsystems",
-      "how": "Open online with the offer page's code by January 13, 2027.",
-      "open_by": "2027-01-13",
-      "source_url": "https://accountoffers.wellsfargo.com/checkingoffer/",
-      "verified_on": "2026-12-17"
+      "how": "Open online from the offer page by January 12, 2027 (it adds the $500 code for you; Wells Fargo's other page pays $325).",
+      "open_by": "2027-01-12",
+      "community": [
+        {
+          "note": "Doctor of Credit first thought this offer needed a mailer, but its terms don't say so, and readers who checked after opening all showed as eligible.",
+          "source_url": "https://www.doctorofcredit.com/wells-fargo-500-checking-bonus/",
+          "seen_on": "2026-12-28"
+        }
+      ],
+      "source_url": "https://accountoffers.wellsfargo.com/welcomebonus/",
+      "verified_on": "2026-12-28"
     },
     {
       "id": "huntington-perks-400",
@@ -178,7 +189,7 @@
         }
       ],
       "source_url": "https://www.capitalone.com/bank/checking250/",
-      "verified_on": "2026-12-17"
+      "verified_on": "2026-12-28"
     },
     {
       "id": "sofi-direct-deposit-400",
@@ -191,7 +202,7 @@
         "type": "direct_deposit",
         "within_days": 25,
         "starts": "first_deposit",
-        "text": "Total eligible direct deposits of $1,000 ($50) or $5,000 ($400) over the 25 days after the first one, which must land by December 31, 2026"
+        "text": "Total eligible direct deposits of $1,000 ($50) or $5,000 ($400) over the 25 days after the first one, which must land by December 31, 2027"
       },
       "paid_by_day": 35,
       "monthly_fee": "0.00",
@@ -200,10 +211,10 @@
       "new_to": "direct_deposit",
       "eligibility": "New and existing SoFi members who have never set up direct deposit with SoFi; one bonus per member.",
       "inquiry": "chexsystems",
-      "how": "Open SoFi Checking and Savings and send your paycheck there before December 31, 2026.",
-      "open_by": "2026-12-31",
-      "source_url": "https://www.sofi.com/banking/checking-offer/",
-      "verified_on": "2026-12-17"
+      "how": "Open SoFi Checking and Savings and send your paycheck there by December 31, 2027.",
+      "open_by": "2027-12-31",
+      "source_url": "https://www.sofi.com/banking/",
+      "verified_on": "2026-12-28"
     },
     {
       "id": "us-bank-smartly-450",
@@ -267,7 +278,7 @@
         "Only paychecks or government benefits count as direct deposits; other transfers and person-to-person payments don't."
       ],
       "source_url": "https://www.usbank.com/splash/checking/2026-q4-digital-checking-offer.html",
-      "verified_on": "2026-12-21"
+      "verified_on": "2026-12-28"
     },
     {
       "id": "etrade-brokerage-2027",
@@ -306,7 +317,7 @@
         "The deposits have to stay in the account (less any trading losses) for 12 months after the 60-day funding window, about 14 months from opening, or the credit can be taken back."
       ],
       "source_url": "https://us.etrade.com/promo/brokerage",
-      "verified_on": "2026-12-17"
+      "verified_on": "2026-12-28"
     },
     {
       "id": "chase-freedom-unlimited-200",
@@ -336,7 +347,7 @@
         }
       ],
       "source_url": "https://creditcards.chase.com/cash-back-credit-cards/freedom/unlimited",
-      "verified_on": "2026-12-17"
+      "verified_on": "2026-12-28"
     },
     {
       "id": "chase-sapphire-preferred-75k",
@@ -370,7 +381,7 @@
         }
       ],
       "source_url": "https://creditcards.chase.com/rewards-credit-cards/sapphire/preferred",
-      "verified_on": "2026-12-17"
+      "verified_on": "2026-12-28"
     }
   ]
 }

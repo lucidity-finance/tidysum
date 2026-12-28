@@ -10,7 +10,7 @@
       "insurance": "FDIC",
       "apy": [{ "from": "0", "apy": "0.80" }],
       "conditional_apy": {
-        "apy": [{ "from": "0", "apy": "3.30" }],
+        "apy": [{ "from": "0", "apy": "3.50" }],
         "requires": "Eligible Direct Deposit, or $5,000 in Qualifying Deposits every 31 days",
         "direct_deposit_enough": true
       },
@@ -18,8 +18,8 @@
       "overdraft_fees": false,
       "notes": "Comes with SoFi Checking (0.50% APY). Leaves out the temporary 1.10% APY boost for new members.",
       "source_url": "https://www.sofi.com/legal/banking-rate-sheet",
-      "rates_as_of": "2026-10-20",
-      "verified_on": "2026-12-17"
+      "rates_as_of": "2026-12-22",
+      "verified_on": "2026-12-28"
     },
     {
       "id": "sofi-checking",
@@ -33,8 +33,8 @@
       "overdraft_fees": false,
       "notes": "Comes with SoFi Savings. No account, service or maintenance fees.",
       "source_url": "https://www.sofi.com/legal/banking-rate-sheet",
-      "rates_as_of": "2026-10-20",
-      "verified_on": "2026-12-17"
+      "rates_as_of": "2026-12-22",
+      "verified_on": "2026-12-28"
     },
     {
       "id": "ally-savings",
@@ -49,7 +49,7 @@
       "notes": "Same APY on every balance tier. 10 withdrawals per statement cycle.",
       "source_url": "https://www.ally.com/bank/online-savings-account/",
       "rates_as_of": "2026-12-17",
-      "verified_on": "2026-12-17"
+      "verified_on": "2026-12-28"
     },
     {
       "id": "ally-spending",
@@ -64,7 +64,22 @@
       "notes": "Interest checking. The tier rate applies to the whole balance.",
       "source_url": "https://www.ally.com/bank/interest-checking-account/",
       "rates_as_of": "2026-12-17",
-      "verified_on": "2026-12-17"
+      "verified_on": "2026-12-28"
+    },
+    {
+      "id": "everbank-performance-savings",
+      "provider": "EverBank, N.A.",
+      "institutions": ["everbank"],
+      "name": "EverBank Performance Savings",
+      "kind": "savings",
+      "insurance": "FDIC",
+      "apy": [{ "from": "0", "apy": "4.20" }],
+      "monthly_fee": "0.00",
+      "overdraft_fees": false,
+      "notes": "No minimum to open and no conditions, but the rate is for new accounts: an account opened earlier may earn less. Opened online or by phone. A domestic wire out costs $25; online transfers are free.",
+      "source_url": "https://www.everbank.com/banking/performance-savings",
+      "rates_as_of": "2026-12-18",
+      "verified_on": "2026-12-28"
     },
     {
       "id": "wealthfront-cash",
@@ -83,7 +98,7 @@
       "notes": "Debit card, direct deposit and bill pay, so it can replace checking. Leaves out the 3-month 0.65% boost for new clients.",
       "source_url": "https://www.wealthfront.com/cash",
       "rates_as_of": "2026-12-11",
-      "verified_on": "2026-12-17"
+      "verified_on": "2026-12-28"
     },
     {
       "id": "x-money",
@@ -104,7 +119,7 @@
       "notes": "A stored value account in the X app with a Visa debit card. Only the first $150,000 earns 6.00%; Tidysum counts a bigger balance at 4.00%. Rolling out to select US users 18+. No interest for New York residents, and not offered in Massachusetts, Montana or Wisconsin. Access goes with the X account.",
       "source_url": "https://money.x.com/en/i/interest-faq",
       "rates_as_of": "2026-12-01",
-      "verified_on": "2026-12-17"
+      "verified_on": "2026-12-28"
     }
   ]
 }
