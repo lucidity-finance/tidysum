@@ -2209,13 +2209,6 @@ a.task:hover .task-cta svg {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cost) 50%, transparent);
 }
 
-.cash-key .is-mark .swatch {
-  width: 2px;
-  height: 14px;
-  border-radius: 1px;
-  background: var(--text);
-}
-
 .cash-bar i {
   flex-basis: 0;
   min-width: 4px;
@@ -2423,27 +2416,46 @@ a.task:hover .task-cta svg {
   margin-bottom: 0;
 }
 
-/* The buffer: the last line of the accounts it sits in, set apart by a firmer rule. */
+/* The buffer: a line under the bar, led by the same mark that cuts it. */
 .cash-buffer {
-  border-top: 1px solid var(--line-strong);
+  position: relative;
+  padding-left: 12px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
 }
 
-.cash-rows + .cash-buffer {
-  margin-top: -1px;
+.cash-buffer p {
+  margin: 0;
 }
 
-.buffer-mark {
-  background: var(--brand-soft);
-  color: var(--brand);
+.cash-buffer p + p,
+.cash-buffer .bullets + p {
+  margin-top: 4px;
 }
 
-.buffer-mark svg {
-  width: 18px;
-  height: 18px;
+.cash-buffer .fold > summary {
+  padding: 4px 0;
+  font-size: var(--fs-sm);
 }
 
-.cash-buffer .cash-kind {
-  white-space: normal;
+.cash-buffer > p:first-child {
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+
+.cash-buffer b {
+  color: var(--text);
+  font-weight: 620;
+}
+
+.buffer-tick {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  width: 2px;
+  height: 14px;
+  border-radius: 1px;
+  background: var(--text);
 }
 
 .watch-panel > .watch-lead:first-of-type {
@@ -2452,10 +2464,6 @@ a.task:hover .task-cta svg {
 
 .cash-bench {
   margin: var(--sp-3) 0 0;
-}
-
-.cash-buffer .cash-balance .num {
-  color: var(--text-2);
 }
 
 .cash-act + .cash-foot {

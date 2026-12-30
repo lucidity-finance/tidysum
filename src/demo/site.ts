@@ -39,7 +39,7 @@ const LEFT_OUT = ["bonuses", "agent", "for-agents"];
  */
 const ONLINE_CSS = `
       .tabs [data-nav="bonuses"], .tabs [data-nav="agent"], .action-choice, .rc-filter, .rc-foot,
-      .mix-tools, .bank-cash, .cash-buffer .cash-note, .held > .btn-icon { display: none; }
+      .mix-tools, .bank-cash, .buffer-mix, .buffer-standing, .held > .btn-icon { display: none; }
     `;
 
 /** An API answer, as far as trimming reads it. */

@@ -6103,22 +6103,6 @@ function cashChart(held, c, colors, titled = false) {
             ),
           )
         : null,
-      buffer
-        ? h(
-            "li",
-            { class: "is-mark" },
-            h("span", { class: "swatch" }),
-            h(
-              "span",
-              null,
-              "Buffer ",
-              h("b", { class: "num" }, usd0(c.buffer)),
-              c.state === "above"
-                ? `, ${usd0(total - buffer > 0n ? total - buffer : 0n)} above it`
-                : "",
-            ),
-          )
-        : null,
     ),
   );
 }
@@ -6431,8 +6415,10 @@ function bufferStanding(c) {
 }
 
 /**
- * The buffer, as the last line of the accounts it sits in: how big, what it's for, and how today's
- * cash stands against it (decision 0028). The same figures and sentence the Investments page uses.
+ * The buffer: how much of the bank cash above to keep, what it's for, and how today's cash stands
+ * against it (decision 0028). It is part of the balances, not one more, so it is a line under the
+ * bar beside the mark it explains, never a row of the account list (owner, 2026-12-30: "it kind of
+ * looks like the buffer is an account"). The same figures and sentence the Investments page uses.
  * `leaving`: a planned move takes cash out of the bank, so the mix changes once it's made.
  */
 function cashBuffer(c, leaving) {
@@ -6452,36 +6438,40 @@ function cashBuffer(c, leaving) {
   const label = (
     ok("allocation")?.buckets.find((b) => b.key === c.bucket)?.label ?? "cash"
   ).toLowerCase();
+  // On a usual day less may sit above it than today; the lower one counts.
+  const counted = `The ${usd0(c.counted)} ${above - cents(c.counted) >= 100n ? "usually " : ""}above it`;
   const standing =
-    c.state === "short" && c.today_only
+    // The bar says how much is missing; with nothing in the bank there is no bar.
+    c.state === "short" && c.today_only && cents(c.today) > 0n
       ? null
       : c.state !== "above"
         ? bufferStanding(c)
         : !c.bucket
           ? `The ${usd0(above > 0n ? above : 0n)} above it stays outside your investment mix.`
           : leaving
-            ? `The ${usd0(c.counted)} above it counts as ${label} in your investment mix until the moves on Actions are made.`
-            : `The ${usd0(c.counted)} above it counts as ${label} in your investment mix.`;
+            ? `${counted} counts as ${label} in your investment mix until the moves on Actions are made.`
+            : `${counted} counts as ${label} in your investment mix.`;
+  // Money above it is a detail of the mix; money missing from it is not.
+  const detail = c.state === "above" ? standing : null;
   return h(
     "div",
-    { class: "cash-row cash-buffer" },
-    h("div", { class: "avatar buffer-mark", "aria-hidden": "true" }, icon("shield")),
+    { class: "cash-buffer" },
     h(
-      "div",
-      { class: "cash-id" },
-      h("div", { class: "cash-name" }, "Buffer"),
-      h("div", { class: "cash-kind", title: bills ? billsBasis(bills) : null }, what),
+      "p",
+      null,
+      h("span", { class: "buffer-tick", "aria-hidden": "true" }),
+      "Keep ",
+      h("b", { class: "num" }, usd0(c.buffer)),
+      " as your buffer",
+      c.state === "above" ? `, ${usd0(above > 0n ? above : 0n)} above it` : null,
     ),
-    // A target, not money held: it says so, so it doesn't read as a third balance.
-    h(
-      "div",
-      { class: "cash-balance" },
-      h("span", { class: "num" }, usd0(c.buffer)),
-      h("small", { class: "muted" }, "to keep"),
-    ),
-    h("div", { class: "cash-rate" }),
-    standing ? h("div", { class: "cash-note" }, standing) : null,
-    n ? h("div", { class: "cash-note" }, billsFold(bills)) : null,
+    n
+      ? billsFold(bills, what, detail)
+      : [
+          h("p", { class: "buffer-what", title: bills ? billsBasis(bills) : null }, what),
+          detail ? h("p", { class: "buffer-mix" }, detail) : null,
+        ],
+    standing && !detail ? h("p", { class: "buffer-standing" }, standing) : null,
   );
 }
 
@@ -6539,11 +6529,14 @@ function billsBasis(b) {
   return `Autopays and bills you pay by hand from the bank, and card statements${oneOffs}, due by ${b.payday ? `your ${dayShort(b.payday)} paycheck` : dayShort(b.bills_until)}${b.payday && b.late_days > 0 ? `, or ${plural(b.late_days, "day")} after it in case the paycheck is late` : ""}.`;
 }
 
-/** The bills a bills-until-payday buffer holds, one line each (decision 0028). */
-function billsFold(b) {
+/**
+ * What a bills-until-payday buffer holds (decision 0028): `what` in a line, opening to the bills
+ * one by one, and `detail` on the money above it.
+ */
+function billsFold(b, what, detail) {
   return fold(
     "cash-buffer-bills",
-    `The bills, ${usd0(b.bills_total)}`,
+    what,
     h(
       "ul",
       { class: "bullets" },
@@ -6555,7 +6548,8 @@ function billsFold(b) {
         ),
       ),
     ),
-    h("p", { class: "muted small" }, billsBasis(b)),
+    h("p", { class: "muted small" }, `${usd0(b.bills_total)} in all. ${billsBasis(b)}`),
+    detail ? h("p", { class: "muted small" }, detail) : null,
   );
 }
 
@@ -6641,6 +6635,7 @@ function renderCash() {
         { class: "panel cash-panel" },
         outside.length ? subHead("In the bank", usd(total)) : null,
         cashChart(shown, bank, colors, outside.length > 0),
+        cashBuffer(bank, leaving),
         h(
           "div",
           { class: "cash-head", "aria-hidden": "true" },
@@ -6653,7 +6648,6 @@ function renderCash() {
           { class: "cash-rows" },
           shown.map((x) => cashRow(x, colors?.get(x.a.account_id))),
         ),
-        cashBuffer(bank, leaving),
         cashSuggestions(
           planned
             ? r.plan.moves.map((m) => m.finding_key)
