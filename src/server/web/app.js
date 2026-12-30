@@ -182,9 +182,6 @@ let jumpToAction = null;
  */
 const actionHref = (id) => (id ? `#actions/${encodeURIComponent(id)}` : "#actions");
 
-/** What an action has left to do, for a chip on another page: its next step, else its title. */
-const actionLeft = (a) => prose(a.headline || a.title);
-
 // DOM ---------------------------------------------------------------------------------------
 
 const $ = (sel) => document.querySelector(sel);
@@ -5912,9 +5909,6 @@ function actionById(id) {
   return null;
 }
 
-/** The action that moves this account's cash. */
-const cashAction = (a) => actionFor(`deposit_rate:${a.account_id}`);
-
 /** Cash above the buffer that a Treasury bill fund would pay more on, unless it was dismissed. */
 function spareFinding() {
   return (
@@ -5923,123 +5917,12 @@ function spareFinding() {
 }
 
 const cashName = (a) => accountLabel(a.account_name, a.institution_name);
-const altName = (alt) => productName(alt.provider, alt.name);
 
 /** The bank moves that would earn more, best first (cash leaving for the brokerage aside). */
 function cashMoves(rows) {
   return rows
     .filter((x) => x.st.kind === "move")
     .sort((x, y) => (cents(y.st.best.annual_gain) > cents(x.st.best.annual_gain) ? 1 : -1));
-}
-
-/** What a better account needs or might have changed, as quiet tags beside its gain. */
-function altTags(best) {
-  if (!best) return null;
-  return [
-    best.requires
-      ? h(
-          "span",
-          {
-            class: "tag-cond",
-            title: `Needs: ${best.requires}. Without that, +${usd0(best.annual_gain_without_conditions)} a year.`,
-          },
-          "conditions",
-        )
-      : null,
-    best.stale
-      ? h(
-          "span",
-          {
-            class: "tag-cond",
-            title: `Last checked ${day(best.verified_on)}. Confirm before you move money.`,
-          },
-          "rate may be old",
-        )
-      : null,
-  ];
-}
-
-/** With no plan: each move one line, with what it adds and where its action stands. */
-function cashMove(moves) {
-  if (!moves.length) return null;
-  return moves.map(({ a, st }) => [
-    h(
-      "p",
-      { class: "cash-move" },
-      `${usd0(a.today)} in ${cashName(a)} earns ${pct(a.current.effective_apy)}; ${altName(st.best)}${st.picked ? ", your pick," : ""} pays ${pct(st.best.apy)}: `,
-      h("b", { class: "gain" }, `+${usd0(st.best.annual_gain)} a year`),
-      altTags(st.best),
-    ),
-    actLink(cashAction(a)),
-  ]);
-}
-
-/** Where an action stands, as a link to it on the Actions page. */
-function actLink(act) {
-  if (!act) return null;
-  return h(
-    "a",
-    { class: `cash-act is-${act.list}`, href: actionHref(act.id) },
-    icon(act.list === "queue" ? "arrow" : act.list === "scheduled" ? "clock" : "check"),
-    h(
-      "span",
-      null,
-      h(
-        "b",
-        null,
-        act.list === "queue"
-          ? "Waiting for your approval"
-          : act.list === "scheduled"
-            ? `Scheduled${act.starts_on ? ` for ${day(act.starts_on)}` : ""}`
-            : "Already under way",
-      ),
-      h("span", null, actionLeft(act)),
-    ),
-  );
-}
-
-/** The step after the bank: cash above the buffer into a Treasury bill fund, in a sentence. */
-function spareMove(m) {
-  if (!m) return null;
-  const i = m.inputs || {};
-  if (i.own_picks) {
-    return [
-      h(
-        "p",
-        { class: "cash-move" },
-        `Above your ${usd0(i.buffer)} buffer, about ${usd0(i.spare)} is free to invest in what you pick.`,
-      ),
-      actLink(actionFor(m.key)),
-    ];
-  }
-  const fund = i.alternative?.ticker
-    ? `a Treasury bill fund (${i.alternative.ticker})`
-    : "a Treasury bill fund";
-  const to = i.to?.name ? ` at ${accountLabel(i.to.name, i.to.institution)}` : "";
-  return [
-    h(
-      "p",
-      { class: "cash-move" },
-      `Above your ${usd0(i.buffer)} buffer, about ${usd0(i.spare)} could earn ${rate(i.alternative?.yield)} in ${fund}${to} instead of ${rate(i.bank_apy)}: `,
-      h("b", { class: "gain" }, `+${usd0(m.annual_cost)} a year`),
-      ". Getting it back takes a business day or two.",
-    ),
-    actLink(actionFor(m.key)),
-  ];
-}
-
-/**
- * Every move the open suggestions make with the bank cash, as one plan: from, to, how much and
- * why, what stays where, and one button for the moves waiting for the owner (decision 0030). The
- * server builds it from the same findings the Actions page shows, so the two can't disagree.
- */
-/** Cents staying in the bank for the buffer: each account's stay, less what it keeps on purpose. */
-function stayingForBuffer(stays) {
-  return stays.reduce((t, x) => {
-    const amount = cents(x.amount);
-    const keep = x.keep ? cents(x.keep) : 0n;
-    return t + (amount > keep ? amount - keep : 0n);
-  }, 0n);
 }
 
 /** " once $X goes to Brokerage Account and $Y goes to your Roth IRA", for a bank move's line. */
@@ -6053,144 +5936,40 @@ function staysAfter(i) {
 }
 
 /**
- * "What stays": bank cash after the plan, in the accounts it stays in and in the better-paying
- * bank accounts it moves to (those are bank cash too, and can be the buffer).
+ * The suggestions about this cash, as one link: they are read and approved on the Actions page
+ * only, never listed twice, so the count and the sum are of those waiting there. One goes by its
+ * title. `keys` are their findings.
  */
-function staysView(plan, buffer) {
-  const into = new Map();
-  for (const m of plan.moves.filter((x) => x.within_bank))
-    into.set(m.to, (into.get(m.to) || 0n) + cents(m.amount));
-  const parts = [
-    ...plan.stays
-      .filter((x) => cents(x.amount) >= 5000n)
-      .map(
-        (x) =>
-          `${usd0(x.amount)} in ${accountLabel(x.name, x.institution)}${x.keep && cents(x.keep) > 0n ? ` (it keeps ${usd0(x.keep)} on purpose, apart from the buffer)` : ""}`,
-      ),
-    ...[...into].map(([to, c]) => `${usd0(c)} in ${to}, once it's moved`),
-  ];
-  if (!parts.length) return null;
-  const total = stayingForBuffer(plan.stays) + [...into.values()].reduce((t, c) => t + c, 0n);
+function cashSuggestions(keys) {
+  const all = [...new Set(keys)].map((k) => actionFor(k)).filter(Boolean);
+  const queued = all.filter((a) => a.list === "queue");
+  const acts = queued.length ? queued : all;
+  if (!acts.length) return null;
+  const worth = worthOf(acts);
+  const what = queued.length ? "suggestions" : "approved moves";
+  const side = [
+    acts.length === 1 && !queued.length ? "Approved" : null,
+    worth >= 100n ? `+${usd0(worth)} a year` : null,
+  ].filter(Boolean);
   return h(
-    "p",
-    { class: "cash-move" },
-    "What stays: ",
-    parts.join(", "),
-    // What an account keeps on purpose isn't the buffer: only the rest counts toward it.
-    buffer && total + 100n >= cents(buffer) ? `. That covers your ${usd0(buffer)} buffer.` : ".",
-  );
-}
-
-function cashPlanView(plan, buffer) {
-  if (!plan?.moves?.length) return null;
-  const keys = [...new Set(plan.moves.map((m) => m.finding_key))];
-  const acts = keys.map((k) => actionFor(k)).filter(Boolean);
-  // One its agent changed is approved on its own card, which says what changed.
-  const waiting = acts.filter(
-    (a) => a.list === "queue" && a.state === "proposed" && !changedLine(a),
-  );
-  const status = (a) =>
-    !a
-      ? null
-      : a.list === "queue"
-        ? "waiting for you"
-        : a.list === "scheduled"
-          ? "scheduled"
-          : "approved";
-  return h(
-    "div",
-    { class: "cash-plan" },
-    subHead("Your cash plan"),
-    h(
-      "div",
-      { class: "hist-table-wrap" },
-      h(
-        "table",
-        { class: "hist-table cash-plan-table" },
-        h(
-          "thead",
-          null,
-          h(
-            "tr",
-            null,
-            ["From", "To", "Amount", "Why"].map((t) => h("th", null, t)),
-          ),
-        ),
-        h(
-          "tbody",
-          null,
-          plan.moves.map((m) => {
-            const a = actionFor(m.finding_key);
-            return h(
-              "tr",
-              null,
-              h("td", null, accountLabel(m.from, m.from_institution)),
-              h("td", null, m.to),
-              h("td", { class: "num" }, usd0(m.amount)),
-              h(
-                "td",
-                null,
-                m.why,
-                m.annual_gain && cents(m.annual_gain) >= 100n
-                  ? [
-                      " ",
-                      h("b", { class: "gain" }, `+${usd0(m.annual_gain)} a year`),
-                      m.finding_key.startsWith("deposit_rate:")
-                        ? altTags(cashAccount(m.from_id)?.alternatives?.[0])
-                        : null,
-                    ]
-                  : null,
-                a
-                  ? [" (", h("a", { class: "inline-link", href: actionHref(a.id) }, status(a)), ")"]
-                  : null,
-              ),
-            );
-          }),
-        ),
-      ),
-    ),
-    staysView(plan, buffer),
-    waiting.length
-      ? h(
-          "div",
-          { class: "cash-plan-approve" },
-          h(
-            "button",
-            {
-              class: "btn btn-sm btn-primary",
-              onclick: (ev) => approvePlan(ev.currentTarget, waiting),
-            },
-            waiting.length === 1 ? "Approve this plan" : `Approve all ${waiting.length} moves`,
-          ),
-          h(
-            "span",
-            { class: "muted small" },
-            ` Approves ${waiting.map((a) => `"${a.title}"`).join(" and ")} on Actions, with every step there.`,
-          ),
-        )
-      : null,
-  );
-}
-
-/** Approves every action of the cash plan that waits for the owner, one after another. */
-async function approvePlan(button, waiting) {
-  actionFocus = null;
-  await act(
-    button,
-    async () => {
-      try {
-        for (const a of waiting) {
-          const r = await api(`/api/proposals/${a.id}/approve`, { change: a.change?.id ?? null });
-          if (carriedBy(a) === "agent" && !r?.agent_at) rememberForAgent([a.id]);
-        }
-      } catch (e) {
-        // The ones approved before it stopped show at once, not at the next look.
-        await load("actions", "proposals", "mis", "agent", "products");
-        throw e;
-      }
+    "a",
+    {
+      class: `cash-act${queued.length ? " is-queue" : ""}`,
+      href: acts.length === 1 ? actionHref(acts[0].id) : "#actions",
     },
-    waiting.length === 1 ? "Approved." : `Approved all ${waiting.length}.`,
-    ["actions", "proposals", "mis", "agent", "products"],
+    icon(queued.length ? "arrow" : "check"),
+    h(
+      "span",
+      null,
+      h(
+        "b",
+        null,
+        acts.length === 1
+          ? actionTitle(acts[0])
+          : `${acts.length} ${what} for this cash on Actions`,
+      ),
+      side.length ? h("span", null, side.join(" · ")) : null,
+    ),
   );
 }
 
@@ -6403,7 +6182,7 @@ function cashRow({ a, st }, color) {
         class: "cash-rate",
         title:
           st.kind === "move" || st.kind === "spare"
-            ? `${a.current.basis}\nIt could earn more: see Better options below.`
+            ? `${a.current.basis}\nIt could earn more.`
             : a.current.basis,
       },
       h("div", { class: "num" }, pct(a.current.effective_apy)),
@@ -6464,7 +6243,7 @@ function watchingPanel(w, planned, notes) {
           "p",
           { class: "watch-lead muted" },
           planned
-            ? "Your plan's moves leave no bank cash to move."
+            ? "The moves on Actions leave no bank cash to move."
             : "No bank cash is free to move right now.",
         )
       : [
@@ -6679,7 +6458,7 @@ function cashBuffer(c, leaving) {
         : !c.bucket
           ? `The ${usd0(above > 0n ? above : 0n)} above it stays outside your investment mix.`
           : leaving
-            ? `The ${usd0(c.counted)} above it counts as ${label} in your investment mix until the moves below are made.`
+            ? `The ${usd0(c.counted)} above it counts as ${label} in your investment mix until the moves on Actions are made.`
             : `The ${usd0(c.counted)} above it counts as ${label} in your investment mix.`;
   return h(
     "div",
@@ -6828,13 +6607,9 @@ function renderCash() {
   const colors = cashColors(rows, bank);
   const planned = r.plan?.moves?.length > 0;
   const moves = planned ? [] : cashMoves(rows);
-  // The section's total is what its rows add up to: the plan's moves, or each move listed.
-  const worth = planned
-    ? r.plan.moves.reduce((t, m) => t + (m.annual_gain ? cents(m.annual_gain) : 0n), 0n)
-    : moves.reduce((t, { st }) => t + cents(st.best.annual_gain), 0n) +
-      (spare ? cents(spare.annual_cost) : 0n);
   // Bank moves keep the money bank cash; only a move out of the bank changes the mix.
   const leaving = planned && r.plan.moves.some((m) => !m.within_bank);
+  const nothing = !planned && !moves.length && !spare;
   const watch = watchingPanel(r.watching, planned, r.idea_notes);
   const benchmark = r.benchmark
     ? h(
@@ -6877,6 +6652,11 @@ function renderCash() {
           shown.map((x) => cashRow(x, colors?.get(x.a.account_id))),
         ),
         cashBuffer(bank, leaving),
+        cashSuggestions(
+          planned
+            ? r.plan.moves.map((m) => m.finding_key)
+            : [...moves.map(({ a }) => `deposit_rate:${a.account_id}`), spare?.key],
+        ),
         empties.length
           ? h(
               "div",
@@ -6905,35 +6685,23 @@ function renderCash() {
           : null,
       ),
     ),
-    // What else it could do: the moves suggested, then every account your agent watches.
-    h(
-      "section",
-      { class: "section", id: "cash-options" },
-      sectionHead("Better options", worth >= 100n ? sectionWorth(worth, "more") : null),
-      planned
-        ? h(
-            "article",
-            { class: "panel cash-panel cash-plan-panel" },
-            cashPlanView(r.plan, bank?.buffer),
-          )
-        : moves.length || spare
-          ? h(
-              "article",
-              { class: "panel cash-panel cash-plan-panel" },
-              cashMove(moves),
-              spareMove(spare),
-            )
-          : null,
-      watch,
-      !watch && !planned && !moves.length && !spare
-        ? h(
-            "p",
-            { class: "muted" },
-            "Every account already earns about the best rate Tidysum knows.",
-          )
-        : null,
-      benchmark,
-    ),
+    // What else it could do: every account your agent watches. The moves suggested are on Actions.
+    watch || benchmark || nothing
+      ? h(
+          "section",
+          { class: "section", id: "cash-options" },
+          sectionHead("Better options"),
+          watch,
+          !watch && nothing
+            ? h(
+                "p",
+                { class: "muted" },
+                "Every account already earns about the best rate Tidysum knows.",
+              )
+            : null,
+          benchmark,
+        )
+      : null,
     cashHistorySection(),
     fineprint(notes),
   );

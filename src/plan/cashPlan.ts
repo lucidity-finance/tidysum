@@ -4,8 +4,8 @@ import { productLabel } from "../products/compare.js";
 
 // The Cash page's one plan (decision 0030): every move the open suggestions make with the bank
 // cash, as From, To, amount and why, and what stays in each account. It is read from the same
-// open findings the Actions page shows, after the planner held back what doesn't fit, so the
-// page can't promise the same dollars twice or show a move that isn't suggested.
+// open findings the Actions page shows, after the planner held back what doesn't fit, so it can't
+// promise the same dollars twice. The page links to those actions instead of listing the moves.
 
 export interface CashPlanMove {
   /** The finding the move belongs to: its action is the one to approve. */

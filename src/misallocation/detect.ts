@@ -1340,7 +1340,7 @@ export async function compareWithSpare(db: AgentDb, catalog: Catalog, today: str
   const comparison = await readAndCompare(db, catalog, today);
   // Every open move of bank cash, after the planner held back what doesn't fit (decision 0030):
   // the Roth IRA contribution and the spare cash leave the bank, so no bank move or watched product
-  // is priced on those dollars, and the page shows them as one plan.
+  // is priced on those dollars.
   const { rows } = await db.query<PlanSource>(
     `select key, detector, action, annual_cost::text as annual_cost, account_ids, inputs
      from misallocation

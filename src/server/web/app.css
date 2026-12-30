@@ -2079,74 +2079,6 @@ a.task:hover .task-cta svg {
 
 /* Cash ------------------------------------------------------------------------------------- */
 
-.cash-move {
-  margin: 4px 0 0;
-  max-width: 62ch;
-  color: var(--text-2);
-}
-
-/* Words wrap and read from the left, so each move's reason is never cut off; amounts keep a line. */
-.cash-plan-table :is(th, td):not(:nth-child(3)) {
-  text-align: left;
-  white-space: normal;
-}
-
-.cash-plan-table td {
-  vertical-align: top;
-}
-
-.cash-plan-table td:nth-child(3) {
-  white-space: nowrap;
-}
-
-/* On a phone each move reads as a few lines: from and the amount, to, then why. */
-@media (max-width: 640px) {
-  .cash-plan-table,
-  .cash-plan-table tbody {
-    display: block;
-  }
-
-  .cash-plan-table thead {
-    display: none;
-  }
-
-  .cash-plan-table tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2px var(--sp-3);
-    padding: 10px 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .cash-plan-table tr > td {
-    grid-column: 1 / -1;
-    padding: 0;
-    border: 0;
-  }
-
-  .cash-plan-table tr > td:first-child {
-    grid-column: 1;
-    font-weight: 600;
-  }
-
-  .cash-plan-table tr > td:nth-child(2)::before {
-    content: "to ";
-    color: var(--muted);
-  }
-
-  .cash-plan-table tr > td:nth-child(3) {
-    grid-area: 1 / 2;
-  }
-}
-
-.cash-plan-approve {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 10px;
-  margin-top: 14px;
-}
-
 .cash-act {
   display: inline-flex;
   align-items: center;
@@ -2514,19 +2446,6 @@ a.task:hover .task-cta svg {
   white-space: normal;
 }
 
-/* Better options: the plan (when there is one) and the accounts your agent watches. */
-.cash-plan-panel {
-  padding-bottom: 20px;
-}
-
-.cash-plan-panel > :first-child {
-  margin-top: 0;
-}
-
-.cash-plan-panel + .watch-panel {
-  margin-top: 14px;
-}
-
 .watch-panel > .watch-lead:first-of-type {
   margin-top: 0;
 }
@@ -2535,12 +2454,12 @@ a.task:hover .task-cta svg {
   margin: var(--sp-3) 0 0;
 }
 
-.cash-act + .cash-move {
-  margin-top: 14px;
-}
-
 .cash-buffer .cash-balance .num {
   color: var(--text-2);
+}
+
+.cash-act + .cash-foot {
+  margin-top: 16px;
 }
 
 .cash-foot p {
