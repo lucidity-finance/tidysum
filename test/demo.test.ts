@@ -4,6 +4,7 @@ import { draftActions, listActions } from "../src/actions/actions.js";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
 import { connect } from "../src/db/client.js";
 import { DemoPlaid } from "../src/demo/gateway.js";
+import { BENEFICIARY, RENEWAL } from "../src/demo/history.js";
 import { demoHousehold } from "../src/demo/household.js";
 import { withKnownBanks } from "../src/demo/realWorld.js";
 import { resetDemoDatabase, seedDemo } from "../src/demo/seed.js";
@@ -115,8 +116,8 @@ describe("tidysum demo", () => {
     expect(lists.in_progress.map((a) => a.finding_key)).toEqual(["new_money"]);
     // Under way, with nothing waiting on the owner: the demo has no "For you" list.
     expect(lists.in_progress[0]?.progress?.status).toBe("working");
-    expect(lists.scheduled.map((a) => a.progress?.status)).toEqual(["paused", "paused"]);
-    expect(lists.finished.map((a) => a.finding_key).sort()).toEqual([
+    expect(lists.scheduled.map((a) => a.progress?.status)).toEqual(["paused", "paused", undefined]);
+    expect(lists.finished.flatMap((a) => a.finding_key ?? []).sort()).toEqual([
       "duplicate_recurring:spotify",
       "price_increase:geico",
     ]);
@@ -175,19 +176,24 @@ describe("tidysum demo", () => {
     expect((await post(`/api/items/${first.id}/remove`)).status).toBe(403);
   });
 
-  it("leaves the online demo five things to approve and one done", async () => {
+  it("leaves the online demo five things to approve, two scheduled and three done", async () => {
     const all = await listActions(agentDb, TODAY);
     const shown = trimForVisitors("actions", all);
     const kinds = (list: { finding_key: string }[]) =>
       list.map((a) => a.finding_key.split(":")[0]).sort();
     expect(kinds(shown.queue)).toEqual([
-      "card_wallet",
+      "brokerage_cash",
       "deposit_rate",
       "deposit_rate",
       "fund_fee",
       "spare_cash",
     ]);
-    expect(kinds(shown.finished)).toEqual(["duplicate_recurring"]);
+    expect(shown.scheduled.map((a: { title: string }) => a.title)).toEqual([
+      "Get the PayPal Debit Mastercard and use it where it earns the most.",
+      RENEWAL,
+    ]);
+    expect(shown.finished.map((a: { title: string }) => a.title)).toContain(BENEFICIARY);
+    expect(shown.finished).toHaveLength(3);
     // To a bank visitors have heard of.
     const bank = shown.queue.find((a: { finding_key: string }) =>
       a.finding_key.startsWith("deposit_rate:"),

@@ -1,6 +1,7 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import Big from "big.js";
+import { BENEFICIARY, RENEWAL } from "./history.js";
 import { DEMO_AGE } from "./household.js";
 
 /** The page's GET endpoints, as the page asks for them; each is saved as api/<name>.json. */
@@ -23,10 +24,12 @@ export const SNAPSHOT_ENDPOINTS = [
  * Tidysum works shows through. Everything else the detectors found stays in `tidysum demo`.
  */
 const SHOWN = {
-  /** Waiting for approval, whether or not the household said yes already. */
-  queue: ["spare_cash", "deposit_rate", "fund_fee", "card_wallet:paypal-debit"],
+  /** Waiting for approval. */
+  queue: ["spare_cash", "deposit_rate", "fund_fee", "brokerage_cash"],
+  /** Approved, and waiting for its day: a card in the mail, a policy about to renew. */
+  scheduled: ["card_wallet:paypal-debit", RENEWAL],
   /** Already done by the agent. */
-  finished: ["duplicate_recurring"],
+  finished: ["duplicate_recurring", "price_increase", BENEFICIARY],
 };
 
 /** Pages the online demo leaves out; a link to one opens Actions. */
@@ -51,20 +54,8 @@ const among = (list: string[], key: string | null | undefined) =>
   list.some((k) => key === k || key?.startsWith(`${k}:`));
 const sum = (amounts: string[]) => amounts.reduce((t, a) => t.plus(a), new Big(0)).toFixed(2);
 
-/** An action as it stood before the owner's yes, for a visitor to say it. */
-const undecided = (a: Answer): Answer =>
-  a.state === "approved"
-    ? {
-        ...a,
-        state: "proposed",
-        decided_at: null,
-        progress: null,
-        starts_on: null,
-        timing: null,
-        headline: null,
-        next_step: a.steps?.[0]?.text ?? null,
-      }
-    : a;
+/** What an action goes by in SHOWN: its finding, or its title when no finding is behind it. */
+const named = (a: Answer): string => a.finding_key ?? a.title;
 
 /**
  * One endpoint's answer cut down for the online demo. The figures left are the household's own,
@@ -72,37 +63,31 @@ const undecided = (a: Answer): Answer =>
  * a part of a page out.
  */
 export function trimForVisitors(name: string, body: Answer): Answer {
-  const kept = (key: string) => among([...SHOWN.queue, ...SHOWN.finished], key);
+  const kept = (key: string) => among(Object.values(SHOWN).flat(), key);
   switch (name) {
     case "actions": {
-      const only = (list: Answer[], keys: string[]) =>
-        list.filter((a) => among(keys, a.finding_key));
-      const waiting = [...body.queue, ...body.in_progress, ...body.scheduled];
+      const only = (list: Answer[], keys: string[]) => list.filter((a) => among(keys, named(a)));
       return {
         ...body,
-        queue: only(waiting, SHOWN.queue)
-          .map(undecided)
-          .sort((a, b) => Number(b.expected_annual_value) - Number(a.expected_annual_value)),
+        queue: only(body.queue, SHOWN.queue).sort(
+          (a, b) => Number(b.expected_annual_value) - Number(a.expected_annual_value),
+        ),
         extras: [],
         in_progress: [],
-        scheduled: [],
+        scheduled: only(body.scheduled, SHOWN.scheduled),
         finished: only(body.finished, SHOWN.finished),
       };
     }
     case "proposals":
       return {
         ...body,
-        proposals: body.proposals
-          .filter((p: Answer) => kept(p.finding_key))
-          .map((p: Answer) =>
-            among(SHOWN.queue, p.finding_key) && p.state === "approved"
-              ? { ...p, state: "proposed", decided_at: null }
-              : p,
-          ),
+        proposals: body.proposals.filter((p: Answer) => kept(named(p))),
       };
     case "misallocations": {
       // Only what still waits: what the agent finished is on Actions, under Done.
-      const items = body.items.filter((m: Answer) => among(SHOWN.queue, m.key));
+      const items = body.items.filter((m: Answer) =>
+        among([...SHOWN.queue, ...SHOWN.scheduled], m.key),
+      );
       const open = sum(items.map((m: Answer) => m.annual_cost));
       return {
         ...body,
@@ -171,16 +156,15 @@ export function trimForVisitors(name: string, body: Answer): Answer {
 }
 
 /**
- * Drops a waiting action its style has no finding for: one the household approved outlives a style
- * that wouldn't suggest it, such as a card under "no credit cards", and here it waits for a yes.
+ * Drops a scheduled action its style has no finding for: one the household approved outlives a
+ * style that wouldn't suggest it, such as a card under "no credit cards".
  */
 export function onlyFound(actions: Answer, proposals: Answer, found: Answer): void {
   const open = new Set(found.items.map((m: Answer) => m.key));
-  const gone = new Set(
-    actions.queue.map((a: Answer) => a.finding_key).filter((k: string) => !open.has(k)),
-  );
-  actions.queue = actions.queue.filter((a: Answer) => !gone.has(a.finding_key));
-  proposals.proposals = proposals.proposals.filter((p: Answer) => !gone.has(p.finding_key));
+  const gone = (a: Answer) =>
+    a.finding_key && among(SHOWN.scheduled, a.finding_key) && !open.has(a.finding_key);
+  actions.scheduled = actions.scheduled.filter((a: Answer) => !gone(a));
+  proposals.proposals = proposals.proposals.filter((p: Answer) => !gone(p));
 }
 
 const WEB = new URL("../server/web/", import.meta.url);

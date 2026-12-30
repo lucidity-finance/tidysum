@@ -1,6 +1,7 @@
 import { and, desc, eq, ilike, or, type SQL, sql } from "drizzle-orm";
 import { settleFinished } from "../actions/actions.js";
 import { endAction, pauseAction, reportStep, startAction } from "../actions/agentRun.js";
+import { type ScheduleInput, scheduleAction } from "../actions/schedule.js";
 import type { Db } from "../db/client.js";
 import { account, auditEvent, misallocation, proposal, transaction } from "../db/schema.js";
 import type { AgentDb } from "../mcp/agentDb.js";
@@ -16,6 +17,10 @@ import { DEMO_TOOL_REPORT } from "./tools.js";
 const AGENT = DEMO_TOOL_REPORT.actor;
 const OWNER = "admin";
 
+/** The actions no finding is behind, by their titles. */
+export const RENEWAL = "Compare car insurance before Geico renews";
+export const BENEFICIARY = "Add a beneficiary to your Vanguard account";
+
 type Step =
   | { approve: true }
   | { start: true }
@@ -26,6 +31,8 @@ type Step =
 /** One action's history: which action (by its finding), then each move, oldest first. */
 interface Story {
   finding: (key: string) => boolean;
+  /** An action the agent put on the list itself, with no finding behind it. */
+  scheduled?: ScheduleInput;
   moves: { daysAgo: number; do: Step }[];
 }
 
@@ -151,6 +158,46 @@ function stories(today: string, last: Anchors): Story[] {
         },
       ],
     },
+    // Done, with nothing left to check: a beneficiary on the brokerage account.
+    {
+      finding: () => false,
+      scheduled: {
+        title: BENEFICIARY,
+        rationale:
+          "Your Vanguard account has no beneficiary, so it would go through probate court. Naming one is free and takes a few minutes.",
+        category: "spending",
+        steps: [
+          { text: "Open Beneficiaries on Vanguard's site and fill in the form.", by: "agent" },
+          { text: "Check the name and press submit.", by: "you" },
+        ],
+        due_by: addDays(today, 30),
+      },
+      moves: [
+        { daysAgo: 12, do: { approve: true } },
+        { daysAgo: 11, do: { start: true } },
+        { daysAgo: 11, do: { step: 1, status: "done", note: "Filled in the form." } },
+        { daysAgo: 11, do: { step: 2, status: "done", note: "You submitted it." } },
+        { daysAgo: 11, do: { finish: "Beneficiary added at Vanguard." } },
+      ],
+    },
+    // Scheduled: the agent compares car insurance shortly before the policy renews.
+    {
+      finding: () => false,
+      scheduled: {
+        title: RENEWAL,
+        rationale:
+          "Your Geico policy renews every six months. The weeks before are the easiest time to switch, because nothing is cancelled early.",
+        category: "spending",
+        steps: [
+          { text: "Get quotes for the same cover from three other insurers.", by: "agent" },
+          { text: "Show you the best one beside Geico's renewal price.", by: "agent" },
+          { text: "Say whether to switch or stay with Geico.", by: "you" },
+        ],
+        not_before: addDays(today, 26),
+        due_by: addDays(today, 40),
+      },
+      moves: [{ daysAgo: 2, do: { approve: true } }],
+    },
     // Working on it: the monthly Vanguard buy is split; the agent is on the 401(k) next.
     {
       finding: (k) => k === "new_money",
@@ -229,6 +276,11 @@ export async function playDemoHistory(
     payday: await lastBill(db, userId, today, "%payroll%"),
   };
   const all = stories(today, last);
+  const put = new Map<Story, string>();
+  for (const story of all) {
+    if (!story.scheduled) continue;
+    put.set(story, (await scheduleAction(db, userId, story.scheduled, AGENT, today)).id);
+  }
 
   // Hours are UTC; the made-up person lives in Denver. An approval is their evening (2 UTC), an
   // agent's report its morning check-in (15 UTC), or today's first minutes for a move today.
@@ -256,7 +308,7 @@ export async function playDemoHistory(
     .from(proposal)
     .where(and(eq(proposal.userId, userId), eq(proposal.state, "proposed")));
   const moves = all.flatMap((story) => {
-    const row = open.find((p) => p.key && story.finding(p.key));
+    const row = open.find((p) => p.id === put.get(story) || (p.key && story.finding(p.key)));
     // Moves at the same hour a minute apart, in the story's order.
     return row
       ? story.moves.map((m, i) => ({

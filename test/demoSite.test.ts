@@ -27,12 +27,13 @@ describe("what the online demo leaves out", () => {
   it("drops an approved action the picked style has no finding for", () => {
     const card = { finding_key: "card_wallet:paypal-debit" };
     const rate = { finding_key: "deposit_rate:r" };
-    const actions = { queue: [card, rate] };
+    const renewal = { finding_key: null };
+    const actions = { scheduled: [card, renewal] };
     const spotify = { finding_key: "recurring_duplicate:spotify" };
-    const proposals = { proposals: [card, rate, spotify] };
+    const proposals = { proposals: [card, rate, renewal, spotify] };
     onlyFound(actions, proposals, { items: [{ key: "deposit_rate:r" }] });
-    expect(actions.queue).toEqual([rate]);
-    expect(proposals.proposals).toEqual([rate, spotify]);
+    expect(actions.scheduled).toEqual([renewal]);
+    expect(proposals.proposals).toEqual([rate, renewal, spotify]);
   });
 
   it("drops the same findings everywhere, and sums only what's left", () => {
@@ -49,31 +50,20 @@ describe("what the online demo leaves out", () => {
         { finding_key: "retirement_rate:a" },
         {
           finding_key: "card_wallet:paypal-debit",
-          expected_annual_value: "193.77",
           state: "approved",
-          decided_at: "2026-12-26",
-          progress: { status: "paused" },
-          steps: [{ text: "Order it" }],
         },
       ],
       finished: [{ finding_key: "duplicate_recurring:spotify" }, { finding_key: null }],
     });
-    // Biggest first, and what the household approved is the visitor's to approve.
+    // Biggest first.
     expect(actions.queue.map((a: { finding_key: string }) => a.finding_key)).toEqual([
       "spare_cash",
-      "card_wallet:paypal-debit",
       "deposit_rate:r",
     ]);
-    expect(actions.queue[1]).toMatchObject({
-      state: "proposed",
-      decided_at: null,
-      progress: null,
-      next_step: "Order it",
-    });
     expect(actions).toMatchObject({
       extras: [],
       in_progress: [],
-      scheduled: [],
+      scheduled: [{ finding_key: "card_wallet:paypal-debit", state: "approved" }],
       finished: [{ finding_key: "duplicate_recurring:spotify" }],
     });
     const mis = trimForVisitors("misallocations", {
