@@ -575,12 +575,6 @@
       #approve.press {
         transform: scale(0.95);
       }
-      .row .note {
-        margin-left: auto;
-        font-size: 13px;
-        color: var(--muted);
-        transition: opacity 0.4s;
-      }
       .row .ok {
         display: none;
         align-items: center;
@@ -593,8 +587,7 @@
         width: 18px;
         height: 18px;
       }
-      .open.approved .row .btn,
-      .open.approved .row .note {
+      .open.approved .row .btn {
         display: none;
       }
       .open.approved .row .ok {
@@ -1513,9 +1506,6 @@
         .open h3 {
           font-size: 21px;
         }
-        .row .note {
-          display: none;
-        }
         .steps li .who {
           display: none;
         }
@@ -1752,7 +1742,6 @@
                   <div class="row">
                     <span class="btn btn-primary" id="approve">Approve</span>
                     <span class="btn btn-line">No thanks</span>
-                    <span class="note">Not sure? Ask your agent.</span>
                     <span class="ok"><svg aria-hidden="true"><use href="#i-check" /></svg>Approved. Your agent is on it.</span>
                   </div>
                 </div>

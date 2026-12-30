@@ -49,6 +49,11 @@
   --mix-n1: #3f7f7a;
   --mix-n2: #9c5d70;
   --mix-n3: #6f7d3f;
+  /* Cash accounts, told apart in one bar. */
+  --acct-1: #10653d;
+  --acct-2: #5f8dd8;
+  --acct-3: #9c7600;
+  --acct-4: #a85884;
   --shadow: 0 1px 2px rgb(23 33 28 / 0.04);
   --shadow-hover: 0 1px 2px rgb(23 33 28 / 0.05), 0 6px 16px -8px rgb(23 33 28 / 0.12);
   --shadow-lg: 0 16px 36px -14px rgb(23 33 28 / 0.25), 0 3px 8px -4px rgb(23 33 28 / 0.08);
@@ -140,6 +145,10 @@
   --mix-n1: #3a6f6a;
   --mix-n2: #865264;
   --mix-n3: #5f6c37;
+  --acct-1: #107b47;
+  --acct-2: #499bd6;
+  --acct-3: #ad8a2c;
+  --acct-4: #a7638d;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-hover: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 20px -10px rgb(0 0 0 / 0.6);
   --shadow-lg: 0 20px 44px -14px rgb(0 0 0 / 0.7);
@@ -2074,8 +2083,58 @@ a.task:hover .task-cta svg {
   color: var(--text-2);
 }
 
+/* Words wrap and read from the left, so each move's reason is never cut off; amounts keep a line. */
+.cash-plan-table :is(th, td):not(:nth-child(3)) {
+  text-align: left;
+  white-space: normal;
+}
+
+.cash-plan-table td {
+  vertical-align: top;
+}
+
 .cash-plan-table td:nth-child(3) {
   white-space: nowrap;
+}
+
+/* On a phone each move reads as a few lines: from and the amount, to, then why. */
+@media (max-width: 640px) {
+  .cash-plan-table,
+  .cash-plan-table tbody {
+    display: block;
+  }
+
+  .cash-plan-table thead {
+    display: none;
+  }
+
+  .cash-plan-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px var(--sp-3);
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .cash-plan-table tr > td {
+    grid-column: 1 / -1;
+    padding: 0;
+    border: 0;
+  }
+
+  .cash-plan-table tr > td:first-child {
+    grid-column: 1;
+    font-weight: 600;
+  }
+
+  .cash-plan-table tr > td:nth-child(2)::before {
+    content: "to ";
+    color: var(--muted);
+  }
+
+  .cash-plan-table tr > td:nth-child(3) {
+    grid-area: 1 / 2;
+  }
 }
 
 .cash-plan-approve {
@@ -2229,16 +2288,34 @@ a.task:hover .task-cta svg {
   border-radius: 3px;
 }
 
-/* Earning well: the brand green. Could earn more: a soft tone of the cost colour, the same as
-   the missed-interest bars below, calm rather than alarming. */
-.cash-bar .is-good,
-.cash-key .is-good .swatch {
-  background: var(--brand);
+/* A colour for each account, in the bar and beside its name. They stay apart for colour-blind
+   eyes, and none is the cost colour: how well an account earns is in its row. */
+.is-acct-1 {
+  background: var(--acct-1);
 }
 
-.cash-bar .is-move,
-.cash-key .is-move .swatch {
-  background: color-mix(in srgb, var(--cost) 55%, var(--surface));
+.is-acct-2 {
+  background: var(--acct-2);
+}
+
+.is-acct-3 {
+  background: var(--acct-3);
+}
+
+.is-acct-4 {
+  background: var(--acct-4);
+}
+
+.is-acct-more {
+  background: var(--mix-cash);
+}
+
+.cash-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 3px;
 }
 
 .cash-key {
@@ -2250,6 +2327,10 @@ a.task:hover .task-cta svg {
   list-style: none;
   font-size: var(--fs-sm);
   color: var(--muted);
+}
+
+.cash-key:empty {
+  display: none;
 }
 
 .cash-key li {
@@ -5569,20 +5650,6 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
 /* With nothing above it, the first section starts at the top of the page. */
 #actions-body > .section:first-child {
   margin-top: 8px;
-}
-
-/* "Not sure? Ask your agent.": plain words at the end of the card's button row. */
-.action-buttons .ask-hint {
-  margin-left: auto;
-  font-size: 14px;
-}
-
-@media (max-width: 640px) {
-  .action-buttons .ask-hint {
-    flex-basis: 100%;
-    margin: 4px 0 0;
-    text-align: center;
-  }
 }
 
 @media (max-width: 640px) {

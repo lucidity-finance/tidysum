@@ -2769,9 +2769,6 @@ function decision(a, blocked) {
           "Approve",
         ),
     no,
-    // Tidysum has no chat (decision 0002): questions go to the owner's own agent. Plain words
-    // beside the buttons, not a button of its own (owner, 2026-12-11).
-    h("span", { class: "ask-hint muted" }, "Not sure? Ask your agent."),
   );
   return [buttons, form];
 }
@@ -6193,14 +6190,35 @@ async function approvePlan(button, waiting) {
   );
 }
 
+/** Smaller accounts past these share a gray: more colours than this can't be told apart. */
+const CASH_COLORS = 4;
+
 /**
- * One bar for all the cash, against the buffer: a segment per account (green when it earns a good
- * rate, soft cost colour when it could earn more), a line where the buffer ends, and a hatched gap
- * when today's cash falls short of it. Without a buffer it shows only when the two kinds mix.
+ * Each account's colour class. The biggest accounts get the colours, dealt out by account rather
+ * than by balance, so money moving between two of them doesn't swap their colours. None when the
+ * bar has nothing to tell apart or measure. `rows` is biggest first.
+ */
+function cashColors(rows, c) {
+  const held = rows.filter((x) => x.st.kind !== "empty").length;
+  if (!held || (held === 1 && !c?.buffer)) return null;
+  const ids = rows.map((x) => x.a.account_id);
+  const colored = ids.slice(0, CASH_COLORS).sort();
+  return new Map(
+    ids.map((id) => [
+      id,
+      colored.includes(id) ? `is-acct-${colored.indexOf(id) + 1}` : "is-acct-more",
+    ]),
+  );
+}
+
+/**
+ * One bar for all the cash, against the buffer: a segment per account in its own colour, which
+ * marks its row below too, a line where the buffer ends, and a hatched gap when today's cash falls
+ * short of it. `colors` comes from cashColors; without it there is no bar.
  * `titled`: a heading above already names the total, so the key doesn't repeat it.
  */
-function cashChart(rows, c, titled = false) {
-  const held = rows.filter((x) => x.st.kind !== "empty");
+function cashChart(held, c, colors, titled = false) {
+  if (!colors) return null;
   const idleKind = (st) => st.kind === "move" || st.kind === "spare";
   let total = 0n;
   let idle = 0n;
@@ -6209,7 +6227,7 @@ function cashChart(rows, c, titled = false) {
     if (idleKind(st)) idle += cents(a.today);
   }
   const buffer = c?.buffer ? cents(c.buffer) : 0n;
-  if (total <= 0n || (!buffer && (idle === 0n || idle === total))) return null;
+  if (total <= 0n) return null;
   const short = buffer && c.state === "short" ? cents(c.short) : 0n;
   const scale = total + short > buffer ? total + short : buffer;
   const at = buffer ? Number((buffer * 10000n) / scale) / 100 : null;
@@ -6256,7 +6274,7 @@ function cashChart(rows, c, titled = false) {
         { class: "cash-bar", role: "img", "aria-label": label },
         held.map(({ a, st }) =>
           h("i", {
-            class: idleKind(st) ? "is-move" : "is-good",
+            class: colors.get(a.account_id),
             style: { flexGrow: String(Number(cents(a.today))) },
             ...hover(
               cashName(a),
@@ -6282,33 +6300,11 @@ function cashChart(rows, c, titled = false) {
     h(
       "ul",
       { class: "cash-key" },
-      // One kind only: the rows below say which it is, so the key just names the total.
+      // The rows below name each colour's account, so the key only sums up.
+      titled ? null : h("li", null, "In the bank ", h("span", { class: "num" }, usd0(total))),
       idle > 0n && idle < total
-        ? [
-            h(
-              "li",
-              { class: "is-good" },
-              h("span", { class: "swatch" }),
-              "Earning a good rate ",
-              h("span", { class: "num" }, usd0(total - idle)),
-            ),
-            h(
-              "li",
-              { class: "is-move" },
-              h("span", { class: "swatch" }),
-              "Could earn more ",
-              h("span", { class: "num" }, usd0(idle)),
-            ),
-          ]
-        : titled
-          ? null
-          : h(
-              "li",
-              { class: idle > 0n ? "is-move" : "is-good" },
-              h("span", { class: "swatch" }),
-              "In the bank ",
-              h("span", { class: "num" }, usd0(total)),
-            ),
+        ? h("li", null, "Could earn more ", h("span", { class: "num" }, usd0(idle)))
+        : null,
       short
         ? h(
             "li",
@@ -6342,7 +6338,7 @@ function cashChart(rows, c, titled = false) {
   );
 }
 
-function cashRow({ a, st }) {
+function cashRow({ a, st }, color) {
   const name = cashName(a);
   const ending = maskOf(a.account_id);
   const fees = cents(a.current.annual_fees);
@@ -6353,7 +6349,12 @@ function cashRow({ a, st }) {
     h(
       "div",
       { class: "cash-id" },
-      h("div", { class: "cash-name" }, name),
+      h(
+        "div",
+        { class: "cash-name" },
+        color ? h("i", { class: `cash-dot ${color}`, "aria-hidden": "true" }) : null,
+        name,
+      ),
       h(
         "div",
         { class: "cash-kind" },
@@ -6820,6 +6821,7 @@ function renderCash() {
   const total = shown.reduce((t, { a }) => t + cents(a.today), 0n);
   const alloc = ok("allocation");
   const bank = alloc?.state === "ready" ? alloc.bank_cash : null;
+  const colors = cashColors(rows, bank);
   const planned = r.plan?.moves?.length > 0;
   const moves = planned ? [] : cashMoves(rows);
   // The section's total is what its rows add up to: the plan's moves, or each move listed.
@@ -6857,7 +6859,7 @@ function renderCash() {
         "article",
         { class: "panel cash-panel" },
         outside.length ? subHead("In the bank", usd(total)) : null,
-        cashChart(rows, bank, outside.length > 0),
+        cashChart(shown, bank, colors, outside.length > 0),
         h(
           "div",
           { class: "cash-head", "aria-hidden": "true" },
@@ -6865,7 +6867,11 @@ function renderCash() {
           h("span", null, "Balance today"),
           h("span", null, "Earns"),
         ),
-        h("div", { class: "cash-rows" }, shown.map(cashRow)),
+        h(
+          "div",
+          { class: "cash-rows" },
+          shown.map((x) => cashRow(x, colors?.get(x.a.account_id))),
+        ),
         cashBuffer(bank, leaving),
         empties.length
           ? h(
