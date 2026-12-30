@@ -3,7 +3,8 @@ import type { AgentDb } from "../mcp/agentDb.js";
 import type { CashElsewhere } from "../portfolio/freeToInvest.js";
 import type { Comparison } from "../products/compare.js";
 import type { Watching } from "../products/watching.js";
-import { runChecks, type ScreenProblem } from "../screens/checks.js";
+import { betterAccounts } from "../screens/better.js";
+import { BETTER_LISTS, runChecks, type ScreenProblem } from "../screens/checks.js";
 import { readScreenInputs, type ScreenSources } from "../screens/screens.js";
 import type { CashPlan } from "./cashPlan.js";
 
@@ -66,7 +67,7 @@ function cashLines(
       ? [
           `watching on ${usd(cash.watching.on_balance)} at ${cash.watching.current_apy}% now (${usd(cash.watching.current_interest)} a year)`,
           ...(cash.watching.catches ?? []).map((c) => `watching catch: ${c}`),
-          ...cash.watching.products.map(
+          ...betterAccounts(cash.watching).map(
             (p) =>
               `watching ${p.provider} ${p.name}: ${p.apy}%${p.requires ? ` (${p.base_apy}% without conditions)` : ""}, ${signed(p.annual_gain_without_conditions)} a year${p.requires ? ` (${signed(p.annual_gain)} with conditions)` : ""}${p.catches.length ? `; catches: ${p.catches.join(" ")}` : ""}`,
           ),
@@ -168,7 +169,11 @@ export function diffPreview(before: PreviewState, after: PreviewState): PreviewD
       cleared: before.problems.filter((p) => !pa.has(p.key)),
       open: after.problems,
     },
-    blocking: added.filter((p) => p.fix === "code"),
+    // A list that promises something better and holds something that isn't never ships, whether or
+    // not this version brought it: both captures run this version's pages, so it is in both.
+    blocking: after.problems.filter(
+      (p) => p.fix === "code" && (!pb.has(p.key) || p.check === BETTER_LISTS),
+    ),
     cash: { before: before.cash ?? [], after: after.cash ?? [] },
     list: after.actions,
   };
@@ -181,7 +186,7 @@ export function previewText(d: PreviewDiff): string {
     if (lines.length) out.push(`${title}:`, ...lines.map((l) => `  ${l}`), "");
   };
   section(
-    "Blocking: new problems this version causes",
+    "Blocking: problems this version can't ship with",
     d.blocking.map((p) => `[${p.page}] ${p.text} (${p.check})`),
   );
   section(

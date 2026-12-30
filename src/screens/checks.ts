@@ -1,5 +1,5 @@
 import Big from "big.js";
-import type { Action, ActionQueue } from "../actions/actions.js";
+import { type Action, type ActionQueue, TIDYSUM_SOURCE } from "../actions/actions.js";
 import { PAGE_ACTOR } from "../actions/progress.js";
 import { hasFigures } from "../agentText.js";
 import type { Arbitration } from "../plan/arbitrate.js";
@@ -9,6 +9,7 @@ import type { CashElsewhere } from "../portfolio/freeToInvest.js";
 import type { Comparison } from "../products/compare.js";
 import { formatMoney } from "../region.js";
 import { boughtInPerson, type Recurring, type SpendingReport } from "../spending/spending.js";
+import { type BetterLists, bestGain } from "./better.js";
 
 // Screen checks (decision 0026): rules every page must keep, run over the same data the pages are
 // drawn from. Two pages showing the same dollars differently, a row that still says what was true
@@ -68,6 +69,8 @@ export interface ScreenInputs {
    * when the agent wrote it.
    */
   agent_text?: { key: string; page: Page; where: string; text: string }[];
+  /** What the pages list as better than what the owner has (src/screens/better.ts). */
+  better?: BetterLists | null;
   /** How the latest daily check-in the owner's agent ran ended, if it ran in the last few days. */
   last_run: { at: string; ok: boolean; timed_out: boolean } | null;
 }
@@ -133,6 +136,19 @@ function percentsIn(text: string | null | undefined): Big[] {
     (m) => new Big(m[1] as string),
   );
 }
+
+/** Findings whose action is only worth a yes for the money it adds. */
+const PAYS_MORE = new Set([
+  "deposit_rate",
+  "spare_cash",
+  "brokerage_cash",
+  "fund_fee",
+  "card_wallet",
+  "recurring_cheaper",
+]);
+
+/** The check that keeps lists of better things honest: a release never ships with it failing. */
+export const BETTER_LISTS = "lists.better_is_better";
 
 /** What open actions take from the bank now, by the finding they fix: it comes from above the buffer. */
 const CASH_NOW: Record<string, string> = { spare_cash: "spare", roth_ira: "available_now" };
@@ -250,6 +266,82 @@ export const CHECKS: ScreenCheck[] = [
           fix: "code",
         },
       ];
+    },
+  },
+  {
+    id: BETTER_LISTS,
+    page: "cash",
+    rule: "Nothing is listed as better, or as adding money, that isn't better than what the owner has.",
+    run: (i) => {
+      const problem = (page: Page, key: string, text: string): ScreenProblem => ({
+        key: `${BETTER_LISTS}:${key}`,
+        check: BETTER_LISTS,
+        page,
+        text,
+        fix: "code",
+      });
+      const { accounts, benchmark, cards, bonuses } = i.better ?? {};
+      const found: ScreenProblem[] = [];
+      // Worked out again from the rates, not read off the amounts the list was picked by.
+      if (accounts) {
+        const w = accounts.watching;
+        const earns = big(w.current_interest);
+        for (const p of accounts.listed) {
+          const rate = big(p.apy).gt(p.base_apy) ? p.apy : p.base_apy;
+          const there = big(w.on_balance).times(rate).div(100).minus(big(p.monthly_fee).times(12));
+          // Rates are whole basis points, so the two can differ by a few cents.
+          if (there.minus(earns).gte("0.9") && bestGain(p).gte(1)) continue;
+          found.push(
+            problem(
+              "cash",
+              p.product_id,
+              `Cash lists ${p.provider} ${p.name} as a better account, but it pays no more than what that cash earns now.`,
+            ),
+          );
+        }
+        if (benchmark && big(benchmark.yield).lte(w.current_apy))
+          found.push(
+            problem(
+              "cash",
+              "benchmark",
+              `Cash shows a going rate of ${benchmark.yield}% under Better options, but the bank cash earns ${w.current_apy}% already.`,
+            ),
+          );
+      }
+      for (const c of cards?.recommendations ?? []) {
+        const gain = big(c.added_rewards).minus(c.annual_fee);
+        if (gain.gte(1) && big(c.annual_gain).gte(1)) continue;
+        found.push(
+          problem(
+            "spending",
+            c.card_id,
+            `Spending lists the ${c.name} as a card that would pay more, but it adds nothing after its fee.`,
+          ),
+        );
+      }
+      for (const b of bonuses?.items ?? []) {
+        // One under way is finished even when it costs more than it pays: stopping costs too.
+        if (!["next", "later"].includes(b.status) || big(b.net).gt(0)) continue;
+        found.push(
+          problem(
+            "bonuses",
+            b.offer_id,
+            `Bonuses lists ${b.name} as worth doing, but it costs more than it pays.`,
+          ),
+        );
+      }
+      for (const a of i.actions.queue) {
+        const value = a.expected_annual_value;
+        if (!PAYS_MORE.has(a.finding_key?.split(":")[0] ?? "") || value === null) continue;
+        if (big(value).gt(0)) continue;
+        // Sent back today because it stopped paying: the next pass takes it off the list.
+        if (a.revised_at?.slice(0, 10) === i.today) continue;
+        found.push({
+          ...problem("actions", a.id, `"${titleOf(a)}" waits for a yes, but it adds nothing.`),
+          fix: a.source === TIDYSUM_SOURCE ? "code" : "agent",
+        });
+      }
+      return found;
     },
   },
   {

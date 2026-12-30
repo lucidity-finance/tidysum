@@ -2,11 +2,13 @@ import { and, desc, eq } from "drizzle-orm";
 import { type Action, listActions } from "../actions/actions.js";
 import { GONE_FOR_HOURS, goneFor, readSoldSales } from "../actions/ownSuggestion.js";
 import type { BonusCatalog } from "../bonuses/catalog.js";
+import { readBonusPlan } from "../bonuses/mcpTools.js";
 import type { Db } from "../db/client.js";
 import { loggable } from "../db/loggable.js";
 import { auditEvent } from "../db/schema.js";
+import { readTreasuryBenchmark } from "../facts/read.js";
 import type { AgentDb } from "../mcp/agentDb.js";
-import { compareWithSpare } from "../misallocation/detect.js";
+import { compareWithSpare, loadCatalogs } from "../misallocation/detect.js";
 import { arbitrateActions } from "../plan/plan.js";
 import { readOnItsWay } from "../policy/onItsWay.js";
 import { readAllocation } from "../portfolio/allocation.js";
@@ -16,6 +18,7 @@ import type { CardCatalog } from "../products/cardCatalog.js";
 import type { Catalog } from "../products/catalog.js";
 import { readSpendingReport } from "../spending/spending.js";
 import { readAgentRegion } from "../users.js";
+import { betterAccounts, betterBenchmark, readCardPage } from "./better.js";
 import { runChecks, type ScreenInputs, type ScreenProblem } from "./checks.js";
 import { listProblems, type ReportedProblem } from "./problems.js";
 
@@ -87,6 +90,11 @@ export async function readScreenInputs(
       ),
     ]);
   const run = runs.rows[0];
+  const quiet = (what: string) => (err: unknown) => {
+    console.warn(`Couldn't read ${what} for the screen checks: ${loggable(err)}`);
+    return null;
+  };
+  const cardCatalog = await sources.loadCardCatalog?.().catch(quiet("the card catalog"));
   // The open list as one plan (decision 0030): what contradicts what's approved, or each other.
   const fit = await arbitrateActions(db, today, {
     deposits: await sources.loadCatalog().catch(() => undefined),
@@ -119,8 +127,22 @@ export async function readScreenInputs(
         return null;
       })
     : null;
+  const watching = cash?.watching ?? null;
   return {
     fit,
+    better: {
+      accounts: watching && { watching, listed: betterAccounts(watching) },
+      benchmark: betterBenchmark(
+        await readTreasuryBenchmark(db).catch(quiet("the going rate for cash")),
+        watching,
+      ),
+      cards: cardCatalog
+        ? await readCardPage(db, cardCatalog, today).catch(quiet("the better cards"))
+        : null,
+      bonuses: await (async () => readBonusPlan(db, await loadCatalogs(sources), today))().catch(
+        quiet("the bonuses"),
+      ),
+    },
     cash_elsewhere: cashOutside,
     // The pass before these checks takes them off after a day; an hour more, and it didn't.
     sold_sales: goneFor(soldSales, GONE_FOR_HOURS + 1, now),

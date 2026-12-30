@@ -2458,10 +2458,6 @@ a.task:hover .task-cta svg {
   background: var(--text);
 }
 
-.watch-panel > .watch-lead:first-of-type {
-  margin-top: 0;
-}
-
 .cash-bench {
   margin: var(--sp-3) 0 0;
 }

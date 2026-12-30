@@ -10,9 +10,12 @@ import { connect } from "../src/db/client.js";
 import { account, balanceSnapshot, item, transaction } from "../src/db/schema.js";
 import { connectAgent } from "../src/mcp/agentDb.js";
 import { createTidysumMcpServer } from "../src/mcp/server.js";
+import { compareWithSpare } from "../src/misallocation/detect.js";
 import { PlaidWebhookVerifier } from "../src/plaid/webhookVerifier.js";
 import { apyFor, loadCatalogFile, parseCatalog } from "../src/products/catalog.js";
 import { type Comparison, conditionMet } from "../src/products/compare.js";
+import type { Watching } from "../src/products/watching.js";
+import { bestGain } from "../src/screens/better.js";
 import { createApp } from "../src/server/app.js";
 import { SyncScheduler } from "../src/sync/scheduler.js";
 import { FakePlaid } from "./fakePlaid.js";
@@ -350,6 +353,11 @@ describe("compare_products", () => {
 
   it("is on the admin API", async () => {
     const ADMIN = "admin password that is long enough 0123";
+    const [first] = catalog.products;
+    if (!first) throw new Error("no products");
+    const { conditional_apy: _, ...plain } = first;
+    const worse = { ...plain, id: "worse", name: "Worse", apy: [{ from: "0", apy: "0.00" }] };
+    const withWorse = { ...catalog, products: [...catalog.products, worse] };
     const plaid = new FakePlaid();
     const cipher = new TokenCipher(randomBytes(32).toString("base64"));
     const app = createApp({
@@ -362,12 +370,18 @@ describe("compare_products", () => {
       daysRequested: 730,
       userId,
       agentDb,
-      products: { loadCatalog: async () => catalog, today: () => TODAY },
+      products: { loadCatalog: async () => withWorse, today: () => TODAY },
     });
     expect((await app.request("/api/products")).status).toBe(401);
     const basic = `Basic ${Buffer.from(`owner:${ADMIN}`).toString("base64")}`;
     const res = await app.request("/api/products", { headers: { Authorization: basic } });
     expect(res.status).toBe(200);
-    expect(((await res.json()) as Comparison).annual_loss).toBe("153.91");
+    const body = (await res.json()) as Comparison & { watching: Watching };
+    expect(body.annual_loss).toBe("153.91");
+    // The page draws these as better accounts, so nothing that pays less is sent.
+    const all = (await compareWithSpare(agentDb, withWorse, TODAY)).watching;
+    expect(all.products.some((p) => bestGain(p).lt(1))).toBe(true);
+    expect(body.watching.products.length).toBeGreaterThan(0);
+    expect(body.watching.products.filter((p) => bestGain(p).lt(1))).toEqual([]);
   });
 });

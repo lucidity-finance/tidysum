@@ -1078,6 +1078,12 @@ docs/                     decisions and spikes
   0021), and what a row shows is worked out on the server, not in the browser, so the screen checks
   (`src/screens/checks.ts`, decision 0026) and the owner's agent see what the owner sees. A new
   page or figure that could disagree with another gets a check there.
+- **Better means better.** A list whose heading promises something better than what the owner has
+  (better accounts, cards that would pay more, bonuses worth doing) holds only what is: an account
+  or a card by at least a dollar a year. The server picks them (`src/screens/better.ts`), and the
+  screen check `lists.better_is_better` works each one out again. A preview with that check failing
+  blocks the release, and `test/better.test.ts` fails when a new heading or fold makes such a
+  promise.
 
 ## Development
 

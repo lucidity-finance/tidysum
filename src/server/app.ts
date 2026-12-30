@@ -43,12 +43,7 @@ import {
 } from "../instructions/instructions.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { createTidysumMcpServer, type PolicyTools, type ProductTools } from "../mcp/server.js";
-import {
-  avoidsCreditCards,
-  compareWithSpare,
-  loadCatalogs,
-  misallocationReport,
-} from "../misallocation/detect.js";
+import { compareWithSpare, loadCatalogs, misallocationReport } from "../misallocation/detect.js";
 import {
   listMisallocations,
   refreshMisallocations,
@@ -61,25 +56,17 @@ import { handlePlaidWebhook } from "../plaid/webhooks.js";
 import { type PlaidWebhookVerifier, WebhookVerificationError } from "../plaid/webhookVerifier.js";
 import { STYLE_IDS } from "../policy/policy.js";
 import { approveProposal, listProposals } from "../policy/proposals.js";
-import { readOwnerPolicy, readPreferences, setStyle } from "../policy/store.js";
+import { readOwnerPolicy, setStyle } from "../policy/store.js";
 import { listStyles } from "../policy/styles.js";
 import { allocationForPage, readAllocation } from "../portfolio/allocation.js";
 import { readCashElsewhere } from "../portfolio/freeToInvest.js";
-import { withoutCryptoRewards } from "../products/cardCatalog.js";
-import {
-  compareCards,
-  readCardFees,
-  readHeldCards,
-  readPaidMemberships,
-  readSpending,
-  totalInterest,
-} from "../products/cards.js";
 import { ownerCards, removeCard } from "../products/cardWallet.js";
 import { readCashHistoryReport } from "../products/cashHistory.js";
 import { setDepositChoice } from "../products/depositChoices.js";
 import { plaidCountries } from "../region.js";
 import { readResearchReport, researchForPage } from "../research/report.js";
 import type { ResearchScanner } from "../research/scan.js";
+import { betterAccounts, betterBenchmark, readCardPage } from "../screens/better.js";
 import type { SimpleFinClient } from "../simplefin/client.js";
 import { linkSimpleFin } from "../simplefin/link.js";
 import { switchAutopay } from "../spending/autopays.js";
@@ -820,8 +807,11 @@ export function createApp(deps: AppDeps) {
     const today = (products.today ?? (() => new Date().toISOString().slice(0, 10)))();
     const catalog = await products.loadCatalog();
     const compared = await compareWithSpare(deps.agentDb, catalog, today);
+    const { watching } = compared;
     return c.json({
       ...compared,
+      // Only what pays more: the page lists them as better accounts.
+      watching: { ...watching, products: betterAccounts(watching) },
       // The rest of the owner's cash, so the page shows all of it: in brokerage accounts and IRAs.
       elsewhere: await (async () =>
         readCashElsewhere(
@@ -834,8 +824,8 @@ export function createApp(deps: AppDeps) {
         return null;
       }),
       // What the owner's agent said about each better account (decision 0042).
-      idea_notes: await ideaNotes(deps.agentDb, catalog, compared.watching, today),
-      benchmark: await readTreasuryBenchmark(deps.agentDb),
+      idea_notes: await ideaNotes(deps.agentDb, catalog, watching, today),
+      benchmark: betterBenchmark(await readTreasuryBenchmark(deps.agentDb), watching),
     });
   });
 
@@ -895,22 +885,7 @@ export function createApp(deps: AppDeps) {
     if (!loadCards) return c.json({ error: "no card catalog configured" }, 404);
     const today = (deps.products?.today ?? (() => new Date().toISOString().slice(0, 10)))();
     const catalog = await loadCards();
-    // The owner's choices count here as in the findings: with crypto left out a crypto-reward
-    // card earns nothing, and a style that steers away from credit cards suggests none.
-    const noCrypto = (await readPreferences(deps.agentDb)).no_crypto === true;
-    const report = compareCards(
-      noCrypto ? withoutCryptoRewards(catalog) : catalog,
-      await readSpending(deps.agentDb, today),
-      await readHeldCards(deps.agentDb),
-      today,
-      {},
-      totalInterest(await readCardFees(deps.agentDb, today)),
-      await readPaidMemberships(deps.agentDb, today),
-    );
-    if (await avoidsCreditCards(deps.agentDb)) {
-      report.recommendations = [];
-      report.recommended_wallet = { card_ids: [], cards: [], annual_gain: "0.00" };
-    }
+    const report = await readCardPage(deps.agentDb, catalog, today);
     return c.json({
       ...report,
       // How much of their limits the owner uses, and their credit report (decision 0034).

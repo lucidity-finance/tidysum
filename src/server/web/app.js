@@ -6188,17 +6188,13 @@ function cashRow({ a, st }, color) {
 }
 
 /**
- * What your agent is watching: every cash account in the catalog against the bank cash that stays
- * in the bank, in dollars a year, with what its rate needs and its catches. The one home for
- * products beside the owner's pick: theirs to look at, never counted as money lost. Below the
- * plan, when there is one, it says it's about what stays after the plan's moves.
+ * The accounts that pay more than the bank cash earns where it is, in dollars a year, with what
+ * each rate needs and its catches: theirs to look at, never counted as money lost. The server sends
+ * only better ones (src/screens/better.ts), so with none there is no panel. When moves are
+ * planned, it's about what stays after them.
  */
-function watchingPanel(w, planned, notes) {
+function watchingPanel(w, notes) {
   if (!w?.products?.length) return null;
-  const none = cents(w.on_balance) <= 0n;
-  // Worth listing when it pays more at least once its conditions are met.
-  const better = w.products.filter((p) => cents(p.annual_gain) > 0n);
-  const worse = w.products.filter((p) => cents(p.annual_gain) <= 0n);
   const held = w.held.map((x) => productName(x.provider, x.name));
   const nowRate =
     cents(w.current_apy) === 0n && cents(w.current_interest) > 0n
@@ -6211,66 +6207,33 @@ function watchingPanel(w, planned, notes) {
     // A bonus under way holds for any move of this cash, so it is one tag beside the title.
     subHead(
       "Better accounts",
-      none
-        ? null
-        : (w.bonuses ?? []).map((b) =>
-            h(
-              "span",
-              {
-                class: "tag-hold",
-                title: `A sign-up bonus is under way${b.account_name ? ` at ${b.account_name}` : ""}: moving its money or your paycheck before ${b.until ? day(b.until) : "it's paid"} could cost it.`,
-              },
-              `${b.account_name ? `${b.account_name} bonus` : "Sign-up bonus"}: wait${b.until ? ` until ${dayShort(b.until)}` : ""}`,
-            ),
-          ),
+      (w.bonuses ?? []).map((b) =>
+        h(
+          "span",
+          {
+            class: "tag-hold",
+            title: `A sign-up bonus is under way${b.account_name ? ` at ${b.account_name}` : ""}: moving its money or your paycheck before ${b.until ? day(b.until) : "it's paid"} could cost it.`,
+          },
+          `${b.account_name ? `${b.account_name} bonus` : "Sign-up bonus"}: wait${b.until ? ` until ${dayShort(b.until)}` : ""}`,
+        ),
+      ),
     ),
-    none
-      ? h(
-          "p",
-          { class: "watch-lead muted" },
-          planned
-            ? "The moves on Actions leave no bank cash to move."
-            : "No bank cash is free to move right now.",
-        )
-      : [
-          better.length
-            ? [
-                h(
-                  "div",
-                  { class: "cash-head", "aria-hidden": "true" },
-                  h("span", null, "Account"),
-                  h(
-                    "span",
-                    { title: `Against the ${nowRate} it earns${where} now` },
-                    `More a year on your ${usd0(w.on_balance)}`,
-                  ),
-                  h("span", null, "Pays"),
-                ),
-                h(
-                  "div",
-                  { class: "cash-rows" },
-                  better.map((p) => watchRow(p, notes?.[p.product_id])),
-                ),
-              ]
-            : h("p", { class: "watch-lead" }, "Nothing pays more than where your cash is now."),
-        ],
-    worse.length && !none
-      ? h(
-          "div",
-          { class: "cash-foot muted small" },
-          fold(
-            "cash-watching-less",
-            `${plural(worse.length, "other")} ${worse.length === 1 ? "pays" : "pay"} less than what you have`,
-            h(
-              "ul",
-              { class: "bullets" },
-              worse.map((p) =>
-                h("li", null, `${productName(p.provider, p.name)}, ${pct(p.base_apy)}`),
-              ),
-            ),
-          ),
-        )
-      : null,
+    h(
+      "div",
+      { class: "cash-head", "aria-hidden": "true" },
+      h("span", null, "Account"),
+      h(
+        "span",
+        { title: `Against the ${nowRate} it earns${where} now` },
+        `More a year on your ${usd0(w.on_balance)}`,
+      ),
+      h("span", null, "Pays"),
+    ),
+    h(
+      "div",
+      { class: "cash-rows" },
+      w.products.map((p) => watchRow(p, notes?.[p.product_id])),
+    ),
   );
 }
 
@@ -6280,7 +6243,8 @@ function watchingPanel(w, planned, notes) {
  */
 function watchRow(p, note) {
   const name = productName(p.provider, p.name);
-  const plain = cents(p.annual_gain_without_conditions);
+  // Better with nothing more to do, or only once its conditions are met: then that figure leads.
+  const better = cents(p.annual_gain_without_conditions) >= 100n;
   const conditional = p.requires && p.apy !== p.base_apy;
   const facts = [
     p.requires
@@ -6316,18 +6280,26 @@ function watchRow(p, note) {
     h(
       "div",
       { class: "cash-balance" },
-      plain > 0n
-        ? h("span", { class: "num gain" }, `+${usd0(p.annual_gain_without_conditions)}`)
-        : h("span", { class: "num muted" }, "Nothing"),
+      h(
+        "span",
+        { class: "num gain" },
+        `+${usd0(better ? p.annual_gain_without_conditions : p.annual_gain)}`,
+      ),
       conditional
-        ? h("small", { class: "muted" }, `+${usd0(p.annual_gain)} with conditions`)
+        ? h(
+            "small",
+            { class: "muted" },
+            better ? `+${usd0(p.annual_gain)} with conditions` : "with conditions",
+          )
         : null,
     ),
     h(
       "div",
       { class: "cash-rate" },
-      h("div", { class: "num" }, pct(p.base_apy)),
-      conditional ? h("small", null, `${pct(p.apy)} with conditions`) : null,
+      h("div", { class: "num" }, pct(better ? p.base_apy : p.apy)),
+      conditional
+        ? h("small", null, better ? `${pct(p.apy)} with conditions` : "with conditions")
+        : null,
     ),
     // What could go wrong reads at a glance; the rest waits in the fold.
     p.catches.map((c) => h("div", { class: "cash-note cost" }, c)),
@@ -6605,8 +6577,7 @@ function renderCash() {
   const moves = planned ? [] : cashMoves(rows);
   // Bank moves keep the money bank cash; only a move out of the bank changes the mix.
   const leaving = planned && r.plan.moves.some((m) => !m.within_bank);
-  const nothing = !planned && !moves.length && !spare;
-  const watch = watchingPanel(r.watching, planned, r.idea_notes);
+  const watch = watchingPanel(r.watching, r.idea_notes);
   const benchmark = r.benchmark
     ? h(
         "p",
@@ -6681,20 +6652,13 @@ function renderCash() {
           : null,
       ),
     ),
-    // What else it could do: every account your agent watches. The moves suggested are on Actions.
-    watch || benchmark || nothing
+    // The accounts that would pay more, when some would. The moves suggested are on Actions.
+    watch
       ? h(
           "section",
           { class: "section", id: "cash-options" },
           sectionHead("Better options"),
           watch,
-          !watch && nothing
-            ? h(
-                "p",
-                { class: "muted" },
-                "Every account already earns about the best rate Tidysum knows.",
-              )
-            : null,
           benchmark,
         )
       : null,
@@ -6775,7 +6739,8 @@ function renderBonuses() {
   if (!plan)
     return fill(root, empty("gift", "Nothing here yet", "Sign-up bonuses that fit you show here."));
   const fit = plan.items.filter((i) => i.status !== "not_for_you");
-  const soon = fit.filter((i) => i.status !== "later");
+  // One under way that now costs more than it pays is finished, but it's no gain to count.
+  const soon = fit.filter((i) => i.status !== "later" && cents(i.net) > 0n);
   const later = fit.filter((i) => i.status === "later");
   // One line under the title says what they're worth; the list follows it, with no head of its own.
   const worth = (items) => h("span", { class: "gain num" }, usd0(bonusSum(items)));
@@ -6791,7 +6756,7 @@ function renderBonuses() {
         ? [worth(later), " after tax, starting later"]
         : "None fits you right now",
   );
-  sub.hidden = false;
+  sub.hidden = fit.length > 0 && !soon.length && !later.length;
   fill(
     root,
     h("section", { class: "section", id: "sign-up-bonuses" }, bonusPanel(plan)),
@@ -6826,7 +6791,7 @@ function bonusPanel(plan) {
       h(
         "div",
         { class: "bonus-worth" },
-        h("span", { class: "gain num" }, usd0(i.net)),
+        h("span", { class: cents(i.net) > 0n ? "gain num" : "num" }, usd0(i.net)),
         h(
           "small",
           { class: "muted" },
@@ -9579,8 +9544,8 @@ function cardPart(c, cardFinds) {
   const reportOnly = lines.filter((x) => x.source === "report");
   const u = cr?.utilization;
   const high = !!u && Number(u.percent) > 30;
-  // Under a dollar a year reads as "adds $0": not worth a card.
-  const recs = c.recommendations.filter((x) => Number(x.annual_gain) >= 1).slice(0, 6);
+  // The server lists only cards that would add money (src/screens/better.ts).
+  const recs = c.recommendations.slice(0, 6);
   const best = recs[0];
   // The action that reads the credit report fills in what's missing: it shows by the note.
   const reportAct = cr?.action ? actionById(cr.action.id) : null;
