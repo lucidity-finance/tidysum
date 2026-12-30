@@ -1,0 +1,47 @@
+name: version-release
+
+# Publishes a version of Tidysum as the repository's latest release. To make one, add its notes as
+# docs/releases/v<version>.md, with the title as the first line ("# v0.2.0: ..."). When that file
+# reaches main, this tags the commit and publishes the notes. A version already released is left alone.
+# Installs don't use these: they follow main (decision 0037).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/releases/v*.md"
+      - ".github/workflows/version-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: version-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'lucidity-finance/tidysum' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Release the newest version if it isn't out yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$(find docs/releases -name 'v*.md' | sort -V | tail -n 1)"
+          tag="$(basename "$notes" .md)"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag is already released."
+            exit 0
+          fi
+          title="$(sed -n '1s/^# //p' "$notes")"
+          [ -n "$title" ] || { echo "::error::$notes must start with '# <title>'"; exit 1; }
+          sed 1d "$notes" >"$RUNNER_TEMP/notes.md"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$title" --notes-file "$RUNNER_TEMP/notes.md" --latest
