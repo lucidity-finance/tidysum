@@ -176,14 +176,13 @@ describe("tidysum demo", () => {
     expect((await post(`/api/items/${first.id}/remove`)).status).toBe(403);
   });
 
-  it("leaves the online demo five things to approve, two scheduled and three done", async () => {
+  it("leaves the online demo four things to approve, two scheduled and three done", async () => {
     const all = await listActions(agentDb, TODAY);
     const shown = trimForVisitors("actions", all);
     const kinds = (list: { finding_key: string }[]) =>
       list.map((a) => a.finding_key.split(":")[0]).sort();
     expect(kinds(shown.queue)).toEqual([
       "brokerage_cash",
-      "deposit_rate",
       "deposit_rate",
       "fund_fee",
       "spare_cash",

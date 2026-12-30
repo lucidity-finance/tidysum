@@ -9,8 +9,12 @@ import type {
 import { applyStyle } from "../policy/styles.js";
 import { CHASE, CITI, FIDELITY, PRICES, ROBINHOOD, SUBSCRIPTIONS, VANGUARD } from "./realWorld.js";
 
-/** The money style the made-up person runs on, and their age, which some styles' mix follows. */
-const DEMO_STYLE = "index_and_chill";
+/**
+ * The money style the made-up person runs on, and their age, which some styles' mix follows. One
+ * with a 3-month buffer: at 6 months over $26,000 sat aside, which looked unrealistic (the owner,
+ * 2026-12-30), and with that kept out of the mix every paycheck went to bonds.
+ */
+const DEMO_STYLE = "adviser_standard";
 export const DEMO_AGE = 36;
 
 /**
