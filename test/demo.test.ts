@@ -5,7 +5,9 @@ import { TokenCipher } from "../src/crypto/tokenCipher.js";
 import { connect } from "../src/db/client.js";
 import { DemoPlaid } from "../src/demo/gateway.js";
 import { demoHousehold } from "../src/demo/household.js";
+import { withKnownBanks } from "../src/demo/realWorld.js";
 import { resetDemoDatabase, seedDemo } from "../src/demo/seed.js";
+import { trimForVisitors } from "../src/demo/site.js";
 import { type AgentDb, connectAgent, connectProposer } from "../src/mcp/agentDb.js";
 import { loadCatalogs } from "../src/misallocation/detect.js";
 import { listMisallocations, refreshMisallocations } from "../src/misallocation/ledger.js";
@@ -30,12 +32,12 @@ function must<T>(v: T | null | undefined): T {
 }
 const url = inject("databaseUrl");
 const h = connect(url);
-const products = {
+const products = withKnownBanks({
   loadCatalog: () => loadCatalogFile("catalog/deposit-products.json"),
   loadCardCatalog: () => loadCardCatalogFile("catalog/credit-cards.json"),
   loadSecurityCatalog: () => loadSecurityCatalogFile("catalog/securities.json"),
   today: () => TODAY,
-};
+});
 
 describe("demo household", () => {
   it("is the same household every time for the same day", () => {
@@ -171,6 +173,26 @@ describe("tidysum demo", () => {
     };
     const first = must(listed.items[0]);
     expect((await post(`/api/items/${first.id}/remove`)).status).toBe(403);
+  });
+
+  it("leaves the online demo five things to approve and one done", async () => {
+    const all = await listActions(agentDb, TODAY);
+    const shown = trimForVisitors("actions", all);
+    const kinds = (list: { finding_key: string }[]) =>
+      list.map((a) => a.finding_key.split(":")[0]).sort();
+    expect(kinds(shown.queue)).toEqual([
+      "card_wallet",
+      "deposit_rate",
+      "deposit_rate",
+      "fund_fee",
+      "spare_cash",
+    ]);
+    expect(kinds(shown.finished)).toEqual(["duplicate_recurring"]);
+    // To a bank visitors have heard of.
+    const bank = shown.queue.find((a: { finding_key: string }) =>
+      a.finding_key.startsWith("deposit_rate:"),
+    );
+    expect(bank.title).toContain("Ally Savings");
   });
 
   // Decision 0043: the same household once its owner picks their own investments.

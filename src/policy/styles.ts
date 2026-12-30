@@ -601,11 +601,15 @@ const ORDER: Record<Policy["debt"]["extra_payments"], string> = {
   smallest_balance: "goes to the smallest debt",
 };
 
-/** "75% US stocks, 25% international stocks", in the policy's order, buckets at zero left out. */
+/**
+ * "75% US stocks, 25% international stocks", biggest first, buckets at zero left out. The order is
+ * the text's own, so the same mix reads the same however a policy lists its buckets.
+ */
 export function describeMix(allocation: Policy["allocation"]): string {
   if (!allocation) return "no target mix";
   return Object.entries(allocation.buckets)
     .filter(([, b]) => new Big(b.target).gt(0))
+    .sort(([x, a], [y, b]) => new Big(b.target).cmp(a.target) || x.localeCompare(y))
     .map(([name, b]) => `${pct(b.target)} ${name.replace(/_and_/g, " and ").replace(/_/g, " ")}`)
     .join(", ")
     .replace(/\bus\b/g, "US")

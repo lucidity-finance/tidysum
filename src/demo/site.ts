@@ -1,5 +1,7 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+import Big from "big.js";
+import { DEMO_AGE } from "./household.js";
 
 /** The page's GET endpoints, as the page asks for them; each is saved as api/<name>.json. */
 export const SNAPSHOT_ENDPOINTS = [
@@ -12,14 +14,174 @@ export const SNAPSHOT_ENDPOINTS = [
   "cards",
   "spending",
   "allocation",
-  "research",
-  "instructions",
   "styles",
   "activity",
-  "notes",
-  "tools",
-  "agent/log",
 ] as const;
+
+/**
+ * What a first-time visitor sees of the household: the few things anyone understands, so how
+ * Tidysum works shows through. Everything else the detectors found stays in `tidysum demo`.
+ */
+const SHOWN = {
+  /** Waiting for approval, whether or not the household said yes already. */
+  queue: ["spare_cash", "deposit_rate", "fund_fee", "card_wallet:paypal-debit"],
+  /** Already done by the agent. */
+  finished: ["duplicate_recurring"],
+};
+
+/** Pages the online demo leaves out; a link to one opens Actions. */
+const LEFT_OUT = ["bonuses", "agent", "for-agents"];
+
+/**
+ * Hides what the page draws whatever the data: the tabs of the pages left out, the small print on
+ * the autopays, the choice of bank, the switch for amounts and removing a card, which a snapshot
+ * can't answer, and how the buffer counts toward the investment mix.
+ */
+const ONLINE_CSS = `
+      .tabs [data-nav="bonuses"], .tabs [data-nav="agent"], .action-choice, .rc-filter, .rc-foot,
+      .mix-tools, .bank-cash, .cash-buffer .cash-note, .held > .btn-icon { display: none; }
+    `;
+
+/** An API answer, as far as trimming reads it. */
+// biome-ignore lint/suspicious/noExplicitAny: each endpoint has its own shape, and the page reads it.
+type Answer = any;
+
+/** Whether a finding is one of `list`: a detector, or one finding of it. */
+const among = (list: string[], key: string | null | undefined) =>
+  list.some((k) => key === k || key?.startsWith(`${k}:`));
+const sum = (amounts: string[]) => amounts.reduce((t, a) => t.plus(a), new Big(0)).toFixed(2);
+
+/** An action as it stood before the owner's yes, for a visitor to say it. */
+const undecided = (a: Answer): Answer =>
+  a.state === "approved"
+    ? {
+        ...a,
+        state: "proposed",
+        decided_at: null,
+        progress: null,
+        starts_on: null,
+        timing: null,
+        headline: null,
+        next_step: a.steps?.[0]?.text ?? null,
+      }
+    : a;
+
+/**
+ * One endpoint's answer cut down for the online demo. The figures left are the household's own,
+ * and every page drops the same things, so no page mentions what another doesn't show. Null leaves
+ * a part of a page out.
+ */
+export function trimForVisitors(name: string, body: Answer): Answer {
+  const kept = (key: string) => among([...SHOWN.queue, ...SHOWN.finished], key);
+  switch (name) {
+    case "actions": {
+      const only = (list: Answer[], keys: string[]) =>
+        list.filter((a) => among(keys, a.finding_key));
+      const waiting = [...body.queue, ...body.in_progress, ...body.scheduled];
+      return {
+        ...body,
+        queue: only(waiting, SHOWN.queue)
+          .map(undecided)
+          .sort((a, b) => Number(b.expected_annual_value) - Number(a.expected_annual_value)),
+        extras: [],
+        in_progress: [],
+        scheduled: [],
+        finished: only(body.finished, SHOWN.finished),
+      };
+    }
+    case "proposals":
+      return {
+        ...body,
+        proposals: body.proposals
+          .filter((p: Answer) => kept(p.finding_key))
+          .map((p: Answer) =>
+            among(SHOWN.queue, p.finding_key) && p.state === "approved"
+              ? { ...p, state: "proposed", decided_at: null }
+              : p,
+          ),
+      };
+    case "misallocations": {
+      // Only what still waits: what the agent finished is on Actions, under Done.
+      const items = body.items.filter((m: Answer) => among(SHOWN.queue, m.key));
+      const open = sum(items.map((m: Answer) => m.annual_cost));
+      return {
+        ...body,
+        items,
+        annual_cost: open,
+        totals: { ...body.totals, open_annual_cost: open },
+        held: [],
+        warnings: [],
+        not_covered: [],
+        bonus_plan: null,
+      };
+    }
+    case "products": {
+      // Without the IRA cash waiting on a Roth conversion: that suggestion isn't shown.
+      const places = (body.elsewhere?.places ?? []).filter((p: Answer) => !p.to_roth);
+      return {
+        ...body,
+        plan: {
+          ...body.plan,
+          moves: body.plan.moves.filter((m: Answer) => kept(m.finding_key)),
+        },
+        elsewhere: { ...body.elsewhere, total: sum(places.map((p: Answer) => p.amount)), places },
+        watching: null,
+        benchmark: null,
+        assumptions: [],
+      };
+    }
+    case "spending": {
+      // Without the agent's advice to cancel one: that suggestion isn't shown.
+      const recurring = body.recurring
+        .filter((r: Answer) => r.kind === "subscription")
+        .map((r: Answer) => (r.review?.verdict === "cancel" ? { ...r, review: null } : r));
+      return {
+        ...body,
+        recurring,
+        recurring_yearly: sum(recurring.map((r: Answer) => r.yearly)),
+        payments: [],
+        assumptions: [],
+      };
+    }
+    case "allocation":
+      return {
+        ...body,
+        new_money: { ...body.new_money, catch_up: null },
+        counted_once: [],
+      };
+    case "activity":
+      return { ...body, events: [] };
+    case "cards":
+      // The cards held and the ones that would pay more; not credit limits and scores. A card whose
+      // rate is one shop's stays out: the page names it by category, which reads as every shop's.
+      return {
+        ...body,
+        recommendations: body.recommendations?.filter(
+          (c: Answer) => c.card_id !== "amazon-prime-visa",
+        ),
+        credit: null,
+        warnings: [],
+        assumptions: [],
+      };
+    case "cash-history":
+      return null;
+    default:
+      return body;
+  }
+}
+
+/**
+ * Drops a waiting action its style has no finding for: one the household approved outlives a style
+ * that wouldn't suggest it, such as a card under "no credit cards", and here it waits for a yes.
+ */
+export function onlyFound(actions: Answer, proposals: Answer, found: Answer): void {
+  const open = new Set(found.items.map((m: Answer) => m.key));
+  const gone = new Set(
+    actions.queue.map((a: Answer) => a.finding_key).filter((k: string) => !open.has(k)),
+  );
+  actions.queue = actions.queue.filter((a: Answer) => !gone.has(a.finding_key));
+  proposals.proposals = proposals.proposals.filter((p: Answer) => !gone.has(p.finding_key));
+}
 
 const WEB = new URL("../server/web/", import.meta.url);
 
@@ -40,26 +202,30 @@ export async function siteAnalytics(page: URL = SITE_PAGE): Promise<string> {
 }
 
 /**
- * The made-up person's age, for the money styles whose mix follows it: a static page can't ask.
- * Their 401(k) is in a 2055 target-date fund, which fits someone born around 1990.
- */
-const DEMO_AGE = 36;
-
-/**
  * Loaded before app.js on the online demo: answers the page's API calls from the saved snapshot.
  * Approve, No thanks, Withdraw approval, Mark done and reordering work in the visitor's browser
  * only: they change the page's copy of the actions, so the whole flow can be tried, and a reload
- * starts over. None of it is saved or sent to anyone's agent; the page only counts visits, with the
+ * starts over. Picking a money style switches to that style's snapshot, keeping what was decided. None of it is saved or sent to anyone's agent; the page only counts visits, with the
  * website's analytics block. Every other change is refused, in plain words.
  */
-const STATIC_JS = `// Tidysum's online demo: the real page, reading a saved snapshot of a made-up household.
+const staticJs = (
+  styles: string[],
+) => `// Tidysum's online demo: the real page, reading a saved snapshot of a made-up household.
 // What a visitor approves or turns down lives in this tab only; reloading starts over.
 (() => {
+  // Pages this demo leaves out: old links to them open Actions.
+  const home = () => {
+    if (${JSON.stringify(LEFT_OUT)}.includes(location.hash.slice(1))) history.replaceState(null, "", "#actions");
+  };
+  home();
+  addEventListener("hashchange", home);
   const realFetch = window.fetch.bind(window);
+  // Each money style has its own snapshot, in api/<style>/: the same household under its rules.
+  let folder = "api/";
   const saved = new Map();
   const read = (name) => {
     if (!saved.has(name)) {
-      saved.set(name, realFetch("api/" + name + ".json").then((r) => (r.ok ? r.json() : null)));
+      saved.set(name, realFetch(folder + name + ".json").then((r) => (r.ok ? r.json() : undefined)));
     }
     return saved.get(name);
   };
@@ -70,7 +236,9 @@ const STATIC_JS = `// Tidysum's online demo: the real page, reading a saved snap
       { error: "This is a demo, so that can't be changed here. Install Tidysum to use it with your own accounts." },
       403,
     );
+  const STYLES = ${JSON.stringify(styles)};
   const LISTS = ["queue", "extras", "in_progress", "scheduled", "finished"];
+  const find = (actions, test) => LISTS.flatMap((list) => actions[list] || []).find(test);
   const take = (actions, id) => {
     for (const list of LISTS) {
       const i = (actions[list] || []).findIndex((a) => a.id === id);
@@ -83,10 +251,7 @@ const STATIC_JS = `// Tidysum's online demo: the real page, reading a saved snap
     const row = p && (p.proposals || []).find((x) => x.id === id);
     if (row) Object.assign(row, { state, decided_at: at });
   };
-  const decide = async (id, what, body) => {
-    const actions = await read("actions");
-    if (!actions) return refuse();
-    const at = new Date().toISOString();
+  const decide = async (actions, id, what, at) => {
     const a = take(actions, id);
     if (!a) return reply({ error: "No action with that id in that state." }, 404);
     const extra = String(a.finding_key || "").startsWith("welcome_bonus:");
@@ -108,9 +273,26 @@ const STATIC_JS = `// Tidysum's online demo: the real page, reading a saved snap
     } else {
       // No thanks: it leaves the lists; the reason, if any, would go to the owner's agent.
       await setProposal(id, "dismissed", at);
-      void body;
     }
     return reply({ ok: true });
+  };
+  // What the visitor decided so far, by finding, to do again on another style's snapshot.
+  const decided = [];
+  const useStyle = async (style) => {
+    const before = folder;
+    folder = "api/" + style + "/";
+    saved.clear();
+    const actions = await read("actions");
+    if (!actions) {
+      folder = before;
+      saved.clear();
+      return refuse();
+    }
+    for (const d of decided) {
+      const a = find(actions, (x) => x.finding_key === d.key);
+      if (a) await decide(actions, a.id, d.what, d.at);
+    }
+    return reply({ ok: true, applied: true });
   };
   window.fetch = async (input, init) => {
     const path = typeof input === "string" ? input : "";
@@ -118,14 +300,20 @@ const STATIC_JS = `// Tidysum's online demo: the real page, reading a saved snap
     const name = path.slice(5).split("?")[0];
     if (!init || !init.method || init.method === "GET") {
       const body = await read(name);
-      return body ? reply(body) : reply({ error: "Not in this demo." }, 404);
+      return body === undefined ? reply({ error: "Not in this demo." }, 404) : reply(body);
     }
     const body = init.body ? JSON.parse(init.body) : {};
     // (No regular expressions here: this file is a template literal, which eats backslashes.)
     const [what, id, decision] = name.split("/");
     if (what === "proposals" && ["approve", "dismiss", "done", "unapprove"].includes(decision)) {
-      return decide(id, decision, body);
+      const actions = await read("actions");
+      if (!actions) return refuse();
+      const at = new Date().toISOString();
+      const a = find(actions, (x) => x.id === id);
+      if (a) decided.push({ key: a.finding_key, what: decision, at });
+      return decide(actions, id, decision, at);
     }
+    if (name === "policy/style" && STYLES.includes(body.id)) return useStyle(body.id);
     if (name === "actions/order") {
       const actions = await read("actions");
       const ids = Array.isArray(body.ids) ? body.ids : [];
@@ -141,28 +329,53 @@ const STATIC_JS = `// Tidysum's online demo: the real page, reading a saved snap
 `;
 
 /**
- * Writes the online demo into `outDir`: the page with relative asset paths, the snapshot loader,
- * and one JSON file per endpoint, read from `request` (the demo app, in process).
+ * Writes the online demo into `outDir`: the app's own page with relative asset paths, the snapshot loader,
+ * and one JSON file per endpoint, read from `request` (the demo app, in process): once for the
+ * household as it is, and once under each money style, picked the way an owner would.
+ * `ownRules` puts the household's own rules back, so each style starts from them.
  */
 export async function writeDemoSite(
-  request: (path: string) => Promise<Response>,
+  request: (path: string, init?: RequestInit) => Promise<Response>,
   outDir: string,
+  ownRules: () => Promise<unknown>,
 ): Promise<void> {
-  await mkdir(join(outDir, "api"), { recursive: true });
-  for (const name of SNAPSHOT_ENDPOINTS) {
-    const query = { styles: `?age=${DEMO_AGE}`, "agent/log": "?all=1" }[name as string] ?? "";
-    const res = await request(`/api/${name}${query}`);
-    if (!res.ok) throw new Error(`/api/${name}: ${res.status}`);
-    const body = (await res.json()) as Record<string, unknown>;
+  const answer = async (path: string, init?: RequestInit): Promise<Answer> => {
+    const res = await request(path, init);
+    if (!res.ok) throw new Error(`${path}: ${res.status}`);
+    return res.json();
+  };
+  const snapshot = async (folder: string) => {
+    await mkdir(folder, { recursive: true });
+    const bodies = new Map<string, Answer>();
+    for (const name of SNAPSHOT_ENDPOINTS) {
+      const query = name === "styles" ? `?age=${DEMO_AGE}` : "";
+      bodies.set(name, trimForVisitors(name, await answer(`/api/${name}${query}`)));
+    }
     // The page tells visitors this copy can't be changed.
-    if (name === "items") body.demo = "online";
-    await mkdir(dirname(join(outDir, "api", `${name}.json`)), { recursive: true });
-    await writeFile(join(outDir, "api", `${name}.json`), JSON.stringify(body));
+    bodies.get("items").demo = "online";
+    onlyFound(bodies.get("actions"), bodies.get("proposals"), bodies.get("misallocations"));
+    for (const [name, body] of bodies) {
+      await writeFile(join(folder, `${name}.json`), JSON.stringify(body));
+    }
+  };
+  await snapshot(join(outDir, "api"));
+  const styles: string[] = (await answer("/api/styles")).styles.map((s: Answer) => s.id);
+  for (const id of styles) {
+    await ownRules();
+    await answer("/api/policy/style", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, age: DEMO_AGE }),
+    });
+    await snapshot(join(outDir, "api", id));
   }
   const html = (await readFile(new URL("index.html", WEB), "utf8"))
     .replaceAll('href="/favicon.svg"', 'href="favicon.svg"')
     .replaceAll('src="/favicon.svg"', 'src="favicon.svg"')
-    .replace('href="/app.css"', 'href="app.css"')
+    .replace(
+      '<link rel="stylesheet" href="/app.css" />',
+      () => `<link rel="stylesheet" href="app.css" />\n    <style>${ONLINE_CSS}</style>`,
+    )
     .replace(
       '<script src="/app.js"></script>',
       '<script src="static.js"></script>\n    <script src="app.js"></script>',
@@ -173,7 +386,7 @@ export async function writeDemoSite(
     join(outDir, "index.html"),
     analytics ? html.replace("</head>", `${analytics}\n  </head>`) : html,
   );
-  await writeFile(join(outDir, "static.js"), STATIC_JS);
+  await writeFile(join(outDir, "static.js"), staticJs(styles));
   for (const f of ["app.js", "app.css", "favicon.svg", "source-serif-4.woff2"]) {
     await copyFile(new URL(f, WEB), join(outDir, f));
   }

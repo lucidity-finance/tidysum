@@ -80,7 +80,7 @@ describe("money styles", () => {
   it("splits All weather into its five sleeves without listing a ticker twice", () => {
     const p = applyStyle(mine, "all_weather");
     expect(describeMix(p.allocation)).toBe(
-      "30% US stocks, 40% long treasuries, 15% intermediate treasuries, 7.5% gold, 7.5% commodities",
+      "40% long treasuries, 30% US stocks, 15% intermediate treasuries, 7.5% commodities, 7.5% gold",
     );
     const listed = Object.values(p.allocation?.buckets ?? {}).flatMap((b) =>
       b.tickers.map((t) => t.toUpperCase()),
@@ -117,6 +117,9 @@ describe("money styles", () => {
     expect(styleStatus(tweaked.policy)?.tweaks).toEqual([
       { rule: "Cash buffer", from: "3 months of spending", to: "$9,000" },
     ]);
+    // Buckets the owner had stay listed first; the same mix in another order is no tweak.
+    const weather = applyStyle(p, "all_weather");
+    expect(styleStatus(weather)?.tweaks).toEqual([]);
     // Rules set by hand, with no style: the owner's own.
     expect(styleStatus(mine)).toBeNull();
   });

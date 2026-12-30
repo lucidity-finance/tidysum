@@ -3557,6 +3557,8 @@ function logList(entries) {
  */
 function agentLog(a) {
   if (carriedBy(a) !== "agent" && !a.progress) return null;
+  // The online demo is a snapshot, without each action's log.
+  if (ok("items")?.demo === "online") return null;
   const key = `log-${a.id}`;
   const body = h("div", { class: "agent-log-body" });
   const load = async () => {
@@ -7750,7 +7752,7 @@ async function useStyle(button, style) {
         ...(style.needs_age && currentAge() ? { age: currentAge() } : {}),
       }),
     `Now using ${style.name}.`,
-    ["styles", "actions", "mis", "allocation"],
+    ["styles", "actions", "proposals", "mis", "products", "cards", "allocation"],
   );
 }
 
@@ -7877,15 +7879,17 @@ function styleNow(now, mine, toggle) {
 
 // The style gallery opens under the rules card and stays open across re-renders (the age box
 // reloads the styles), so picking a style never jumps the page.
-let stylesOpen = false;
+let stylesOpen = null;
 
 function stylePanel() {
   const r = data.styles;
   if (!r) return skeleton(1);
   if (r.error) return failed("Money styles", r);
   const now = r.current;
-  // With no rules yet there is nothing to show but the styles.
-  const open = stylesOpen || !r.mine;
+  // With no rules yet there is nothing to show but the styles; the online demo opens on them too,
+  // where they fit side by side.
+  const wide = window.matchMedia("(min-width: 760px)").matches;
+  const open = !r.mine || (stylesOpen ?? (wide && ok("items")?.demo === "online"));
   const cards = r.styles.map((s) => {
     const selected = now?.id === s.id;
     return styleCard({
@@ -7918,7 +7922,7 @@ function stylePanel() {
           class: `btn style-toggle ${open ? "is-open" : ""}`,
           "aria-expanded": String(open),
           onclick: () => {
-            stylesOpen = !stylesOpen;
+            stylesOpen = !open;
             renderInvestments();
           },
         },

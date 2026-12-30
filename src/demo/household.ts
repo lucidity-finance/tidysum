@@ -6,7 +6,12 @@ import type {
   PlaidSecurity,
   PlaidTransaction,
 } from "../plaid/gateway.js";
+import { applyStyle } from "../policy/styles.js";
 import { CHASE, CITI, FIDELITY, PRICES, ROBINHOOD, SUBSCRIPTIONS, VANGUARD } from "./realWorld.js";
+
+/** The money style the made-up person runs on, and their age, which some styles' mix follows. */
+const DEMO_STYLE = "index_and_chill";
+export const DEMO_AGE = 36;
 
 /**
  * The household for `tidysum demo`: a made-up person in Denver with real, ordinary accounts
@@ -774,28 +779,6 @@ export function demoHousehold(today: string): DemoHousehold {
       traditional_contributed: "7500",
       converted: "0",
     },
-    policy: {
-      version: 1,
-      cash: { buffer: { amount: "10000.00" }, tolerance: "500.00" },
-      cards: { pay_statement_in_full: true },
-      debt: { extra_payments: "none" },
-      allocation: {
-        drift_band: "0.05",
-        buckets: {
-          us_stocks: {
-            target: "0.60",
-            tickers: ["VTI", "VOO", "ITOT", "SCHB", "FSKAX", "FXAIX", "SPY", "IVV"],
-            security_types: ["equity"],
-          },
-          intl_stocks: { target: "0.30", tickers: ["VXUS", "IXUS", "FTIHX", "VEA", "VWO", "SCHF"] },
-          bonds_and_cash: {
-            target: "0.10",
-            tickers: ["BND", "AGG", "FXNAX", "SCHZ", "BNDX"],
-            cash_equivalents: true,
-          },
-        },
-      },
-      limits: { order_types: ["limit"] },
-    },
+    policy: applyStyle(null, DEMO_STYLE, { age: DEMO_AGE }),
   };
 }

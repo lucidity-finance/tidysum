@@ -93,6 +93,7 @@ import {
   workplacePlan,
 } from "./db/schema.js";
 import { demoHousehold } from "./demo/household.js";
+import { withKnownBanks } from "./demo/realWorld.js";
 import { DEMO_DATABASE, resetDemoDatabase, seedDemo } from "./demo/seed.js";
 import { writeDemoSite } from "./demo/site.js";
 import { DEMO_AGENT_SERVERS } from "./demo/tools.js";
@@ -857,7 +858,7 @@ async function showDemo(
 ) {
   await resetDemoDatabase(demoUrl);
   const h = connect(demoUrl);
-  const products = productTools();
+  const products = withKnownBanks(productTools());
   const { userId, plaid, cipher, agentDb } = await seedDemo(
     h.db,
     demoHousehold(today()),
@@ -883,9 +884,14 @@ async function showDemo(
   });
   if (staticDir) {
     // The online demo: the same page, reading a snapshot of this household's API.
+    const own = await readOwnerPolicy(h.db, userId);
     await writeDemoSite(
-      (path) => Promise.resolve(app.request(path, { headers: { host: "127.0.0.1" } })),
+      (path, init) =>
+        Promise.resolve(
+          app.request(path, { ...init, headers: { ...init?.headers, host: "127.0.0.1" } }),
+        ),
       staticDir,
+      async () => own && activatePolicy(h.db, userId, own),
     );
     console.log(`wrote the online demo to ${staticDir}`);
     await agentDb.end();

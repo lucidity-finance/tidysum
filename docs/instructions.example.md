@@ -18,7 +18,7 @@ what needs a decision.
 
 1. **Financially independent by 60.** Invested savings reach 25 times my yearly spending.
 2. **Save at least 15% of gross pay for retirement**, counting the employer match.
-3. **Emergency reserve of about 3 months of spending** in a high-yield savings account. Pay every
+3. **Emergency reserve the size of my cash buffer** in a high-yield savings account. Pay every
    card in full and carry no debt.
 4. **Reach and hold the target mix** using new money only, without selling.
 
@@ -28,7 +28,7 @@ In this order. A step starts only once the one above it is full.
 
 1. **Bills and cards** are paid from checking, in full. Checking keeps $3,000 on top.
 2. **401(k) up to the full employer match.**
-3. **Emergency reserve** until it holds 3 months of spending.
+3. **Emergency reserve** until it holds my cash buffer.
 4. **Roth IRA** up to the yearly limit.
 5. **401(k) up to the yearly limit.**
 6. **Everything else above the buffer** goes to a taxable brokerage account, into the stock index

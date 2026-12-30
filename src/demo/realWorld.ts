@@ -1,3 +1,5 @@
+import type { Catalog } from "../products/catalog.js";
+
 /**
  * Every real-world fact the demo household uses, in one place, with where it came from. The
  * person is made up; their banks, accounts, cards, funds, prices and merchants are real, so a
@@ -134,3 +136,23 @@ export const SUBSCRIPTIONS: { merchant: string; day: number; prices: [string, nu
     ],
   },
 ];
+
+/**
+ * The banks the demo suggests: names most visitors know, so the suggestion is about the rate and
+ * not about who that bank is. A real household is offered every product in the catalog.
+ */
+const KNOWN_BANKS = ["ally", "sofi"];
+
+/** The product catalog with only the demo's banks to move cash to. */
+export function withKnownBanks<T extends { loadCatalog: () => Promise<Catalog> }>(products: T): T {
+  return {
+    ...products,
+    loadCatalog: async () => {
+      const catalog = await products.loadCatalog();
+      const known = catalog.products.filter((p) =>
+        KNOWN_BANKS.some((b) => p.id.startsWith(`${b}-`)),
+      );
+      return { ...catalog, products: known };
+    },
+  };
+}

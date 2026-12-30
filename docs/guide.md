@@ -22,8 +22,11 @@ change where it runs.
 
 `tidysum demo --static <dir>` writes the online demo instead of serving: the same page with a
 snapshot of every API response it reads, and a small loader (`static.js`) that answers from the
-snapshot. Approve, No thanks and reordering work in the visitor's tab only, so the whole flow can
-be tried; nothing is saved and a reload starts over. Other changes are refused. `.github/workflows/pages.yml` builds the website from `site/`,
+snapshot. Approve, No thanks, reordering and picking a money style work in the visitor's tab only,
+so the whole flow can be tried; nothing is saved and a reload starts over. Each style has a snapshot
+of its own, in `api/<style>/`. Other changes are refused. It shows less than `tidysum demo`, so a
+first-time visitor sees how Tidysum works: a few strong findings, and no Bonuses or Agent page
+(`SHOWN` and `trimForVisitors` in `src/demo/site.ts`). `.github/workflows/pages.yml` builds the website from `site/`,
 `docs/assets/` and that snapshot from the newest `dev` commit whose ci passed (the installer
 from `main`, so only released scripts are offered), after every such commit, every release and
 weekly so the demo's dates stay current, and deploys it to
