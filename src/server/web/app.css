@@ -68,13 +68,14 @@
   --bar-text-on: #ffffff;
   --bar-accent: #d6b56d;
   /* Type scale: one size for each job, so a heading is always bigger than anything under it.
-     Serif: page title > section head > a panel's own title > a lead sentence > a small serif head.
+     Serif: page title > the open action's title (card) > section head > a panel's own title > a lead sentence > a small serif head.
      Sans: base (body, row titles in 600) > md (notes, lists, folds, buttons) > sm (the line under
      a title, hints) > xs (uppercase labels, table heads, chips). */
   /* Tags read as a statement's stamps, three tones only: neutral (surface-2), good (brand-soft),
      needs a look (warn-soft). */
   --radius-tag: 4px;
   --fs-page: 32px;
+  --fs-card: 26px;
   --fs-section: 22px;
   --fs-title: 20px;
   --fs-lead: 18px;
@@ -165,6 +166,7 @@
 @media (max-width: 640px) {
   :root {
     --fs-page: 28px;
+    --fs-card: 23px;
     --fs-section: 20px;
     --fs-title: 19px;
     --fs-lead: 17px;
@@ -3880,17 +3882,6 @@ a.task:hover .task-cta svg {
   background: var(--surface-2);
 }
 
-.plan-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.plan-head .todo-label {
-  margin: 0;
-}
-
 .plan .steps {
   margin: 0;
   background: var(--surface);
@@ -5212,42 +5203,68 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
 
 /* Actions: one decision on screen at a time ------------------------------------------------ */
 
+/*
+ * The open action reads like a letter (owner, 2026-12-30): title with its amount beside it, the
+ * reason in the serif, then the plan and the buttons, each under a hairline. No boxes inside.
+ */
 .action-card {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  /* Ends close under its buttons (owner, 2026-12-11). */
-  padding: var(--panel-pad) var(--panel-pad) 18px;
+  gap: var(--sp-5);
+  padding: var(--panel-pad) 28px;
   border-radius: var(--radius);
   background: var(--surface);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-hover);
+  container-type: inline-size;
 }
 
-.action-top {
+.action-cat {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--sp-2);
+  margin: 0 0 -6px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: color-mix(in srgb, var(--c) 72%, var(--text));
+}
+
+.action-cat svg {
+  width: 17px;
+  height: 17px;
+  color: var(--c);
+}
+
+.action-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 28px;
+  align-items: start;
 }
 
 .action-title {
-  font: 560 var(--fs-title) / 1.25 var(--font-display);
-  letter-spacing: -0.01em;
+  font: 560 var(--fs-card) / 1.2 var(--font-display);
+  letter-spacing: -0.012em;
+  text-wrap: balance;
   margin: 0;
 }
 
 .action-worth {
-  margin: -6px 0 0;
+  margin: 0;
   color: var(--gain);
+  text-align: right;
 }
 
 .action-worth .num {
-  font: 500 var(--fs-lead) / 1.1 var(--font-display);
-  letter-spacing: -0.01em;
+  display: block;
+  font: 500 var(--fs-figure) / 1 var(--font-display);
+  letter-spacing: -0.015em;
 }
 
 .action-worth small {
-  font-size: var(--fs-md);
+  display: block;
+  margin-top: 5px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
@@ -5260,42 +5277,37 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
 }
 
 .action-when {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin: -4px 0 0;
-  color: var(--brand);
+  flex: 1 1 160px;
+  margin: 0;
+  color: var(--muted);
   font-size: var(--fs-md);
-  font-weight: 600;
-}
-
-.action-when svg {
-  width: 15px;
-  height: 15px;
-  flex: none;
 }
 
 .action-when.is-late {
   color: var(--warn);
 }
 
-.action-when-note {
-  color: var(--muted);
-  font-weight: 400;
-}
-
 .action-sub {
   margin: 0;
+}
+
+.action-head + .action-sub {
+  margin-top: -8px;
+}
+
+.action-sub > p {
+  margin: 0;
+  max-width: 62ch;
   color: var(--text-2);
-  font-size: var(--fs-base);
+  font: 400 var(--fs-lead) / 1.55 var(--font-display);
+  text-wrap: pretty;
 }
 
 .action-choice {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 14px;
+  margin: 0;
   color: var(--muted);
   font-size: var(--fs-sm);
 }
@@ -5305,64 +5317,80 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   min-width: 0;
 }
 
+/* The same space (--sp-5) on both sides of every hairline, so each row sits midway between two. */
 .action-plan {
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
+  padding-top: var(--sp-5);
+  border-top: 1px solid var(--line);
 }
 
-.plan-head {
+.plan-title {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 4px 14px;
-}
-
-.plan-head .todo-label {
-  margin: 0;
+  align-items: baseline;
+  gap: 2px 10px;
+  font: 600 var(--fs-base) / 1.4 var(--font);
+  color: var(--text);
 }
 
 .plan-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   color: var(--muted);
+  font-size: var(--fs-md);
+  font-weight: 400;
+}
+
+.plan-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.plan-steps li {
+  display: grid;
+  /* A long ask wraps in its own column rather than squeezing the step. */
+  grid-template-columns: 20px minmax(0, 1fr) fit-content(40%);
+  column-gap: 14px;
+  align-items: baseline;
+  padding: 6px 0;
+  counter-increment: step;
+}
+
+.plan-steps li::before {
+  content: counter(step);
+  font: 500 var(--fs-sub) / 1 var(--font-display);
+  color: var(--muted);
+}
+
+/* One step needs no number. */
+.plan-steps li:only-child {
+  grid-template-columns: minmax(0, 1fr) fit-content(40%);
+  padding-bottom: 0;
+}
+
+.plan-steps li:only-child::before {
+  content: none;
+}
+
+.plan-ask {
   font-size: var(--fs-sm);
-}
-
-/* A long plan opens on one line (its total and the owner's part); the steps fold under it. */
-.action-card .action-plan .fold {
-  margin: 6px 0 0;
-}
-
-.action-plan .fold > summary {
-  display: flex;
-  align-items: flex-start;
-  color: var(--text);
-  font-weight: 450;
-  font-size: var(--fs-base);
-}
-
-.action-plan .fold > summary svg {
-  flex: none;
-  margin-top: 3px;
   color: var(--muted);
+  text-align: right;
 }
 
-.action-plan .fold > summary:hover .plan-sum {
-  text-decoration: underline;
-  text-decoration-color: var(--line-strong);
-  text-underline-offset: 3px;
-}
+@container (max-width: 440px) {
+  .plan-steps li {
+    grid-template-columns: 20px minmax(0, 1fr);
+  }
 
-.action-plan .says-ask .step-you {
-  display: none;
-}
+  .plan-steps li:only-child {
+    grid-template-columns: minmax(0, 1fr);
+  }
 
-.action-card .action-plan .fold-body {
-  display: block;
-  padding-top: 2px;
+  .plan-ask {
+    grid-column: -2;
+    margin-top: 2px;
+    text-align: left;
+  }
 }
 
 .action-steps {
@@ -5628,14 +5656,6 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   margin-top: 2px;
 }
 
-.action-card > .fold > summary {
-  padding: 2px 2px;
-}
-
-.action-top {
-  flex-wrap: wrap;
-}
-
 /* In the list's panel a new card only fades in: sliding would cross the panel's edge. */
 .decide.has-queue > .action-card.is-new {
   animation-name: card-fade;
@@ -5654,7 +5674,11 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
 
 @media (max-width: 640px) {
   .action-card {
-    padding: var(--panel-pad) var(--panel-pad) var(--sp-4);
+    padding: var(--panel-pad);
+  }
+
+  .action-head {
+    gap: var(--sp-4);
   }
 }
 
@@ -5780,18 +5804,8 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   }
 }
 
-.action-cat {
-  font-size: var(--fs-sm);
-  font-weight: 620;
-  color: var(--c);
-}
-
 .action-sub .chips {
   margin-top: 10px;
-}
-
-.action-sub > p {
-  margin: 0;
 }
 
 .chip-static b {
@@ -5799,9 +5813,38 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   color: var(--text);
 }
 
-/* Details sits snug above the buttons; the card ends on them. */
-.action-card .fold {
-  margin: -6px 0 -4px;
+/* Details sits snug under the reason it explains. */
+.action-card > .fold {
+  margin: -14px 0 -6px;
+}
+
+/* A fold's line has 6px of its own above and below, for a bigger target: taken off here. */
+.action-plan > .fold {
+  margin: -6px 0;
+}
+
+.action-card > .fold[open] {
+  margin-bottom: 0;
+}
+
+/* On a phone the line can wrap: the arrow stays by its first words. */
+.action-plan .fold > summary {
+  display: flex;
+  align-items: flex-start;
+}
+
+.action-plan .fold > summary svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+.action-plan .step-you {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 400;
 }
 
 .action-card .fold-body {
@@ -5810,10 +5853,37 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   gap: 12px;
 }
 
+.action-card .fold-body > p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+}
+
+.action-card .fold-body > p.seen {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
 .action-foot {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3) 18px;
+  padding-top: var(--sp-6);
+  border-top: 1px solid var(--line);
+}
+
+.action-foot .action-buttons {
+  margin: 0;
+}
+
+.action-foot > form {
+  flex: 1 1 100%;
+  padding: 0;
+}
+
+.action-foot > form:not([hidden]) ~ .action-when {
+  display: none;
 }
 
 .action-links {
@@ -6164,6 +6234,14 @@ body.is-sorting * {
 
   .action-buttons .btn-lg {
     flex: 1;
+  }
+
+  .action-foot .action-buttons {
+    flex: 1 1 100%;
+  }
+
+  .action-foot .action-when {
+    order: -1;
   }
 }
 

@@ -2134,7 +2134,9 @@ function agentName(source) {
     .replace(/^mcp:/, "")
     .split(/[-_\s]+/)
     .filter(Boolean);
-  if (GENERIC_AGENT_NAMES.has(words.join(" ").toLowerCase())) return "Your agent";
+  const name = words.join(" ").toLowerCase();
+  // The Claude desktop app names itself after the server it reached: "local-agent-mode-tidysum".
+  if (GENERIC_AGENT_NAMES.has(name) || name.startsWith("local agent mode")) return "Your agent";
   return words.map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
 }
 
@@ -2174,30 +2176,20 @@ function calmText(m) {
     : `Waits for calm markets: ${rule}`;
 }
 
-/** A small line with an action's days, on its card. */
+/**
+ * An action's days, beside the buttons of its card: a few words. Why it waits for calm markets is
+ * in the card's Details.
+ */
 function whenLine(a) {
-  const text = whenText(a);
+  const text = a.timing === "waiting" ? "Waits for calm markets" : whenText(a);
   if (!text) return null;
+  const late = a.timing === "overdue";
   return h(
     "p",
-    { class: `action-when ${a.timing === "overdue" ? "is-late" : ""}` },
-    icon("clock"),
-    h("span", null, text),
-    (a.timing === "scheduled" || a.timing === "waiting") && a.state !== "approved"
-      ? h(
-          "span",
-          { class: "action-when-note" },
-          a.timing === "waiting"
-            ? "Approve it now and it starts when markets are calm. You'll get a notification."
-            : "Approve it now and it waits until then.",
-        )
-      : a.timing === "overdue" && a.state !== "approved" && carriedBy(a) === "agent"
-        ? h(
-            "span",
-            { class: "action-when-note" },
-            "You can still approve it: your agent checks it still makes sense first.",
-          )
-        : null,
+    { class: `action-when ${late ? "is-late" : ""}` },
+    late && a.state !== "approved" && carriedBy(a) === "agent"
+      ? `${text}. You can still approve it: your agent checks it still makes sense first.`
+      : text,
   );
 }
 
@@ -2547,7 +2539,7 @@ function bankChooser(a) {
         h(
           "option",
           { value: o.product_id, selected: o.product_id === options[0].product_id },
-          `${productName(o.provider, o.name)} · ${pct(o.apy)} · +${usd0(o.annual_gain)} a year`,
+          `${productName(o.provider, o.name)} · ${pct(o.apy)} · +${usd0(o.annual_gain)}`,
         ),
       ),
     ),
@@ -2589,28 +2581,31 @@ function actionCard(a) {
     d?.secondary,
     newMoney ? { label: "Your mix", href: "#investments" } : null,
   ].filter(Boolean);
+  // Who suggested it, for the Details fold (owner, 2026-12-30: the card itself was too noisy).
+  const by =
+    a.source === "tidysum"
+      ? null
+      : a.source === "owner"
+        ? `Added by you on ${dayShort(a.created_at)}.`
+        : `Suggested by ${agentName(a.source).replace(/^Your agent$/, "your agent")} on ${dayShort(a.created_at)}.`;
+  const calm = a.timing === "waiting" ? `${calmText(a.market)}.` : null;
   return h(
     "article",
     { class: `action-card cat-${kind} ${isNew ? "is-new" : ""}`, id: "decide" },
+    h("p", { class: "action-cat" }, icon(cat.icon), cat.label),
     h(
-      "header",
-      { class: "action-top" },
-      h("span", { class: "cat-icon" }, icon(cat.icon)),
-      h("span", { class: "action-cat" }, cat.label),
-      h("span", { class: "spacer" }),
-      // Who suggested it, up with the kind, so the card ends on its buttons.
-      a.source !== "tidysum"
+      "div",
+      { class: "action-head" },
+      h("h2", { class: "action-title" }, newMoney ? "Invest new money toward your mix" : title),
+      value > 0n
         ? h(
-            "span",
-            { class: "seen" },
-            a.source === "owner"
-              ? `Added by you · ${dayShort(a.created_at)}`
-              : `Suggested by ${agentName(a.source)} · ${dayShort(a.created_at)}`,
+            "p",
+            { class: "action-worth" },
+            h("span", { class: "num" }, `+${usd0(value)}`),
+            h("small", null, a.finding?.inputs?.one_time ? " once" : " a year"),
           )
         : null,
     ),
-    h("h2", { class: "action-title" }, newMoney ? "Invest new money toward your mix" : title),
-    whenLine(a),
     a.revised_at
       ? notice(
           "info",
@@ -2618,14 +2613,6 @@ function actionCard(a) {
         )
       : null,
     changedLine(a) ? notice("info", changedLine(a)) : null,
-    value > 0n
-      ? h(
-          "p",
-          { class: "action-worth" },
-          h("span", { class: "num" }, `+${usd0(value)}`),
-          h("small", null, a.finding?.inputs?.one_time ? " once" : " a year"),
-        )
-      : null,
     newMoney
       ? h(
           "div",
@@ -2634,31 +2621,16 @@ function actionCard(a) {
           newMoneySplit(),
         )
       : sub
-        ? h("p", { class: "action-sub" }, sub)
+        ? h("div", { class: "action-sub" }, h("p", null, sub))
         : null,
-    bankChooser(a),
-    checkNotes(v.violations).map((x) => notice("danger", x)),
-    checkNotes(v.warnings).map((x) => notice("warn", x)),
-    a.steps.length
-      ? h(
-          "div",
-          { class: "action-plan" },
-          h(
-            "div",
-            { class: "plan-head" },
-            h("span", { class: "todo-label" }, "The plan"),
-            planNote(a) ? h("span", { class: "plan-note" }, planNote(a)) : null,
-          ),
-          foldsPlan(a) ? planFold(a) : actionSteps(a, false, d?.stepLine),
-          whoDoesIt(a),
-        )
-      : null,
-    // One fold for everything else: the rest of the reasoning, conditions, the numbers, links.
-    more.length || notes.length || facts.length || d?.detail || links.length
+    // One fold for everything else, under the reason it explains (owner, 2026-12-30): the rest of
+    // the reasoning, conditions, the numbers, links.
+    more.length || notes.length || facts.length || d?.detail || links.length || by || calm
       ? fold(
           `details-${a.id}`,
           "Details",
           more.map((x) => h("p", null, x)),
+          calm ? h("p", null, calm) : null,
           notes.length
             ? h(
                 "ul",
@@ -2675,9 +2647,16 @@ function actionCard(a) {
                 links.map((l) => actionLink(l, "inline-link")),
               )
             : null,
+          by ? h("p", { class: "seen" }, by) : null,
         )
       : null,
-    ...decision(a, blocked),
+    bankChooser(a),
+    checkNotes(v.violations).map((x) => notice("danger", x)),
+    checkNotes(v.warnings).map((x) => notice("warn", x)),
+    a.steps.length
+      ? h("div", { class: "action-plan" }, cardPlan(a, d?.stepLine), a.progress && whoDoesIt(a))
+      : null,
+    h("footer", { class: "action-foot" }, ...decision(a, blocked), whenLine(a)),
   );
 }
 
@@ -2773,18 +2752,50 @@ function decision(a, blocked) {
   return [buttons, form];
 }
 
-/** Plans longer than this open on one line that says what they add up to (owner, 2026-12-11). */
-const PLAN_OPEN_MAX = 3;
-
-/** A long plan nobody has started: its steps fold under one line. */
-const foldsPlan = (a) => a.steps.length > PLAN_OPEN_MAX && !a.progress;
-
-/** The long plan's line, opening to its steps; an ask the line already says isn't repeated. */
-function planFold(a) {
+/**
+ * The plan on a card waiting for approval: closed to one line that says what it adds up to and how
+ * much needs the owner (owner, 2026-12-30), opening to its steps. A single step just shows, and so
+ * do the steps of an action already partly done.
+ */
+function cardPlan(a, lineFor) {
+  if (a.progress || a.steps.length === 1) {
+    return [
+      h("h3", { class: "plan-title" }, "The plan"),
+      a.progress ? actionSteps(a, false, lineFor) : planSteps(a, lineFor),
+    ];
+  }
   const { text, saysAsk } = planSummary(a);
-  const d = fold(`plan-${a.id}`, h("span", { class: "plan-sum" }, text), actionSteps(a));
-  if (saysAsk) d.classList.add("says-ask");
-  return d;
+  return fold(
+    `plan-${a.id}`,
+    h("h3", { class: "plan-title" }, "The plan", h("span", { class: "plan-note" }, text)),
+    planSteps(a, lineFor, saysAsk),
+  );
+}
+
+/**
+ * The plan's steps, numbered, each with the owner's part at the end of its row. With `saysAsk`,
+ * the line above already says what every step asks, so the rows don't repeat it.
+ */
+function planSteps(a, lineFor, saysAsk = false) {
+  const tidysum = carriedBy(a) === "tidysum";
+  const allYours = a.steps.length > 1 && a.steps.every((s) => s.by === "you");
+  const ask = (s) => {
+    if (s.needs_you) return saysAsk ? null : `You: ${s.needs_you.toLowerCase()}`;
+    if (s.by !== "you" || allYours) return null;
+    return tidysum ? "Tidysum does this" : "You do this";
+  };
+  return h(
+    "ol",
+    { class: "plan-steps", "aria-label": "Steps" },
+    a.steps.map((s) =>
+      h(
+        "li",
+        null,
+        h("span", { class: "plan-step" }, lineFor?.(s) ?? prose(s.text)),
+        ask(s) ? h("span", { class: "plan-ask" }, ask(s)) : null,
+      ),
+    ),
+  );
 }
 
 /**
@@ -2820,9 +2831,10 @@ function planSummary(a) {
   const head = `${plural(steps.length, noun)}${
     places && places.size > 1 ? ` in ${places.size} accounts` : ""
   }${total ? `, about ${usd0(total)} in all` : ""}`;
-  const yours = steps.filter((s) => s.by === "you").length;
-  const theirs = steps.length - yours;
+  const tidysum = carriedBy(a) === "tidysum";
+  const yours = tidysum ? 0 : steps.filter((s) => s.by === "you").length;
   const asks = steps.filter((s) => s.by !== "you" && s.needs_you).map((s) => s.needs_you);
+  const needs = yours + asks.length;
   const same = !yours && asks.length === steps.length && asks.every((x) => x === asks[0]);
   const ask = same ? asks[0].toLowerCase().replace(/\.$/, "") : "";
   const you = same
@@ -2831,22 +2843,14 @@ function planSummary(a) {
       : `each needs you: ${ask}`
     : yours === steps.length
       ? "all yours"
-      : yours
-        ? `you do ${yours}, ${carriedBy(a) === "tidysum" ? "Tidysum" : "your agent"} ${theirs}`
-        : asks.length
-          ? `${asks.length} need you along the way`
-          : "";
+      : !needs
+        ? tidysum
+          ? "Tidysum does them"
+          : ""
+        : needs === steps.length
+          ? "each needs you"
+          : `${needs} ${needs === 1 ? "needs" : "need"} you`;
   return { text: you ? `${head} · ${you}` : head, saysAsk: same };
-}
-
-/** Who carries the plan out, in the plan's own heading, before anything has started. */
-function planNote(a) {
-  if (a.progress || a.state === "approved") return null;
-  const by = carriedBy(a);
-  if (by === "owner") return null;
-  return by === "tidysum"
-    ? "Tidysum does it once you approve"
-    : "Your agent does it once you approve";
 }
 
 /** Moves the card to the previous or next waiting action. */
