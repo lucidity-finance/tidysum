@@ -1099,12 +1099,17 @@ test` runs them on Tidysum's own Postgres in a temp directory, and `TEST_PG_BIN`
 PostgreSQL `bin` directory does the same with that Postgres. Postgres won't run as root, so run
 these as a normal user.
 
+`pnpm test:ahead` runs the same tests as if it were 400 days later, in the app and in the test
+database (`test/clockAhead.ts`). It catches a test that has a coming date written into it, which would
+pass today and fail once that date arrives. Count dates in tests from today instead.
+
 Secrets stay in `.env` (git-ignored). A gitleaks pre-commit hook is configured in
 `.pre-commit-config.yaml` and runs in CI.
 
 ## CI
 
-CI (`.github/workflows/ci.yml`) runs typecheck, lint, the tests and a gitleaks scan of the whole
-history on GitHub-hosted runners, which are free for public repositories. It runs on every push to
-this repository and on pull requests from forks. Tests start a throwaway Postgres in Docker, as
-they do locally.
+CI (`.github/workflows/ci.yml`) runs typecheck, lint, the tests (today and 400 days ahead) and a
+gitleaks scan of the whole history on GitHub-hosted runners, which are free for public repositories.
+It runs on every push except to `main`, which only moves to commits that passed on `dev`, and on pull
+requests from forks. A newer push never cancels an older one's run, because a cancelled check shows
+as failed on its commit for good. Tests start a throwaway Postgres in Docker, as they do locally.

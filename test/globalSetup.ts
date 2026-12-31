@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
+import { sql } from "drizzle-orm";
 import type { TestProject } from "vitest/node";
 import { connect, runMigrations } from "../src/db/client.js";
 import { ensureLocalPostgres, stopLocalPostgres } from "../src/db/localPostgres.js";
+import { daysAhead, moveDatabaseClock } from "./clockAhead.js";
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -73,6 +75,7 @@ export async function setup(project: TestProject) {
   postgres = await startPostgres();
   const h = connect(postgres.url);
   await runMigrations(h.db);
+  if (daysAhead !== 0) await h.db.execute(sql.raw(moveDatabaseClock(daysAhead)));
   await h.close();
   project.provide("databaseUrl", postgres.url);
 }

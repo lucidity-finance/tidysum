@@ -2,24 +2,24 @@ name: ci
 
 # Every branch push runs the checks on its exact commit, so a pull request from a branch here needs
 # no second run; a pull request from a fork runs once on its own. GitHub-hosted runners are free for
-# public repositories, and a fork's code never reaches a machine of ours.
+# public repositories, and a fork's code never reaches a machine of ours. A release only moves main to
+# a commit these checks passed on dev, so main doesn't run them again: the commit shows that result.
 on:
   push:
+    branches-ignore: [main]
   pull_request:
 
 permissions:
   contents: read
 
-# A newer push to the same branch replaces a run still in progress. Main is never cancelled.
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+# No concurrency group: a newer push must not cancel this run. A cancelled check is a red X that stays
+# on the commit, and dev's commits all end up on main.
 
 jobs:
   check:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
         with:
@@ -39,6 +39,9 @@ jobs:
       # Tests start a throwaway Postgres container (Testcontainers) on the runner's Docker.
       - name: Test
         run: pnpm test
+      # A date written into a test must fail here, not on the day it comes (test/clockAhead.ts).
+      - name: Test as if it were 400 days later
+        run: pnpm test:ahead
       # A systemd user manager for this runner's user, as on a desktop Linux, so the install runs
       # as the systemd user service it would there (its updates are tested under it below).
       - name: Start the user's systemd

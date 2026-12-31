@@ -939,7 +939,7 @@ describe("carrying an action out on the Actions page", () => {
   it("only on an approved action that can start now", async () => {
     const asked = await action({ state: "proposed" });
     await expect(tick(asked, 1)).rejects.toThrow(/hasn't approved/);
-    const later = await action({ notBefore: "2026-12-31" });
+    const later = await action({ notBefore: plus(7) });
     await expect(tick(later, 1)).rejects.toThrow(/scheduled/);
     const done = await action({ state: "done" });
     await expect(tick(done, 1)).rejects.toThrow(/nothing left/);

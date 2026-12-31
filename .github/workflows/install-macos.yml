@@ -14,9 +14,11 @@ on:
 permissions:
   contents: read
 
+# One run per commit at a time. A newer release never cancels an older one's run, because a cancelled
+# check stays on that commit.
 concurrency:
-  group: install-macos-${{ github.ref }}
-  cancel-in-progress: true
+  group: install-macos-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   install-macos:

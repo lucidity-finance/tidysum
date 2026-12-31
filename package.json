@@ -16,6 +16,7 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "test": "vitest run",
+    "test:ahead": "TEST_DAYS_AHEAD=400 vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env src/cli.ts migrate"
   },

@@ -16,6 +16,8 @@
   path that can.
 - Run `pnpm typecheck && pnpm lint` before every push, and `pnpm test` before finishing. Every
   failed CI run emails the account owner, so a branch must never be pushed red.
+- Never write a coming date into a test: count from today, or the test fails when that date arrives.
+  After adding or changing tests that use dates, run `pnpm test:ahead` too (CI does).
 - CI runs on GitHub-hosted `ubuntu-latest`, free for this public repository. Never add a
   self-hosted runner: on a public repository a fork's pull request could run code on it.
 - Changes land on the `dev` branch first; `main` is what users install, and a release
