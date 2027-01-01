@@ -75,6 +75,7 @@ const CATEGORIES = {
   debt: { label: "Debt", icon: "down", view: null },
   securities: { label: "Investments", icon: "up", view: "#investments" },
   spending: { label: "Spending", icon: "receipt", view: "#spending" },
+  reminder: { label: "Reminder", icon: "clock", view: null },
 };
 
 /**
@@ -2480,6 +2481,47 @@ function changedLine(a) {
     : `${agentName(c.actor)} changed this ${dayShort(c.at)}: ${prose(c.note)}`;
 }
 
+/**
+ * What the owner and their agent said about an action in the agent's own app (decision 0046): the
+ * latest of each, oldest first, so the page carries the conversation as far as it bears on the
+ * action. A yes said there approves nothing: the line says what's left to do. Once approved, only what
+ * came after the approval still says something. Agent text is data: set as text only.
+ */
+function saidLines(a) {
+  const waiting = a.state === "proposed" || a.state === "blocked";
+  if (!waiting && a.state !== "approved") return null;
+  const since = (x) =>
+    x && (waiting || !a.decided_at || x.at > new Date(a.decided_at).toISOString());
+  const owner = since(a.said?.owner) ? a.said.owner : null;
+  const agent = since(a.said?.agent) ? a.said.agent : null;
+  if (!owner && !agent) return null;
+  const line = (who, x, text) =>
+    h(
+      "p",
+      { class: "said-line" },
+      h("span", { class: "said-who" }, who, h("time", { datetime: x.at }, dayShort(x.at))),
+      h("span", { class: "said-text" }, text),
+    );
+  const bare = (t) => t.trim().replace(/^["“”']+|["“”']+$/g, "");
+  const lines = [
+    owner ? { at: owner.at, row: line("You", owner, `“${bare(owner.text)}”`) } : null,
+    agent ? { at: agent.at, row: line(agentName(agent.by), agent, prose(agent.text)) } : null,
+  ].filter(Boolean);
+  lines.sort((x, y) => x.at.localeCompare(y.at));
+  return h(
+    "div",
+    { class: "said" },
+    lines.map((l) => l.row),
+    owner?.yes && a.state === "proposed"
+      ? h(
+          "p",
+          { class: "said-next" },
+          "You said yes in chat. Press Approve so your agent can go ahead.",
+        )
+      : null,
+  );
+}
+
 async function approveAction(button, a) {
   actionFocus = null;
   await act(
@@ -2610,6 +2652,7 @@ function actionCard(a) {
         )
       : null,
     changedLine(a) ? notice("info", changedLine(a)) : null,
+    saidLines(a),
     newMoney
       ? h(
           "div",
@@ -3202,6 +3245,7 @@ function actionRow(a, finished, movable = false) {
     body: finished
       ? [agentReport(p), actionSteps(a), agentLog(a)]
       : [
+          saidLines(a),
           agentReport(p),
           actionSteps(a, tickable),
           whoDoesIt(a),
@@ -3623,6 +3667,7 @@ function scheduledRow(a) {
     amountNote: value > 0n ? (a.finding?.inputs?.one_time ? "once" : "a year") : "",
     gain: true,
     body: [
+      saidLines(a),
       actionSteps(a),
       paused ? whoDoesIt(a) : null,
       paused ? agentLog(a) : null,
@@ -3655,6 +3700,88 @@ function scheduledRow(a) {
     ],
   });
 }
+
+/** "10:00" as the page writes times: "10:00 AM". */
+function timeOfDay(hhmm) {
+  const [hour, minute] = String(hhmm).split(":").map(Number);
+  return new Date(2000, 0, 1, hour, minute).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * A reminder the owner asked their agent for (decision 0046): under Scheduled until its day, then
+ * under For you until it's done. It was never theirs to approve: they asked for it.
+ */
+function reminderRow(m) {
+  const due = m.state === "due";
+  const today = m.on === localToday();
+  const end = (path, said) => (ev) =>
+    act(ev.currentTarget, () => api(`/api/reminders/${m.id}/${path}`, {}), said, [
+      "actions",
+      "agentLog",
+    ]);
+  return fixRow({
+    key: `reminder-${m.id}`,
+    category: "reminder",
+    title: prose(m.what),
+    tag: h(
+      "span",
+      { class: `tag-new ${due ? "tag-warn" : "tag-done"}` },
+      due && today ? "Today" : dayShort(m.on),
+    ),
+    sub: due
+      ? "You asked to be reminded of this."
+      : ok("items")?.hosted
+        ? "Your reminder. It moves to For you that day."
+        : `Your reminder. Tidysum tells you at ${timeOfDay(m.time)}.`,
+    amount: null,
+    amountNote: "",
+    body: [
+      m.details
+        ? h(
+            "div",
+            { class: "reminder-details" },
+            m.details
+              .split(/\n+/)
+              .filter((l) => l.trim())
+              .map((l) => h("p", null, l.trim())),
+          )
+        : null,
+      h(
+        "div",
+        { class: "finding-actions" },
+        h(
+          "button",
+          {
+            class: `btn btn-sm ${due ? "btn-primary" : ""}`,
+            type: "button",
+            onclick: end("done", "Done. Tell your agent how it went if there's more to do."),
+          },
+          "I did it",
+        ),
+        h("span", { class: "spacer" }),
+        h(
+          "button",
+          {
+            class: "btn btn-quiet btn-sm",
+            type: "button",
+            onclick: end("drop", "Reminder removed."),
+          },
+          "Remove",
+        ),
+      ),
+    ],
+  });
+}
+
+/** Today on the owner's own clock, as YYYY-MM-DD. */
+const localToday = () => {
+  const d = new Date();
+  const two = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+};
 
 /** This page's address, also at a subpath (the online demo). */
 const PAGE_URL = `${location.origin}${location.pathname}`;
@@ -4169,6 +4296,13 @@ function renderActions() {
 
   const { queue, in_progress: going, finished } = r;
   const scheduled = r.scheduled || [];
+  const dueReminders = (r.reminders || []).filter((m) => m.state === "due");
+  const laterReminders = (r.reminders || []).filter((m) => m.state === "scheduled");
+  // One list by day: what waits for no day (calm markets) comes last.
+  const waitingRows = [
+    ...scheduled.map((a) => ({ on: a.starts_on ?? a.not_before ?? "9999", row: scheduledRow(a) })),
+    ...laterReminders.map((m) => ({ on: m.on, row: reminderRow(m) })),
+  ].sort((a, b) => a.on.localeCompare(b.on));
   let at = queue.findIndex((a) => a.id === actionFocus);
   if (at < 0) at = 0;
   const current = queue[at];
@@ -4214,17 +4348,31 @@ function renderActions() {
           { class: "findings" },
           list.map((a) => actionRow(a, false)),
         );
-  const forAgent = current || theirs.length || scheduled.length || finished.length || handoff;
+  const forAgent = current || theirs.length || waitingRows.length || finished.length || handoff;
 
   fill(
     root,
-    hero({ queue, going, scheduled, loose, stuck }),
-    stuck.length || mine.length
+    hero({
+      queue,
+      going,
+      scheduled,
+      loose,
+      stuck,
+      reminders: [...dueReminders, ...laterReminders],
+    }),
+    stuck.length || mine.length || dueReminders.length
       ? h(
           "section",
           { class: "section", id: "for-you" },
           sectionHead("For you"),
           stuck.length ? h("div", { class: "tasks" }, stuck) : null,
+          dueReminders.length
+            ? h(
+                "div",
+                { class: "stage", id: "reminders-due" },
+                h("div", { class: "findings" }, dueReminders.map(reminderRow)),
+              )
+            : null,
           mine.length
             ? h("div", { class: "stage", id: "in-progress-yours" }, inProgress(mine))
             : null,
@@ -4267,19 +4415,21 @@ function renderActions() {
                 theirs.length ? inProgress(theirs) : null,
               )
             : null,
-          scheduled.length
+          waitingRows.length
             ? h(
                 "div",
                 { class: "stage", id: "scheduled" },
                 subHead(
-                  scheduled.length > 1 ? `Scheduled · ${scheduled.length}` : "Scheduled",
+                  waitingRows.length > 1 ? `Scheduled · ${waitingRows.length}` : "Scheduled",
                   sectionWorth(worthOf(scheduled), "once done") ||
-                    "waiting for its day or for calm markets",
+                    (scheduled.some((a) => a.timing === "waiting")
+                      ? "waiting for its day or for calm markets"
+                      : null),
                 ),
                 h(
                   "div",
                   { class: "findings" },
-                  scheduled.map((a) => scheduledRow(a)),
+                  waitingRows.map((x) => x.row),
                 ),
               )
             : null,
@@ -4307,7 +4457,7 @@ function renderActions() {
             : null,
         )
       : null,
-    !stuck.length && !mine.length && !forAgent && loose.length
+    !stuck.length && !mine.length && !dueReminders.length && !forAgent && loose.length
       ? h(
           "section",
           { class: "section", id: "decide" },
@@ -6727,6 +6877,12 @@ function bonusControl(i) {
   );
 }
 
+/** What was said about a bonus still waiting for its yes: once approved, it's on Actions. */
+function bonusSaid(i) {
+  const act = actionFor(`welcome_bonus:${i.offer_id}`);
+  return act?.list === "bonus_queue" ? saidLines(act) : null;
+}
+
 /** Bonuses: optional sign-up bonuses, a bit more money for little work (decision 0029). */
 function renderBonuses() {
   const root = $("#bonuses-body");
@@ -6804,6 +6960,7 @@ function bonusPanel(plan) {
       h(
         "div",
         { class: "bonus-more" },
+        bonusSaid(i),
         fold(
           `bonus-${i.offer_id}`,
           `Downsides (${(i.downsides || []).length})`,
@@ -8123,6 +8280,8 @@ Money works in the background. Tell me only what needs a decision.
 
 /** The text being written, kept across re-renders; null when not editing. */
 let instructionsDraft = null;
+/** The instructions as they were when editing began: what an agent adds meanwhile is kept. */
+let instructionsWas = "";
 
 function instructionsEditor(r) {
   const area = h("textarea", {
@@ -8165,7 +8324,10 @@ function instructionsEditor(r) {
         act(
           save,
           async () => {
-            await api("/api/instructions", { markdown: area.value });
+            await api("/api/instructions", {
+              markdown: area.value,
+              was: instructionsWas,
+            });
             instructionsDraft = null;
           },
           area.value.trim() ? "Saved. Your agent reads these next time." : "Instructions cleared.",
@@ -8269,6 +8431,7 @@ function instructionsOutline(text) {
 function instructionsView(r, canEdit) {
   const edit = () => {
     instructionsDraft = r.markdown;
+    instructionsWas = r.markdown;
     renderAgent();
   };
   const outline = instructionsOutline(r.markdown);
@@ -8409,6 +8572,7 @@ function instructionsPanel() {
                 class: "btn btn-primary",
                 onclick: () => {
                   instructionsDraft = "";
+                  instructionsWas = "";
                   renderAgent();
                 },
               },
@@ -8441,6 +8605,7 @@ const LOOK_LABELS = {
   check_policy: "rule checks",
   owner_notes: "what you told it",
   list_watches: "what it's watching",
+  catch_up: "where things stand with you",
   list_proposals: "suggestions",
   list_actions: "actions",
   todays_work: "today's work",
@@ -8479,6 +8644,10 @@ const TRY_LABELS = {
   save_owner_note: "to save something you told it",
   update_owner_note: "to add to one of your notes",
   add_watch: "to start watching for something",
+  record_decision: "to write down what you decided",
+  note_on_action: "to write what was said on an action",
+  add_reminder: "to set a reminder",
+  update_reminder: "to change a reminder",
   check_watch: "to record a look at something it watches",
   stop_watch: "to stop watching for something",
   set_account_job: "to write what an account is for",
@@ -8581,6 +8750,25 @@ function logText(e) {
       };
     case "owner.note_closed":
       return { text: `marked your note ${t} done` };
+    // The record the owner and their agents share (decision 0046).
+    case "instructions.decision":
+      return { text: "wrote down what you decided", why: d.text };
+    case "action.said":
+      return d.who === "owner"
+        ? { text: `wrote down what you said about ${t}`, why: d.text }
+        : { text: `left a note on ${t}`, why: d.text };
+    case "reminder.added":
+      return { text: `set a reminder for ${dayShort(d.on)}: ${t}`, why: null };
+    case "reminder.changed":
+      return {
+        text: d.on ? `moved the reminder ${t} to ${dayShort(d.on)}` : `changed the reminder ${t}`,
+      };
+    case "reminder.done":
+      return { text: `marked the reminder ${t} done`, why: d.outcome };
+    case "reminder.dropped":
+      return { text: `removed the reminder ${t}`, why: d.outcome };
+    case "reminder.told":
+      return { text: `reminded you: ${t}` };
     // Watches (decision 0041): what the owner waits for, looked at once a day.
     case "watch.added":
       return { text: `started watching for ${t}`, why: d.how };
@@ -10442,8 +10630,11 @@ function renderBadges() {
   dot.setAttribute("aria-label", dot.title);
   const actions = ok("actions");
   // Everything in Your turn: what's stuck until the owner acts, and the actions to approve.
+  // Reminders whose day has come are theirs too.
   const waiting =
-    stuckRows().length + (actions?.queue || []).filter((a) => a.state === "proposed").length;
+    stuckRows().length +
+    (actions?.queue || []).filter((a) => a.state === "proposed").length +
+    (actions?.reminders || []).filter((m) => m.state === "due").length;
   const badge = $("#badge-actions");
   badge.hidden = waiting === 0;
   badge.textContent = String(waiting);

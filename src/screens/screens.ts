@@ -1,6 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { type Action, listActions } from "../actions/actions.js";
 import { GONE_FOR_HOURS, goneFor, readSoldSales } from "../actions/ownSuggestion.js";
+import { listReminders } from "../actions/reminders.js";
 import type { BonusCatalog } from "../bonuses/catalog.js";
 import { readBonusPlan } from "../bonuses/mcpTools.js";
 import type { Db } from "../db/client.js";
@@ -45,9 +46,10 @@ export async function readScreenInputs(
   now = new Date(),
 ): Promise<ScreenInputs> {
   const { currency } = await readAgentRegion(db);
-  const [actions, spending, cash, allocation, unapproved, orphaned, banks, runs] =
+  const [actions, reminders, spending, cash, allocation, unapproved, orphaned, banks, runs] =
     await Promise.all([
       listActions(db, today),
+      listReminders(db, { now }),
       readSpendingReport(db, today, currency),
       sources
         .loadCatalog()
@@ -156,6 +158,7 @@ export async function readScreenInputs(
     })),
     on_its_way: onItsWay.map(({ account_id, amount, to }) => ({ account_id, amount, to })),
     actions,
+    reminders,
     unapproved_finished: unapproved.rows.map((r) => r.id),
     orphaned: orphaned.rows,
     spending,
@@ -238,6 +241,10 @@ export function screensDigest(
         extras_waiting: (i.actions.extras ?? []).map(brief),
         in_progress: i.actions.in_progress.map(brief),
         scheduled: i.actions.scheduled.map(brief),
+        // What the owner asked to be reminded of (decision 0046): Scheduled, then For you.
+        reminders: (i.reminders ?? [])
+          .filter((m) => m.state === "scheduled" || m.state === "due")
+          .map((m) => ({ id: m.id, what: m.what, on: m.on, state: m.state })),
         done: i.actions.finished.slice(0, 10).map((x) => ({
           id: x.id,
           title: x.title,

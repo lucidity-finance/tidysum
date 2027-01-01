@@ -1,11 +1,13 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { setAccountJobAsAgent } from "../accounts.js";
-import { getAction, listActions, pastLastDay } from "../actions/actions.js";
+import { getAction, listActions, localDay, pastLastDay } from "../actions/actions.js";
 import { logWork, WORK_MAX } from "../actions/agentLog.js";
 import {
   ACTION_WRITING,
+  ActionRefused,
   AGENT_RULES,
+  checkNote,
   endAction,
   orderActions,
   ownerDidAction,
@@ -14,9 +16,18 @@ import {
   rewordAction,
   startAction,
 } from "../actions/agentRun.js";
+import { CATCH_UP_DAYS, catchUp } from "../actions/catchUp.js";
 import { finishCheckIn, SUMMARY_MAX, startCheckIn } from "../actions/checkIn.js";
 import { listNotes, NOTE_MAX, saveNote, updateNote } from "../actions/notes.js";
 import { reviseAction, withdrawAction } from "../actions/ownSuggestion.js";
+import {
+  addReminder,
+  REMINDER_DETAILS_MAX,
+  REMINDER_TIME,
+  REMINDER_WHAT_MAX,
+  updateReminder,
+} from "../actions/reminders.js";
+import { noteOnAction, SAID_MAX } from "../actions/said.js";
 import {
   agentWork,
   parseSchedule,
@@ -40,7 +51,11 @@ import { HOW_TO_READ, registerCreditTools } from "../credit/mcpTools.js";
 import { loggable } from "../db/loggable.js";
 import { registerFactTools } from "../facts/mcpTools.js";
 import { registerIdeaTools } from "../ideas/mcpTools.js";
-import { readInstructions } from "../instructions/instructions.js";
+import {
+  addDecisionAsAgent,
+  DECISION_MAX,
+  readInstructions,
+} from "../instructions/instructions.js";
 import { compareWithSpare, loadCatalogs, misallocationReport } from "../misallocation/detect.js";
 import { listMisallocations } from "../misallocation/ledger.js";
 import { evaluatePolicy } from "../policy/engine.js";
@@ -96,6 +111,19 @@ while the broker makes the owner place each order themselves (Robinhood's Trade 
 get_trade_approval_setting; Schwab, Interactive Brokers and Webull say their orders always wait,
 so check the reply shows the order waiting, and if it went through, stop and report_tools
 confirms_each false); never otherwise, so never place orders with Public's. Tell Tidysum which other tools you have, and whether they work, with report_tools.
+
+Tidysum is the one record the owner and their agents share: what isn't in it didn't happen for
+anyone else. They talk to you in your app, click in Tidysum, and may use other agents, so:
+- Start every conversation about their money with catch_up, before you answer or act. Where it and
+  your own memory or notes differ, Tidysum is right.
+- Write back in the same turn, without being asked: what they decide or want from now on with
+  record_decision, what they say about an action and where it stands with note_on_action, a day they want to
+  be reminded of with add_reminder (no approval needed), anything to keep an eye on with
+  add_watch, a worry, plan or fact with save_owner_note. Never keep these only in your own memory,
+  files or app reminders.
+- A yes in chat is not an approval. Put it on the action (note_on_action, said_yes) and ask the
+  owner to press Approve on the Actions page; carry out only what Tidysum shows as approved.
+- Then tell them it's in Tidysum, and where.
 
 Money is always a decimal string, never a float; keep it that way in any arithmetic.
 Transaction amounts follow Plaid's sign: positive is money out of the account, negative is money in.
@@ -240,7 +268,7 @@ and say plainly when it is stale.`;
 /** The carry_out_action prompt: the same workflow as skills/tidysum-actions/SKILL.md. */
 const CARRY_OUT = `Carry out my approved Tidysum actions.
 
-1. Call todays_work: the approved actions ready for you, in my own order (list_actions shows
+1. Call catch_up for what we decided and said since, then todays_work: the approved actions ready for you, in my own order (list_actions shows
    everything, and ones under scheduled can't start before their day). If there are none, tell
    me and stop. Take the first one listed, unless I named one; then the next.
 2. Call start_action with its id and read the steps, sites and rules it returns. Work through
@@ -302,6 +330,8 @@ export interface PolicyTools {
   /** Reads the policy file on every call, so edits apply without a restart. */
   loadPolicy: () => Promise<LoadedPolicy>;
   today?: () => string;
+  /** The hosted service: its clock isn't the owner's, and it sends no notifications. */
+  hosted?: boolean;
 }
 
 const ProposedAction = z
@@ -951,6 +981,150 @@ function registerPolicyTools(
         annotations: write,
       },
       async (a) => json(await withdrawAction(p.proposer, a, agent())),
+    );
+
+    server.registerTool(
+      "catch_up",
+      {
+        title: "Catch up with the owner",
+        description:
+          "Where things stand between the owner and their agents, in one call: what they decided, " +
+          "what they did on Tidysum's own pages lately (approved, said no to and why, ticked), " +
+          "what waits for their approval with what they said about it, work in progress and " +
+          "scheduled, reminders, watches, and open things they told you. Call it first in every " +
+          "conversation about the owner's money, before you answer or act: they also act in Tidysum and talk " +
+          "to other agents, so your own memory of a chat is only part of it. Where the two " +
+          "differ, Tidysum is right. " +
+          UNTRUSTED,
+        inputSchema: {
+          since: isoDate
+            .optional()
+            .describe(`how far back what the owner did goes; ${CATCH_UP_DAYS} days if left out`),
+        },
+        annotations: readOnly,
+      },
+      async (a) => json(await catchUp(db, now(), a)),
+    );
+
+    server.registerTool(
+      "record_decision",
+      {
+        title: "Record what the owner decided",
+        description:
+          "Writes down something the owner decided about their money, or a standing wish they told you " +
+          '("keep the Chase account open with nothing in it", "no new cards this year"), under ' +
+          "“What I decided” in their instructions, which every agent reads. Do it in the same " +
+          "turn they decide. Only what they said themselves, in a sentence that stands on its own, " +
+          "never what you recommend or assume. When it replaces an earlier decision, say so in " +
+          "it: the newest line counts. It approves nothing: words about one action go on it with " +
+          "note_on_action too. No account numbers or codes.",
+        inputSchema: {
+          decision: z
+            .string()
+            .min(3)
+            .max(DECISION_MAX)
+            .describe("what they decided, in their words"),
+          on: isoDate.optional().describe("the day they decided it; today if left out"),
+        },
+        annotations: write,
+      },
+      async (a) => {
+        const text = checkNote(a.decision);
+        if (!text) throw new ActionRefused("Write what the owner decided.");
+        const on = a.on ?? localDay(new Date());
+        const added = await addDecisionAsAgent(p.proposer, { text, on }, agent());
+        return json({ recorded: true, new: added, on, decision: text });
+      },
+    );
+
+    server.registerTool(
+      "note_on_action",
+      {
+        title: "Write what was said on an action",
+        description:
+          "Puts what you and the owner just said about an open action onto it, so their Actions " +
+          "page and every other agent show it. owner_said: the owner's own words, quoted, when " +
+          "they answer, question or change something about it in your chat; said_yes: true only " +
+          "when those words tell you to go ahead with it. note: where it stands, to the owner, " +
+          "in a line, when that isn't on it yet (“It goes in tomorrow: the provider takes one " +
+          "change a day”). Each replaces the one before on the card; the history keeps them all. " +
+          "Works on an approved action too, without " +
+          "touching the approval, and start_action gives the agent carrying it out every line. " +
+          "It approves nothing: a yes in chat shows on the card, and only the owner's click on " +
+          "the Actions page approves it, so ask them to press Approve. Once an action is " +
+          "approved, report the work itself with report_step or pause_action. No account " +
+          "numbers or codes.",
+        inputSchema: {
+          id: z.uuid().describe("the action's id from list_actions"),
+          owner_said: z.string().min(1).max(SAID_MAX).optional().describe("their words, quoted"),
+          said_yes: z.boolean().optional().describe("true when they told you to go ahead"),
+          note: plain(z.string().min(1).max(SAID_MAX))
+            .optional()
+            .describe("where it stands, in a line"),
+        },
+        annotations: write,
+      },
+      async (a) => json(await noteOnAction(db, p.proposer, a, agent())),
+    );
+
+    server.registerTool(
+      "add_reminder",
+      {
+        title: "Remind the owner on a day",
+        description:
+          "Saves a reminder the owner asked you for: something they do themselves on a day (“remind " +
+          "me to call my 401(k) provider at the end of January”). It needs no approval: it goes " +
+          "straight under Scheduled on the Actions page and moves to For you on its day. " +
+          (p.hosted
+            ? "They see it there when they open Tidysum: this one sends no notification, so say so. "
+            : "Tidysum tells them then. ") +
+          "Use it instead of a reminder in your own app. Only for what they " +
+          "asked to be reminded of. Work for you, or anything that moves or changes money, is " +
+          "an action they approve: schedule_action. details holds what they need that day (the " +
+          "phone number, the questions to ask, what to tell you afterwards). No account numbers " +
+          "or codes.",
+        inputSchema: {
+          what: z
+            .string()
+            .min(3)
+            .max(REMINDER_WHAT_MAX)
+            .describe("what to do, as a short instruction: “Call your 401(k) provider about …”"),
+          on: isoDate.describe("the day, YYYY-MM-DD"),
+          time: z
+            .string()
+            .optional()
+            .describe(
+              `when that day, HH:MM on the clock of the computer Tidysum runs on; ${REMINDER_TIME} if left out`,
+            ),
+          details: z.string().max(REMINDER_DETAILS_MAX).optional(),
+        },
+        annotations: write,
+      },
+      async (a) => json(await addReminder(db, p.proposer, a, agent(), { elsewhere: !!p.hosted })),
+    );
+
+    server.registerTool(
+      "update_reminder",
+      {
+        title: "Change or close a reminder",
+        description:
+          "Changes a reminder from catch_up when the owner says so: another day or time, other " +
+          "details, or status: done once they did it, with outcome saying what came of it (the " +
+          "answers they got), or dropped when they no longer need it. Then act on the outcome " +
+          "the way you would on anything they tell you (record_decision, schedule_action).",
+        inputSchema: {
+          id: z.number().int().positive().describe("the reminder's id from catch_up"),
+          what: z.string().min(3).max(REMINDER_WHAT_MAX).optional(),
+          on: isoDate.optional(),
+          time: z.string().optional().describe("HH:MM"),
+          details: z.string().max(REMINDER_DETAILS_MAX).optional().describe("empty to clear them"),
+          status: z.enum(["done", "dropped"]).optional(),
+          outcome: z.string().max(REMINDER_DETAILS_MAX).optional(),
+        },
+        annotations: write,
+      },
+      async (a) =>
+        json(await updateReminder(db, p.proposer, a, agent(), { elsewhere: !!p.hosted })),
     );
 
     server.registerTool(

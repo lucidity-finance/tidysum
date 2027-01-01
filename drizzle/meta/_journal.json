@@ -505,6 +505,13 @@
       "when": 1798298906972,
       "tag": "0071_tenant_role",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798821408817,
+      "tag": "0072_record_decision",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 import Big from "big.js";
 import { type Action, type ActionQueue, TIDYSUM_SOURCE } from "../actions/actions.js";
 import { PAGE_ACTOR } from "../actions/progress.js";
+import type { Reminder } from "../actions/reminders.js";
 import { hasFigures } from "../agentText.js";
 import type { Arbitration } from "../plan/arbitrate.js";
 import type { CashPlan } from "../plan/cashPlan.js";
@@ -33,6 +34,8 @@ export interface ScreenInputs {
   today: string;
   now: Date;
   actions: ActionQueue;
+  /** What the owner asked to be reminded of (decision 0046). */
+  reminders?: Reminder[];
   /** Finished actions with no approval or done in their audit trail: never the owner's doing. */
   unapproved_finished: string[];
   /** Open actions whose finding was dismissed or withdrawn over a day ago. */

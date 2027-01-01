@@ -1280,6 +1280,10 @@ html:not(.kbd) :is(summary, button, a):focus-visible {
   --c: var(--cat-securities);
 }
 
+.cat-reminder {
+  --c: var(--brand);
+}
+
 .cat-spending {
   --c: var(--cat-spending);
 }
@@ -5224,6 +5228,69 @@ button.conn-toggle[aria-expanded="true"] .conn-chev {
   color: var(--text-2);
   font: 400 var(--fs-lead) / 1.55 var(--font-display);
   text-wrap: pretty;
+}
+
+/* What was said about an action in the agent's own app: who and when, then their words. */
+.said {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3) 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.bonus-more .said {
+  margin: var(--sp-3) 0;
+}
+
+.said-line {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: var(--sp-3);
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+}
+
+.said-who {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.said-who time {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+
+.said-text {
+  overflow-wrap: anywhere;
+}
+
+.said-next {
+  margin: 0;
+  color: var(--brand);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.reminder-details p {
+  max-width: 68ch;
+  margin: 0 0 var(--sp-2);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .said-line {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .said-who time {
+    display: inline;
+    margin-left: 6px;
+  }
 }
 
 .action-choice {

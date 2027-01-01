@@ -21,6 +21,7 @@ import {
 import { agentLog } from "../actions/agentLog.js";
 import { ActionRefused, cantFinish, checkNote, tickStep } from "../actions/agentRun.js";
 import { closeNote, listNotes } from "../actions/notes.js";
+import { endReminder, listReminders } from "../actions/reminders.js";
 import { type AgentRuns, ScheduleRefused } from "../actions/schedule.js";
 import { listWatches, stopWatch } from "../actions/watches.js";
 import { isLoopbackHost } from "../config.js";
@@ -35,11 +36,11 @@ import { removeItem } from "../exits.js";
 import { readTreasuryBenchmark } from "../facts/read.js";
 import { ideaNotes } from "../ideas/ideas.js";
 import {
-  clearInstructions,
+  InstructionsTooLong,
   instructionsForPage,
   MAX_INSTRUCTIONS_LENGTH,
   readInstructions,
-  setInstructions,
+  saveEditedInstructions,
 } from "../instructions/instructions.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { createTidysumMcpServer, type PolicyTools, type ProductTools } from "../mcp/server.js";
@@ -239,7 +240,13 @@ const PhoneBody = z.object({ phone: z.string().max(40).nullable() }).strict();
 const REASON_MAX = 300;
 const JobBody = z.object({ job: z.string().max(MAX_JOB_LENGTH).nullable() }).strict();
 // Blank clears them.
-const InstructionsBody = z.object({ markdown: z.string().max(MAX_INSTRUCTIONS_LENGTH) }).strict();
+const InstructionsBody = z
+  .object({
+    markdown: z.string().max(MAX_INSTRUCTIONS_LENGTH),
+    /** The text the editor opened with, so a decision recorded meanwhile is kept. */
+    was: z.string().max(MAX_INSTRUCTIONS_LENGTH).optional(),
+  })
+  .strict();
 const ExchangeBody = z.object({ publicToken: z.string().min(1).max(200) }).strict();
 function secretMatches(given: string, expected: string): boolean {
   const a = Buffer.from(given);
@@ -732,8 +739,26 @@ export function createApp(deps: AppDeps) {
   app.get("/api/actions", async (c) => {
     // What the owner's agent finished shows as done at once, not after the next sync.
     await settleFinished(deps.db, deps.userId);
-    return c.json(await listActions(deps.agentDb, today()));
+    const [actions, reminders] = await Promise.all([
+      listActions(deps.agentDb, today()),
+      listReminders(deps.agentDb),
+    ]);
+    return c.json({ ...actions, reminders });
   });
+  // A reminder the owner asked their agent for (decision 0046), done or no longer needed.
+  for (const [path, status] of [
+    ["done", "done"],
+    ["drop", "dropped"],
+  ] as const) {
+    app.post(`/api/reminders/:id/${path}`, async (c) => {
+      const id = z.coerce.number().int().positive().safeParse(c.req.param("id"));
+      if (!id.success) return c.json({ error: "invalid id" }, 400);
+      const ended = await endReminder(deps.db, deps.agentDb, deps.userId, id.data, status);
+      return ended
+        ? c.json({ ok: true })
+        : c.json({ error: "No such reminder, or it has already ended." }, 404);
+    });
+  }
   // Everything the owner's agent did on one action: hand-overs, its reports, how its runs ended.
   app.get("/api/actions/:id/log", async (c) => {
     const id = z.uuid().safeParse(c.req.param("id"));
@@ -785,8 +810,12 @@ export function createApp(deps: AppDeps) {
         400,
       );
     }
-    if (body.data.markdown.trim()) await setInstructions(deps.db, deps.userId, body.data.markdown);
-    else await clearInstructions(deps.db, deps.userId);
+    try {
+      await saveEditedInstructions(deps.db, deps.userId, body.data.markdown, body.data.was);
+    } catch (err) {
+      if (err instanceof InstructionsTooLong) return c.json({ error: err.message }, 400);
+      throw err;
+    }
     return c.json({ ok: true });
   });
 

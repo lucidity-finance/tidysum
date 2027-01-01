@@ -13,6 +13,7 @@ import { setAccountJob } from "./accounts.js";
 import { decideAction, draftActions, listActions, localDay } from "./actions/actions.js";
 import { workReport } from "./actions/agentLog.js";
 import { dropSoldSales } from "./actions/ownSuggestion.js";
+import { tellReminders } from "./actions/reminders.js";
 import {
   AgentRuns,
   agentRunner,
@@ -632,7 +633,19 @@ async function runServer(h: DbHandle) {
   }, 60 * 60_000);
   // A check-in the computer slept through happens as it wakes, not up to an hour later.
   const slept = sleepWatch();
+  // A reminder comes at the minute the owner asked for, not on the hour (decision 0046). One at a
+  // time, so a slow notification isn't sent twice.
+  const notify = notifier();
+  let telling = false;
   setInterval(() => {
+    if (notify && !telling) {
+      telling = true;
+      void tellReminders(h.db, agentDb, userId, notify)
+        .catch((err) => console.error("reminder failed:", (err as Error).message))
+        .finally(() => {
+          telling = false;
+        });
+    }
     if (!slept()) return;
     console.log("schedule: the computer was asleep; checking now");
     void catchUpScan?.();

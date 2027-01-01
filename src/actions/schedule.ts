@@ -104,7 +104,7 @@ function check(input: ScheduleInput, today: string, investing: boolean, waiting:
     throw new ScheduleRefused(`There are already ${waiting} scheduled actions waiting.`);
   }
   // Notes and steps never carry secrets (decision 0005); the same rule as an agent's reports.
-  for (const s of input.steps) checkNote(s.text);
+  for (const s of input.steps) checkNote(s.text, { phones: true });
 }
 
 const VALIDATION = { violations: [], warnings: [], numbers: {} };
@@ -566,6 +566,10 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
   const ids = work.map((a) => a.id).join(", ");
   return (
     "This is Tidysum's daily check-in. You drive; I only approve, and I'm not watching now. " +
+    "First call catch_up: what I decided, what I did in Tidysum, what we said about each action and " +
+    "my reminders. If you remember anything from our chats that it doesn't show (a decision, a yes or no, a " +
+    "reminder I asked for), write it down now: record_decision, note_on_action, add_reminder, " +
+    "add_watch or save_owner_note. Tidysum is the one record we share. " +
     "1. Look everything over: call list_stale_facts and check any it lists (submit_fact_check), " +
     "then list_actions, and put the actions waiting for my approval in the order I should " +
     "decide them, most worth it first given my instructions (get_instructions), money and deadlines (order_actions). " +

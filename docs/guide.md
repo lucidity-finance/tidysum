@@ -257,6 +257,15 @@ agent brings up a notice in the bottom right of
 the page (decision 0033): how many approved actions wait for the agent and the message to tell it,
 with a button that copies it. It stays until the agent starts on them or the owner hides it.
 
+The owner and their agents share one record, Tidysum ([decision
+0046](decisions/0046-one-record.md)). Every connected agent is told to start a conversation about
+the owner's money with `catch_up` (decisions, what the owner did on the pages, what waits, what's
+scheduled, reminders) and to write back what was new in the same turn: `record_decision` adds a
+dated line under "What I decided" in the instructions, `note_on_action` puts the owner's words and
+where things stand on the action's card, and `add_reminder` puts something the owner asked to be reminded of
+straight under Scheduled, with no approval. A yes in chat shows on the card but approves
+nothing: only the owner's click does.
+
 The owner talks to their agent in its own app. When they mention a worry, an idea, a plan or a
 fact that matters later ("my rent goes up in March"), the agent saves it to Tidysum with the MCP
 tool `save_owner_note`, because the daily check-in is a fresh session that remembers nothing of
@@ -540,9 +549,9 @@ a money style with a mix turns it off.
 
 Agents get `get_policy`, `check_policy`, `list_styles`, `list_proposals` and `create_proposal` over
 MCP. Only the owner switches styles.
-`create_proposal` and the reports on approved actions above are the only writes any agent can
-do. They run as `tidysum_proposer`, a role that can insert proposals and audit events and
-nothing else, and the policy engine stores a proposal
+`create_proposal`, the reports on approved actions above and the record they share with the owner
+are the writes an agent can do. They run as `tidysum_proposer`, a role that can insert proposals and audit events, and
+through one database function add a line to "What I decided", and the policy engine stores a proposal
 that breaks a limit (cash buffer, caps, overpaying a card) as `blocked` with the reasons. The
 admin page shows each proposal on the finding it fixes (by `finding_key`), where the owner can
 approve or dismiss it. Approving checks the proposal again against the active policy and the

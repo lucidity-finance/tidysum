@@ -273,12 +273,18 @@ describe("MCP tools", () => {
       "add_watch",
       "check_watch",
       "stop_watch",
+      "record_decision",
+      "note_on_action",
+      "add_reminder",
+      "update_reminder",
     ];
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "add_reminder",
       "add_upcoming_money",
       "add_watch",
       "cash_flow_summary",
+      "catch_up",
       "check_policy",
       "check_watch",
       "create_proposal",
@@ -297,11 +303,13 @@ describe("MCP tools", () => {
       "list_watches",
       "log_work",
       "net_worth_history",
+      "note_on_action",
       "order_actions",
       "owner_did_action",
       "owner_notes",
       "pause_action",
       "query_transactions",
+      "record_decision",
       "remove_upcoming_money",
       "report_step",
       "report_tools",
@@ -316,6 +324,7 @@ describe("MCP tools", () => {
       "stop_watch",
       "todays_work",
       "update_owner_note",
+      "update_reminder",
       "withdraw_action",
     ]);
     for (const t of tools) {

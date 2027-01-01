@@ -100,7 +100,7 @@ export class People {
       agentDb,
       products,
       app,
-      policy: { proposer, loadPolicy: () => loadActivePolicy(agentDb) },
+      policy: { proposer, loadPolicy: () => loadActivePolicy(agentDb), hosted: true },
       usedAt: Date.now(),
       uses: 0,
       closed: false,

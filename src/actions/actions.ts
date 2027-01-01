@@ -38,6 +38,7 @@ import {
   progressFrom,
   RUN_RESET,
 } from "./progress.js";
+import { type ActionSaid, readSaid } from "./said.js";
 
 /** "an" before a vowel sound ("an Ally Savings", "an X Money account"), else "a". */
 export const aOrAn = (name: string) =>
@@ -2023,6 +2024,8 @@ export interface Action {
   approved_late: boolean;
   /** Its place in the owner's own order (action_order), or null when they haven't placed it. */
   position: number | null;
+  /** When it was put there. */
+  placed_at?: string | Date | null;
   created_at: string;
   decided_at: string | null;
   actions: ActionRow[];
@@ -2046,6 +2049,11 @@ export interface Action {
     note: string | null;
     settled: boolean;
   } | null;
+  /**
+   * The latest the owner and their agent said about it in their chat (decision 0046), while it's
+   * open: the owner's own words, and where the agent says it stands. Approves nothing.
+   */
+  said?: ActionSaid;
   /** Who carries it out once approved: see `carriedBy`. */
   carried_by: CarriedBy;
   /** The agent's reports, as stored; `progress` is what they add up to. */
@@ -2100,6 +2108,8 @@ const ACTION_SELECT = `
       order by c.id desc limit 1) as change,
     (select o.position from action_order o
       where o.user_id = p.user_id and o.key = coalesce(p.finding_key, p.id::text)) as position,
+    (select o.set_at from action_order o
+      where o.user_id = p.user_id and o.key = coalesce(p.finding_key, p.id::text)) as placed_at,
     coalesce((
       select json_agg(json_build_object(
         'seq', a.seq, 'kind', a.kind, 'from_account_id', a.from_account_id,
@@ -2552,7 +2562,21 @@ export async function listActions(db: AgentDb, today: string): Promise<ActionQue
   const landed = await landedIds(db, rows);
   const actions = rows.map((r) => shape(r, today, calm, landed.has(r.id)));
   const waiting = actions.filter((a) => a.state === "proposed" || a.state === "blocked");
+  const said = await readSaid(
+    db,
+    actions.filter((a) => a.state !== "done" && a.state !== "confirmed").map((a) => a.id),
+  );
+  for (const a of actions) {
+    const s = said.get(a.id);
+    if (s) a.said = s;
+  }
   const awake = waiting.filter((a) => !a.snoozed_until || a.snoozed_until <= today);
+  // One the owner already told their agent to go ahead with needs only their click: it leads,
+  // unless the list was put in order since.
+  const saidYes = (a: Action) =>
+    a.state === "proposed" &&
+    a.said?.owner?.yes === true &&
+    (!a.placed_at || new Date(a.placed_at).toISOString() <= a.said.owner.at);
   return {
     queue: inOwnerOrder(
       awake.filter((a) => !isExtra(a)),
@@ -2561,7 +2585,7 @@ export async function listActions(db: AgentDb, today: string): Promise<ActionQue
         Number(a.state === "blocked") - Number(b.state === "blocked") ||
         value(b).cmp(value(a)) ||
         a.id.localeCompare(b.id),
-    ),
+    ).sort((a, b) => Number(saidYes(b)) - Number(saidYes(a))),
     extras: awake
       .filter(isExtra)
       .sort(

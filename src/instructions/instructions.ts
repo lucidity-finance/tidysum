@@ -12,7 +12,11 @@ import type { AgentDb } from "../mcp/agentDb.js";
 
 export const MAX_INSTRUCTIONS_LENGTH = 100_000;
 
-export async function setInstructions(db: Db, userId: string, markdown: string): Promise<void> {
+export async function setInstructions(
+  db: Pick<Db, "insert">,
+  userId: string,
+  markdown: string,
+): Promise<void> {
   const text = markdown.replace(/\r\n?/g, "\n").trim();
   if (!text) throw new Error("the instructions are empty");
   if (text.length > MAX_INSTRUCTIONS_LENGTH) {
@@ -53,9 +57,23 @@ export async function addDecision(
     .select({ markdown: financialPlan.markdown })
     .from(financialPlan)
     .where(eq(financialPlan.userId, userId));
-  const markdown = row?.markdown ?? "";
+  const next = withDecision(row?.markdown ?? "", text, decision.on);
+  if (next === null) return false;
+  await setInstructions(db, userId, next);
+  await db.insert(auditEvent).values({
+    userId,
+    actor: decision.by,
+    event: "instructions.decision",
+    proposalId: null,
+    data: { text, on: decision.on },
+  });
+  return true;
+}
+
+/** The instructions with this decision as their newest one, or null when it already is. */
+function withDecision(markdown: string, text: string, on: string): string | null {
   const lines = markdown.split("\n");
-  const line = `- ${decision.on}: ${text}`;
+  const line = `- ${on}: ${text}`;
   const said = (l: string) => {
     const m = /^- \d{4}-\d{2}-\d{2}: (.*)$/.exec(l.trim());
     return m ? (m[1] ?? "").replace(/\s+/g, " ").trim() : null;
@@ -75,7 +93,7 @@ export async function addDecision(
       .reverse()
       .map(said)
       .find((x) => x !== null);
-    if (latest === text) return false;
+    if (latest === text) return null;
     const kept = section.filter((l) => said(l) !== text);
     while (kept.length && !kept[kept.length - 1]?.trim()) kept.pop();
     if (!kept.some((l) => l.trim())) kept.splice(0, kept.length, "");
@@ -86,15 +104,66 @@ export async function addDecision(
       ...(end < lines.length ? ["", ...lines.slice(end)] : []),
     ].join("\n");
   }
-  await setInstructions(db, userId, next);
-  await db.insert(auditEvent).values({
-    userId,
-    actor: decision.by,
-    event: "instructions.decision",
-    proposalId: null,
-    data: { text, on: decision.on },
+  return next;
+}
+
+/** The longest decision an agent records, in characters. */
+export const DECISION_MAX = 1000;
+
+/**
+ * An agent writes down what the owner decided in their chat (the MCP tool record_decision). It runs
+ * as tidysum_proposer, which can't write the instructions: the database function behind it only
+ * adds a dated line under "What I decided". Returns whether it was new.
+ */
+export async function addDecisionAsAgent(
+  proposer: AgentDb,
+  decision: { text: string; on: string },
+  actor: string,
+): Promise<boolean> {
+  const { rows } = await proposer.query<{ added: boolean }>(
+    "select tidysum_add_decision($1, $2::date, $3) as added",
+    [decision.text, decision.on, actor],
+  );
+  return rows[0]?.added === true;
+}
+
+/** The owner's edit and the decisions recorded meanwhile are together longer than they can be. */
+export class InstructionsTooLong extends Error {}
+
+/**
+ * Saves the instructions as the owner edited them on the Agent page. `was` is the text their editor
+ * opened with: a decision an agent recorded since isn't in it, so the owner never saw that line and
+ * its absence isn't a choice. It is kept.
+ */
+export async function saveEditedInstructions(
+  db: Db,
+  userId: string,
+  markdown: string,
+  was: string | undefined,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    let text = markdown.replace(/\r\n?/g, "\n");
+    // Held until the save, so a decision recorded at this moment waits and lands on the new text.
+    const [row] = await tx
+      .select({ markdown: financialPlan.markdown })
+      .from(financialPlan)
+      .where(eq(financialPlan.userId, userId))
+      .for("update");
+    if (was !== undefined) {
+      const key = (d: { on: string; text: string }) => `${d.on}: ${d.text}`;
+      const seen = new Set([...decisionsOf(was), ...decisionsOf(text)].map(key));
+      for (const d of decisionsOf(row?.markdown ?? "")) {
+        if (!seen.has(key(d))) text = withDecision(text, d.text, d.on) ?? text;
+      }
+    }
+    if (text.trim().length > MAX_INSTRUCTIONS_LENGTH) {
+      throw new InstructionsTooLong(
+        "An agent wrote down a decision while you were editing, and both no longer fit. Shorten the text a little and save again.",
+      );
+    }
+    if (text.trim()) await setInstructions(tx, userId, text);
+    else await clearInstructions(tx, userId);
   });
-  return true;
 }
 
 /** The dated decisions under "What I decided", oldest first, as `addDecision` writes them. */
@@ -111,7 +180,7 @@ export function decisionsOf(markdown: string): { on: string; text: string }[] {
 }
 
 /** Clearing them leaves the agent with Tidysum's rules alone. */
-export async function clearInstructions(db: Db, userId: string): Promise<void> {
+export async function clearInstructions(db: Pick<Db, "delete">, userId: string): Promise<void> {
   await db.delete(financialPlan).where(eq(financialPlan.userId, userId));
 }
 
