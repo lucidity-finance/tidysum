@@ -114,6 +114,14 @@ describe("what the online demo leaves out", () => {
     expect(await saved("calm")).toBe("own>calm");
     expect(await saved("bold")).toBe("own>bold");
     expect(await readFile(join(out, "static.js"), "utf8")).toContain('["calm","bold"]');
+
+    // A link to the demo shows a title and a picture, and every file the page names is there.
+    const page = await readFile(join(out, "index.html"), "utf8");
+    expect(page).toContain('property="og:title" content="Try the Tidysum live demo"');
+    const picture = page.match(/property="og:image" content="https:[^"]*[/]assets[/]([^"]+)"/)?.[1];
+    await readFile(new URL(`../docs/assets/${picture}`, import.meta.url));
+    await readFile(join(out, "icon-180.png"));
+    expect(page).not.toMatch(/(href|src)="[/]/);
   });
 });
 

@@ -185,6 +185,23 @@ export async function siteAnalytics(page: URL = SITE_PAGE): Promise<string> {
   return html.slice(start, html.indexOf("</script>", script) + "</script>".length);
 }
 
+/** Where the website and its pictures live: a link preview's picture needs its full address. */
+const SITE_URL = "https://lucidity-finance.github.io/tidysum/";
+
+/** What a chat or a social post shows for a link to the online demo. */
+const LINK_PREVIEW = `<title>Tidysum: try the live demo</title>
+    <meta name="description" content="Look around a made-up person's money, see what Tidysum would do better, and approve it. No sign-up, nothing saved." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Tidysum" />
+    <meta property="og:url" content="${SITE_URL}demo/" />
+    <meta property="og:title" content="Try the Tidysum live demo" />
+    <meta property="og:description" content="Look around a made-up person's money, see what Tidysum would do better, and approve it. No sign-up, nothing saved." />
+    <meta property="og:image" content="${SITE_URL}assets/social-demo.png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta property="og:image:alt" content="Tidysum's Actions page for a made-up person, with changes waiting for approval" />
+    <meta name="twitter:card" content="summary_large_image" />`;
+
 /**
  * Loaded before app.js on the online demo: answers the page's API calls from the saved snapshot.
  * Approve, No thanks, Withdraw approval, Mark done and reordering work in the visitor's browser
@@ -356,6 +373,10 @@ export async function writeDemoSite(
   const html = (await readFile(new URL("index.html", WEB), "utf8"))
     .replaceAll('href="/favicon.svg"', 'href="favicon.svg"')
     .replaceAll('src="/favicon.svg"', 'src="favicon.svg"')
+    .replace("<title>Tidysum</title>", () => LINK_PREVIEW)
+    .replace('href="/icon-180.png"', 'href="icon-180.png"')
+    // The manifest is for the app people run: installed from here, it would open a page that isn't there.
+    .replace('<link rel="manifest" href="/manifest.webmanifest" />', "")
     .replace(
       '<link rel="stylesheet" href="/app.css" />',
       () => `<link rel="stylesheet" href="app.css" />\n    <style>${ONLINE_CSS}</style>`,
@@ -365,13 +386,14 @@ export async function writeDemoSite(
       '<script src="static.js"></script>\n    <script src="app.js"></script>',
     );
   if (!html.includes('src="static.js"')) throw new Error("index.html changed: can't add static.js");
+  if (!html.includes("og:image")) throw new Error("index.html changed: can't add the link preview");
   const analytics = await siteAnalytics();
   await writeFile(
     join(outDir, "index.html"),
     analytics ? html.replace("</head>", `${analytics}\n  </head>`) : html,
   );
   await writeFile(join(outDir, "static.js"), staticJs(styles));
-  for (const f of ["app.js", "app.css", "favicon.svg", "source-serif-4.woff2"]) {
+  for (const f of ["app.js", "app.css", "favicon.svg", "icon-180.png", "source-serif-4.woff2"]) {
     await copyFile(new URL(f, WEB), join(outDir, f));
   }
 }
