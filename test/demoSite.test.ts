@@ -100,7 +100,14 @@ describe("what the online demo leaves out", () => {
       (_path, init) => {
         if (init?.method === "POST") rules += `>${JSON.parse(String(init.body)).id}`;
         return Promise.resolve(
-          Response.json({ ...EMPTY, styles: [{ id: "calm" }, { id: "bold" }], rules }),
+          Response.json({
+            ...EMPTY,
+            styles: [
+              { id: "calm", keeps: ["allocation"] },
+              { id: "bold", keeps: [] },
+            ],
+            rules,
+          }),
         );
       },
       out,
@@ -113,6 +120,33 @@ describe("what the online demo leaves out", () => {
     expect(await saved(".")).toBe("own");
     expect(await saved("calm")).toBe("own>calm");
     expect(await saved("bold")).toBe("own>bold");
+    // Calm keeps the mix it finds, so after bold it keeps bold's.
+    expect(await saved("bold/calm")).toBe("own>bold>calm");
+    await expect(saved("calm/bold")).rejects.toThrow(/ENOENT/);
+
+    // The page's loader goes to the same place: calm picked after bold is bold's calm.
+    const asked: string[] = [];
+    const window = {
+      fetch: async (path: string) => {
+        asked.push(path);
+        const id = path.split("/").at(-2);
+        return Response.json({ ...EMPTY, current: id === "api" ? null : { id } });
+      },
+    };
+    const browser = { location: { hash: "" }, history: {}, addEventListener: () => {} };
+    new Function("window", ...Object.keys(browser), await readFile(join(out, "static.js"), "utf8"))(
+      window,
+      ...Object.values(browser),
+    );
+    const call = window.fetch as (path: string, init?: RequestInit) => Promise<Response>;
+    const went = async (id: string) => {
+      await call("/api/policy/style", { method: "POST", body: JSON.stringify({ id }) });
+      await call("/api/allocation");
+      return asked.at(-1);
+    };
+    expect(await went("calm")).toBe("api/calm/allocation.json");
+    expect(await went("bold")).toBe("api/bold/allocation.json");
+    expect(await went("calm")).toBe("api/bold/calm/allocation.json");
     expect(await readFile(join(out, "static.js"), "utf8")).toContain('["calm","bold"]');
 
     // A link to the demo shows a title and a picture, and every file the page names is there.

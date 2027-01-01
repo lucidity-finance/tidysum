@@ -7725,12 +7725,24 @@ function renderInvestments() {
 
 // Mix colors ---------------------------------------------------------------------------------
 
+/** The buckets app.css has a color for (.seg-<key>). */
+const MIX_COLORS = new Set([
+  "us_stocks",
+  "intl_stocks",
+  "bonds_and_cash",
+  "long_treasuries",
+  "intermediate_treasuries",
+  "gold",
+  "commodities",
+  "cash",
+]);
+
 /** Bar colors: the money-style color for a bucket it names, otherwise one of four spares. */
 function mixClasses(rows) {
   const used = new Set();
   let spare = 0;
   return rows.map((r) => {
-    if (r.key && !used.has(r.key)) {
+    if (MIX_COLORS.has(r.key) && !used.has(r.key)) {
       used.add(r.key);
       return `seg-${r.key}`;
     }
@@ -7746,13 +7758,12 @@ function mixClasses(rows) {
 /** The age typed, or the one the owner's current style was set up with. */
 const currentAge = () => styleAge ?? ok("styles")?.current?.age ?? null;
 
-function styleMix(mix) {
-  if (!mix?.length) {
-    return h("div", { class: "style-mix is-empty" }, h("span", null, "Keeps your current mix"));
-  }
+function styleMix(mix, label = null) {
+  const colors = mixClasses(mix);
   return h(
     "div",
     { class: "style-mix" },
+    label ? h("p", { class: "style-mix-label" }, label) : null,
     h(
       "div",
       {
@@ -7760,22 +7771,34 @@ function styleMix(mix) {
         role: "img",
         "aria-label": mix.map((m) => `${m.percent}% ${m.label}`).join(", "),
       },
-      mix.map((m) => h("span", { class: `seg seg-${m.key}`, style: { flexGrow: m.percent } })),
+      mix.map((m, i) => h("span", { class: `seg ${colors[i]}`, style: { flexGrow: m.percent } })),
     ),
     h(
       "ul",
       { class: "style-legend" },
-      mix.map((m) =>
+      mix.map((m, i) =>
         h(
           "li",
           null,
-          h("span", { class: `swatch seg-${m.key}` }),
+          h("span", { class: `swatch ${colors[i]}` }),
           h("span", { class: "num" }, `${m.percent}%`),
           m.label,
         ),
       ),
     ),
   );
+}
+
+/**
+ * For a style with no mix of its own (Safety first): the target the owner has now and would keep,
+ * said to be theirs so it never reads as the style's advice.
+ */
+function keptMix(r, selected) {
+  if (r.mine?.mix?.length) {
+    return styleMix(r.mine.mix, `Your current target${selected ? "" : ", unchanged"}`);
+  }
+  const why = r.own_picks ? "No target: you pick your investments" : "No target mix set yet";
+  return h("div", { class: "style-mix is-empty" }, h("span", null, why));
 }
 
 function styleChips(g) {
@@ -8014,7 +8037,12 @@ function stylePanel() {
       tagline: s.tagline,
       selected,
       badge: "Current",
-      body: s.needs_age && !s.result?.mix ? ageInput(s) : styleMix(s.result?.mix),
+      // A mix of its own, an age to work one out from, or else the owner's.
+      body: s.result?.mix
+        ? styleMix(s.result.mix)
+        : s.needs_age
+          ? ageInput(s)
+          : keptMix(r, selected),
       chips: styleChips(s.result),
       actions: [
         selected ? null : useButton(s, now),

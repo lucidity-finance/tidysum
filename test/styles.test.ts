@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePolicy, STYLE_IDS } from "../src/policy/policy.js";
+import { PolicySchema, parsePolicy, STYLE_IDS } from "../src/policy/policy.js";
 import {
   applyStyle,
   changesBetween,
@@ -195,6 +195,23 @@ describe("money styles", () => {
     expect(style("all_weather")).toMatchObject({ cash: "Your cushion stays", debt: null });
     expect(style("all_weather")?.mix?.length).toBeGreaterThan(0);
     expect(style("safety_first")).toMatchObject({ mix: null, cash: "8-month cushion" });
+    // What they leave alone is said, so the page can show the owner's own target in its place.
+    const keeps = Object.fromEntries(r.styles.map((s) => [s.id, s.keeps]));
+    expect(keeps).toMatchObject({
+      adviser_standard: ["cards"],
+      debt_free_first: [],
+      all_weather: ["cash", "cards", "debt"],
+      safety_first: ["allocation"],
+    });
+    expect(glance(applyStyle(mine, "safety_first")).mix).toEqual(r.mine?.mix);
+    // The database hands a policy back with its keys in another order; the bar keeps the styles'.
+    const weather = applyStyle(mine, "all_weather");
+    const buckets = Object.entries(weather.allocation?.buckets ?? {}).reverse();
+    const reordered = PolicySchema.parse({
+      ...weather,
+      allocation: { ...weather.allocation, buckets: Object.fromEntries(buckets) },
+    });
+    expect(glance(reordered).mix).toEqual(style("all_weather")?.mix);
     expect(style("adviser_standard")?.cash).toBe("3-month cushion");
   });
 });

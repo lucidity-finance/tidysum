@@ -6725,6 +6725,12 @@ body.is-sorting * {
   min-height: 52px;
 }
 
+.style-mix-label {
+  margin: 0 0 8px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
 .style-mix.is-empty {
   display: flex;
   align-items: center;

@@ -207,10 +207,12 @@ const LINK_PREVIEW = `<title>Tidysum: try the live demo</title>
  * Approve, No thanks, Withdraw approval, Mark done and reordering work in the visitor's browser
  * only: they change the page's copy of the actions, so the whole flow can be tried, and a reload
  * starts over. Picking a money style switches to that style's snapshot, keeping what was decided. None of it is saved or sent to anyone's agent; the page only counts visits, with the
- * website's analytics block. Every other change is refused, in plain words.
+ * website's analytics block. Every other change is refused, in plain words. `keepers` are the styles
+ * that leave the mix or the cushion as it is, so what they come to depends on the style before.
  */
 const staticJs = (
   styles: string[],
+  keepers: string[],
 ) => `// Tidysum's online demo: the real page, reading a saved snapshot of a made-up household.
 // What a visitor approves or turns down lives in this tab only; reloading starts over.
 (() => {
@@ -222,6 +224,7 @@ const staticJs = (
   addEventListener("hashchange", home);
   const realFetch = window.fetch.bind(window);
   // Each money style has its own snapshot, in api/<style>/: the same household under its rules.
+  // One that keeps the mix or cushion it finds has one per style before it: api/<before>/<style>/.
   let folder = "api/";
   const saved = new Map();
   const read = (name) => {
@@ -238,6 +241,7 @@ const staticJs = (
       403,
     );
   const STYLES = ${JSON.stringify(styles)};
+  const KEEPERS = ${JSON.stringify(keepers)};
   const LISTS = ["queue", "extras", "in_progress", "scheduled", "finished"];
   const find = (actions, test) => LISTS.flatMap((list) => actions[list] || []).find(test);
   const take = (actions, id) => {
@@ -281,7 +285,9 @@ const staticJs = (
   const decided = [];
   const useStyle = async (style) => {
     const before = folder;
-    folder = "api/" + style + "/";
+    const now = ((await read("styles")) || {}).current;
+    const from = now && now.id !== style && KEEPERS.includes(style) ? now.id + "/" : "";
+    folder = "api/" + from + style + "/";
     saved.clear();
     const actions = await read("actions");
     if (!actions) {
@@ -332,7 +338,8 @@ const staticJs = (
 /**
  * Writes the online demo into `outDir`: the app's own page with relative asset paths, the snapshot loader,
  * and one JSON file per endpoint, read from `request` (the demo app, in process): once for the
- * household as it is, and once under each money style, picked the way an owner would.
+ * household as it is, and once under each money style, picked the way an owner would. A style that
+ * keeps the mix or the cushion it finds is also saved as picked after each other style.
  * `ownRules` puts the household's own rules back, so each style starts from them.
  */
 export async function writeDemoSite(
@@ -360,15 +367,28 @@ export async function writeDemoSite(
     }
   };
   await snapshot(join(outDir, "api"));
-  const styles: string[] = (await answer("/api/styles")).styles.map((s: Answer) => s.id);
-  for (const id of styles) {
-    await ownRules();
-    await answer("/api/policy/style", {
+  const listed: Answer[] = (await answer("/api/styles")).styles;
+  const styles: string[] = listed.map((s) => s.id);
+  const keepers: string[] = listed
+    .filter((s) => s.keeps?.includes("allocation") || s.keeps?.includes("cash"))
+    .map((s) => s.id);
+  const pick = (id: string) =>
+    answer("/api/policy/style", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, age: DEMO_AGE }),
     });
+  for (const id of styles) {
+    await ownRules();
+    await pick(id);
     await snapshot(join(outDir, "api", id));
+    for (const next of keepers) {
+      if (next === id) continue;
+      await ownRules();
+      await pick(id);
+      await pick(next);
+      await snapshot(join(outDir, "api", id, next));
+    }
   }
   const html = (await readFile(new URL("index.html", WEB), "utf8"))
     .replaceAll('href="/favicon.svg"', 'href="favicon.svg"')
@@ -392,7 +412,7 @@ export async function writeDemoSite(
     join(outDir, "index.html"),
     analytics ? html.replace("</head>", `${analytics}\n  </head>`) : html,
   );
-  await writeFile(join(outDir, "static.js"), staticJs(styles));
+  await writeFile(join(outDir, "static.js"), staticJs(styles, keepers));
   for (const f of ["app.js", "app.css", "favicon.svg", "icon-180.png", "source-serif-4.woff2"]) {
     await copyFile(new URL(f, WEB), join(outDir, f));
   }

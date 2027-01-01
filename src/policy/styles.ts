@@ -685,10 +685,9 @@ export function styleStatus(policy: Policy): StyleStatus | null {
   };
 }
 
-/** Every style, with what picking it would change in `current`. */
 /** What a policy amounts to, at a glance: the mix as parts of a bar, and its key rules. */
 export interface Glance {
-  /** Buckets with a target, in the policy's order; null without an allocation. */
+  /** Buckets with a target, in the styles' order; null without an allocation. */
   mix: { key: string; label: string; percent: string }[] | null;
   cash: string;
   /** "$1,000 until debt-free", when the buffer is smaller until the debt is gone. */
@@ -705,11 +704,26 @@ const bucketLabel = (key: string) =>
     .replace(/\bintl\b/, "intl")
     .replace(/^./, (c) => c.toUpperCase());
 
+/** The order the styles list their buckets in: a saved policy's keys come back in another one. */
+const MIX_ORDER = [
+  "us_stocks",
+  "intl_stocks",
+  "bonds_and_cash",
+  "long_treasuries",
+  "intermediate_treasuries",
+  "gold",
+  "commodities",
+];
+/** An owner's own bucket comes after the ones the styles know. */
+const mixRank = (key: string) =>
+  MIX_ORDER.includes(key) ? MIX_ORDER.indexOf(key) : MIX_ORDER.length;
+
 export function glance(p: Policy): Glance {
   const mix =
     p.allocation && !p.preferences?.own_picks
       ? Object.entries(p.allocation.buckets)
           .filter(([, b]) => new Big(b.target).gt(0))
+          .sort(([x], [y]) => mixRank(x) - mixRank(y))
           .map(([key, b]) => ({
             key,
             label: bucketLabel(key),
@@ -753,6 +767,13 @@ function styleGlance(style: MoneyStyle, g: Glance, age: number | undefined): Gla
   };
 }
 
+/** The parts of the policy a style has no view on, which stay as the owner has them. */
+function keptParts(style: MoneyStyle): (keyof StylePreset)[] {
+  const p = style.preset({ age: 40 });
+  return (["cash", "cards", "debt", "allocation"] as const).filter((part) => !p[part]);
+}
+
+/** Every style, with what picking it would change in `current`. */
 export function listStyles(current: Policy | null, opts: { age?: number; country?: string } = {}) {
   const age = opts.age ?? current?.style?.age;
   const { country } = opts;
@@ -764,7 +785,8 @@ export function listStyles(current: Policy | null, opts: { age?: number; country
     own_picks: current?.preferences?.own_picks === true,
     note: NOT_AFFILIATED,
     styles: STYLES.map((s) => {
-      const { preset: _preset, ...about } = s;
+      const { preset: _preset, ...rest } = s;
+      const about = { ...rest, keeps: keptParts(s) };
       if (s.needs_age && age === undefined) {
         // Only the mix depends on the age; the other rules can be shown already.
         const rules = glance(

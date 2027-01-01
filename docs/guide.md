@@ -24,7 +24,8 @@ change where it runs.
 snapshot of every API response it reads, and a small loader (`static.js`) that answers from the
 snapshot. Approve, No thanks, reordering and picking a money style work in the visitor's tab only,
 so the whole flow can be tried; nothing is saved and a reload starts over. Each style has a snapshot
-of its own, in `api/<style>/`. Other changes are refused. It shows less than `tidysum demo`, so a
+of its own, in `api/<style>/`, and one that keeps the mix or cushion it finds has one for each style
+picked before it, in `api/<before>/<style>/`. Other changes are refused. It shows less than `tidysum demo`, so a
 first-time visitor sees how Tidysum works: a few strong findings, and no Bonuses or Agent page
 (`SHOWN` and `trimForVisitors` in `src/demo/site.ts`). `.github/workflows/pages.yml` builds the website from `site/`,
 `docs/assets/` and that snapshot from the newest `dev` commit whose ci passed (the installer
