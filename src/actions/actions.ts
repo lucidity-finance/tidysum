@@ -19,7 +19,7 @@ import { canonical, parsePolicy } from "../policy/policy.js";
 import { type AllocationResult, picksOwn } from "../portfolio/allocation.js";
 import { productLabel } from "../products/compare.js";
 import { formatMoney } from "../region.js";
-import { addToIraYear, type RothIraInputs, recordedBy } from "../retirement/ira.js";
+import { addToIraYear, asWritten, type RothIraInputs, recordedBy } from "../retirement/ira.js";
 import {
   describeSplit,
   paycheckMirror,
@@ -1694,7 +1694,7 @@ async function markAgentFinished(
       data: done.data,
     });
     for (const p of proposals) if (p.id === row.id) p.state = "done";
-    await recordIraAction(tx, userId, row.id, row.findingKey, now);
+    await recordIraAction(tx, userId, row, now);
     if (row.followUpOf) await confirmFollowed(tx, userId, row.followUpOf, row.id, done.note, now);
   }
 }
@@ -1784,7 +1784,7 @@ async function recordIraContribution(
     .select({ inputs: misallocation.inputs })
     .from(misallocation)
     .where(and(eq(misallocation.userId, userId), eq(misallocation.key, row.findingKey)));
-  const i = (finding?.inputs ?? {}) as Partial<RothIraInputs>;
+  const i = asWritten((finding?.inputs ?? {}) as Partial<RothIraInputs>, row.steps);
   if (i.kind !== "contribute" || !i.tax_year) return;
   // What the step said as last shown is what was put in.
   const shown = amountsIn(row.steps?.[index]?.text ?? "")[0];
@@ -1810,10 +1810,10 @@ async function recordIraContribution(
 async function recordIraAction(
   tx: Tx,
   userId: string,
-  proposalId: string,
-  key: string | null | undefined,
+  row: { id: string; findingKey: string | null; steps: ActionStep[] | null },
   now: Date,
 ) {
+  const { id: proposalId, findingKey: key } = row;
   if (!key?.startsWith("roth_ira:")) return;
   const early = await recordedContribution(tx, userId, proposalId);
   if (early) {
@@ -1834,7 +1834,9 @@ async function recordIraAction(
     .select({ inputs: misallocation.inputs })
     .from(misallocation)
     .where(and(eq(misallocation.userId, userId), eq(misallocation.key, key)));
-  const r = finding ? recordedBy(finding.inputs as Partial<RothIraInputs>) : null;
+  const r = finding
+    ? recordedBy(asWritten(finding.inputs as Partial<RothIraInputs>, row.steps))
+    : null;
   if (!r) return;
   await addToIraYear(tx, userId, r.year, r.add, now.toISOString().slice(0, 10));
   await tx.insert(auditEvent).values({

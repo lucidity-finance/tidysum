@@ -17,6 +17,7 @@ import { parsePolicy } from "../src/policy/policy.js";
 import type { SnapshotAccount } from "../src/policy/snapshot.js";
 import { activatePolicy } from "../src/policy/store.js";
 import {
+  asWritten,
   magiFromPlans,
   openTaxYears,
   parseIraYear,
@@ -25,6 +26,7 @@ import {
   rothIraFindings,
   setIraYear,
 } from "../src/retirement/ira.js";
+import { electiveDeferralLimit, iraLimit, limitsBehind } from "../src/retirement/limits.js";
 import { parseWorkplaceFacts, type StoredPlan } from "../src/retirement/workplace.js";
 
 const acct = (id: string, over: Partial<SnapshotAccount>): SnapshotAccount => ({
@@ -103,6 +105,87 @@ describe("Roth IRA room", () => {
     expect(openTaxYears("2027-03-01")).toEqual([2026, 2027]);
     expect(openTaxYears("2027-04-15")).toEqual([2026, 2027]);
     expect(openTaxYears("2027-04-16")).toEqual([2027]);
+  });
+
+  it("goes by the IRS's published limits, and says which it lacks", () => {
+    // IRS Notice 2026-66.
+    expect(iraLimit(2027)).toMatchObject({
+      amount: "7500",
+      official: true,
+      roth_phase_out: {
+        single: { from: "158000", to: "173000" },
+        head_of_household: { from: "158000", to: "173000" },
+        married_joint: { from: "250000", to: "260000" },
+        married_separate: { from: "0", to: "10000" },
+      },
+    });
+    expect(electiveDeferralLimit(2027)).toMatchObject({ amount: "25500", official: true });
+    expect(limitsBehind("2026-12-01")).toEqual([]);
+    expect(limitsBehind("2027-01-01")).toEqual([]);
+    // Next year's count once the IRS has surely published them.
+    expect(limitsBehind("2098-11-30")).toEqual([2098]);
+    expect(limitsBehind("2098-12-01")).toEqual([2098, 2099]);
+    // An income between the 2026 and 2027 ranges goes in directly for 2027 only.
+    const years = new Map(
+      [2026, 2027].map((tax_year) => [
+        tax_year,
+        parseIraYear({ tax_year, as_of: "2027-01-03", magi: "155000", filing_status: "single" }),
+      ]),
+    );
+    const items = detect({ today: "2027-01-05", years }).items;
+    expect(items.map((m) => [m.key, (m.inputs as { route: string }).route])).toEqual([
+      ["roth_ira:2026", "backdoor"],
+      ["roth_ira:2027", "direct"],
+    ]);
+    expect(items[1]?.summary).not.toMatch(/estimate/);
+  });
+
+  it("records a contribution where the action's own steps put it", () => {
+    const route = (now: "direct" | "backdoor", ...steps: string[]) =>
+      asWritten(
+        { route: now },
+        steps.map((text) => ({ text })),
+      ).route;
+    const own = (r: "direct" | "backdoor") =>
+      rothIraSteps({
+        ...(detect().items[0]?.inputs as Partial<RothIraInputs>),
+        route: r,
+      }).map((x) => x.text);
+    expect(route("direct", ...own("backdoor"))).toBe("backdoor");
+    expect(route("backdoor", ...own("direct"))).toBe("direct");
+    // As an agent might write them.
+    const one = "Contribute $7,500 to the traditional IRA and convert it to Roth";
+    expect(route("direct", one, "Report it on Form 8606")).toBe("backdoor");
+    expect(route("direct", "Contribute $7,500", "Do the Roth conversion")).toBe("backdoor");
+    expect(route("backdoor", "Contribute $7,500 to the IRA")).toBe("backdoor");
+    expect(route("direct", "Contribute $7,500 to the IRA")).toBe("direct");
+  });
+
+  it("finishes a backdoor already begun when the income turns out to be under the limit", () => {
+    const year = (traditional_contributed: string) =>
+      new Map([
+        [
+          2027,
+          parseIraYear({
+            tax_year: 2027,
+            as_of: "2027-01-03",
+            magi: "155000",
+            filing_status: "single",
+            traditional_contributed,
+          }),
+        ],
+      ]);
+    const at = (put: string) =>
+      detect({
+        today: "2027-06-05",
+        years: year(put),
+        accounts: accounts.map((a) => (a.id === TRAD ? { ...a, current: put } : a)),
+      }).items[0];
+    expect(at("7500")?.inputs).toMatchObject({ kind: "convert", route: "backdoor" });
+    const partly = at("3000");
+    expect(partly?.inputs).toMatchObject({ kind: "contribute", route: "backdoor", amount: "4500" });
+    expect(partly?.summary).toMatch(/already in your traditional IRA/);
+    expect(partly?.summary).not.toMatch(/over the direct Roth limit/);
   });
 
   it("estimates income from the workplace plan, less its pre-tax contributions", () => {
@@ -558,161 +641,173 @@ describe("recording IRA years", () => {
   const owner = connect(inject("databaseUrl"));
   afterAll(async () => owner.close());
 
-  it("records a finished IRA action for its tax year, readable only by its own user", async () => {
-    // A user of its own: audit events can't be deleted, and other files count the owner's.
-    const [user] = await owner.db
-      .insert(appUser)
-      .values({ displayName: "IRA test" })
-      .returning({ id: appUser.id });
-    if (!user) throw new Error("no user");
-    const userId = user.id;
-    const agentDb = connectAgent(inject("databaseUrl"), userId);
-    try {
-      await activatePolicy(
-        owner.db,
-        userId,
-        parsePolicy({ version: 1, cash: { buffer: { amount: "500" }, tolerance: "100" } }),
-      );
-      const [policy] = await owner.db
-        .select({ id: policyVersion.id })
-        .from(policyVersion)
-        .where(eq(policyVersion.userId, userId));
-      const [m] = detect().items;
-      if (!m || !policy) throw new Error("setup");
-      await owner.db.insert(misallocation).values({
-        userId,
-        key: m.key,
-        detector: m.detector,
-        category: m.category,
-        summary: m.summary,
-        action: m.action,
-        annualCost: m.annual_cost,
-        accountIds: [],
-        inputs: m.inputs,
-        firstSeenAt: new Date(),
-        lastSeenAt: new Date(),
-      });
-      const id = crypto.randomUUID();
-      await owner.db.insert(proposal).values({
-        id,
-        userId,
-        policyVersionId: policy.id,
-        source: "tidysum",
-        title: m.action,
-        rationale: m.summary,
-        state: "approved",
-        category: "securities",
-        findingKey: m.key,
-        validation: { violations: [], warnings: [], numbers: {} },
-        steps: rothIraSteps(m.inputs as Partial<RothIraInputs>),
-      });
-      await owner.db.insert(auditEvent).values([
-        { userId, actor: "mcp:claude-code", event: "action.started", proposalId: id, data: {} },
-        {
+  it.each([
+    ["", {}],
+    // The year's income limits came out after the agent started, and the owner is under them: the
+    // money still went where the steps said.
+    [", even if its finding has turned direct since", { route: "direct" }],
+  ])(
+    "records a finished IRA action for its tax year, readable only by its own user%s",
+    async (_, changed) => {
+      // A user of its own: audit events can't be deleted, and other files count the owner's.
+      const [user] = await owner.db
+        .insert(appUser)
+        .values({ displayName: "IRA test" })
+        .returning({ id: appUser.id });
+      if (!user) throw new Error("no user");
+      const userId = user.id;
+      const agentDb = connectAgent(inject("databaseUrl"), userId);
+      try {
+        await activatePolicy(
+          owner.db,
           userId,
-          actor: "mcp:claude-code",
-          event: "action.finished",
-          proposalId: id,
-          data: { note: "Contributed and converted" },
-        },
-      ]);
+          parsePolicy({ version: 1, cash: { buffer: { amount: "500" }, tolerance: "100" } }),
+        );
+        const [policy] = await owner.db
+          .select({ id: policyVersion.id })
+          .from(policyVersion)
+          .where(eq(policyVersion.userId, userId));
+        const [m] = detect().items;
+        if (!m || !policy) throw new Error("setup");
+        await owner.db.insert(misallocation).values({
+          userId,
+          key: m.key,
+          detector: m.detector,
+          category: m.category,
+          summary: m.summary,
+          action: m.action,
+          annualCost: m.annual_cost,
+          accountIds: [],
+          inputs: { ...m.inputs, ...changed },
+          firstSeenAt: new Date(),
+          lastSeenAt: new Date(),
+        });
+        const id = crypto.randomUUID();
+        await owner.db.insert(proposal).values({
+          id,
+          userId,
+          policyVersionId: policy.id,
+          source: "tidysum",
+          title: m.action,
+          rationale: m.summary,
+          state: "approved",
+          category: "securities",
+          findingKey: m.key,
+          validation: { violations: [], warnings: [], numbers: {} },
+          steps: rothIraSteps(m.inputs as Partial<RothIraInputs>),
+        });
+        await owner.db.insert(auditEvent).values([
+          { userId, actor: "mcp:claude-code", event: "action.started", proposalId: id, data: {} },
+          {
+            userId,
+            actor: "mcp:claude-code",
+            event: "action.finished",
+            proposalId: id,
+            data: { note: "Contributed and converted" },
+          },
+        ]);
 
-      await draftActions(owner.db, userId, new Date("2026-11-20T12:00:00Z"));
-      const years = await readIraYears(agentDb);
-      expect(years.get(2026)).toEqual({
-        tax_year: 2026,
-        as_of: "2026-11-20",
-        roth_contributed: "0",
-        traditional_contributed: "7500",
-        converted: "7500",
-      });
-      expect(detect({ years }).items).toEqual([]);
-      const events = await owner.db
-        .select({ event: auditEvent.event, data: auditEvent.data })
-        .from(auditEvent)
-        .where(eq(auditEvent.proposalId, id))
-        .orderBy(auditEvent.id);
-      expect(events.map((e) => e.event)).toEqual([
-        "action.started",
-        "action.finished",
-        "proposal.done",
-        "ira.recorded",
-      ]);
+        await draftActions(owner.db, userId, new Date("2026-11-20T12:00:00Z"));
+        const years = await readIraYears(agentDb);
+        expect(years.get(2026)).toEqual({
+          tax_year: 2026,
+          as_of: "2026-11-20",
+          roth_contributed: "0",
+          traditional_contributed: "7500",
+          converted: "7500",
+        });
+        expect(detect({ years }).items).toEqual([]);
+        const events = await owner.db
+          .select({ event: auditEvent.event, data: auditEvent.data })
+          .from(auditEvent)
+          .where(eq(auditEvent.proposalId, id))
+          .orderBy(auditEvent.id);
+        expect(events.map((e) => e.event)).toEqual([
+          "action.started",
+          "action.finished",
+          "proposal.done",
+          "ira.recorded",
+        ]);
 
-      // Contribution reported done, conversion paused (owner, 2026-12-10): the contribution is
-      // recorded that day, so the traditional IRA holds money on its way, not pre-tax money, and
-      // finishing records only the conversion.
-      const m2 = detect({ today: "2027-01-05" }).items.find((x) => x.key === "roth_ira:2027");
-      if (!m2) throw new Error("setup 2027");
-      await owner.db.insert(misallocation).values({
-        userId,
-        key: m2.key,
-        detector: m2.detector,
-        category: m2.category,
-        summary: m2.summary,
-        action: m2.action,
-        annualCost: m2.annual_cost,
-        accountIds: [],
-        inputs: m2.inputs,
-      });
-      const id2 = crypto.randomUUID();
-      const steps2 = rothIraSteps(m2.inputs as Partial<RothIraInputs>);
-      const contribute = steps2.findIndex((x) => x.text.startsWith("Contribute")) + 1;
-      await owner.db.insert(proposal).values({
-        id: id2,
-        userId,
-        policyVersionId: policy.id,
-        source: "tidysum",
-        title: m2.action,
-        rationale: m2.summary,
-        state: "approved",
-        category: "securities",
-        findingKey: m2.key,
-        validation: { violations: [], warnings: [], numbers: {} },
-        steps: steps2,
-      });
-      const report = (event: string, data: object) =>
-        owner.db
-          .insert(auditEvent)
-          .values({ userId, actor: "mcp:claude-code", event, proposalId: id2, data });
-      await report("action.started", {});
-      await report("action.step_done", { step: contribute });
-      await report("action.paused", { step: contribute + 1, until: "2027-01-20", next: "Convert" });
-      await settleFinished(owner.db, userId, new Date("2027-01-06T12:00:00Z"));
-      await settleFinished(owner.db, userId, new Date("2027-01-06T13:00:00Z"));
-      const mid = (await readIraYears(agentDb)).get(2027);
-      expect(mid).toMatchObject({ traditional_contributed: "7500", converted: "0" });
-      const holding = accounts.map((a) => (a.id === TRAD ? { ...a, current: "7725" } : a));
-      expect(
-        detect({
-          today: "2027-01-06",
-          years: await readIraYears(agentDb),
-          accounts: holding,
-        }).items.find((x) => x.key === "roth_ira:2027"),
-      ).toMatchObject({ inputs: { kind: "convert", amount: "7725", rollover_into: null } });
+        // Contribution reported done, conversion paused (owner, 2026-12-10): the contribution is
+        // recorded that day, so the traditional IRA holds money on its way, not pre-tax money, and
+        // finishing records only the conversion.
+        const m2 = detect({ today: "2027-01-05" }).items.find((x) => x.key === "roth_ira:2027");
+        if (!m2) throw new Error("setup 2027");
+        await owner.db.insert(misallocation).values({
+          userId,
+          key: m2.key,
+          detector: m2.detector,
+          category: m2.category,
+          summary: m2.summary,
+          action: m2.action,
+          annualCost: m2.annual_cost,
+          accountIds: [],
+          inputs: { ...m2.inputs, ...changed },
+        });
+        const id2 = crypto.randomUUID();
+        const steps2 = rothIraSteps(m2.inputs as Partial<RothIraInputs>);
+        const contribute = steps2.findIndex((x) => x.text.startsWith("Contribute")) + 1;
+        await owner.db.insert(proposal).values({
+          id: id2,
+          userId,
+          policyVersionId: policy.id,
+          source: "tidysum",
+          title: m2.action,
+          rationale: m2.summary,
+          state: "approved",
+          category: "securities",
+          findingKey: m2.key,
+          validation: { violations: [], warnings: [], numbers: {} },
+          steps: steps2,
+        });
+        const report = (event: string, data: object) =>
+          owner.db
+            .insert(auditEvent)
+            .values({ userId, actor: "mcp:claude-code", event, proposalId: id2, data });
+        await report("action.started", {});
+        await report("action.step_done", { step: contribute });
+        await report("action.paused", {
+          step: contribute + 1,
+          until: "2027-01-20",
+          next: "Convert",
+        });
+        await settleFinished(owner.db, userId, new Date("2027-01-06T12:00:00Z"));
+        await settleFinished(owner.db, userId, new Date("2027-01-06T13:00:00Z"));
+        const mid = (await readIraYears(agentDb)).get(2027);
+        expect(mid).toMatchObject({ traditional_contributed: "7500", converted: "0" });
+        const holding = accounts.map((a) => (a.id === TRAD ? { ...a, current: "7725" } : a));
+        expect(
+          detect({
+            today: "2027-01-06",
+            years: await readIraYears(agentDb),
+            accounts: holding,
+          }).items.find((x) => x.key === "roth_ira:2027"),
+        ).toMatchObject({ inputs: { kind: "convert", amount: "7725", rollover_into: null } });
 
-      await report("action.started", {});
-      await report("action.finished", { note: "Converted" });
-      await settleFinished(owner.db, userId, new Date("2027-01-08T12:00:00Z"));
-      expect((await readIraYears(agentDb)).get(2027)).toMatchObject({
-        traditional_contributed: "7500",
-        converted: "7500",
-      });
+        await report("action.started", {});
+        await report("action.finished", { note: "Converted" });
+        await settleFinished(owner.db, userId, new Date("2027-01-08T12:00:00Z"));
+        expect((await readIraYears(agentDb)).get(2027)).toMatchObject({
+          traditional_contributed: "7500",
+          converted: "7500",
+        });
 
-      // The owner can correct it by hand; agents can only read.
-      await setIraYear(owner.db, userId, {
-        tax_year: 2025,
-        as_of: "2026-04-14",
-        filing_status: "single",
-        traditional_contributed: "7000",
-        converted: "7000",
-      });
-      expect([...(await readIraYears(agentDb)).keys()]).toEqual([2025, 2026, 2027]);
-      await expect(agentDb.query("delete from ira_year")).rejects.toThrow(
-        /read-only|permission denied/,
-      );
-    } finally {
-      await agentDb.end();
-    }
-  });
+        // The owner can correct it by hand; agents can only read.
+        await setIraYear(owner.db, userId, {
+          tax_year: 2025,
+          as_of: "2026-04-14",
+          filing_status: "single",
+          traditional_contributed: "7000",
+          converted: "7000",
+        });
+        expect([...(await readIraYears(agentDb)).keys()]).toEqual([2025, 2026, 2027]);
+        await expect(agentDb.query("delete from ira_year")).rejects.toThrow(
+          /read-only|permission denied/,
+        );
+      } finally {
+        await agentDb.end();
+      }
+    },
+  );
 });

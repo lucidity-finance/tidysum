@@ -1460,7 +1460,7 @@ function describe(m) {
         : `At ${i.current_percent}%, the ${i.year} limit comes ${i.unmatched} paychecks early and those get no match.`,
       notes: [
         i.limit_official === false
-          ? `The ${i.year} limit is the expected one; the IRS hasn't announced it yet.`
+          ? `The ${i.year} limit is an estimate; the IRS's figure may differ.`
           : null,
         i.facts_as_of ? `From your plan's site on ${day(i.facts_as_of)}.` : null,
       ],
@@ -1706,7 +1706,7 @@ function describe(m) {
           ? `${i.match.membership ?? i.match.provider}'s ${pct(fractionPct(i.match.rate))} match adds ${usd0(i.match.amount)}${cents(i.match.conversion_tax) > 0n ? `, less ${usd0(i.match.conversion_tax)} tax on converting it` : ""}${cents(i.match.membership_fee) > 0n ? ` and ${usd0(i.match.membership_fee)} for a year of ${i.match.membership}` : ""}: ${usd0(i.match.net)}. Taking the money out of ${i.match.provider} within ${i.match.hold_years} years charges the match back.`
           : null,
         i.limit_official === false
-          ? `The ${i.tax_year} limit is the expected one; the IRS hasn't announced it yet.`
+          ? `The ${i.tax_year} limit is an estimate; the IRS's figure may differ.`
           : null,
         i.recorded
           ? null

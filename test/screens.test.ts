@@ -453,6 +453,32 @@ describe("screen checks", () => {
     expect(runChecks(settled).problems).toEqual([]);
   });
 
+  it("catch retirement limits older than the IRS's", () => {
+    const on = (today: string, key = "roth_ira:2099", irs_limits = false) =>
+      runChecks({
+        ...inputs({
+          today,
+          irs_limits,
+          actions: {
+            queue: [action({ id: "q1", state: "proposed", finding_key: key })],
+            snoozed: 0,
+            extras: [],
+            in_progress: [],
+            scheduled: [],
+            finished: [],
+          },
+        }),
+      }).problems.filter((p) => p.check === "actions.irs_limits_are_current");
+    expect(on("2027-01-01")).toEqual([]);
+    expect(on("2099-01-02")).toMatchObject([
+      { key: "actions.irs_limits_are_current:2099", fix: "code" },
+    ]);
+    // Nothing of the owner's goes by them.
+    expect(on("2099-01-02", "spare_cash")).toEqual([]);
+    // Without its limits a year has no action at all, so a recorded plan or IRA counts too.
+    expect(on("2099-01-02", "spare_cash", true)).toHaveLength(1);
+  });
+
   it("catch an action that leaves the owner a look-up their agent can do", () => {
     const steps = [
       { text: "Sign in to Robinhood", by: "agent" as const, needs_you: "Two-factor code" },

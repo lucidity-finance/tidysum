@@ -2,8 +2,8 @@ import Big from "big.js";
 
 // IRS limits on what an employee may put into a 401(k), 403(b) or TSP from their own pay
 // (pre-tax and Roth together, the 402(g) elective deferral limit), under age 50. Catch-up
-// contributions for 50 and over aren't modeled yet. Update each fall when the IRS publishes the
-// next year's numbers.
+// contributions for 50 and over aren't modeled yet. Update each November when the IRS publishes the
+// next year's numbers: both tables here, with its Roth IRA phase-outs.
 
 interface Limit {
   amount: string;
@@ -23,13 +23,13 @@ const ELECTIVE_DEFERRAL: Record<number, Limit> = {
     amount: "24500",
     official: true,
     source_url:
-      "https://401kspecialistmag.com/irs-announces-2026-401k-contribution-limit-increases-to-24500-ira-limit-up-to-7500/",
+      "https://www.irs.gov/newsroom/401k-limit-increases-to-24500-for-2026-ira-limit-increases-to-7500",
   },
   2027: {
     amount: "25500",
     official: true,
     source_url:
-      "https://401kspecialistmag.com/irs-makes-it-official-2027-401k-contribution-limit-rises-to-25500/",
+      "https://www.irs.gov/newsroom/401k-limit-increases-to-25500-for-2027-ira-limit-remains-7500",
   },
 };
 
@@ -67,7 +67,7 @@ const IRA: Record<number, IraLimit> = {
     amount: "7500",
     official: true,
     source_url:
-      "https://401kspecialistmag.com/irs-announces-2026-401k-contribution-limit-increases-to-24500-ira-limit-up-to-7500/",
+      "https://www.irs.gov/newsroom/401k-limit-increases-to-24500-for-2026-ira-limit-increases-to-7500",
     roth_phase_out: {
       single: { from: "153000", to: "168000" },
       head_of_household: { from: "153000", to: "168000" },
@@ -77,12 +77,13 @@ const IRA: Record<number, IraLimit> = {
   },
   2027: {
     amount: "7500",
-    official: false,
-    source_url: "https://ustax.tools/retirement-contribution-limits-2027/",
+    official: true,
+    source_url:
+      "https://www.irs.gov/newsroom/401k-limit-increases-to-25500-for-2027-ira-limit-remains-7500",
     roth_phase_out: {
-      single: { from: "153000", to: "168000" },
-      head_of_household: { from: "153000", to: "168000" },
-      married_joint: { from: "242000", to: "252000" },
+      single: { from: "158000", to: "173000" },
+      head_of_household: { from: "158000", to: "173000" },
+      married_joint: { from: "250000", to: "260000" },
       married_separate: { from: "0", to: "10000" },
     },
   },
@@ -92,4 +93,15 @@ const IRA: Record<number, IraLimit> = {
 export function iraLimit(year: number): (IraLimit & { value: Big }) | null {
   const l = IRA[year];
   return l ? { ...l, value: new Big(l.amount) } : null;
+}
+
+/**
+ * Years whose limits the IRS has published by this day (it does each November, so December 1 at the
+ * latest) that Tidysum lacks or still has as a projection. Empty when this file is up to date.
+ */
+export function limitsBehind(today: string): number[] {
+  const year = Number(today.slice(0, 4));
+  return (today.slice(5) >= "12-01" ? [year, year + 1] : [year]).filter(
+    (y) => !ELECTIVE_DEFERRAL[y]?.official || !IRA[y]?.official,
+  );
 }

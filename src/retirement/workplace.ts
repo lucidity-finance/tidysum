@@ -857,7 +857,7 @@ export function workplaceFindings(
       const when = change.this_year
         ? `for the rest of ${change.year}`
         : `before your first ${change.year} paycheck`;
-      const projected = change.limit_official ? "" : " (expected; the IRS hasn't announced it yet)";
+      const projected = change.limit_official ? "" : " (an estimate; the IRS's figure may differ)";
       out.items.push({
         key: `retirement_rate:${account_id}:${change.year}:${change.kind}`,
         category: "securities",

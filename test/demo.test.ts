@@ -136,6 +136,7 @@ describe("tidysum demo", () => {
     const inputs = await readScreenInputs(agentDb, products, TODAY, new Date(`${TODAY}T18:00:00Z`));
     expect(inputs.spending.recurring.length).toBeGreaterThan(0);
     expect(inputs.cash?.accounts.length).toBeGreaterThan(0);
+    expect(inputs.irs_limits).toBe(true);
     expect(runChecks(inputs).problems).toEqual([]);
   });
 

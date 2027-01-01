@@ -372,7 +372,9 @@ out of the new-money split, which is what a taxable brokerage buys; the accounts
 as a 401(k) mirroring a target-date fund, fill it. An owner who wants paychecks to match one
 of the plan's funds instead sets `paychecks_mirror` to its name: paychecks then copy its recorded
 mix sleeve by sleeve (decision 0007), and the window's paycheck share goes there too, as does
-the money moved out of the window (decision 0008). Limits live in `src/retirement/limits.ts`.
+the money moved out of the window (decision 0008). Limits live in `src/retirement/limits.ts`, to be
+updated each November from the IRS's news release; the screen check `actions.irs_limits_are_current`
+fails from December 1 while next year's are missing or still a projection.
 
 ## IRAs
 
@@ -384,7 +386,8 @@ contribute to a traditional IRA, convert it to Roth, and keep no pre-tax IRA mon
 (pre-tax money found in a traditional, SEP or SIMPLE IRA is rolled into the 401(k) first). The
 owner's agent carries it out. Plaid can't say which tax year a contribution counts for, so a
 finished IRA action records itself in `ira_year`; record other contributions with
-`pnpm tidysum ira set <file>` (`ira.example.json` is the shape).
+`pnpm tidysum ira set <file>` (`ira.example.json` is the shape). Its `traditional_contributed` is money
+on its way to a Roth, so leave a deductible contribution you mean to keep there out of it.
 
 Some brokerages match IRA contributions with their own money (`src/retirement/iraMatch.ts`, with
 the terms' source and the day they were checked). When the IRA the contribution lands in is at one,

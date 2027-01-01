@@ -117,6 +117,11 @@ export async function readScreenInputs(
     console.warn(`Couldn't look for sales of what's no longer held: ${loggable(err)}`);
     return [];
   });
+  const retirement = await db
+    .query<{ any: boolean }>(
+      `select exists (select 1 from workplace_plan) or exists (select 1 from ira_year) as "any"`,
+    )
+    .catch(quiet("the recorded retirement accounts"));
   const cashOutside = cash
     ? await (async () =>
         readCashElsewhere(
@@ -165,6 +170,7 @@ export async function readScreenInputs(
     cash,
     allocation,
     banks: banks.rows.map((b) => ({ ...b, name: b.name ?? "A linked bank" })),
+    irs_limits: retirement?.rows[0]?.any ?? false,
     last_run: run
       ? {
           at: new Date(run.at.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00")).toISOString(),

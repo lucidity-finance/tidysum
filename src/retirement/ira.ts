@@ -401,7 +401,10 @@ export function rothIraFindings(p: {
     const magi = rec?.magi ? new Big(rec.magi) : magiFromPlans(p.plans, year);
     const magiBasis = rec?.magi ? "recorded" : magi ? "workplace_plan" : null;
     // Unknown income: the backdoor works at any income, so it's the safe way in.
-    const route = magi?.lt(limit.roth_phase_out[filing].from) ? "direct" : "backdoor";
+    // Money put into a traditional IRA for this year is halfway through a backdoor, so it and any
+    // room left go on that way even once the income turns out to be under the limit.
+    const under = !!magi?.lt(limit.roth_phase_out[filing].from);
+    const route = under && unconverted.lt(1) ? "direct" : "backdoor";
     const room = limit.value.minus(contributed);
     // This year's part of what's on its way, with its share of the match and earnings.
     const inFlight =
@@ -457,14 +460,16 @@ export function rothIraFindings(p: {
       .times(EXPECTED_RETURN)
       .times(rate)
       .plus(match ? match.net : 0);
-    const projected = limit.official ? "" : " (expected; the IRS hasn't announced it yet)";
+    const projected = limit.official ? "" : " (an estimate; the IRS's figure may differ)";
     const deadline = `${year + 1}-04-15`;
     const how =
       route === "direct"
         ? ""
-        : magi
-          ? " Your income is over the direct Roth limit, so it goes in as a backdoor Roth."
-          : " A backdoor Roth gets it in at any income.";
+        : under
+          ? ` Part of your ${year} money is already in your traditional IRA, so the rest goes in the same way, as a backdoor Roth.`
+          : magi
+            ? " Your income is over the direct Roth limit, so it goes in as a backdoor Roth."
+            : " A backdoor Roth gets it in at any income.";
     const matched = match
       ? ` ${match.provider} adds a ${pctOf(match.rate)} match${match.membership ? ` with ${match.membership}` : ""} if the money stays there ${match.hold_years} years.`
       : "";
@@ -529,6 +534,24 @@ export function rothIraFindings(p: {
     });
   }
   return out;
+}
+
+/**
+ * The finding as the action carried out was written. An action keeps its steps while an agent is
+ * part way through, but the finding can change route meanwhile (the year's income limits came
+ * out, say): the money went where the steps said. Steps an agent wrote that don't say leave the
+ * finding's own route.
+ */
+export function asWritten(
+  inputs: Partial<RothIraInputs>,
+  steps: { text: string }[] | null,
+): Partial<RothIraInputs> {
+  const put = (steps ?? []).findIndex((x) => /^Contribute\b/.test(x.text));
+  if (put < 0) return inputs;
+  const from = (steps ?? []).slice(put).map((x) => x.text);
+  if (from.some((t) => /\b(convert|conversion|traditional|backdoor)\b/i.test(t)))
+    return { ...inputs, route: "backdoor" };
+  return /\broth\b/i.test(from[0] ?? "") ? { ...inputs, route: "direct" } : inputs;
 }
 
 /** What an approved IRA action puts on its tax year's record once it's carried out. */

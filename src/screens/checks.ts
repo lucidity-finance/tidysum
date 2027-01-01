@@ -9,6 +9,7 @@ import type { AllocationResult } from "../portfolio/allocation.js";
 import type { CashElsewhere } from "../portfolio/freeToInvest.js";
 import type { Comparison } from "../products/compare.js";
 import { formatMoney } from "../region.js";
+import { limitsBehind } from "../retirement/limits.js";
 import { boughtInPerson, type Recurring, type SpendingReport } from "../spending/spending.js";
 import { type BetterLists, bestGain } from "./better.js";
 
@@ -74,6 +75,8 @@ export interface ScreenInputs {
   agent_text?: { key: string; page: Page; where: string; text: string }[];
   /** What the pages list as better than what the owner has (src/screens/better.ts). */
   better?: BetterLists | null;
+  /** Whether a workplace plan or IRA contributions are recorded, which go by the IRS's limits. */
+  irs_limits?: boolean;
   /** How the latest daily check-in the owner's agent ran ended, if it ran in the last few days. */
   last_run: { at: string; ok: boolean; timed_out: boolean } | null;
 }
@@ -748,6 +751,22 @@ export const CHECKS: ScreenCheck[] = [
           },
         ];
       }),
+  },
+  {
+    id: "actions.irs_limits_are_current",
+    page: "actions",
+    rule: "Tidysum has the IRS's 401(k) and IRA limits for this year, and from December 1 for next year.",
+    run: (i) => {
+      const uses = (a: Action) => /^(roth_ira|retirement_rate)\b/.test(a.finding_key ?? "");
+      if (!i.irs_limits && !open(i.actions).some(uses)) return [];
+      return limitsBehind(i.today).map((year) => ({
+        key: `actions.irs_limits_are_current:${year}`,
+        check: "actions.irs_limits_are_current",
+        page: "actions" as const,
+        text: `Tidysum doesn't have the IRS's ${year} limits for 401(k)s and IRAs yet, though the IRS has published them.`,
+        fix: "code" as const,
+      }));
+    },
   },
   {
     id: "actions.sale_is_current",
