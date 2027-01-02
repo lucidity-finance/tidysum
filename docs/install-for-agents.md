@@ -17,6 +17,9 @@ If your web tool gave you a summary of this page, get its exact text first:
 curl -fsSL https://raw.githubusercontent.com/lucidity-finance/tidysum/main/docs/install-for-agents.md
 ```
 
+Asked to update Tidysum, or to make it update itself? Keep to the ground rules, then go to
+[Update Tidysum](#update-tidysum).
+
 Ground rules:
 
 - The installer below is the only way to install. Don't clone the repository, and don't use Docker,
@@ -44,7 +47,7 @@ Tidysum has to go on the person's own computer.
 | `Linux`                                                    | Go on only if this is the person's own Linux computer, or WSL on their Windows one. If you can't tell, ask                    |
 | `MINGW`, `MSYS`, or `uname` doesn't exist                  | Windows: see [Windows](#windows)                                                                                              |
 | `0` on the second line                                     | You are root. Stop: Tidysum installs as the person's normal user                                                              |
-| `already installed` on the last line                       | Skip step 2                                                                                                                   |
+| `already installed` on the last line                       | Do [Update Tidysum](#update-tidysum) instead of step 2, then go on with step 3                                                |
 
 ## 2. Install
 
@@ -158,6 +161,89 @@ Tell the person, in your own words and with the address from step 2:
 
 If you set up the daily run, say so, and that `TIDYSUM_AGENT_COMMAND=off` in `~/.tidysum/.env` stops
 it. Don't do anything else they didn't ask for: no demo, no policy, no money style, no phone setup.
+
+## Update Tidysum
+
+A Tidysum installed with step 2 keeps itself on the newest release: it looks every hour while it
+runs. This section brings an older or different install to that point, once. Their accounts, history
+and settings stay.
+
+```sh
+~/.tidysum/bin/tidysum status
+```
+
+**If that prints a status,** run these. Give the first up to 10 minutes. It saves a copy of the data
+when it needs to, and goes back by itself if the new version doesn't work. If the status said
+`updates: off`, someone turned that off: ask the person before the second command.
+
+```sh
+~/.tidysum/bin/tidysum upgrade
+~/.tidysum/bin/tidysum auto-update on
+~/.tidysum/bin/tidysum status
+~/.tidysum/bin/tidysum agent list
+```
+
+Done means all four:
+
+- `page:` says `running at` and an address.
+- `database:` says `running`.
+- `updates:` says `automatic`.
+- The person's agent says `connected`. If it doesn't, do step 3.
+
+Tell the person it's updated and will update itself from now on, and to quit and reopen their agent's
+app once. If the output said `It runs until you log out or restart`, tell them what step 2 says about
+that too.
+
+**If it says `No such file or directory`,** Tidysum may be running from a copy of its code, which
+doesn't update itself. Look for that folder: the `tidysum` MCP server in their agent's settings names
+it after `--dir`. It holds Tidysum's `package.json` and a `.env`. If there is no such folder, Tidysum
+isn't installed here: start at step 1. If there is, [move it](#move-from-a-copy-of-the-code).
+
+### Move from a copy of the code
+
+`<folder>` is the folder you found. First check two settings, which prints counts and no secrets:
+
+```sh
+grep -c '^DATABASE_URL=.' <folder>/.env; grep -c '^TIDYSUM_TOKEN_KEY=.' <folder>/.env; ls -d ~/.tidysum/postgres/data; [ -e ~/.tidysum/.env ] && echo "has settings" || echo "no settings"
+```
+
+Go on only if that prints `0`, `1`, the data folder's path and `no settings`. Anything else is a setup
+this page doesn't cover: stop, change nothing, and tell the person to ask at
+[hello.tidysum@proton.me](mailto:hello.tidysum@proton.me).
+
+Tell the person you'll switch them to the normal install, which updates itself, and that their
+accounts and history stay. Ask if that's OK, and wait for the answer. Then:
+
+1. In `<folder>`, run `pnpm -s tidysum status` and keep the list of accounts, to compare at the end.
+2. Stop the old Tidysum. On a Mac, if `launchctl print gui/$(id -u)/com.tidysum.serve` finds it, run
+   `bash <folder>/deploy/macos-setup.sh uninstall`, which keeps the data. Otherwise stop the process
+   that runs `src/cli.ts serve` from `<folder>`, and only that one.
+3. Keep their data's key and settings, which the installer then uses:
+
+   ```sh
+   cp <folder>/.env ~/.tidysum/.env && chmod 600 ~/.tidysum/.env
+   ```
+
+4. Stop its database, wait until the last command prints `stopped`, and save a copy of their data:
+
+   ```sh
+   kill -INT "$(head -n 1 ~/.tidysum/postgres/data/postmaster.pid)"
+   sleep 5; [ -e ~/.tidysum/postgres/data/postmaster.pid ] && echo "still running" || echo "stopped"
+   ```
+
+   ```sh
+   cp -Rp ~/.tidysum/postgres/data ~/.tidysum/data-before-move
+   ```
+
+5. Do step 2, the install.
+6. Point their agent at the new one. Remove only the `tidysum` entry from its MCP servers (for Claude
+   Code, `claude mcp remove --scope user tidysum`; for the Claude app, the entry in
+   `claude_desktop_config.json`), and the link `~/.claude/skills/tidysum-actions` if it points into
+   `<folder>`. Then do step 3.
+7. Run `~/.tidysum/bin/tidysum status`. It should list the same accounts as before, and say `updates:
+   automatic`. If an account is missing, stop and tell the person; the copy from 4 has everything.
+
+Leave `<folder>` where it is, and tell the person nothing uses it anymore.
 
 ## Windows
 
