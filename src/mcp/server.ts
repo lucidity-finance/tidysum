@@ -188,7 +188,9 @@ to_review with review_recurring (keep, cancel, or cheaper with what it saves a y
 the owner told you, overlaps (two services that do the same thing) and the provider's published
 plans. Cancel and cheaper become actions the owner approves; nothing is cancelled before that. Every autopay has
 next_from, where its next payment comes from; when you move one as part of another action, or the
-owner pays one by hand, record it with record_autopay_source.
+owner pays one by hand, record it with record_autopay_source. When a payee is under the wrong
+category, or a transfer in left_out was really spending (rent by Zelle), file it with
+set_payee_category. Its history.unseen says which cards' purchases are missing and only counted by what paid them off.
 
 get_upcoming_money lists every dollar expected over the next two months (paychecks, autopays,
 card statements, one-offs) and how low bank cash gets; the cash buffer is read from it. Read it

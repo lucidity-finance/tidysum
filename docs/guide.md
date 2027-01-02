@@ -704,7 +704,24 @@ with its figure, what you could save and the moves that get you there, or one qu
 there's nothing to change. Each section below folds to one line with its
 headline and opens by itself only when something in it needs you (decision 0027). Cards that
 would pay you more shows open whenever a card would add money, and isn't there when none would. It reads synced purchases on cards and bank accounts alike; transfers, card and
-loan payments, pay and bank fees aren't spending.
+loan payments, pay and bank fees aren't spending. One place decides that for every page and the
+cash buffer (`src/spending/counts.ts`, decision 0047):
+
+- A purchase the bank gave no category (an imported file, a bank that sends none) counts, under
+  **No category yet**. What its description plainly says is money moving (a card payment, a
+  transfer, pay) is left out as if the bank had said so.
+- A payment the bank sent back is left out with the credit that returned it: same account, same
+  amount, and the credit says it's a return or is filed as a bank fee with no such fee before it.
+- **Change** beside any payee files it under another category, or as not spending. It goes for
+  every payment to them, past and coming, and no sync undoes it. That is also how a transfer that
+  was really spending (rent by Zelle, a sitter on Venmo) starts to count; money back from that
+  payee then comes off it. Your agent can file one too (`set_payee_category`), never over yours.
+- **Not counted as spending**, under the categories, lists what was left out with totals:
+  transfers, card and loan payments, bank fees, payments sent back.
+- When you paid a card before its purchases here begin (some banks share only 90 days), or pay a
+  card that isn't linked, those purchases can't be shown. What you paid the card counts instead,
+  as **Purchases not shown here**, so the total is close; it can include interest or an older
+  balance. The page names the card and the amount, and lists every account that starts late.
 
 - **Where you spend**: the year by category (rent apart from bills, groceries apart from eating
   out), each as a monthly average split between cards and bank, with its top payees. A category

@@ -79,6 +79,7 @@ import { betterAccounts, betterBenchmark, readCardPage } from "../screens/better
 import type { SimpleFinClient } from "../simplefin/client.js";
 import { linkSimpleFin } from "../simplefin/link.js";
 import { switchAutopay } from "../spending/autopays.js";
+import { filePayee } from "../spending/payeeCategories.js";
 import { readSpendingReport } from "../spending/spending.js";
 import { ensurePlaidUser, linkItem, loadAccessToken } from "../sync/items.js";
 import type { SyncScheduler } from "../sync/scheduler.js";
@@ -102,6 +103,9 @@ import {
   PAGE_BUILD,
   SERIF_WOFF2,
 } from "./page.js";
+
+/** Payees the Spending page lists under each category; an agent gets the first few. */
+const PAGE_PAYEES = 60;
 
 export const PLAID_SETUP_HINT =
   "Plaid isn't set up yet. On the Accounts page, click Link institutions, pick Plaid and paste your " +
@@ -973,7 +977,18 @@ export function createApp(deps: AppDeps) {
   app.get("/api/spending", async (c) => {
     const today = (deps.products?.today ?? (() => new Date().toISOString().slice(0, 10)))();
     const { currency } = await readAgentRegion(deps.agentDb);
-    return c.json(await readSpendingReport(deps.agentDb, today, currency));
+    return c.json(await readSpendingReport(deps.agentDb, today, currency, PAGE_PAYEES));
+  });
+
+  // The owner files a payee under a category, or as not spending (decision 0047).
+  app.post("/api/spending/payee", async (c) => {
+    const body = z
+      .object({ payee: z.string().min(1).max(200), category: z.string().min(1).max(40) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "expected { payee, category }" }, 400);
+    const r = await filePayee(deps.db, deps.agentDb, deps.userId, body.data, today());
+    if (!r.saved) return c.json({ error: r.reason }, 409);
+    return c.json(r);
   });
 
   // The owner moves an autopay to another account (decision 0021): their pick is their yes, so

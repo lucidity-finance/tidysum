@@ -58,6 +58,7 @@ const OTHER_EVENTS = [
   "account.job_set",
   "recurring.reviewed",
   "autopay.source_recorded",
+  "payee.filed",
   "upcoming.added",
   "upcoming.removed",
   // Steps ticked on the Actions page, and runs marked "can't finish" there.

@@ -181,7 +181,9 @@ one plain sentence of why). A move the owner picked on the Spending page arrives
 action like any other: change the payment method on the payee's own site, stopping for the
 sign-in or card number. When you move autopays as part of another action, or the owner tells you
 they pay one by hand, record where each is paid from now with `record_autopay_source` (some banks
-share no transactions, so Tidysum can't see the move). Then look over the pages with
+share no transactions, so Tidysum can't see the move). A payee under the wrong category, or a
+transfer in `left_out` that was plainly spending (rent by Zelle), you file with
+`set_payee_category`; ask the owner about a person you can't place, and leave what they filed. Then look over the pages with
 `review_screens` as above: fix what you can, report the rest. Then
 tell Tidysum which other tools you have with `report_tools`: every MCP server you can see besides
 Tidysum, whether one harmless read call to it works, and, for a broker's or card's server, whether

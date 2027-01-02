@@ -8769,6 +8769,7 @@ const TRY_LABELS = {
   review_recurring: "to review a repeating charge",
   suggest_autopay_switch: "to suggest paying an autopay from another account",
   record_autopay_source: "to note where an autopay is paid from",
+  set_payee_category: "to file a payee under a category",
   add_upcoming_money: "to write down money coming in or going out",
   remove_upcoming_money: "to take back money it wrote down",
   suggest_idea: "to suggest an idea as an action",
@@ -8946,6 +8947,15 @@ function logText(e) {
         text: d.by_hand
           ? `noted you pay ${e.title || "an autopay"} by hand`
           : `noted where ${e.title || "an autopay"} is paid from now`,
+      };
+    case "payee.filed":
+      return {
+        text:
+          d.category === "automatic"
+            ? `filed ${e.title || "a payee"} the way the bank does again`
+            : d.category === "not_spending"
+              ? `filed ${e.title || "a payee"} as not spending`
+              : `filed ${e.title || "a payee"} under ${(PAYEE_PICKS[d.category] || "another category").toLowerCase()}`,
       };
     case "upcoming.added":
       return {
@@ -9198,6 +9208,7 @@ function runHead(item) {
 const CHANGES_OF_A_KIND = {
   "recurring.reviewed": (n) => `reviewed ${n} charges`,
   "fact.checked": (n) => `checked ${n} rates`,
+  "payee.filed": (n) => `filed ${n} payees`,
   "action.step_done": (n) => `did ${n} steps`,
   "account.job_set": (n) => `wrote what ${n} accounts are for`,
   "agent.worked": (n, list) => {
@@ -10451,6 +10462,222 @@ function monthSpan([from, to]) {
   return m(from) === m(to) ? m(from) : `${m(from)}–${m(to)}`;
 }
 
+/** What a payee can be filed under (decision 0047), in the order the picker lists them. */
+const PAYEE_PICKS = {
+  rent: "Rent",
+  bills: "Bills and utilities",
+  groceries: "Groceries",
+  eating_out: "Eating out",
+  shopping: "Shopping",
+  home: "Home",
+  health: "Health",
+  personal_care: "Personal care and fitness",
+  services: "Services and insurance",
+  giving: "Taxes, fees and giving",
+  transport: "Getting around",
+  travel: "Travel",
+  entertainment: "Entertainment and streaming",
+  other: "Everything else",
+  not_spending: "Not spending",
+};
+
+/** Files a payee under a category, or as not spending, in a dialog. `now` is where it counts today. */
+function payeeDialog(p, now) {
+  const dialog = $("#payee");
+  $("#payee-title").textContent = `Count ${p.payee} as`;
+  $("#payee-cancel").onclick = () => dialog.close();
+  const file = (category) => async (ev) => {
+    ev.currentTarget.disabled = true;
+    try {
+      const res = await api("/api/spending/payee", { payee: p.key, category });
+      dialog.close();
+      toast(res.next, "ok");
+      await load("spending");
+    } catch (e) {
+      dialog.close();
+      toast(e.message, "error");
+    }
+  };
+  const auto = $("#payee-auto");
+  auto.hidden = !p.filed_by;
+  auto.disabled = false;
+  auto.onclick = file("automatic");
+  fill(
+    $("#payee-list"),
+    Object.entries(PAYEE_PICKS)
+      // A loan or a fee is left out already.
+      .filter(([key]) => key !== "not_spending" || now !== "left_out")
+      .map(([key, label]) =>
+        h(
+          "button",
+          {
+            class: `btn btn-sm ${key === "not_spending" ? "is-apart" : ""}`,
+            type: "button",
+            "aria-pressed": String(key === now),
+            disabled: key === now,
+            onclick: file(key),
+          },
+          label,
+        ),
+      ),
+  );
+  dialog.showModal();
+}
+
+/** Payees a list shows before "Show all". */
+const FEW_PAYEES = 5;
+
+/**
+ * The payees under a category, or under what isn't counted, biggest first. Each can be filed
+ * somewhere else when `pick` says so; one somebody filed says who.
+ */
+function payeeRows(id, c, now, pick = true) {
+  // The online demo saves nothing.
+  const canFile = pick && ok("items")?.demo !== "online";
+  const all = openFolds.has(`payees-${id}`);
+  const rows = all ? c.top_payees : c.top_payees.slice(0, FEW_PAYEES);
+  const rest = c.top_payees.length - rows.length;
+  return h(
+    "ul",
+    { class: "sp-payees" },
+    rows.map((p) =>
+      h(
+        "li",
+        null,
+        h(
+          "span",
+          null,
+          p.payee,
+          p.filed_by
+            ? h(
+                "small",
+                null,
+                p.filed_by === "owner" ? "You filed it here" : "Your agent filed it here",
+              )
+            : null,
+        ),
+        h("span", { class: "muted" }, plural(p.payments, "payment")),
+        h("span", { class: "num" }, usd0(p.amount)),
+        canFile && p.can_file !== false && p.key !== "unknown"
+          ? h(
+              "button",
+              {
+                class: "sp-refile",
+                type: "button",
+                "aria-label": `Change what ${p.payee} counts as`,
+                onclick: () => payeeDialog(p, now),
+              },
+              "Change",
+            )
+          : h("span"),
+      ),
+    ),
+    rest > 0
+      ? h(
+          "li",
+          { class: "sp-payees-more" },
+          h(
+            "button",
+            {
+              class: "sp-refile",
+              type: "button",
+              onclick: () => {
+                openFolds.add(`payees-${id}`);
+                render();
+              },
+            },
+            `Show ${rest} more`,
+          ),
+        )
+      : null,
+  );
+}
+
+/** What left the accounts and isn't spending, by why: each opens to who it went to. */
+function notCounted(left) {
+  if (!left?.groups.length) return null;
+  return h(
+    "div",
+    { class: "sp-left" },
+    h(
+      "div",
+      { class: "rc-group-head" },
+      h("h3", null, "Not counted as spending"),
+      h("span", null, "in the last year"),
+    ),
+    left.groups.map((g) => {
+      const d = h(
+        "details",
+        { class: "sp-cat", open: openFolds.has(`left-${g.key}`) },
+        h(
+          "summary",
+          { class: "sp-left-row" },
+          h("div", { class: "spend-label" }, icon("chevron"), h("span", null, g.label)),
+          h("div", { class: "spend-total num" }, usd0(g.amount)),
+        ),
+        g.key === "transfers"
+          ? h(
+              "p",
+              { class: "sp-left-note muted small" },
+              "If one of these paid for something, like rent by Zelle, choose Change to count it.",
+            )
+          : null,
+        payeeRows(
+          `left-${g.key}`,
+          g,
+          { ruled_out: "not_spending", loans: "left_out", fees: "left_out" }[g.key] ?? null,
+        ),
+      );
+      d.addEventListener("toggle", () => {
+        if (d.open) openFolds.add(`left-${g.key}`);
+        else openFolds.delete(`left-${g.key}`);
+      });
+      return d;
+    }),
+  );
+}
+
+/**
+ * Cards paid without their purchases being here (decision 0047), one line each: what was paid
+ * counts, but not on what, and linking it shows that.
+ */
+function unseenLines(history) {
+  return (history?.unseen || []).map((u) => {
+    const [one] = u.cards;
+    const name =
+      u.cards.length === 1 ? accountLabel(one.name, one.institution_name) : `${u.issuer} cards`;
+    const paid = usd0(u.amount);
+    return h(
+      "span",
+      null,
+      u.why === "unlinked"
+        ? `${u.issuer ? `Your ${u.issuer} card` : "A card you pay"} isn't linked, so the ${paid} you paid it counts without showing what you bought. `
+        : u.why === "silent"
+          ? `${name} ${u.cards.length === 1 ? "shares" : "share"} no purchases, so the ${paid} you paid counts without showing what you bought.`
+          : `${u.cards.length === 1 ? name : u.issuer} purchases here start ${dayShort(u.from)}, so the ${paid} you paid before that counts without showing what you bought.`,
+      u.why === "unlinked" ? h("a", { href: "#accounts" }, "Link it") : null,
+    );
+  });
+}
+
+/** "Starts later: Savor Oct 3", for the accounts that don't reach back the whole year. */
+function startsLine(history) {
+  // Not again what unseenLines says above.
+  const said = new Set((history?.unseen || []).flatMap((u) => u.cards.map((c) => c.id)));
+  const late = (history?.accounts || []).filter((a) => !a.full_year && !said.has(a.id));
+  if (!late.length) return null;
+  return h(
+    "p",
+    { class: "sp-starts muted small" },
+    `Not a full year: ${late
+      .map(
+        (a) =>
+          `${accountLabel(a.name, a.institution_name)} ${a.from ? `starts ${dayShort(a.from)}` : "shares no transactions"}`,
+      )
+      .join(", ")}.`,
+  );
+}
+
 /** One category's bar: on cards and from the bank, its monthly average, and what moved. */
 function spendCategory(c, max, window) {
   const onCards = cents(c.on_cards);
@@ -10487,19 +10714,7 @@ function spendCategory(c, max, window) {
       ),
       h("div", { class: "spend-total num" }, usd0(c.monthly), h("small", null, "a month")),
     ),
-    h(
-      "ul",
-      { class: "sp-payees" },
-      c.top_payees.map((p) =>
-        h(
-          "li",
-          null,
-          h("span", null, p.payee),
-          h("span", { class: "muted" }, plural(p.payments, "payment")),
-          h("span", { class: "num" }, usd0(p.amount)),
-        ),
-      ),
-    ),
+    payeeRows(c.key, c, c.key, c.key !== "unseen"),
   );
   d.addEventListener("toggle", () => {
     if (d.open) openFolds.add(`spend-${c.key}`);
@@ -10512,7 +10727,7 @@ function spendCategory(c, max, window) {
  * A half of the Spending page's figure, what it could keep a year and the moves that get there,
  * biggest first. Each move links to its action.
  */
-function statement(first, moves, allClear) {
+function statement(first, moves, allClear, missing = []) {
   const sorted = [...moves].sort((a, b) => (cents(b.annual_cost) > cents(a.annual_cost) ? 1 : -1));
   let save = 0n;
   for (const m of sorted) save += cents(m.annual_cost);
@@ -10536,6 +10751,13 @@ function statement(first, moves, allClear) {
             h("div", { class: "stat is-clear" }, icon("check"), h("span", null, allClear))
           : null,
     ),
+    missing.length
+      ? h(
+          "div",
+          { class: "sp-missing" },
+          missing.map((m) => h("p", null, icon("alert"), m)),
+        )
+      : null,
     sorted.length ? h("div", { class: "statement-body" }, spendMoves(sorted)) : null,
   );
 }
@@ -10549,7 +10771,7 @@ function renderSpending() {
   const cardFinds = (ok("mis")?.items || []).filter(
     (m) => m.category === "card" && m.state !== "dismissed" && !isBonusKey(m.key),
   );
-  if (!r.by_category.length) {
+  if (!r.by_category.length && !r.left_out?.groups.length) {
     if (c?.held_cards?.length) return fill(root, cardPart(c, cardFinds));
     return fill(
       root,
@@ -10578,10 +10800,17 @@ function renderSpending() {
     return t;
   };
 
+  const unseen = unseenLines(r.history);
   const summary = statement(
-    stat({ label: "You spend", figure: usd0(r.monthly), unit: "a month" }),
+    stat({
+      label: unseen.length ? "You spend about" : "You spend",
+      figure: usd0(r.monthly),
+      unit: "a month",
+    }),
     spendFinds,
-    "Your spending looks right",
+    // Not while some of it can't be seen.
+    unseen.length ? null : "Your spending looks right",
+    unseen,
   );
 
   // Every payment that repeats, and the account it's paid from (decisions 0021, 0026): what keeps
@@ -10661,14 +10890,17 @@ function renderSpending() {
   let max = 1n;
   for (const c of r.by_category) if (cents(c.amount) > max) max = cents(c.amount);
   const moved = r.by_category.filter((x) => x.change).length;
+  const known = r.by_category.filter((c) => c.key !== "unseen" && c.key !== "uncategorized");
   const where = spendFold(
     "where",
     "Where you spend",
     [
-      `Most on ${r.by_category
-        .slice(0, 2)
-        .map((x) => x.label.toLowerCase())
-        .join(" and ")}`,
+      known.length
+        ? `Most on ${known
+            .slice(0, 2)
+            .map((x) => x.label.toLowerCase())
+            .join(" and ")}`
+        : "Nothing counted yet",
       moved ? `${plural(moved, "category", "categories")} moved lately` : null,
     ]
       .filter(Boolean)
@@ -10685,7 +10917,9 @@ function renderSpending() {
       "div",
       { class: "panel spend" },
       r.by_category.map((c) => spendCategory(c, max, r.change_window)),
+      notCounted(r.left_out),
     ),
+    startsLine(r.history),
   );
 
   const cardNotes = c?.warnings?.filter((w) => !isCardQuestion(w) && !isInterestWarning(w)) || [];

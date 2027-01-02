@@ -3410,9 +3410,97 @@ a.task:hover .task-cta svg {
 
 .sp-payees li {
   display: grid;
-  grid-template-columns: 1fr auto 90px;
+  grid-template-columns: 1fr auto 90px 56px;
+  align-items: baseline;
   gap: 16px;
   padding: 5px 0;
+}
+
+.sp-payees li small {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.sp-payees li.sp-payees-more {
+  display: block;
+}
+
+.sp-refile {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--brand);
+  text-align: right;
+  cursor: pointer;
+}
+
+.sp-refile:hover {
+  text-decoration: underline;
+}
+
+.sp-left {
+  margin-top: var(--sp-2);
+  border-top: 1px solid var(--line-strong);
+}
+
+.sp-left-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 9px 0;
+}
+
+.sp-left-note {
+  margin: 0 0 6px;
+  padding-left: 23px;
+}
+
+.sp-starts {
+  margin: 10px 0 0;
+}
+
+.sp-missing {
+  padding: 12px var(--panel-pad);
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-md);
+  color: var(--text-2);
+}
+
+.sp-missing p {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+}
+
+.sp-missing p + p {
+  margin-top: 8px;
+}
+
+.sp-missing svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--cost);
+}
+
+#payee {
+  width: min(34rem, calc(100vw - 2rem));
+}
+
+.pick-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.pick-list .is-apart {
+  border-style: dashed;
 }
 
 .sp-payees li .num {
@@ -3668,7 +3756,8 @@ a.task:hover .task-cta svg {
   }
 
   .sp-payees li {
-    grid-template-columns: 1fr 80px;
+    grid-template-columns: 1fr 70px 52px;
+    gap: 10px;
   }
 
   .sp-payees li .muted {

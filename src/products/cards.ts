@@ -1,6 +1,7 @@
 import Big from "big.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { namesInstitution } from "../plan/claims.js";
+import { readCountedTxns } from "../spending/counts.js";
 import { type Card, type CardCatalog, cashPercent, type Network } from "./cardCatalog.js";
 import { DISCLOSURE } from "./disclosure.js";
 
@@ -27,8 +28,8 @@ const ASSUMED_FX_FEE = "3";
 const STOPPED_MIN_PAYMENTS = 3;
 const STOPPED_AFTER_DAYS = 90;
 
-/** Money moving between the user's own accounts or paying debt, rather than buying something. */
-const NOT_SPENDING = ["TRANSFER_IN", "TRANSFER_OUT", "LOAN_PAYMENTS", "INCOME", "BANK_FEES"];
+/** What cards rarely take without a fee: the owner filing a payee here counts for cards too. */
+const OFF_CARDS = new Set(["RENT_AND_UTILITIES", "GOVERNMENT_AND_NON_PROFIT"]);
 
 export interface SpendRow {
   /**
@@ -66,26 +67,43 @@ export interface HeldCardRow {
 }
 
 export async function readSpending(db: AgentDb, today: string): Promise<SpendRow[]> {
-  const { rows } = await db.query<SpendRow>(
-    `select case when a.type = 'credit' then 'credit' else 'debit' end as source,
-       a.id as account_id,
-       t.category_detailed, t.category_primary,
-       lower(coalesce(t.merchant_name, t.name)) as merchant,
-       sum(t.amount)::text as amount,
-       max(coalesce(t.merchant_name, t.name)) as payee,
-       count(*)::int as payments,
-       to_char(max(t.date), 'YYYY-MM-DD') as last_date
-     from transaction t join account a on a.id = t.account_id
-     where t.removed_at is null and not t.pending
-       and a.type in ('credit', 'depository')
-       and t.date > $1::date - ${WINDOW_DAYS} and t.date <= $1::date
-       and coalesce(t.category_primary, '') <> all($2::text[])
-     group by 1, 2, 3, 4, 5
-     having sum(t.amount) > 0
-     order by sum(t.amount) desc`,
-    [today, NOT_SPENDING],
-  );
-  return rows;
+  const rows = new Map<string, SpendRow & { total: Big }>();
+  for (const t of await readCountedTxns(db, today, WINDOW_DAYS)) {
+    // A transfer the owner counts as spending went to a person or a landlord: no card takes it.
+    if (t.counts_as !== "spending" || t.moved_money) continue;
+    // A card pays by how the merchant is filed, so the owner's own category changes what it earns
+    // only where it says a card can't pay it, or the bank gave none.
+    const owners = t.bank_primary === null || OFF_CARDS.has(t.category_primary ?? "");
+    const primary = owners ? t.category_primary : t.bank_primary;
+    const detailed = owners ? t.category_detailed : t.bank_detailed;
+    const source = t.account_type === "credit" ? "credit" : "debit";
+    const merchant = t.payee.toLowerCase();
+    const id = [t.account_id, detailed, primary, merchant].join("\u0000");
+    const r = rows.get(id);
+    if (r) {
+      r.total = r.total.plus(t.amount);
+      r.payments = (r.payments ?? 0) + 1;
+      r.last_date = t.date;
+      if (t.payee > (r.payee ?? "")) r.payee = t.payee;
+      continue;
+    }
+    rows.set(id, {
+      source,
+      account_id: t.account_id,
+      category_detailed: detailed,
+      category_primary: primary,
+      merchant,
+      amount: "0",
+      payee: t.payee,
+      payments: 1,
+      last_date: t.date,
+      total: new Big(t.amount),
+    });
+  }
+  return [...rows.values()]
+    .filter((r) => r.total.gt(0))
+    .sort((a, b) => b.total.cmp(a.total))
+    .map(({ total, ...r }) => ({ ...r, amount: total.toFixed(4) }));
 }
 
 /**

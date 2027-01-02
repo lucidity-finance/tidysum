@@ -512,6 +512,13 @@
       "when": 1798821408817,
       "tag": "0072_record_decision",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798863230176,
+      "tag": "0073_payee_category",
+      "breakpoints": true
     }
   ]
 }

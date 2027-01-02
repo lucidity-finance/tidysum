@@ -383,6 +383,27 @@ export const autopaySource = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.merchant] })],
 );
 
+/**
+ * Where a payee belongs on the Spending page, when the bank files it wrong or as moving money
+ * (decision 0047): one of the page's categories, or not_spending. It applies to every transaction
+ * with that payee, past and coming, so no sync undoes it. The owner picks it on the page; their
+ * agent may file one too, never over the owner's.
+ */
+export const payeeCategory = pgTable(
+  "payee_category",
+  {
+    userId: userId(),
+    /** What the payee is known by: payeeKey in src/spending/counts.ts. */
+    payeeKey: text("payee_key").notNull(),
+    /** The payee as the page named it when it was filed. */
+    payee: text("payee").notNull(),
+    category: text("category").notNull(),
+    setBy: text("set_by", { enum: cardSetBy }).notNull(),
+    setAt: tstz("set_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.payeeKey] })],
+);
+
 export const plannedMoneyBy = ["owner", "agent"] as const;
 export const plannedMoneyDirection = ["in", "out"] as const;
 

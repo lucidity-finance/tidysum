@@ -104,13 +104,31 @@ export function categorize({ mcc, text, out, accountType }: CategoryInput): Cate
   const card = accountType === "credit";
 
   // Descriptions first for the money that isn't spending, whatever its code says.
-  if (card && !out && has(/\b(payment|autopay|pymt|thank you)\b/, s)) {
+  if (card && !out && has(/\b(payment|autopay|pymt|pmt|thank you)\b/, s)) {
     return cat("LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", "LOAN_PAYMENTS");
+  }
+  // Bought with a debit card, or sent to a person, whatever else the line says.
+  const bought = has(
+    /\b(debit ?card|debit crd|dbt crd|check ?card|purchase|pos|quickpay|zelle)\b/,
+    s,
+  );
+  if (!card && out && !bought) {
+    // "CHASE MORTGAGE PAYMENT", "AUTO FINANCE PAYMENT": a lender's, not a card's.
+    if (has(/\bmortgage\b.*\b(payment|pymt|pmt|autopay)\b/, s)) {
+      return cat("LOAN_PAYMENTS_MORTGAGE_PAYMENT", "LOAN_PAYMENTS");
+    }
+    if (has(/\bauto (finance|fin|loan)\b/, s)) {
+      return cat("LOAN_PAYMENTS_CAR_PAYMENT", "LOAN_PAYMENTS");
+    }
+    if (has(/\bloan\b.*\b(payment|pymt|pmt|autopay)\b/, s)) {
+      return cat("LOAN_PAYMENTS_OTHER_PAYMENT", "LOAN_PAYMENTS");
+    }
   }
   if (
     !card &&
     out &&
-    has(/\b(card|credit crd|crd|epay|autopay|autopymt)\b.*\b(payment|pymt|pmt|autopay)\b/, s)
+    !bought &&
+    has(/\b(card|cc|credit crd|crd|epay|autopay|autopymt)\b.*\b(payment|pymt|pmt|autopay)\b/, s)
   ) {
     return cat("LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", "LOAN_PAYMENTS");
   }
