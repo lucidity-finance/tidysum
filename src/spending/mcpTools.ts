@@ -5,7 +5,7 @@ import { clientActor } from "../mcp/callLog.js";
 import { loadActivePolicy } from "../policy/store.js";
 import { readAgentRegion } from "../users.js";
 import { recordAutopaySourceAsAgent, suggestAutopaySwitchAsAgent } from "./autopays.js";
-import { filePayeeAsAgent, PAYEE_PICKS } from "./payeeCategories.js";
+import { filePayeeAsAgent, filePaymentAsAgent, PAYEE_PICKS } from "./payeeCategories.js";
 import { REASON_MAX, reviewRecurringAsAgent, toReview } from "./reviews.js";
 import { REVIEW_VERDICTS, readSpendingReport } from "./spending.js";
 
@@ -49,7 +49,7 @@ export function registerSpendingTools(
         "with record_autopay_source. " +
         "left_out is the money out that isn't counted, by why: transfers, card and loan payments, " +
         "fees, payments the bank sent back. Each payee has a key: one under the wrong category, " +
-        "or a transfer that was really spending, is filed right with set_payee_category. history " +
+        "or a transfer that was really spending, is filed right with set_payee_category, or one payment of it with set_payment_category. history " +
         "says how far back each account goes, and unseen which cards were paid without their " +
         "purchases being here (not linked, or paid before their history begins): the totals " +
         "count them by what was paid, in the category unseen, so say so when you quote one. " +
@@ -88,6 +88,39 @@ export function registerSpendingTools(
       },
     },
     async (a) => json(await filePayeeAsAgent(proposer, db, a, clientActor(server), today())),
+  );
+
+  server.registerTool(
+    "set_payment_category",
+    {
+      title: "File one payment under a category",
+      description:
+        "Say what one payment was, by its id from query_transactions, when its payee covers " +
+        "different things: a bank often names every Venmo payment just Venmo, though one was " +
+        "rent and another a couch. Categories are set_payee_category's, which is the one to use " +
+        "when everything to a payee belongs together; this one wins for this payment. Say who " +
+        "it went to in paid_to when the bank doesn't, so the Spending page names them. " +
+        "automatic takes back what you filed. File what the owner told you or a receipt shows; " +
+        "ask about the rest. What the owner filed themselves is theirs: leave it. It moves no money.",
+      inputSchema: {
+        payment: z.uuid().describe("the transaction's id from query_transactions"),
+        category: z.enum(PAYEE_PICKS as [string, ...string[]]),
+        paid_to: z
+          .string()
+          .trim()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe("who it went to, when the bank names only the app"),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async (a) => json(await filePaymentAsAgent(proposer, db, a, clientActor(server), today())),
   );
 
   server.registerTool(

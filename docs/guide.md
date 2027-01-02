@@ -733,6 +733,9 @@ cash buffer (`src/spending/counts.ts`, decision 0047):
   every payment to them, past and coming, and no sync undoes it. That is also how a transfer that
   was really spending (rent by Zelle, a sitter on Venmo) starts to count; money back from that
   payee then comes off it. Your agent can file one too (`set_payee_category`), never over yours.
+  Where a payee covers different things (some banks call every Venmo payment just "Venmo"), pick
+  one payment in the same dialog to file it by itself (decision 0050). Your agent can do that from
+  a receipt, and say who it went to (`set_payment_category`).
 - **Not counted as spending**, under the categories, lists what was left out with totals:
   transfers, card and loan payments, bank fees, payments sent back.
 - When you paid a card before its purchases here begin (some banks share only 90 days), or pay a

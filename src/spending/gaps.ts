@@ -2,6 +2,7 @@ import Big from "big.js";
 import {
   type CountedTxn,
   type CountsAs,
+  filedBy,
   type PayeeRule,
   POSTING_DAYS,
   payeeLabel,
@@ -60,16 +61,24 @@ export function leftOut(txns: CountedTxn[], rules: PayeeRuleSet, limit: number):
   const groups: LeftOutGroup[] = [];
   for (const g of GROUPS) {
     const nets = g.of === "fee" || g.of === "ruled_out";
-    const payees = new Map<string, { payee: string; amount: Big; n: number; guessed: boolean }>();
+    const payees = new Map<
+      string,
+      { payee: string; amount: Big; guessed: boolean; txns: CountedTxn[] }
+    >();
     for (const t of txns) {
       if (t.counts_as !== g.of) continue;
       const amount = new Big(t.amount);
       if (!nets && amount.lte(0)) continue;
-      const p = payees.get(t.payee_key) ?? { payee: "", amount: new Big(0), n: 0, guessed: true };
+      const p = payees.get(t.payee_key) ?? {
+        payee: "",
+        amount: new Big(0),
+        guessed: true,
+        txns: [],
+      };
       p.payee =
         g.of === "card_payment" ? cardPaymentName(payeeLabel(t.payee)) : payeeLabel(t.payee);
       p.amount = p.amount.plus(amount);
-      p.n++;
+      p.txns.push(t);
       if (!t.guessed) p.guessed = false;
       payees.set(t.payee_key, p);
     }
@@ -83,13 +92,13 @@ export function leftOut(txns: CountedTxn[], rules: PayeeRuleSet, limit: number):
       key: g.key,
       label: g.label,
       amount: money(amount),
-      payments: list.reduce((n, [, p]) => n + p.n, 0),
+      payments: list.reduce((n, [, p]) => n + p.txns.length, 0),
       top_payees: list.slice(0, limit).map(([key, p]) => ({
         key,
         payee: p.payee,
         amount: money(p.amount),
-        payments: p.n,
-        filed_by: g.of === "ruled_out" ? (rules.get(key)?.set_by ?? null) : null,
+        payments: p.txns.length,
+        filed_by: g.of === "ruled_out" ? filedBy(p.txns, rules.get(key)) : null,
         can_file: g.of !== "returned" && (g.of !== "card_payment" || p.guessed),
       })),
       payees: list.length,

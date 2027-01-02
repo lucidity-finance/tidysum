@@ -4,10 +4,12 @@ import { formatMoney } from "../region.js";
 import {
   type CountedTxn,
   categoryOf,
+  filedBy,
   isMoving,
   payeeKey,
   readCountedTxns,
   readPayeeRules,
+  withPayees,
 } from "./counts.js";
 import {
   type HistoryAccount,
@@ -107,6 +109,8 @@ export interface SpendTxn {
   bank_detailed?: string | null;
   /** What the payee is known by, for the owner's own category (payeeKey). */
   payee_key?: string;
+  /** Who filed this payment by itself (decision 0050). */
+  filed_alone?: "owner" | "agent" | null;
   /** The owner says it isn't spending; it still leaves the bank on its day. */
   ruled_out?: boolean;
 }
@@ -319,9 +323,9 @@ export interface SpendingReport {
 
 const isSpending = (t: CountedTxn) => t.counts_as === "spending";
 
-/** What counts as spending (src/spending/counts.ts), as far back as a change looks. */
+/** What counts as spending (src/spending/counts.ts) by its payee, to find what repeats. */
 export async function readSpendingTxns(db: AgentDb, today: string): Promise<SpendTxn[]> {
-  return (await readCountedTxns(db, today, HISTORY_DAYS)).filter(isSpending);
+  return withPayees(await readCountedTxns(db, today, HISTORY_DAYS)).filter(isSpending);
 }
 
 const INVESTING = "TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS";
@@ -333,7 +337,7 @@ const INVESTING = "TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS";
  */
 function paymentTxns(txns: CountedTxn[], today: string): SpendTxn[] {
   const from = addDays(today, -RECURRING_DAYS);
-  return txns
+  return withPayees(txns)
     .filter(
       (t) =>
         t.date > from &&
@@ -909,6 +913,8 @@ export function analyzeSpending(
   today: string,
   currency: string,
   extra: {
+    /** Spending by its payee, from readSpendingTxns, where a payment was filed by itself. */
+    repeats?: SpendTxn[];
     /** Payments that aren't spending, from readPaymentTxns: card, loan and investing autopays. */
     payments?: SpendTxn[];
     /** Transfers that name a card issuer, from readIssuerTransfers. */
@@ -1022,7 +1028,7 @@ export function analyzeSpending(
     {
       amount: Big;
       onCards: Big;
-      payees: Map<string, { payee: string; amount: Big; n: number }>;
+      payees: Map<string, { payee: string; amount: Big; n: number; txns: SpendTxn[] }>;
     }
   >();
   let total = new Big(0);
@@ -1037,10 +1043,11 @@ export function analyzeSpending(
     c.amount = c.amount.plus(amt);
     if (t.account_type === "credit") c.onCards = c.onCards.plus(amt);
     const mk = t.payee_key ?? payeeKey(t.payee);
-    const p = c.payees.get(mk) ?? { payee: t.payee, amount: new Big(0), n: 0 };
+    const p = c.payees.get(mk) ?? { payee: t.payee, amount: new Big(0), n: 0, txns: [] };
     p.amount = p.amount.plus(amt);
     p.payee = t.payee;
     p.n++;
+    p.txns.push(t);
     c.payees.set(mk, p);
     cats.set(key, c);
     total = total.plus(amt);
@@ -1058,6 +1065,7 @@ export function analyzeSpending(
           : `${u.issuer ?? "Another"} card`,
       amount: new Big(u.amount),
       n: u.payments,
+      txns: [],
     });
     cats.set(UNSEEN, c);
     total = total.plus(u.amount);
@@ -1103,14 +1111,16 @@ export function analyzeSpending(
             payee: p.payee,
             amount: money(p.amount),
             payments: p.n,
-            filed_by: rules.get(k)?.set_by ?? null,
+            filed_by: filedBy(p.txns, rules.get(k)),
           })),
         payees: [...c.payees.values()].filter((p) => p.amount.gt(0)).length,
       };
     });
 
   const reviewOf = new Map(reviews.map((x) => [x.merchant, x]));
-  const all = repeating(txns, today, (_t, bill) => (bill ? "bill" : "subscription"));
+  const all = repeating(extra.repeats ?? txns, today, (_t, bill) =>
+    bill ? "bill" : "subscription",
+  );
   applyMoves(all, today, switches, sources, seen);
   for (const r of all) {
     const review = reviewOf.get(r.key);
@@ -1184,7 +1194,7 @@ export function analyzeSpending(
     switches,
     sources,
     assumptions: [
-      "Spending is every purchase on linked cards and bank accounts over the last year, net of refunds. Transfers, card and loan payments, pay and bank fees are left out, and so is a payment the bank sent back: Not counted lists them. A transfer that was really spending (rent by Zelle, dinner over Venmo) counts once you file its payee under a category, and money back from that payee then comes off it.",
+      "Spending is every purchase on linked cards and bank accounts over the last year, net of refunds. Transfers, card and loan payments, pay and bank fees are left out, and so is a payment the bank sent back: Not counted lists them. A transfer that was really spending (rent by Zelle, dinner over Venmo) counts once you file its payee under a category, and money back from that payee then comes off it. One payment can be filed by itself, when a payee (an app like Venmo) covers different things.",
       "A card you paid whose purchases aren't here, because it isn't linked or you paid it before its history here begins, counts by what you paid it, under Purchases not shown here. That can include interest or an older balance.",
       `A charge repeats when the same payee was paid about every month, three months or year, at least three times (twice for yearly). Only a bill, or a charge that comes by itself on a schedule, counts: something bought in person (a haircut, a meal, a store) or whenever you come back is spending, not an autopay. A subscription's price is its latest charge; a bill that moves, like electricity, is priced at its recent average, and a card's payment at its last three, since it follows what goes on the card now. A category's change compares the last ${RECENT_MONTHS} full months (never the month under way, which is still being spent) with the same months a year earlier, or, without that much history, with the ${BEFORE_MONTHS} full months before them, and only when all of it can be seen: not in a category bought partly on an account that starts later, nor in any while a card's purchases aren't here. Each side is its median month, so one big purchase doesn't move it. It shows once that moved by at least ${fmt(CHANGE_MIN_MONTHLY)} a month and a fifth, and each of the ${RECENT_MONTHS} months was on that side.`,
       "A price rise counts when the new price replaced one that held for at least two charges (one for a yearly charge), within the last year.",
@@ -1208,6 +1218,7 @@ export async function readSpendingReport(
     readPayeeRules(db),
   ]);
   return analyzeSpending(counted.filter(isSpending), reviews, today, currency, {
+    repeats: withPayees(counted).filter(isSpending),
     payments: paymentTxns(counted, today),
     issuer_transfers: await issuerTransfers(db, counted, today),
     pay_from,

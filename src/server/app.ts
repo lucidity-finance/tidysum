@@ -80,7 +80,7 @@ import { betterAccounts, betterBenchmark, readCardPage } from "../screens/better
 import type { SimpleFinClient } from "../simplefin/client.js";
 import { linkSimpleFin } from "../simplefin/link.js";
 import { switchAutopay } from "../spending/autopays.js";
-import { filePayee } from "../spending/payeeCategories.js";
+import { filePayee, filePayment, readPayeePayments } from "../spending/payeeCategories.js";
 import { readSpendingReport } from "../spending/spending.js";
 import { ensurePlaidUser, linkItem, loadAccessToken } from "../sync/items.js";
 import type { SyncScheduler } from "../sync/scheduler.js";
@@ -1008,6 +1008,25 @@ export function createApp(deps: AppDeps) {
       .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "expected { payee, category }" }, 400);
     const r = await filePayee(deps.db, deps.agentDb, deps.userId, body.data, today());
+    if (!r.saved) return c.json({ error: r.reason }, 409);
+    return c.json(r);
+  });
+
+  // One payment of a payee, filed by itself (decision 0050), and the ones to choose from.
+  app.get("/api/spending/payments", async (c) => {
+    const q = z
+      .object({ payee: z.string().min(1).max(200), in: z.string().min(1).max(40) })
+      .safeParse(c.req.query());
+    if (!q.success) return c.json({ error: "expected payee and in" }, 400);
+    const payments = await readPayeePayments(deps.agentDb, today(), q.data.payee, q.data.in);
+    return c.json({ payments });
+  });
+  app.post("/api/spending/payment", async (c) => {
+    const body = z
+      .object({ payment: z.uuid(), category: z.string().min(1).max(40) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "expected { payment, category }" }, 400);
+    const r = await filePayment(deps.db, deps.agentDb, deps.userId, body.data, today());
     if (!r.saved) return c.json({ error: r.reason }, 409);
     return c.json(r);
   });

@@ -417,6 +417,30 @@ export const payeeCategory = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.payeeKey] })],
 );
 
+/**
+ * One payment filed by itself (decision 0050), where its payee covers different things: everything
+ * paid through Venmo can come as "Venmo". It wins over what its payee is filed under.
+ */
+export const paymentCategory = pgTable(
+  "payment_category",
+  {
+    userId: userId(),
+    transactionId: uuid("transaction_id")
+      .notNull()
+      .references(() => transaction.id, { onDelete: "cascade" }),
+    category: text("category").notNull(),
+    /** Who it went to, where the bank names only the app. */
+    paidTo: text("paid_to"),
+    setBy: text("set_by", { enum: cardSetBy }).notNull(),
+    setAt: tstz("set_at").notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.transactionId] }),
+    // For removing a transaction, which takes its filing along.
+    index("payment_category_transaction_idx").on(t.transactionId),
+  ],
+);
+
 export const plannedMoneyBy = ["owner", "agent"] as const;
 export const plannedMoneyDirection = ["in", "out"] as const;
 

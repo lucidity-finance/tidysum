@@ -587,7 +587,7 @@ export function agentPrompt(work: Pick<Action, "id">[]): string {
     "with suggest_autopay_switch. If its next_from is wrong because you moved it as part of " +
     "another action, or I told you I pay it by hand, fix it with record_autopay_source. " +
     "If a payee there is under the wrong category, or a transfer in left_out was plainly " +
-    "spending, file it with set_payee_category; ask me about a person you can't place. " +
+    "spending, file it with set_payee_category (set_payment_category for one payment); ask me about a person you can't place. " +
     "2. Look over my pages with review_screens, the way I would, next to what you know (what I " +
     "told you, what you did in my browser): anything stale, two pages that disagree, an autopay " +
     "or account still showing what was true before, an action that no longer makes sense or " +

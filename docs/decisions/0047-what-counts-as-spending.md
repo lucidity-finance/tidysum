@@ -54,4 +54,5 @@ The Spending page could be wrong without looking it:
   months a card did show was counted several times over. The payments are real figures.
 - **Only saying what's missing.** With one card not linked, the total read a quarter too low and
   the buffer with it.
-- **Changing one transaction's category.** More to keep, and the next one would be wrong again.
+- **Changing one transaction's category** as the only way. The next one would be wrong again.
+  (Added beside filing a payee in 0050, for payees that cover different things.)

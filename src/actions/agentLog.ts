@@ -59,6 +59,7 @@ const OTHER_EVENTS = [
   "recurring.reviewed",
   "autopay.source_recorded",
   "payee.filed",
+  "payment.filed",
   "upcoming.added",
   "upcoming.removed",
   // Steps ticked on the Actions page, and runs marked "can't finish" there.

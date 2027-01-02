@@ -3498,6 +3498,10 @@ a.task:hover .task-cta svg {
   width: min(34rem, calc(100vw - 2rem));
 }
 
+#payee-which {
+  margin: 10px 0 2px;
+}
+
 .pick-list {
   display: flex;
   flex-wrap: wrap;

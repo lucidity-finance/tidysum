@@ -9559,6 +9559,7 @@ const TRY_LABELS = {
   suggest_autopay_switch: "to suggest paying an autopay from another account",
   record_autopay_source: "to note where an autopay is paid from",
   set_payee_category: "to file a payee under a category",
+  set_payment_category: "to file a payment under a category",
   add_upcoming_money: "to write down money coming in or going out",
   remove_upcoming_money: "to take back money it wrote down",
   suggest_idea: "to suggest an idea as an action",
@@ -9761,6 +9762,15 @@ function logText(e) {
             : d.category === "not_spending"
               ? `filed ${e.title || "a payee"} as not spending`
               : `filed ${e.title || "a payee"} under ${(PAYEE_PICKS[d.category] || "another category").toLowerCase()}`,
+      };
+    case "payment.filed":
+      return {
+        text:
+          d.category === "automatic"
+            ? `stopped filing a payment to ${e.title || "a payee"} by itself`
+            : d.category === "not_spending"
+              ? `filed a payment to ${e.title || "a payee"} as not spending`
+              : `filed a payment to ${e.title || "a payee"} under ${(PAYEE_PICKS[d.category] || "another category").toLowerCase()}`,
       };
     case "upcoming.added":
       return {
@@ -10014,6 +10024,7 @@ const CHANGES_OF_A_KIND = {
   "recurring.reviewed": (n) => `reviewed ${n} charges`,
   "fact.checked": (n) => `checked ${n} rates`,
   "payee.filed": (n) => `filed ${n} payees`,
+  "payment.filed": (n) => `filed ${n} payments`,
   "action.step_done": (n) => `did ${n} steps`,
   "account.job_set": (n) => `wrote what ${n} accounts are for`,
   "agent.worked": (n, list) => {
@@ -11286,15 +11297,43 @@ const PAYEE_PICKS = {
   not_spending: "Not spending",
 };
 
-/** Files a payee under a category, or as not spending, in a dialog. `now` is where it counts today. */
-function payeeDialog(p, now) {
+/**
+ * Files a payee, or one payment to them, under a category or as not spending, in a dialog. `now` is
+ * where it counts today, and `place` the list it was opened from.
+ */
+async function payeeDialog(p, now, place) {
   const dialog = $("#payee");
+  let payments;
+  try {
+    const q = new URLSearchParams({ payee: p.key, in: place });
+    payments = (await api(`/api/spending/payments?${q}`)).payments;
+  } catch (e) {
+    toast(e.message, "error");
+    return;
+  }
+  // One filed by itself doesn't follow its payee any more.
+  const together = !payments.length || payments.some((x) => !x.filed_by);
+  const which = $("#payee-which");
+  which.hidden = payments.length < 2 && together;
+  fill(which, [
+    together ? h("option", { value: "" }, "Every payment") : null,
+    ...payments.map((x) =>
+      h(
+        "option",
+        { value: x.id },
+        `${day(x.date)}, ${usd(x.amount)}${x.filed_by && together ? " (filed by itself)" : ""}`,
+      ),
+    ),
+  ]);
+  const one = () => payments.find((x) => x.id === which.value);
   $("#payee-title").textContent = `Count ${p.payee} as`;
   $("#payee-cancel").onclick = () => dialog.close();
   const file = (category) => async (ev) => {
     ev.currentTarget.disabled = true;
     try {
-      const res = await api("/api/spending/payee", { payee: p.key, category });
+      const res = one()
+        ? await api("/api/spending/payment", { payment: one().id, category })
+        : await api("/api/spending/payee", { payee: p.key, category });
       dialog.close();
       toast(res.next, "ok");
       await load("spending");
@@ -11304,7 +11343,15 @@ function payeeDialog(p, now) {
     }
   };
   const auto = $("#payee-auto");
-  auto.hidden = !p.filed_by;
+  const choose = () => {
+    auto.hidden = one() ? !one().filed_by : !p.filed_by;
+    auto.textContent = one() ? "Don't file it by itself" : "Use the bank's category";
+    $("#payee-scope").textContent = one()
+      ? "This goes for this payment alone. It stays after each sync."
+      : "This goes for every payment to them, past and coming, except one filed by itself. It stays after each sync.";
+  };
+  which.onchange = choose;
+  choose();
   auto.disabled = false;
   auto.onclick = file("automatic");
   fill(
@@ -11370,7 +11417,7 @@ function payeeRows(id, c, now, pick = true) {
                 class: "sp-refile",
                 type: "button",
                 "aria-label": `Change what ${p.payee} counts as`,
-                onclick: () => payeeDialog(p, now),
+                onclick: () => payeeDialog(p, now, c.key),
               },
               "Change",
             )

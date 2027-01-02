@@ -97,6 +97,14 @@ export interface PayeeRule {
   set_by: "owner" | "agent";
 }
 
+/** One payment filed by itself, whatever its payee is filed under (decision 0050). */
+export interface PaymentRule {
+  transaction_id: string;
+  category: string;
+  paid_to: string | null;
+  set_by: "owner" | "agent";
+}
+
 /** Why a transaction is spending, or is left out of it. */
 export type CountsAs =
   | "spending"
@@ -112,6 +120,7 @@ export type CountsAs =
 
 /** A posted transaction as the database has it. */
 export interface RawTxn {
+  id?: string;
   account_id: string;
   account_type: string;
   account_name: string;
@@ -138,6 +147,10 @@ export interface CountedTxn extends RawTxn {
   guessed: boolean;
   /** A payment the bank files as moving money, counted as spending because someone said so. */
   moved_money: boolean;
+  /** Who filed this payment by itself, when someone did. */
+  filed_alone: "owner" | "agent" | null;
+  /** This payment as it would count with its payee, when it was filed by itself. */
+  with_payee?: CountedTxn;
 }
 
 export const isMoving = (primary: string | null) =>
@@ -320,10 +333,53 @@ function pairReturned(txns: CountedTxn[]) {
   }
 }
 
+/** How long after a purchase a shop's refund of all of it can come. */
+const REFUND_DAYS = 90;
+
+/**
+ * The payments filed by themselves, by transaction, each with the refund of it when a shop gave the
+ * same amount back: the two stay together, or the refund would come off other spending.
+ */
+function withRefunds(txns: CountedTxn[], alone: PaymentRule[]): Map<string, PaymentRule> {
+  const of = new Map(alone.map((r) => [r.transaction_id, r]));
+  if (!of.size) return of;
+  const bought = new Map<string, CountedTxn[]>();
+  for (const t of txns) {
+    if (!t.id || isMoving(t.bank_primary) || t.counts_as === "income") continue;
+    const key = `${t.account_id} ${t.payee_key} ${new Big(t.amount).abs().toFixed(2)}`;
+    const before = bought.get(key) ?? [];
+    if (!t.amount.startsWith("-")) bought.set(key, [...before, t]);
+    else {
+      const last = before.pop();
+      const rule = last?.id ? of.get(last.id) : undefined;
+      if (last && rule && daysBetween(last.date, t.date) <= REFUND_DAYS) of.set(t.id, rule);
+    }
+  }
+  return of;
+}
+
+/** What repeats goes by the payee: a payment filed by itself doesn't end or change a bill. */
+export const withPayees = (txns: CountedTxn[]) => txns.map((t) => t.with_payee ?? t);
+
+/** Who filed what a list shows: each payment by itself, or their payee. */
+export function filedBy(
+  txns: { filed_alone?: "owner" | "agent" | null }[],
+  rule: Pick<PayeeRule, "set_by"> | undefined,
+): "owner" | "agent" | null {
+  if (!txns.length || txns.some((t) => !t.filed_alone)) return rule?.set_by ?? null;
+  return txns.some((t) => t.filed_alone === "owner") ? "owner" : "agent";
+}
+
 /** Says for each transaction, oldest first, whether it's spending, and under what. */
-export function countTxns(txns: RawTxn[], rules: PayeeRule[] = []): CountedTxn[] {
+export function countTxns(
+  txns: RawTxn[],
+  rules: PayeeRule[] = [],
+  alone: PaymentRule[] = [],
+): CountedTxn[] {
+  const together = alone.length ? countTxns(txns, rules) : [];
+  const aloneOf = withRefunds(together, alone);
   const ruleOf = new Map(rules.map((r) => [r.payee_key, r]));
-  const out = txns.map((t): CountedTxn => {
+  const out = txns.map((t, i): CountedTxn => {
     let primary = t.category_primary;
     let detailed = t.category_detailed;
     if (!primary && detailed) {
@@ -334,8 +390,13 @@ export function countTxns(txns: RawTxn[], rules: PayeeRule[] = []): CountedTxn[]
     if (g) ({ primary, detailed } = g);
     // A bank that names only the app, where its own line says who was paid.
     const line = t.description ?? "";
-    const payee =
-      APP_ONLY.test(t.payee.trim()) && PERSON_PAYMENT.test(cleanPayee(line))
+    const own = t.id ? aloneOf.get(t.id) : undefined;
+    const app = APP_ONLY.test(t.payee.trim());
+    const payee = own?.paid_to
+      ? app
+        ? `${own.paid_to} (${t.payee.trim()})`
+        : own.paid_to
+      : app && PERSON_PAYMENT.test(cleanPayee(line))
         ? payeeLabel(line)
         : t.payee;
     return {
@@ -349,6 +410,8 @@ export function countTxns(txns: RawTxn[], rules: PayeeRule[] = []): CountedTxn[]
       counts_as: kindOf(primary, detailed),
       guessed: g !== null,
       moved_money: false,
+      filed_alone: own?.set_by ?? null,
+      ...(own && together[i] ? { with_payee: together[i] } : {}),
     };
   });
   // A credit on a card, without a category, for what a bank account paid a card that week is that
@@ -360,7 +423,8 @@ export function countTxns(txns: RawTxn[], rules: PayeeRule[] = []): CountedTxn[]
   // hide as much spending.
   const paid = new Map<string, Big>();
   const filed = new Map<string, Big>();
-  for (const t of out) {
+  const filedAlone = new Map<string, { t: CountedTxn; category: string; left: Big }[]>();
+  for (const [i, t] of out.entries()) {
     const inflow = t.amount.startsWith("-");
     const amount = new Big(t.amount).abs();
     if (inflow && t.bank_primary === null && t.account_type === "credit") {
@@ -383,7 +447,8 @@ export function countTxns(txns: RawTxn[], rules: PayeeRule[] = []): CountedTxn[]
         paid.set(t.payee_key, left.minus(amount));
       } else t.counts_as = "income";
     }
-    const rule = ruleOf.get(t.payee_key);
+    const own = t.id ? aloneOf.get(t.id) : undefined;
+    let rule: { category: string } | undefined = own ?? ruleOf.get(t.payee_key);
     if (!rule || t.counts_as === "income") continue;
     // What paid off a card is never spending: its purchases are. Only a guess at one can be wrong.
     if (t.counts_as === "card_payment" && !t.guessed) continue;
@@ -393,16 +458,31 @@ export function countTxns(txns: RawTxn[], rules: PayeeRule[] = []): CountedTxn[]
       if (t.counts_as === "spending" || t.counts_as === "transfer") t.counts_as = "ruled_out";
       continue;
     }
-    const pick = PICKS[rule.category as keyof typeof PICKS];
-    if (!pick) continue;
     const moved = isMoving(t.bank_primary);
-    if (moved) {
+    if (moved && own) {
+      const key = t.with_payee?.payee_key ?? t.payee_key;
+      const list = filedAlone.get(key) ?? [];
+      filedAlone.set(key, [...list, { t, category: own.category, left: amount }]);
+    } else if (moved) {
       // Money back from a payee comes off what they were paid, never below it: an app's balance
       // cashed out, or friends paying their share, isn't spending undone.
       const left = filed.get(t.payee_key) ?? new Big(0);
-      if (inflow && left.lt(amount)) continue;
-      filed.set(t.payee_key, inflow ? left.minus(amount) : left.plus(amount));
+      if (!inflow || left.gte(amount)) {
+        filed.set(t.payee_key, inflow ? left.minus(amount) : left.plus(amount));
+      } else {
+        // Or off one of theirs filed by itself, in the category that one is in.
+        const one = filedAlone.get(t.payee_key)?.findLast((x) => x.left.gte(amount));
+        if (!one) continue;
+        one.left = one.left.minus(amount);
+        t.with_payee = together[i];
+        t.filed_alone = one.t.filed_alone;
+        t.payee = one.t.payee;
+        t.payee_key = one.t.payee_key;
+        rule = { category: one.category };
+      }
     }
+    const pick = PICKS[rule.category as keyof typeof PICKS];
+    if (!pick) continue;
     t.counts_as = "spending";
     t.moved_money = moved;
     // The bank's own, when it says the same thing, is more exact ("electricity", not "a bill").
@@ -423,6 +503,13 @@ export async function readPayeeRules(db: Pick<AgentDb, "query">): Promise<PayeeR
   return rows;
 }
 
+export async function readPaymentRules(db: Pick<AgentDb, "query">): Promise<PaymentRule[]> {
+  const { rows } = await db.query<PaymentRule>(
+    "select transaction_id, category, paid_to, set_by from payment_category",
+  );
+  return rows;
+}
+
 /**
  * Every posted transaction on the owner's cards and bank accounts over the last `days`, oldest
  * first, each with whether it counts as spending.
@@ -433,9 +520,9 @@ export async function readCountedTxns(
   days: number,
 ): Promise<CountedTxn[]> {
   // A payment sent back is known by the payment: read far enough before the window to have both.
-  const [{ rows }, rules] = await Promise.all([
+  const [{ rows }, rules, alone] = await Promise.all([
     db.query<RawTxn>(
-      `select t.account_id, a.type as account_type, a.name as account_name, i.institution_name,
+      `select t.id, t.account_id, a.type as account_type, a.name as account_name, i.institution_name,
          to_char(t.date, 'YYYY-MM-DD') as date, t.amount::text as amount,
          coalesce(nullif(t.merchant_name, ''), t.name, 'Unknown') as payee,
          t.name as description, t.currency, t.category_primary, t.category_detailed
@@ -449,7 +536,8 @@ export async function readCountedTxns(
       [today, days + RETURN_DAYS],
     ),
     readPayeeRules(db),
+    readPaymentRules(db),
   ]);
   const from = new Date(Date.parse(today) - days * DAY_MS).toISOString().slice(0, 10);
-  return countTxns(rows, rules).filter((t) => t.date > from);
+  return countTxns(rows, rules, alone).filter((t) => t.date > from);
 }

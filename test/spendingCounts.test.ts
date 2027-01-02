@@ -10,9 +10,15 @@ import { createTidysumMcpServer } from "../src/mcp/server.js";
 import { parsePolicy } from "../src/policy/policy.js";
 import { activatePolicy } from "../src/policy/store.js";
 import { readSpending } from "../src/products/cards.js";
-import { countTxns, payeeKey, payeeLabel, type RawTxn } from "../src/spending/counts.js";
+import {
+  countTxns,
+  payeeKey,
+  payeeLabel,
+  type RawTxn,
+  withPayees,
+} from "../src/spending/counts.js";
 import { type HistoryAccount, spendingHistory } from "../src/spending/gaps.js";
-import { filePayee } from "../src/spending/payeeCategories.js";
+import { filePayee, filePayment, readPayeePayments } from "../src/spending/payeeCategories.js";
 import {
   analyzeSpending,
   readMonthlySpending,
@@ -311,6 +317,115 @@ describe("what counts as spending", () => {
       new Set(["jane-doe-zelle"]),
     );
     expect(kinds(txns, { "jane-doe-zelle": "rent" })).toEqual(["spending", "spending", "transfer"]);
+  });
+});
+
+describe("one payment filed by itself", () => {
+  const filed = (txns: RawTxn[], which: number, category: string, rules = {}, paid_to?: string) => {
+    const withIds = txns.map((t, i) => ({ ...t, id: `t${i}` }));
+    const counted = countTxns(
+      withIds,
+      Object.entries(rules).map(([payee_key, c]) => ({
+        payee_key,
+        category: String(c),
+        set_by: "owner" as const,
+      })),
+      [{ transaction_id: `t${which}`, category, paid_to: paid_to ?? null, set_by: "owner" }],
+    );
+    const spending = (list: typeof counted) => list.filter((t) => t.counts_as === "spending");
+    const r = analyzeSpending(spending(counted), [], TODAY, "USD", {
+      repeats: spending(withPayees(counted)),
+    });
+    const sum = r.by_category.reduce((s, c) => s + Number(c.amount), 0);
+    expect(sum).toBeCloseTo(Number(r.total), 2);
+    return {
+      total: r.total,
+      amounts: Object.fromEntries(r.by_category.map((c) => [c.key, c.amount])),
+      recurring: r.recurring.map((x) => [x.payee, x.amount]),
+    };
+  };
+  const venmo = (date: string, amount: string) =>
+    tx("depository", date, amount, "Venmo", "TRANSFER_OUT_ACCOUNT_TRANSFER", "TRANSFER_OUT");
+
+  it("doesn't end or change the bill it belongs to", () => {
+    const bills = Array.from({ length: 9 }, (_, m) =>
+      tx(
+        "credit",
+        new Date(Date.UTC(2026, 2 + m, 9)).toISOString().slice(0, 10),
+        "15.00",
+        "Netflix",
+        "ENTERTAINMENT_TV_AND_MOVIES",
+        "ENTERTAINMENT",
+      ),
+    );
+    const still = [["Netflix", "15.00"]];
+    expect(filed(bills, 8, "home")).toMatchObject({
+      amounts: { entertainment: "120.00", home: "15.00" },
+      recurring: still,
+    });
+    expect(filed(bills, 8, "not_spending")).toMatchObject({ total: "120.00", recurring: still });
+    expect(filed(bills, 6, "home", {}, "Robin Park").recurring).toEqual(still);
+  });
+
+  it("leaves the total alone when it only moves between categories", () => {
+    const paid = [
+      venmo("2026-10-02", "300.00"),
+      venmo("2026-10-08", "50.00"),
+      tx("depository", "2026-10-09", "-200.00", "Venmo", "TRANSFER_IN_FROM_APPS", "TRANSFER_IN"),
+    ];
+    expect(filed(paid, 1, "shopping", { venmo: "eating_out" })).toMatchObject({
+      total: "150.00",
+      amounts: { shopping: "50.00", eating_out: "100.00" },
+    });
+    // What's left under the app can't cover the money back; the one filed alone can.
+    expect(filed(paid, 0, "shopping", { venmo: "eating_out" }, "Robin Park")).toMatchObject({
+      total: "150.00",
+      amounts: { shopping: "100.00", eating_out: "50.00" },
+    });
+  });
+
+  it("never takes other money in from an app for a refund of it", () => {
+    for (const named of [true, false]) {
+      const app = (date: string, amount: string) =>
+        named
+          ? {
+              ...venmo(date, amount),
+              category_primary: amount.startsWith("-") ? "TRANSFER_IN" : "TRANSFER_OUT",
+            }
+          : tx("depository", date, amount, "Venmo");
+      const paid = [
+        app("2026-10-02", "700.00"),
+        app("2026-10-05", "200.00"),
+        app("2026-10-20", "-700.00"),
+        app("2026-10-25", "-800.00"),
+      ];
+      expect(filed(paid, 0, "rent").amounts).toEqual({ rent: "700.00" });
+      // Filed as a payee too, the 700 back is theirs; the 800 is more than they were paid.
+      expect(filed(paid, 0, "rent", { venmo: "eating_out" })).toMatchObject({
+        total: "200.00",
+        amounts: { eating_out: "200.00" },
+      });
+    }
+  });
+
+  it("takes the shop's refund of it along", () => {
+    const shop = (date: string, amount: string) =>
+      tx(
+        "credit",
+        date,
+        amount,
+        "Target",
+        "GENERAL_MERCHANDISE_SUPERSTORES",
+        "GENERAL_MERCHANDISE",
+      );
+    const bought = [
+      shop("2026-10-02", "300.00"),
+      shop("2026-10-03", "500.00"),
+      shop("2026-10-09", "-300.00"),
+    ];
+    expect(filed(bought, 0, "not_spending").total).toBe("500.00");
+    expect(filed(bought, 0, "home").amounts).toEqual({ shopping: "500.00" });
+    expect(filed(bought, 1, "home").amounts).toEqual({ home: "500.00" });
   });
 });
 
@@ -663,6 +778,89 @@ describe("filing payees through the database", () => {
       .from(auditEvent)
       .where(and(eq(auditEvent.userId, me.id), eq(auditEvent.event, "payee.filed")));
     expect(log.map((l) => l.actor).sort()).toEqual(["admin", "mcp:claude-code", "mcp:claude-code"]);
+  });
+
+  it("files one payment of an app by itself, names who it went to, and leaves the rest", async () => {
+    const app = (date: string, amount: string) => ({
+      userId: me.id,
+      accountId: bankId,
+      date,
+      amount,
+      name: "Venmo",
+      categoryPrimary: "TRANSFER_OUT",
+      categoryDetailed: "TRANSFER_OUT_TRANSFER_OUT_FROM_APPS",
+      pending: false,
+    });
+    const rows = await owner.db
+      .insert(transaction)
+      .values([
+        app("2026-10-05", "600.00"),
+        app("2026-10-09", "300.00"),
+        app("2026-10-12", "20.00"),
+        app("2026-10-20", "-15.00"),
+      ])
+      .returning();
+    const [rent, sofa, small, back] = rows.map((r) => r.id) as [string, string, string, string];
+    const file = (payment: string, category: string, paid_to?: string) =>
+      call("set_payment_category", { payment, category, ...(paid_to ? { paid_to } : {}) });
+    expect(await file(rent, "rent", "Robin Park")).toMatchObject({
+      saved: true,
+      payee: "Robin Park (Venmo)",
+      next: "The Oct 5, 2026 payment to Robin Park (Venmo) counts under Rent.",
+    });
+    expect(await file(sofa, "shopping")).toMatchObject({ saved: true, payee: "Venmo" });
+    // Money in isn't a payment to file, and an id that isn't theirs isn't found.
+    expect(await file(back, "other")).toMatchObject({ saved: false });
+    expect(await file("3f2b6c1e-0000-4000-8000-000000000000", "other")).toMatchObject({
+      saved: false,
+    });
+    expect(await amounts()).toMatchObject({ rent: "4300.00", shopping: "300.00" });
+    const r = await report();
+    const of = (key: string) => r.by_category.find((c) => c.key === key)?.top_payees;
+    expect(of("rent")).toContainEqual(
+      expect.objectContaining({ key: "robin-park-venmo", filed_by: "agent", payments: 1 }),
+    );
+    expect(r.left_out.groups.find((g) => g.key === "transfers")?.top_payees).toContainEqual(
+      expect.objectContaining({ key: "venmo", amount: "20.00", filed_by: null }),
+    );
+    expect(await readPayeePayments(me.agentDb, TODAY, "venmo", "transfers")).toEqual([
+      { id: small, date: "2026-10-12", amount: "20.0000", filed_by: null },
+    ]);
+
+    // Filing the app's payments together leaves the ones filed by themselves.
+    await filePayee(owner.db, me.agentDb, me.id, { payee: "venmo", category: "other" }, TODAY);
+    expect(await amounts()).toMatchObject({ rent: "4300.00", shopping: "300.00", other: "5.00" });
+    // The owner's word wins over the agent's, for the payment as for the payee.
+    const own = (payment: string, category: string) =>
+      filePayment(owner.db, me.agentDb, me.id, { payment, category }, TODAY);
+    expect(await file(small, "eating_out")).toMatchObject({ saved: false });
+    expect(await own(rent, "home")).toMatchObject({ saved: true, payee: "Robin Park (Venmo)" });
+    expect(await file(rent, "rent")).toMatchObject({ saved: false });
+    expect(await amounts()).toMatchObject({ rent: "3700.00", home: "600.00" });
+    expect(await own(sofa, "not_spending")).toMatchObject({ saved: true });
+    expect((await amounts()).shopping).toBeUndefined();
+    expect((await report()).left_out.groups.find((g) => g.key === "ruled_out")).toMatchObject({
+      amount: "300.00",
+      top_payees: [{ key: "venmo", filed_by: "owner" }],
+    });
+
+    for (const id of [rent, sofa]) await own(id, "automatic");
+    await filePayee(owner.db, me.agentDb, me.id, { payee: "venmo", category: "automatic" }, TODAY);
+    expect(await amounts()).toEqual({ rent: "3700.00", bills: "75.00" });
+  });
+
+  it("keeps one person's filed payments from another", async () => {
+    const [u] = await owner.db.insert(appUser).values({ displayName: "Other" }).returning();
+    if (!u) throw new Error("no user");
+    const [t] = await owner.db
+      .select({ id: transaction.id })
+      .from(transaction)
+      .where(eq(transaction.userId, me.id))
+      .limit(1);
+    const db = connectAgent(inject("databaseUrl"), u.id);
+    const filing = { payment: t?.id ?? "", category: "rent" };
+    expect(await filePayment(owner.db, db, u.id, filing, TODAY)).toMatchObject({ saved: false });
+    await db.end();
   });
 
   it("shows purchases from an imported file", async () => {
