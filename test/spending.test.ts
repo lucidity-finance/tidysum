@@ -19,6 +19,7 @@ import {
   switchAutopay,
   switchCharges,
 } from "../src/spending/autopays.js";
+import { countTxns, type RawTxn } from "../src/spending/counts.js";
 import { spendingFindings } from "../src/spending/findings.js";
 import {
   analyzeSpending,
@@ -286,6 +287,115 @@ describe("spending analysis", () => {
     expect(cat("health")?.change).toBeNull();
   });
 
+  it("says nothing moved when the purchases went to a card it can't follow", () => {
+    const out: SpendTxn[] = [];
+    const late = { account_id: "card-2", account_type: "credit", account_name: "Savor" };
+    for (let m = 0; m < 12; m++) {
+      const d = new Date(Date.UTC(2025, 11 + m, 10)).toISOString().slice(0, 10);
+      // Shopping goes to another card from August; eating out doubles on the same one.
+      const shop = tx(
+        m >= 8 ? late : card,
+        d,
+        "200.00",
+        "Target",
+        "GENERAL_MERCHANDISE_SUPERSTORES",
+        "GENERAL_MERCHANDISE",
+      );
+      const food = tx(
+        card,
+        d,
+        m >= 9 ? "200.00" : "100.00",
+        "Chipotle",
+        "FOOD_AND_DRINK_FAST_FOOD",
+        "FOOD_AND_DRINK",
+      );
+      out.push(shop, food);
+    }
+    const change = (r: ReturnType<typeof analyzeSpending>) =>
+      Object.fromEntries(r.by_category.map((c) => [c.key, [c.recent_monthly, c.change]]));
+    expect(change(analyzeSpending(out, [], TODAY, "USD"))).toEqual({
+      shopping: [null, null],
+      eating_out: ["200.00", "up"],
+    });
+    // A card that isn't linked was paid in the spring: eating out may have been on it then.
+    const paid = tx(
+      bank,
+      "2026-04-10",
+      "900.00",
+      "GEMINI CARDPYMT",
+      "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+      "LOAN_PAYMENTS",
+    );
+    const counted = countTxns(
+      [...out, paid].sort((a, b) => a.date.localeCompare(b.date)) as RawTxn[],
+    );
+    const spend = counted.filter((t) => t.counts_as === "spending");
+    const r = analyzeSpending(spend, [], TODAY, "USD", { counted, accounts: [] });
+    expect(r.change_window).toBeNull();
+    expect(change(r).eating_out).toEqual([null, null]);
+  });
+
+  it("keeps to last year's season beside a young savings account or a small hidden payment", () => {
+    const out: SpendTxn[] = [];
+    for (let m = 0; m < 27; m++) {
+      const date = new Date(Date.UTC(2024, 8 + m, 10));
+      const autumn = date.getUTCMonth() >= 8 && date.getUTCMonth() <= 10;
+      const d = date.toISOString().slice(0, 10);
+      out.push(
+        tx(
+          card,
+          d,
+          autumn ? "400.00" : "200.00",
+          "Target",
+          "GENERAL_MERCHANDISE",
+          "GENERAL_MERCHANDISE",
+        ),
+      );
+    }
+    const savings = { account_id: "savings", account_type: "depository", account_name: "Savings" };
+    const interest = tx(
+      savings,
+      "2025-11-02",
+      "-1.00",
+      "Interest",
+      "INCOME_INTEREST_EARNED",
+      "INCOME",
+    );
+    const store = (amount: string) =>
+      tx(
+        bank,
+        "2025-10-05",
+        amount,
+        "GEMINI CARDPYMT",
+        "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+        "LOAN_PAYMENTS",
+      );
+    const report = (extra: SpendTxn[]) => {
+      const all = [...out, ...extra].sort((a, b) => a.date.localeCompare(b.date));
+      const counted = countTxns(all as RawTxn[]);
+      const spend = counted.filter((t) => t.counts_as === "spending");
+      return analyzeSpending(spend, [], TODAY, "USD", { counted, accounts: [] });
+    };
+    const r = report([interest, store("30.00")]);
+    expect(r.change_window?.basis).toBe("last_year");
+    expect(r.by_category.find((c) => c.key === "shopping")?.change).toBeNull();
+    // A card that stopped syncing in the summer didn't take its shopping with it.
+    const other = { account_id: "card-2", account_type: "credit", account_name: "Savor" };
+    const stopped = Array.from({ length: 23 }, (_, m) =>
+      tx(
+        other,
+        new Date(Date.UTC(2024, 8 + m, 12)).toISOString().slice(0, 10),
+        "500.00",
+        "Target",
+        "GENERAL_MERCHANDISE",
+        "GENERAL_MERCHANDISE",
+      ),
+    );
+    expect(report(stopped).by_category[0]).toMatchObject({ key: "shopping", change: null });
+    // Enough to matter: nothing is said, rather than the season read as a rise.
+    expect(report([store("900.00")]).change_window).toBeNull();
+  });
+
   it("compares medians, so one big month before doesn't hide a rise", () => {
     const out: SpendTxn[] = [];
     for (let m = 0; m < 12; m++) {
@@ -331,11 +441,11 @@ describe("spending analysis", () => {
       before_monthly: "300.00",
       change: null,
     });
-    // A card linked this year keeps the comparison on the nine months before.
+    // A card linked this year and in use keeps the comparison on the nine months before.
     const late = { account_id: "card-2", account_type: "credit", account_name: "Savor" };
-    out.push(
-      tx(late, "2025-11-20", "50.00", "Kroger", "FOOD_AND_DRINK_GROCERIES", "FOOD_AND_DRINK"),
-    );
+    for (const d of ["2025-11-20", "2026-11-20"]) {
+      out.push(tx(late, d, "50.00", "Kroger", "FOOD_AND_DRINK_GROCERIES", "FOOD_AND_DRINK"));
+    }
     const mixed = analyzeSpending(out, [], TODAY, "USD");
     expect(mixed.change_window?.basis).toBe("before");
   });

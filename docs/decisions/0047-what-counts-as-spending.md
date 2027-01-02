@@ -44,6 +44,10 @@ The Spending page could be wrong without looking it:
    that matches one arriving on a linked card, or may be to a linked card that doesn't show its
    payments, isn't counted. Every other account that starts late is listed with its first day.
 
+7. **No category "moved" while some of it can't be seen.** Leaving short accounts out of the
+   comparison made shopping that went to another card read as $0 a month. Now the note is left out
+   instead, for that category, or for all of them while a card's purchases aren't here.
+
 ## Not chosen
 
 - **Scaling a short card up to a year.** Built first, and wrong on real data: one large payment in the

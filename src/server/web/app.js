@@ -11360,7 +11360,8 @@ function spendCategory(c, max, window) {
   const width = (v) => `${(Number(v) / Number(max)) * 100}%`;
   const change =
     c.change && c.recent_monthly && c.before_monthly && window
-      ? `${usd0(c.recent_monthly)} a month in ${monthSpan(window.recent)}, ${c.change} from ${usd0(c.before_monthly)} ${
+      ? // The middle month of each side, not the average beside it.
+        `Usually ${cents(c.recent_monthly) > 0n ? `${usd0(c.recent_monthly)} a month` : "nothing"} in ${monthSpan(window.recent)}, ${c.change} from ${usd0(c.before_monthly)} ${
           window.basis === "last_year"
             ? "in the same months last year"
             : `in ${monthSpan(window.before)}`

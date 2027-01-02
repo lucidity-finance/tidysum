@@ -744,8 +744,9 @@ cash buffer (`src/spending/counts.ts`, decision 0047):
   spent) differ by at least $25 a month and a fifth from the same three months a year earlier, or,
   without two years of history, from the nine full months before them, and each of the three
   months is on that side. Each side is its median month, so one big purchase doesn't move it.
-  Only accounts whose history covers the whole span count, so a card linked in the summer doesn't
-  look like new spending. Travel, rent, taxes and giving come
+  It says so only when the whole span can be seen: not for a category bought partly on an account
+  that starts later or has gone quiet, and for none while a card's purchases aren't here, since paying with another
+  card would look like a change in spending. Travel, rent, taxes and giving come
   in lumps and never say so. The card section further down the same page works from the same purchases.
 - **What keeps charging**: payees paid about every month, three months or year (three charges,
   two for yearly), as subscriptions or bills. A fixed price is priced a year at its latest

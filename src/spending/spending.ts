@@ -66,6 +66,8 @@ const MIN_INCREASE = new Big("0.03");
 /** How far a category's latest months must move from the rest of the year to say so. */
 const CHANGE_SHARE = new Big("0.2");
 const CHANGE_MIN_MONTHLY = new Big(25);
+/** Spending that can't be followed has to reach this over the span before it can pass for a move. */
+const CHANGE_MIN_HIDDEN = CHANGE_MIN_MONTHLY.times(RECENT_MONTHS);
 
 /**
  * What a repeating payment is: spending (a subscription, a bill), or money that leaves a bank
@@ -252,8 +254,9 @@ export interface SpendingCategory {
   on_cards: string;
   monthly: string;
   /**
-   * The last three full months, and the nine full months before them, as monthly averages, from
-   * the accounts whose history covers all twelve. change is set only when the move is at least
+   * The median of the last three full months, and of the months they're held against. Null while
+   * some of it can't be seen: bought partly on an account that starts later, or a card's purchases
+   * aren't here. change is set only when the move is at least
    * CHANGE_MIN_MONTHLY a month and a fifth, and every one of the three months is on its side.
    */
   recent_monthly: string | null;
@@ -570,6 +573,8 @@ const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.p
 const addDays = (day: string, n: number) =>
   new Date(Date.parse(day) + Math.round(n) * DAY_MS).toISOString().slice(0, 10);
 const money = (b: Big) => b.toFixed(2);
+
+const sum = (xs: string[]) => xs.reduce((s, x) => s.plus(x), new Big(0));
 
 /** The middle month (the mean of the two middle ones for an even count). */
 function medianOf(xs: Big[]): Big {
@@ -946,32 +951,62 @@ export function analyzeSpending(
   // Only accounts whose history reaches the start of the comparison: one linked in the summer
   // would otherwise look like new spending.
   const firstOf = new Map<string, string>();
-  for (const t of txns) {
+  const lastOf = new Map<string, string>();
+  const spends = new Set(txns.map((t) => t.account_id));
+  for (const t of extra.counted ?? txns) {
+    // A savings account nothing is bought from has no say in what can be compared.
+    if (!spends.has(t.account_id)) continue;
     const f = firstOf.get(t.account_id);
     if (!f || t.date < f) firstOf.set(t.account_id, t.date);
+    const l = lastOf.get(t.account_id);
+    if (!l || t.date > l) lastOf.set(t.account_id, t.date);
   }
+  // One with nothing at all lately may have stopped syncing: what was bought on it didn't stop.
+  const quietFrom = monthStart(today, RECENT_MONTHS - 1);
   const reaching = (start: string) =>
     new Set(
       [...firstOf]
-        .filter(([, f]) => daysBetween(f, start) >= -COVERAGE_SLACK_DAYS)
+        .filter(
+          ([id, f]) =>
+            daysBetween(f, start) >= -COVERAGE_SLACK_DAYS && (lastOf.get(id) ?? f) >= quietFrom,
+        )
         .map(([id]) => id),
     );
+  // While a card's purchases aren't here, any category could hold them: what looks like a move may
+  // be the owner paying with another card. Nothing says it moved until they can all be seen.
+  const hidden = [
+    ...spendingHistory(
+      extra.counted ?? [],
+      extra.accounts ?? [],
+      lastYearFrom,
+      today,
+      new Set((extra.counted ?? []).filter((t) => transfers.has(t))),
+    ).unseen,
+  ];
+  const allSeen = (start: string) =>
+    sum(hidden.filter((t) => t.date >= start).map((t) => t.amount)).lt(CHANGE_MIN_HIDDEN);
   const coverYear = reaching(beforeFrom);
   const coverTwo = reaching(lastYearFrom);
   // The same months last year take seasons out (holidays, summer), when every account counted
   // for the year also reaches back that far.
   const lastYear = coverTwo.size > 0 && coverTwo.size === coverYear.size;
   const coveredAccounts = lastYear ? coverTwo : coverYear;
-  const comparable = coveredAccounts.size > 0;
+  const comparable = coveredAccounts.size > 0 && allSeen(lastYear ? lastYearFrom : beforeFrom);
   const SPAN = RECENT_MONTHS + 12;
   const monthIndex = (date: string) =>
     (Number(date.slice(0, 4)) - Number(lastYearFrom.slice(0, 4))) * 12 +
     Number(date.slice(5, 7)) -
     Number(lastYearFrom.slice(5, 7));
   const byMonth = new Map<string, Big[]>();
+  // Bought partly on an account that starts later or went quiet: the rest alone would mislead.
+  const late = new Map<string, Big>();
   for (const t of txns) {
-    if (t.date < lastYearFrom || t.date > changeTo || !coveredAccounts.has(t.account_id)) continue;
+    if (t.date < lastYearFrom || t.date > changeTo) continue;
     const key = categoryOf(t.category_primary, t.category_detailed);
+    if (!coveredAccounts.has(t.account_id)) {
+      late.set(key, (late.get(key) ?? new Big(0)).plus(t.amount));
+      continue;
+    }
     const months = byMonth.get(key) ?? Array.from({ length: SPAN }, () => new Big(0));
     const i = monthIndex(t.date);
     months[i] = (months[i] as Big).plus(t.amount);
@@ -1033,7 +1068,7 @@ export function analyzeSpending(
     .filter(([, c]) => c.amount.gt(0))
     .sort((a, b) => b[1].amount.cmp(a[1].amount))
     .map(([key, c]) => {
-      const months = byMonth.get(key);
+      const months = late.get(key)?.gte(CHANGE_MIN_HIDDEN) ? undefined : byMonth.get(key);
       const recent = months?.slice(SPAN - RECENT_MONTHS) ?? [];
       const recentM = comparable && months ? medianOf(recent) : null;
       const beforeM =
@@ -1151,7 +1186,7 @@ export function analyzeSpending(
     assumptions: [
       "Spending is every purchase on linked cards and bank accounts over the last year, net of refunds. Transfers, card and loan payments, pay and bank fees are left out, and so is a payment the bank sent back: Not counted lists them. A transfer that was really spending (rent by Zelle, dinner over Venmo) counts once you file its payee under a category, and money back from that payee then comes off it.",
       "A card you paid whose purchases aren't here, because it isn't linked or you paid it before its history here begins, counts by what you paid it, under Purchases not shown here. That can include interest or an older balance.",
-      `A charge repeats when the same payee was paid about every month, three months or year, at least three times (twice for yearly). Only a bill, or a charge that comes by itself on a schedule, counts: something bought in person (a haircut, a meal, a store) or whenever you come back is spending, not an autopay. A subscription's price is its latest charge; a bill that moves, like electricity, is priced at its recent average, and a card's payment at its last three, since it follows what goes on the card now. A category's change compares the last ${RECENT_MONTHS} full months (never the month under way, which is still being spent) with the same months a year earlier, or, without that much history, with the ${BEFORE_MONTHS} full months before them, counting only accounts whose history covers the whole span. Each side is its median month, so one big purchase doesn't move it. It shows once that moved by at least ${fmt(CHANGE_MIN_MONTHLY)} a month and a fifth, and each of the ${RECENT_MONTHS} months was on that side.`,
+      `A charge repeats when the same payee was paid about every month, three months or year, at least three times (twice for yearly). Only a bill, or a charge that comes by itself on a schedule, counts: something bought in person (a haircut, a meal, a store) or whenever you come back is spending, not an autopay. A subscription's price is its latest charge; a bill that moves, like electricity, is priced at its recent average, and a card's payment at its last three, since it follows what goes on the card now. A category's change compares the last ${RECENT_MONTHS} full months (never the month under way, which is still being spent) with the same months a year earlier, or, without that much history, with the ${BEFORE_MONTHS} full months before them, and only when all of it can be seen: not in a category bought partly on an account that starts later, nor in any while a card's purchases aren't here. Each side is its median month, so one big purchase doesn't move it. It shows once that moved by at least ${fmt(CHANGE_MIN_MONTHLY)} a month and a fifth, and each of the ${RECENT_MONTHS} months was on that side.`,
       "A price rise counts when the new price replaced one that held for at least two charges (one for a yearly charge), within the last year.",
       "Recurring payments are the charges that repeat, plus what leaves a bank account the same way without buying anything: a loan, a transfer into investing (a card's payment shows by its card). Each shows the account its last payment came from, and the one the next comes from when it moved since: a move your agent finished, or one it recorded (some banks share no transactions, so a payment from them can't be seen). The next one is due one cadence after the last. Whether a payment is set up as an autopay or paid by hand each time isn't in the data, only that it repeats, unless your agent recorded that you pay it by hand.",
     ],

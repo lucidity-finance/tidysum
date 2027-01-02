@@ -33,7 +33,7 @@ export function registerSpendingTools(
       description:
         "The last year of spending by category (monthly averages; change 'up' or 'down' when " +
         "the median of the last 3 full months moved from the same months last year, or from " +
-        "the 9 months before when history is shorter: change_window says which), and every " +
+        "the 9 months before when history is shorter: change_window says which; change is null where some of it can't be seen), and every " +
         "charge that repeats " +
         "monthly, quarterly or yearly: payee, kind (subscription or bill), latest amount, " +
         "yearly cost, accounts it's charged to (more than one = paid twice), price increase in " +
