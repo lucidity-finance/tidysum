@@ -1,6 +1,7 @@
 import { decisionsOf, readInstructions } from "../instructions/instructions.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { type Action, listActions, localDay } from "./actions.js";
+import { REMINDER_NAME } from "./agentLog.js";
 import { listNotes } from "./notes.js";
 import { listReminders } from "./reminders.js";
 import { listWatches } from "./watches.js";
@@ -25,6 +26,8 @@ const OWNER_EVENTS: Record<string, string> = {
   "action.step_done": "ticked a step",
   "action.step_undone": "unticked a step",
   "action.stopped": "couldn't finish it",
+  "reminder.added": "set a reminder",
+  "reminder.changed": "changed a reminder",
   "reminder.done": "did what a reminder was for",
   "reminder.dropped": "dropped a reminder",
   "watch.stopped": "stopped a watch",
@@ -68,7 +71,8 @@ export async function catchUp(
       why: string | null;
     }>(
       `select e.at, e.event,
-              coalesce(p.title, n.data->>'what', n.data->>'text') as title,
+              coalesce(p.title, case when n.event = 'reminder.added' then ${REMINDER_NAME} end,
+                       n.data->>'what', n.data->>'text', e.data->>'what') as title,
               coalesce(e.data->>'reason', e.data->>'note') as why
          from audit_event e
          left join proposal p on p.id = e.proposal_id

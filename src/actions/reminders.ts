@@ -6,8 +6,8 @@ import { ActionRefused, checkNote } from "./agentRun.js";
 import type { Notify } from "./schedule.js";
 
 // Reminders (decision 0046): something the owner does themselves on a day, and asked their agent to
-// remind them of ("remind me to call my 401(k) provider at the end of January"). Asking for it is
-// all the approval it needs: it moves no money and gives no agent any work, so it goes straight
+// remind them of ("remind me to call my 401(k) provider at the end of January") or wrote down
+// themselves on the Actions page. Asking for it is all the approval it needs: it moves no money and gives no agent any work, so it goes straight
 // under Scheduled on the Actions page, and under For you once its day comes. Tidysum tells the
 // owner then. Work for an agent is still an action, which the owner approves (schedule_action).
 // Reminders are audit events, so they're kept like everything else.
@@ -27,7 +27,7 @@ export interface Reminder {
   /** The reminder's audit event id. */
   id: number;
   at: string;
-  /** The agent that saved it. */
+  /** The agent that saved it, or "admin" when the owner added it on the page. */
   saved_by: string;
   /** What to do, to the owner: "Call your 401(k) provider about the rollover". */
   what: string;
@@ -52,7 +52,7 @@ const sameWords = (a: string, b: string) =>
   a.toLowerCase().replace(/\s+/g, " ") === b.toLowerCase().replace(/\s+/g, " ");
 
 function checkWhat(text: string): string {
-  const what = checkNote(text, { phones: true })?.replace(/\s+/g, " ");
+  const what = checkNote(text)?.replace(/\s+/g, " ");
   if (!what) throw new ActionRefused("Say what the owner wants to be reminded to do.");
   if (what.length > REMINDER_WHAT_MAX) {
     throw new ActionRefused(
@@ -63,7 +63,7 @@ function checkWhat(text: string): string {
 }
 
 function checkDetails(text: string | undefined | null, name: string): string | null {
-  const body = checkNote(text, { phones: true });
+  const body = checkNote(text);
   if (body && body.length > REMINDER_DETAILS_MAX) {
     throw new ActionRefused(`Keep ${name} under ${REMINDER_DETAILS_MAX} characters.`);
   }
@@ -71,7 +71,9 @@ function checkDetails(text: string | undefined | null, name: string): string | n
 }
 
 function checkWhen(on: string, time: string | undefined, now: Date, earliest = localDay(now)) {
-  if (!DAY.test(on) || Number.isNaN(Date.parse(on))) {
+  // February 31 parses, as a day in March.
+  const real = DAY.test(on) ? new Date(`${on}T00:00:00Z`) : null;
+  if (!real || Number.isNaN(+real) || real.toISOString().slice(0, 10) !== on) {
     throw new ActionRefused("on must be a day, YYYY-MM-DD.");
   }
   if (time !== undefined && !TIME.test(time)) {
@@ -169,17 +171,53 @@ async function find(db: Pick<AgentDb, "query">, id: number, now: Date): Promise<
   return found;
 }
 
-/** The agent saves a reminder the owner asked for. Runs as tidysum_proposer. */
+/** Who writes a reminder down: the owner's agent for them, or the owner on the Actions page. */
+export interface ReminderWriter {
+  owner: boolean;
+  /** Adds an audit event and returns its id. */
+  write(event: string, data: Record<string, unknown>): Promise<number>;
+}
+
+/** An agent's writer. Runs as tidysum_proposer. */
+export const agentWriter = (proposer: AgentDb, actor: string): ReminderWriter => ({
+  owner: false,
+  async write(event, data) {
+    // The proposer can insert audit events but not read them back, so it takes the id first.
+    const { rows } = await proposer.query<{ id: string }>(
+      "select nextval('audit_event_id_seq') as id",
+    );
+    const id = Number(rows[0]?.id);
+    await proposer.query(
+      `insert into audit_event (id, user_id, actor, event, proposal_id, data)
+       values ($1, tidysum_session_user(), $2, $3, null, $4)`,
+      [id, actor, event, data],
+    );
+    return id;
+  },
+});
+
+/** The owner's writer, for the Actions page. */
+export const ownerWriter = (db: Db, userId: string): ReminderWriter => ({
+  owner: true,
+  async write(event, data) {
+    const [row] = await db
+      .insert(auditEvent)
+      .values({ userId, actor: "admin", event, proposalId: null, data })
+      .returning({ id: auditEvent.id });
+    return Number(row?.id);
+  },
+});
+
+/** Saves a reminder the owner asked for, or wrote down themselves. */
 export async function addReminder(
   db: AgentDb,
-  proposer: AgentDb,
+  by: ReminderWriter,
   input: {
     what: string;
     on: string;
     time?: string | undefined;
     details?: string | undefined;
   },
-  actor: string,
   opts: { now?: Date; elsewhere?: boolean } = {},
 ): Promise<Reminder> {
   const now = opts.now ?? new Date();
@@ -190,41 +228,30 @@ export async function addReminder(
   const twin = open.find((m) => m.on === input.on && sameWords(m.what, what));
   if (twin) {
     throw new ActionRefused(
-      `There is already a reminder for that on ${twin.on} (id ${twin.id}). Change it with update_reminder.`,
+      by.owner
+        ? "You already have that reminder on that day."
+        : `There is already a reminder for that on ${twin.on} (id ${twin.id}). Change it with update_reminder.`,
     );
   }
   if (open.length >= REMINDERS_OPEN_MAX) {
     throw new ActionRefused(`${REMINDERS_OPEN_MAX} reminders are open, the most there can be.`);
   }
-  // The proposer can insert audit events but not read them back, so it takes the id first.
-  const { rows } = await proposer.query<{ id: string }>(
-    "select nextval('audit_event_id_seq') as id",
-  );
-  const id = Number(rows[0]?.id);
-  await proposer.query(
-    `insert into audit_event (id, user_id, actor, event, proposal_id, data)
-     values ($1, tidysum_session_user(), $2, 'reminder.added', null, $3)`,
-    [
-      id,
-      actor,
-      {
-        what,
-        on: input.on,
-        ...(input.time ? { time: input.time } : {}),
-        ...(details ? { details } : {}),
-      },
-    ],
-  );
+  const id = await by.write("reminder.added", {
+    what,
+    on: input.on,
+    ...(input.time ? { time: input.time } : {}),
+    ...(details ? { details } : {}),
+  });
   return find(db, id, now);
 }
 
 /**
- * The agent changes a reminder on the owner's word: another day or other details, done with what
- * came of it, or dropped. Runs as tidysum_proposer.
+ * Changes a reminder, by the owner or on their word: another day or other details, done with what
+ * came of it, or dropped.
  */
 export async function updateReminder(
   db: AgentDb,
-  proposer: AgentDb,
+  by: ReminderWriter,
   input: {
     id: number;
     what?: string | undefined;
@@ -234,7 +261,6 @@ export async function updateReminder(
     status?: "done" | "dropped" | undefined;
     outcome?: string | undefined;
   },
-  actor: string,
   opts: { now?: Date; elsewhere?: boolean } = {},
 ): Promise<Reminder> {
   const now = opts.now ?? new Date();
@@ -258,12 +284,7 @@ export async function updateReminder(
   if (!Object.keys(changes).length && !input.status) {
     throw new ActionRefused("Say what changed: what, on, time, details or status.");
   }
-  const write = (event: string, data: object) =>
-    proposer.query(
-      `insert into audit_event (user_id, actor, event, proposal_id, data)
-       values (tidysum_session_user(), $1, $2, null, $3)`,
-      [actor, event, { id: input.id, ...data }],
-    );
+  const write = (event: string, data: object) => by.write(event, { id: input.id, ...data });
   if (Object.keys(changes).length) await write("reminder.changed", changes);
   if (input.status) await write(`reminder.${input.status}`, outcome ? { outcome } : {});
   return find(db, input.id, now);
@@ -279,13 +300,7 @@ export async function endReminder(
 ): Promise<boolean> {
   const open = (await listReminders(agentDb)).find((m) => m.id === id && isOpen(m));
   if (!open) return false;
-  await db.insert(auditEvent).values({
-    userId,
-    actor: "admin",
-    event: `reminder.${status}`,
-    proposalId: null,
-    data: { id },
-  });
+  await ownerWriter(db, userId).write(`reminder.${status}`, { id });
   return true;
 }
 

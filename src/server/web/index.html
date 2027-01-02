@@ -73,7 +73,13 @@
     <main class="main">
       <section class="view" data-view="actions" data-title="Actions">
         <header class="page-head">
-          <div class="page-head-row"><h1>Actions</h1><span class="page-asof" data-asof hidden></span></div>
+          <div class="page-head-row">
+            <h1>Actions</h1>
+            <div class="page-head-end">
+              <span class="page-asof" data-asof hidden></span>
+              <button class="btn btn-sm" type="button" id="add-reminder" hidden>Add a reminder</button>
+            </div>
+          </div>
         </header>
         <div id="actions-body"></div>
       </section>
@@ -220,6 +226,34 @@
         <button class="btn" type="button" id="simplefin-cancel">Cancel</button>
         <button class="btn btn-primary" type="button" id="simplefin-connect">Connect</button>
       </div>
+    </dialog>
+    <dialog class="dialog" id="reminder">
+      <form id="reminder-form" novalidate>
+        <h2 id="reminder-title">Add a reminder</h2>
+        <label class="key-field">
+          <span>What to do</span>
+          <input class="input" id="reminder-what" type="text" maxlength="120" placeholder="Call the insurance company" autocomplete="off" />
+        </label>
+        <div class="field-pair">
+          <label class="key-field">
+            <span>Day</span>
+            <input class="input" id="reminder-on" type="date" />
+          </label>
+          <label class="key-field">
+            <span>Time</span>
+            <input class="input" id="reminder-time" type="time" />
+          </label>
+        </div>
+        <label class="key-field">
+          <span>Details <span class="muted">(optional)</span></span>
+          <textarea class="input" id="reminder-details" rows="3" maxlength="2000" placeholder="A phone number, what to ask"></textarea>
+        </label>
+        <p class="dialog-error small" id="reminder-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="btn" type="button" id="reminder-cancel">Cancel</button>
+          <button class="btn btn-primary" type="submit" id="reminder-save">Save</button>
+        </div>
+      </form>
     </dialog>
     <dialog class="dialog" id="confirm">
       <h2 id="confirm-title">Are you sure?</h2>

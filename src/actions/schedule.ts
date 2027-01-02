@@ -104,7 +104,7 @@ function check(input: ScheduleInput, today: string, investing: boolean, waiting:
     throw new ScheduleRefused(`There are already ${waiting} scheduled actions waiting.`);
   }
   // Notes and steps never carry secrets (decision 0005); the same rule as an agent's reports.
-  for (const s of input.steps) checkNote(s.text, { phones: true });
+  for (const s of input.steps) checkNote(s.text);
 }
 
 const VALIDATION = { violations: [], warnings: [], numbers: {} };

@@ -49,7 +49,9 @@ const OTHER_EVENTS = [
   // The owner stopping a watch, and Tidysum telling them one happened (decision 0041).
   "watch.stopped",
   "watch.told",
-  // The owner ending a reminder, and Tidysum telling them of one (decision 0046).
+  // The owner setting, changing or ending a reminder, and Tidysum telling them of one (decision 0046).
+  "reminder.added",
+  "reminder.changed",
   "reminder.done",
   "reminder.dropped",
   "reminder.told",
@@ -97,6 +99,11 @@ export interface AgentLog {
   last_seen: string | null;
 }
 
+/** A reminder's name as event `e` left it: the last one it was given, null if it never changed. */
+export const REMINDER_NAME = `(select c.data->>'what' from audit_event c
+  where c.event = 'reminder.changed' and c.data->>'id' = n.id::text and c.data->>'what' is not null
+    and c.id <= e.id order by c.id desc limit 1)`;
+
 /**
  * The newest events first, `LOG_PAGE` at a time, older than event `before` when given. Runs as
  * tidysum_agent, so row-level security keeps it to the owner's own events.
@@ -118,7 +125,8 @@ export async function agentLog(
   >(
     `select e.id, e.at, e.actor, e.event, e.proposal_id,
         coalesce(
-          p.title, m.summary, e.data->>'card_name', n.data->>'text', n.data->>'what',
+          p.title, m.summary, e.data->>'card_name', n.data->>'text',
+          case when n.event = 'reminder.added' then ${REMINDER_NAME} end, n.data->>'what',
           case when e.event in ('watch.added', 'reminder.added') then e.data->>'what' end,
           a.name, e.data->>'merchant', e.data->>'product_id', pr.data->>'text', e.data->>'label',
           case when e.event = 'screens.problem' then e.data->>'text' end

@@ -168,7 +168,7 @@ export async function reviseAction(
         "use reword_action; to take it back, withdraw_action.",
     );
   }
-  for (const s of input.steps ?? []) checkNote(s.text, { phones: true });
+  for (const s of input.steps ?? []) checkNote(s.text);
   const title = input.title?.trim() || before.title;
   const rationale = input.rationale?.trim() || before.rationale;
   const value = input.expected_annual_value ?? before.value;

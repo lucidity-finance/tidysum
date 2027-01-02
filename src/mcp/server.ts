@@ -22,6 +22,7 @@ import { listNotes, NOTE_MAX, saveNote, updateNote } from "../actions/notes.js";
 import { reviseAction, withdrawAction } from "../actions/ownSuggestion.js";
 import {
   addReminder,
+  agentWriter,
   REMINDER_DETAILS_MAX,
   REMINDER_TIME,
   REMINDER_WHAT_MAX,
@@ -1074,7 +1075,8 @@ function registerPolicyTools(
         description:
           "Saves a reminder the owner asked you for: something they do themselves on a day (“remind " +
           "me to call my 401(k) provider at the end of January”). It needs no approval: it goes " +
-          "straight under Scheduled on the Actions page and moves to For you on its day. " +
+          "straight under Scheduled on the Actions page and moves to For you on its day. They can also " +
+          "add and change reminders there themselves. " +
           (p.hosted
             ? "They see it there when they open Tidysum: this one sends no notification, so say so. "
             : "Tidysum tells them then. ") +
@@ -1100,7 +1102,8 @@ function registerPolicyTools(
         },
         annotations: write,
       },
-      async (a) => json(await addReminder(db, p.proposer, a, agent(), { elsewhere: !!p.hosted })),
+      async (a) =>
+        json(await addReminder(db, agentWriter(p.proposer, agent()), a, { elsewhere: !!p.hosted })),
     );
 
     server.registerTool(
@@ -1124,7 +1127,9 @@ function registerPolicyTools(
         annotations: write,
       },
       async (a) =>
-        json(await updateReminder(db, p.proposer, a, agent(), { elsewhere: !!p.hosted })),
+        json(
+          await updateReminder(db, agentWriter(p.proposer, agent()), a, { elsewhere: !!p.hosted }),
+        ),
     );
 
     server.registerTool(

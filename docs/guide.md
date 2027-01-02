@@ -264,7 +264,8 @@ the owner's money with `catch_up` (decisions, what the owner did on the pages, w
 scheduled, reminders) and to write back what was new in the same turn: `record_decision` adds a
 dated line under "What I decided" in the instructions, `note_on_action` puts the owner's words and
 where things stand on the action's card, and `add_reminder` puts something the owner asked to be reminded of
-straight under Scheduled, with no approval. A yes in chat shows on the card but approves
+straight under Scheduled, with no approval (the owner can add and change reminders there too, with
+**Add a reminder**). A yes in chat shows on the card but approves
 nothing: only the owner's click does.
 
 The owner talks to their agent in its own app. When they mention a worry, an idea, a plan or a

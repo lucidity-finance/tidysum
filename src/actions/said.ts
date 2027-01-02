@@ -132,7 +132,7 @@ export async function saidAbout(
 }
 
 function checkLine(text: string | undefined): string | null {
-  const line = checkNote(text, { phones: true })?.replace(/\s+/g, " ") ?? null;
+  const line = checkNote(text)?.replace(/\s+/g, " ") ?? null;
   if (line && line.length > SAID_MAX) {
     throw new ActionRefused(`Keep each line under ${SAID_MAX} characters.`);
   }

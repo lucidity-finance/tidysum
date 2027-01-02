@@ -84,6 +84,37 @@ function setup({
   return { plaid, app, scheduler, signer };
 }
 
+describe("the owner's reminders", () => {
+  it("are added and changed from the page, and refused in words", async () => {
+    const { app } = setup();
+    const post = (path: string, body: unknown, headers: Record<string, string> = json) =>
+      app.request(path, { method: "POST", headers, body: JSON.stringify(body) });
+    const on = new Date(Date.now() + 5 * 86_400_000).toLocaleDateString("sv-SE");
+    const res = await post("/api/reminders", { what: " Call the bank ", on, time: "15:00" });
+    expect(res.status).toBe(200);
+    const r = (await res.json()) as { id: number };
+    expect(r).toMatchObject({ what: "Call the bank", on, time: "15:00", state: "scheduled" });
+    const changed = await post(`/api/reminders/${r.id}`, { details: "1-800-555-0100" });
+    expect(await changed.json()).toMatchObject({ on, time: "15:00", details: "1-800-555-0100" });
+    for (const [path, body, error] of [
+      ["/api/reminders", { what: "", on }, /what to do/],
+      ["/api/reminders", { what: "No day" }, /pick a day/],
+      ["/api/reminders", { what: "Too late", on: "2020-01-01" }, /already passed/],
+      ["/api/reminders", { what: "No such day", on: "2099-02-31" }, /must be a day/],
+      ["/api/reminders", { what: "Call the bank", on }, /already have that reminder/],
+      ["/api/reminders", { what: "Close account 12345678", on }, /account numbers/],
+      [`/api/reminders/${r.id}`, { status: "done" }, /what to do/],
+    ] as const) {
+      const bad = await post(path, body);
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as { error: string }).error).toMatch(error);
+    }
+    expect((await post("/api/reminders", { what: "Hi", on }, {})).status).toBe(401);
+    expect((await post(`/api/reminders/${r.id}/done`, {})).status).toBe(200);
+    expect((await post(`/api/reminders/${r.id}`, { on })).status).toBe(400);
+  });
+});
+
 describe("admin auth", () => {
   it("rejects requests without the admin password", async () => {
     const { app } = setup();

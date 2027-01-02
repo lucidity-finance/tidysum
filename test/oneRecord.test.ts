@@ -6,7 +6,14 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { decideAction, listActions, localDay, setActionOrder } from "../src/actions/actions.js";
 import { agentLog } from "../src/actions/agentLog.js";
 import { checkNote } from "../src/actions/agentRun.js";
-import { endReminder, listReminders, tellReminders } from "../src/actions/reminders.js";
+import {
+  addReminder,
+  endReminder,
+  listReminders,
+  ownerWriter,
+  tellReminders,
+  updateReminder,
+} from "../src/actions/reminders.js";
 import { agentPrompt } from "../src/actions/schedule.js";
 import { connect } from "../src/db/client.js";
 import { appUser, financialPlan, proposal } from "../src/db/schema.js";
@@ -173,6 +180,52 @@ describe("reminders", () => {
       "Renew the passport",
     );
     expect(log.events.find((e) => e.event === "reminder.told")?.title).toBe("Pay the gardener");
+  });
+});
+
+describe("the owner's own reminders", () => {
+  it("are added and changed on the page with no agent and no approval, and agents see them", async () => {
+    const u = await newUser("One record test, by hand");
+    users.push(u);
+    const mine = ownerWriter(owner.db, u.id);
+    const r = await addReminder(u.agentDb, mine, {
+      what: "Call the insurer",
+      on: day(3),
+      time: "14:30",
+      details: "1-800-555-0100",
+    });
+    expect(r).toMatchObject({ state: "scheduled", time: "14:30", saved_by: "admin" });
+    await expect(
+      addReminder(u.agentDb, mine, { what: "call the insurer", on: day(3) }),
+    ).rejects.toThrow("You already have that reminder on that day.");
+    await updateReminder(u.agentDb, mine, { id: r.id, on: day(4), details: "" });
+    expect(await listReminders(u.agentDb)).toMatchObject([
+      { id: r.id, on: day(4), time: "14:30", details: null },
+    ]);
+    await updateReminder(u.agentDb, mine, { id: r.id, what: "Call the new insurer" });
+    // Nobody else can change it, and it is never an action.
+    await expect(
+      updateReminder(other.agentDb, ownerWriter(owner.db, other.id), { id: r.id, on: day(5) }),
+    ).rejects.toThrow(/No reminder/);
+    const actions = await listActions(u.agentDb, today());
+    expect([...actions.queue, ...actions.scheduled]).toEqual([]);
+    const seen = await (await agentOf(u))("catch_up");
+    expect(seen.reminders).toMatchObject([{ id: r.id, on: day(4) }]);
+    expect(
+      seen.owner_did_in_tidysum.changes.map((c: { what: string; about: string }) => [
+        c.what,
+        c.about,
+      ]),
+    ).toEqual([
+      ["changed a reminder", "Call the new insurer"],
+      ["changed a reminder", "Call the insurer"],
+      ["set a reminder", "Call the insurer"],
+    ]);
+    const log = await agentLog(u.agentDb, { everyone: true });
+    expect(log.events.find((e) => e.event === "reminder.added")).toMatchObject({
+      actor: "admin",
+      title: "Call the insurer",
+    });
   });
 });
 
@@ -421,19 +474,47 @@ describe("catching up", () => {
 });
 
 describe("notes", () => {
-  it("let a day through anywhere and a phone number where one is needed, never an account number", () => {
+  it("let a day and a phone number through, never an account number", () => {
     expect(checkNote("Goes in on 2027-01-02.")).toBe("Goes in on 2027-01-02.");
-    expect(() => checkNote("Call 1-800-555-0100")).toThrow();
-    for (const phone of ["1-800-555-0100", "(212) 555-0100", "+1 212 555 0100"]) {
-      expect(checkNote(`Call ${phone} then`, { phones: true })).toContain(phone);
+    for (const phone of [
+      "1-800-555-0100",
+      "(212) 555-0100",
+      "+1 212 555 0100",
+      "+44 20 7946 0958",
+      "+44 (0)20 7946 0958",
+      "+49 30 123456",
+      "+442079460958",
+      "+33 1 23 45 67 89",
+      "+12125550100",
+    ]) {
+      expect(checkNote(`Call ${phone} then`)).toContain(phone);
+      expect(checkNote(`Call them on ${phone}.`)).toContain(phone);
+      expect(checkNote(`Call ${phone} 9am-5pm`)).toContain(phone);
+      expect(checkNote(`Call ${phone} 24/7, or go in`)).toContain(phone);
+      expect(() => checkNote(`account number ${phone}`)).toThrow();
+      expect(() => checkNote(`${phone} 1234 5678`)).toThrow();
     }
-    expect(checkNote("Call 1-800-555-0100\n1. Ask the fee.", { phones: true })).toBeTruthy();
-    expect(() => checkNote("1-800-555-0100 9am-5pm", { phones: true })).toThrow(/comma/);
-    expect(checkNote("Chase cards: 1-800-555-0100.", { phones: true })).toBeTruthy();
+    for (const fine of [
+      "Call 1-800-555-0100\n1. Ask the fee.",
+      "Chase cards: 1-800-555-0100 or 212.555.0100.",
+      "Ask to close the account.\n1-800-555-0100",
+      "1-800-555-0100\n1-800-555-0101",
+      "Call Chase about the account 1-800-555-0100",
+      "Have your account number ready and call 212-555-0100",
+      "Call by Jan 31 800-555-0100",
+      "(800)-555-0100",
+      "800-555-0100 8-5",
+      "800-555-0100 24 hours a day",
+    ]) {
+      expect(checkNote(fine)).toBe(fine);
+    }
     for (const secret of [
       "123-45-6789",
       "4111 1111 1111 1111",
+      "+4111 1111 1111 1111",
+      "+411 1111 1111 1111 1",
       "123456",
+      "+123456",
       "18005550100",
       "2027-01-02-123456",
       "account 0012 345 678 9012",
@@ -445,8 +526,15 @@ describe("notes", () => {
       "code 1234 555-123-4567",
       "acct 223-456-7890",
       "account number: 223-456-7890",
+      "your verification PIN 482-913-5521",
+      "passcode 482-913-5521",
+      "card number 212-555-0100",
+      "policy no. 482-913-5521",
+      "the account number for the rollover is 212-555-0100",
+      "Social Security number +482-91-3552",
+      "12-212-555-0100",
     ]) {
-      expect(() => checkNote(`It is ${secret}`, { phones: true })).toThrow();
+      expect(() => checkNote(`It is ${secret}`)).toThrow(/phone number is fine/);
     }
   });
 });

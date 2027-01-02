@@ -3711,8 +3711,79 @@ function timeOfDay(hhmm) {
 }
 
 /**
- * A reminder the owner asked their agent for (decision 0046): under Scheduled until its day, then
- * under For you until it's done. It was never theirs to approve: they asked for it.
+ * Adds a reminder, or changes `m`. The owner does these themselves, so there is nothing to approve
+ * (decision 0046).
+ */
+function openReminder(m = null) {
+  const dialog = $("#reminder");
+  const [what, on, time, details, save, error] = [
+    "what",
+    "on",
+    "time",
+    "details",
+    "save",
+    "error",
+  ].map((id) => $(`#reminder-${id}`));
+  $("#reminder-title").textContent = m ? "Change the reminder" : "Add a reminder";
+  // Tomorrow morning, unless they say otherwise.
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  what.value = m?.what ?? "";
+  on.value = m?.on ?? isoDay(tomorrow);
+  // A due one can keep its day: only a new day has to be ahead.
+  on.min = m && m.on < localToday() ? m.on : localToday();
+  time.value = m?.time ?? "09:00";
+  // Shared servers send no notification, so a time would promise one.
+  time.closest("label").hidden = !!ok("items")?.hosted;
+  details.value = m?.details ?? "";
+  const say = (text) => {
+    error.textContent = text;
+    error.hidden = !text;
+  };
+  say("");
+  $("#reminder-form").oninput = () => say("");
+  $("#reminder-cancel").onclick = () => dialog.close();
+  $("#reminder-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const now = {
+      what: what.value.trim(),
+      on: on.value,
+      time: time.value || "09:00",
+      details: details.value.trim(),
+    };
+    if (!now.what || !now.on) {
+      (now.what ? on : what).focus();
+      return say(now.what ? "Pick a day." : "Say what you want to be reminded to do.");
+    }
+    const was = m && { what: m.what, on: m.on, time: m.time, details: m.details ?? "" };
+    const moved = !was || was.on !== now.on || was.time !== now.time;
+    if (moved && !ok("items")?.hosted && new Date(`${now.on}T${now.time}`) <= new Date()) {
+      return say("That time has already passed.");
+    }
+    const changes = Object.fromEntries(
+      Object.entries(now).filter(([k, v]) => !was || was[k] !== v),
+    );
+    if (!Object.keys(changes).length) return dialog.close();
+    save.disabled = true;
+    say("");
+    try {
+      await api(m ? `/api/reminders/${m.id}` : "/api/reminders", changes);
+    } catch (e) {
+      return say(e.message);
+    } finally {
+      save.disabled = false;
+    }
+    dialog.close();
+    toast(m ? "Reminder changed." : "Reminder added.", "ok");
+    await load("actions", "agentLog");
+  };
+  dialog.showModal();
+  what.focus();
+}
+
+/**
+ * The owner's own reminder (decision 0046): under Scheduled until its day, then under For you
+ * until it's done. It was never theirs to approve: they asked for it.
  */
 function reminderRow(m) {
   const due = m.state === "due";
@@ -3732,7 +3803,9 @@ function reminderRow(m) {
       due && today ? "Today" : dayShort(m.on),
     ),
     sub: due
-      ? "You asked to be reminded of this."
+      ? today && !ok("items")?.hosted
+        ? `Your reminder for ${timeOfDay(m.time)}.`
+        : "Your reminder."
       : ok("items")?.hosted
         ? "Your reminder. It moves to For you that day."
         : `Your reminder. Tidysum tells you at ${timeOfDay(m.time)}.`,
@@ -3761,6 +3834,11 @@ function reminderRow(m) {
           },
           "I did it",
         ),
+        h(
+          "button",
+          { class: "btn btn-sm", type: "button", onclick: () => openReminder(m) },
+          "Change",
+        ),
         h("span", { class: "spacer" }),
         h(
           "button",
@@ -3776,12 +3854,12 @@ function reminderRow(m) {
   });
 }
 
-/** Today on the owner's own clock, as YYYY-MM-DD. */
-const localToday = () => {
-  const d = new Date();
+/** A day on the owner's own clock, as YYYY-MM-DD. */
+const isoDay = (d) => {
   const two = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 };
+const localToday = () => isoDay(new Date());
 
 /** This page's address, also at a subpath (the online demo). */
 const PAGE_URL = `${location.origin}${location.pathname}`;
@@ -4293,6 +4371,11 @@ function renderActions() {
   if (!r || !data.mis) return fill(root, skeleton(2));
   if (r.error) return fill(root, failed("Actions", r));
   if (data.mis.error) return fill(root, failed("Findings", data.mis));
+
+  const add = $("#add-reminder");
+  // The online demo saves nothing.
+  add.hidden = ok("items")?.demo === "online";
+  add.onclick = () => openReminder();
 
   const { queue, in_progress: going, finished } = r;
   const scheduled = r.scheduled || [];

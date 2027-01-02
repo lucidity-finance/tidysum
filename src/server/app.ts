@@ -21,7 +21,15 @@ import {
 import { agentLog } from "../actions/agentLog.js";
 import { ActionRefused, cantFinish, checkNote, tickStep } from "../actions/agentRun.js";
 import { closeNote, listNotes } from "../actions/notes.js";
-import { endReminder, listReminders } from "../actions/reminders.js";
+import {
+  addReminder,
+  endReminder,
+  listReminders,
+  ownerWriter,
+  REMINDER_DETAILS_MAX,
+  REMINDER_WHAT_MAX,
+  updateReminder,
+} from "../actions/reminders.js";
 import { type AgentRuns, ScheduleRefused } from "../actions/schedule.js";
 import { listWatches, stopWatch } from "../actions/watches.js";
 import { isLoopbackHost } from "../config.js";
@@ -238,6 +246,16 @@ const StyleBody = z
 const PhoneBody = z.object({ phone: z.string().max(40).nullable() }).strict();
 /** The longest reason an owner gives with "No thanks", in characters. */
 const REASON_MAX = 300;
+const REMINDER_HELP = `Say what to do in at most ${REMINDER_WHAT_MAX} characters, and pick a day.`;
+/** A reminder the owner writes on the Actions page; changing one sends only what changed. */
+const ReminderBody = z
+  .object({
+    what: z.string().trim().min(1).max(REMINDER_WHAT_MAX),
+    on: z.string().max(10),
+    time: z.string().max(5),
+    details: z.string().max(REMINDER_DETAILS_MAX),
+  })
+  .strict();
 const JobBody = z.object({ job: z.string().max(MAX_JOB_LENGTH).nullable() }).strict();
 // Blank clears them.
 const InstructionsBody = z
@@ -745,7 +763,35 @@ export function createApp(deps: AppDeps) {
     ]);
     return c.json({ ...actions, reminders });
   });
-  // A reminder the owner asked their agent for (decision 0046), done or no longer needed.
+  // The owner's own reminders (decision 0046): written here or asked of their agent, with no
+  // approval, since they're the one who does it.
+  app.post("/api/reminders", async (c) => {
+    const body = ReminderBody.partial({ time: true, details: true }).safeParse(
+      await c.req.json().catch(() => null),
+    );
+    if (!body.success) return c.json({ error: REMINDER_HELP }, 400);
+    try {
+      const by = ownerWriter(deps.db, deps.userId);
+      return c.json(await addReminder(deps.agentDb, by, body.data, { elsewhere: !!deps.hosted }));
+    } catch (err) {
+      if (err instanceof ActionRefused) return c.json({ error: err.message }, 400);
+      throw err;
+    }
+  });
+  app.post("/api/reminders/:id", async (c) => {
+    const id = z.coerce.number().int().positive().safeParse(c.req.param("id"));
+    const body = ReminderBody.partial().safeParse(await c.req.json().catch(() => null));
+    if (!id.success || !body.success) return c.json({ error: REMINDER_HELP }, 400);
+    try {
+      const by = ownerWriter(deps.db, deps.userId);
+      const change = { id: id.data, ...body.data };
+      return c.json(await updateReminder(deps.agentDb, by, change, { elsewhere: !!deps.hosted }));
+    } catch (err) {
+      if (err instanceof ActionRefused) return c.json({ error: err.message }, 400);
+      throw err;
+    }
+  });
+  // Done, or no longer needed.
   for (const [path, status] of [
     ["done", "done"],
     ["drop", "dropped"],

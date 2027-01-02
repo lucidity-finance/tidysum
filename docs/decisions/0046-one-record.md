@@ -43,9 +43,12 @@ its own memory of a chat missed what the owner had since approved on the page.
    Scheduled; on its day it moves to For you and Tidysum sends a notification, at the time they
    named. It moves no money and gives no agent work; anything that does is still an action. The
    owner ends it with "I did it" or Remove, or tells their agent, who records the outcome with
-   `update_reminder`. (src/actions/reminders.ts, `reminder.*` events, no new table)
-7. Reminders and steps may hold a phone number, and every note a date. Codes, Social Security numbers and
-   account numbers are still refused.
+   `update_reminder`. (src/actions/reminders.ts, `reminder.*` events, no new table) Since
+   2027-01-02 the owner can also add one with **Add a reminder** on the Actions page, and change its
+   day, time and details there: a to-do of their own shouldn't need an agent.
+7. Every note may hold a phone number and a date. Codes, Social Security numbers and account numbers are
+   still refused. Until 2027-01-02 only reminders and steps could hold a phone number, and only a
+   North American one, so an agent couldn't hand over a call with the number to ring.
 
 ## Not chosen
 
