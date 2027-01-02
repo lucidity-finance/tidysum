@@ -1,5 +1,10 @@
 # Tidysum: notes for coding agents
 
+- These notes are for changing Tidysum's code. To install Tidysum for someone, follow
+  `docs/install-for-agents.md` instead; it doesn't need this repository.
+- `docs/install-for-agents.md` is what people's agents follow word for word. A change to
+  `install.sh`, `tidysum agent setup`, `status` or `agent list` that alters a command or output it
+  quotes changes that page too.
 - Read "Design rules that already hold" in docs/guide.md before changing sync or schema code.
 - Every feature is a step of the misallocation loop in `docs/decisions/0003-misallocation-loop.md`:
   find, price in dollars per year, propose, approve, act, verify. Investment advice

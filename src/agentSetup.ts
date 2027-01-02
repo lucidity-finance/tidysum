@@ -378,7 +378,11 @@ export const AGENTS: AgentKind[] = [
     skills: (c) => join(c.home, ".claude", "skills"),
     daily: { bin: "claude", command: dailyCommand },
     async connected(c) {
-      return (await c.run("claude", ["mcp", "get", "tidysum"])).ok;
+      if ((await c.run("claude", ["mcp", "get", "tidysum"])).ok) return true;
+      // Only the Claude app here: its Code tab reads the app's own servers (connect, below).
+      if (await onPath(c, "claude")) return false;
+      const app = await readJson(claudeDesktopConfig(c)).catch(() => ({}));
+      return isObject(app) && isObject(app.mcpServers) && "tidysum" in app.mcpServers;
     },
     async servers(c) {
       // Claude Code keeps the user's and each folder's servers in ~/.claude.json.
@@ -418,8 +422,11 @@ export const AGENTS: AgentKind[] = [
       // its own making, so its own command adds it.
       const command = [c.server.command, ...c.server.args];
       if (!(await c.run("claude", ["--version"])).ok) {
+        // The Claude app's Code tab runs without the `claude` command, and reads the app's own servers.
         out.push(
-          `MCP server: Claude Code's \`claude\` command isn't on PATH; add it later with: claude mcp add --scope user tidysum -- ${command.join(" ")}`,
+          (await exists(dirname(claudeDesktopConfig(c))))
+            ? "MCP server: the `claude` command isn't installed here, and the Claude app's Code tab doesn't need it: it uses the server added for Claude Desktop (claude-desktop)"
+            : `MCP server: Claude Code's \`claude\` command isn't on PATH; add it later with: claude mcp add --scope user tidysum -- ${command.join(" ")}`,
         );
       } else if ((await c.run("claude", ["mcp", "get", "tidysum"])).ok) {
         out.push("MCP server: tidysum is already added");
@@ -825,7 +832,10 @@ async function setupBrokers(c: Context, on: boolean): Promise<string> {
   const file = join(c.installed ? c.installed.home : c.repo, ".env");
   const text = await readFile(file, "utf8").catch(() => null);
   const current = text === null ? {} : parseEnv(text);
-  const words = BROKER_TOOLS.map((b) => (b.name ?? b.id).replace(/ trading$/, ""));
+  // Only the ones linking an account adds by itself: an askFirst one waits for `tidysum agent add`.
+  const words = BROKER_TOOLS.filter((b) => !b.add.askFirst).map((b) =>
+    (b.name ?? b.id).replace(/ trading$/, ""),
+  );
   if (!on) {
     if (text !== null && addsBrokers(current) && !c.dry) {
       await writeFile(

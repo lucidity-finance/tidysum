@@ -31,6 +31,11 @@
 </p>
 
 <p align="center">
+  <strong>AI agents:</strong> to install Tidysum for someone, follow
+  <a href="docs/install-for-agents.md">docs/install-for-agents.md</a> instead of this page.
+</p>
+
+<p align="center">
   <a href="https://lucidity-finance.github.io/tidysum/#video">
     <img src="docs/assets/tidysum-video.gif" width="860" alt="A short tour of Tidysum: what a 1% fee costs, the simple playbook it pays for, your accounts connected, better moves priced in dollars a year, you approve one, your AI agent fills in the forms and you press Submit. Wealth management without the fee.">
   </a>
@@ -195,7 +200,18 @@ from the agent you bring ([decision 0005](docs/decisions/0005-actions.md)):
 
 ### Install
 
-On a Mac or Linux (on Windows, inside WSL), in a terminal:
+**Ask your agent.** Any AI agent that can run commands on your computer can do it. In the Claude app,
+open the **Code** tab and choose **Local**. Paste:
+
+```text
+Install Tidysum on this computer and connect it to you, following
+https://github.com/lucidity-finance/tidysum/blob/main/docs/install-for-agents.md
+```
+
+It [follows fixed steps](docs/install-for-agents.md): it installs Tidysum, asks before it connects
+itself, and hands over to you to connect your accounts.
+
+**Or do it yourself,** on a Mac or Linux (on Windows, inside WSL), in a terminal:
 
 ```sh
 curl -fsSL https://lucidity-finance.github.io/tidysum/install.sh | sh
@@ -241,24 +257,10 @@ a year, paid to them), make a setup token there and paste it on Tidysum's **Acco
 Nothing goes in `.env`, so it works straight after the install
 ([SimpleFIN Bridge](docs/connect-your-accounts.md#without-plaid-simplefin-bridge)).
 
-### The easy way: ask your agent
-
-Your AI agent can do nearly all of it: any agent that can run commands and use a browser, such as
-Claude Code, Codex, Gemini CLI or Cursor, with a browser tool for the web steps. Paste:
-
-```text
-Set up Tidysum for me: follow
-https://github.com/lucidity-finance/tidysum/blob/main/docs/connect-your-accounts.md
-and connect my accounts. Stop and hand over to me whenever a step needs my password,
-a code, my identity or my agreement to terms.
-```
-
-It installs Tidysum, opens Plaid's sign-up for you, puts your keys in place and opens the page
-where you link your banks. You only step in for what is yours: your Plaid password
-and codes, Plaid's identity check and terms, and signing in to each bank inside Plaid's window.
-Your bank passwords never pass through your agent or Tidysum.
-
-### By hand
+Your agent can go through it with you: ask it to _"help me connect my accounts to Tidysum"_. You only
+step in for what is yours: your Plaid password and codes, Plaid's identity check and terms, and
+signing in to each bank inside Plaid's window. Your bank passwords never pass through your agent or
+Tidysum. Step by step:
 
 1. **Make a free Plaid account** at [dashboard.plaid.com/signup](https://dashboard.plaid.com/signup)
    and choose **Personal use**. New U.S. and Canadian accounts start on the Trial plan, with real
@@ -488,6 +490,7 @@ and macOS and Linux only (Windows through WSL).
 
 ## Learn more
 
+- **[Install with an AI agent](docs/install-for-agents.md):** the exact steps an agent follows.
 - **[Connect your accounts](docs/connect-your-accounts.md):** the free Plaid account and linking,
   step by step.
 - **[What advice costs](docs/what-advice-costs.md):** what advisers, planners and robo-advisers

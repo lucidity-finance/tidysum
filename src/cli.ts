@@ -276,7 +276,7 @@ const USAGE = `tidysum <command>
                                    Playwright's browser for your own Chrome, unless they have a
                                    browser (--no-browser leaves it out). Once you link a broker
                                    with its own MCP server (Robinhood, Schwab, Interactive
-                                   Brokers, Webull, Public), Tidysum adds that server to these
+                                   Brokers, Webull), Tidysum adds that server to these
                                    agents and you sign in to it there once; --no-brokers turns
                                    that off, --broker adds one now (all: every one)
   agent add <broker ...> [--dry-run]

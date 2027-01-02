@@ -103,7 +103,7 @@ describe("agent setup", () => {
       `  Permissions: already allowed in ${join(home, ".claude", "settings.json")}`,
       "  MCP server: tidysum is already added",
       `  Skill: already linked at ${link}`,
-      "Brokers: once you link Robinhood, Schwab, Interactive Brokers, Webull or Public, Tidysum adds that broker's own MCP server to these agents, and you sign in to it once there. Tidysum never sees that login (--no-brokers turns this off)",
+      "Brokers: once you link Robinhood, Schwab, Interactive Brokers or Webull, Tidysum adds that broker's own MCP server to these agents, and you sign in to it once there. Tidysum never sees that login (--no-brokers turns this off)",
       "Daily run: no /opt/tidysum/.env yet; once there is one, run this again (or set TIDYSUM_AGENT_COMMAND in it).",
     ]);
   });
@@ -140,6 +140,35 @@ describe("agent setup", () => {
     expect(out[0]).toBe("Dry run, nothing changed:");
     expect(out[3]).toMatch(/claude mcp add --scope user tidysum -- pnpm -s --dir \/opt\/tidysum/);
     expect(await lstat(join(home, ".claude")).catch(() => null)).toBeNull();
+  });
+
+  it("connects the Claude app's Code tab without the claude command, through the app's own settings", async () => {
+    const home = await newHome();
+    const app = join(home, "Library", "Application Support", "Claude");
+    await mkdir(app, { recursive: true });
+    const out = await setupAgent({
+      agents: ["claude-code", "claude-desktop"],
+      installed: { home: "/u/.tidysum", launcher: "/u/.tidysum/bin/tidysum" },
+      home,
+      platform: "darwin",
+      run: fakeClaude(false).run,
+      browser: false,
+    });
+    expect(out.join("\n")).toContain("the Claude app's Code tab doesn't need it");
+    expect(out.join("\n")).not.toContain("claude mcp add");
+    const config = JSON.parse(await readFile(join(app, "claude_desktop_config.json"), "utf8"));
+    expect(config.mcpServers).toEqual({
+      tidysum: { command: "/u/.tidysum/bin/tidysum", args: ["mcp"] },
+    });
+    expect(await readlink(join(home, ".claude", "skills", "tidysum-actions"))).toBe(
+      "/u/.tidysum/app/current/skills/tidysum-actions",
+    );
+    // `tidysum agent list` is how docs/install-for-agents.md checks the result.
+    const list = (bins: boolean) =>
+      listAgents({ repo: REPO, home, platform: "darwin", run: fakeClaude(bins).run });
+    expect((await list(false)).find((l) => l.includes("claude-code"))).toMatch(/ connected/);
+    // With the command installed, it has servers of its own, and Tidysum isn't among them yet.
+    expect((await list(true)).find((l) => l.includes("claude-code"))).toMatch(/not connected/);
   });
 
   it("makes Claude Code the daily run's agent when none is set, and leaves one that is", async () => {

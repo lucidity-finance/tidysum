@@ -21,23 +21,23 @@ $15 a year, no keys or sign-up form on Tidysum's side, and you can mix the two.
 
 Any agent that can run commands and use a browser works, with any model: Claude Code, Codex,
 Gemini CLI, Cursor or another, with a browser tool for the web steps (Claude in Chrome, or a
-Playwright MCP server). Paste:
+Playwright MCP server). If Tidysum isn't installed yet, [have it do that first](install-for-agents.md).
+Then paste:
 
 ```text
-Set up Tidysum for me: follow
+Help me connect my accounts to Tidysum, following
 https://github.com/lucidity-finance/tidysum/blob/main/docs/connect-your-accounts.md
-and connect my accounts. Stop and hand over to me whenever a step needs my password,
-a code, my identity or my agreement to terms.
+Stop and hand over to me whenever a step needs my password, a code, my identity or my
+agreement to terms.
 ```
 
 Your agent will:
 
-1. Install Tidysum with its one-line installer, if it isn't installed yet.
-2. Open Plaid's sign-up page in your browser and fill in what it can.
-3. Hand the page to you for the parts that are yours (see below), then carry on.
-4. Copy your Plaid keys from the dashboard into Tidysum's settings.
-5. Open Tidysum's **Accounts** page and wait while you sign in to each bank.
-6. Run the first sync and tell you what Tidysum found.
+1. Open Plaid's sign-up page in your browser and fill in what it can.
+2. Hand the page to you for the parts that are yours (see below), then carry on.
+3. Show you where your two Plaid keys are, to paste on Tidysum's **Accounts** page.
+4. Open Tidysum's **Accounts** page and wait while you sign in to each bank.
+5. Run the first sync and tell you what Tidysum found.
 
 What only you do, because it is your identity and your agreement:
 
@@ -248,12 +248,14 @@ less to work with than in the US.
 
 If you are an agent following this page for someone:
 
-- Install with the one-line installer above unless the person already has Tidysum (`tidysum
-  status` answers) or wants a checkout. Its `.env` is `~/.tidysum/.env`, and after changing it run
-  `tidysum restart`.
-- Write `PLAID_CLIENT_ID`, `PLAID_SECRET` and `PLAID_ENV=production` straight into `.env` and
-  restart, or have the person paste the two keys on the Accounts page, which needs no restart.
-  Never print `PLAID_SECRET` or `TIDYSUM_TOKEN_KEY`, repeat them in chat or put them in a command
+- To install Tidysum and connect yourself to it, follow [the install steps for
+  agents](install-for-agents.md), not this page, and come back here for the accounts.
+- Tidysum's settings file is `~/.tidysum/.env`; after changing it run `tidysum restart`. If your
+  shell doesn't know `tidysum`, it is `~/.tidysum/bin/tidysum`. (In a checkout, these commands are
+  `pnpm tidysum ...`.)
+- Have the person paste the two Plaid keys on the Accounts page, which needs no restart. Only if they
+  ask you to do it, write `PLAID_CLIENT_ID`, `PLAID_SECRET` and `PLAID_ENV=production` into `.env` and
+  restart. Never print `PLAID_SECRET` or `TIDYSUM_TOKEN_KEY`, repeat them in chat or put them in a command
   line that gets logged.
 - Hand the browser to the person for their Plaid password and codes, Plaid's identity check,
   accepting Plaid's terms, and every bank sign-in inside Plaid Link. Don't type those for them.
@@ -264,6 +266,3 @@ If you are an agent following this page for someone:
   creates the setup token themselves. Have them paste it on the Accounts page, or pipe it to
   `tidysum simplefin -`. A setup token works once and gives read access: never print it or put it
   in a command line that gets logged.
-- After the first sync, run `tidysum agent setup --dry-run`, show the person what it would
-  change, and ask them to run `tidysum agent setup` in their own terminal. (In a checkout, these
-  commands are `pnpm tidysum ...`.)

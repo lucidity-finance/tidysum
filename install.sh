@@ -24,6 +24,8 @@
 #   TIDYSUM_NO_START        1: install only; `tidysum start` starts it later
 #   TIDYSUM_SOURCE          a local checkout or .tar.gz to install instead of downloading one
 #   TIDYSUM_NO_APP          1: on a Mac, don't add Tidysum.app to Applications
+#   TIDYSUM_NO_AGENT_SETUP  1: don't ask about connecting your agents; `tidysum agent setup` does it
+#                           later (an agent installing this sets it: docs/install-for-agents.md)
 #
 # Options (Tidysum's own updates use them): --upgrade (update and restart), --auto (an automatic
 # update: skips a release that failed here before, does nothing with TIDYSUM_AUTO_UPDATE=off) and
@@ -389,6 +391,7 @@ has_agent() {
 }
 
 offer_agent() {
+  [ "${TIDYSUM_NO_AGENT_SETUP:-}" = 1 ] && return 0
   has_agent || return 0
   # Ask only when there is a terminal to answer in (not under CI, or with no terminal attached).
   (: </dev/tty) 2>/dev/null || return 0
@@ -705,7 +708,7 @@ Tidysum is installed in $home.
   Open it:            http://127.0.0.1:${port:-8080}
   Try the demo:       tidysum demo        (a made-up household, no bank needed)
   Connect your banks: a free Plaid account; paste its two keys on the Accounts page.
-                      Your AI agent can do it: https://github.com/$REPO/blob/main/docs/connect-your-accounts.md
+                      Step by step: https://github.com/$REPO/blob/main/docs/connect-your-accounts.md
   Connect your agent: tidysum agent setup  (finds Claude Code, Codex, Gemini, Cursor, ...)
                       Any other MCP client: tidysum agent list
   Get the most:       an agent that can use a browser carries out the moves you approve; you only
