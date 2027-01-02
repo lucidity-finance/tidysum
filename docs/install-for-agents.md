@@ -190,9 +190,11 @@ Done means all four:
 - `updates:` says `automatic`.
 - The person's agent says `connected`. If it doesn't, do step 3.
 
-Tell the person it's updated and will update itself from now on, and to quit and reopen their agent's
-app once. If the output said `It runs until you log out or restart`, tell them what step 2 says about
-that too.
+Tell the person it's updated and will update itself from now on. They don't need to quit or reopen
+anything, now or after later updates: about a minute after an update, an open agent's connection to
+Tidysum moves to the new version by itself. Only if Tidysum's tools stop answering, or if you had to
+do step 3, do they quit and reopen their agent's app, once. If the output said `It runs until you log
+out or restart`, tell them what step 2 says about that too.
 
 **If it says `No such file or directory`,** Tidysum may be running from a copy of its code, which
 doesn't update itself. Look for that folder: the `tidysum` MCP server in their agent's settings names
@@ -243,7 +245,8 @@ accounts and history stay. Ask if that's OK, and wait for the answer. Then:
 7. Run `~/.tidysum/bin/tidysum status`. It should list the same accounts as before, and say `updates:
    automatic`. If an account is missing, stop and tell the person; the copy from 4 has everything.
 
-Leave `<folder>` where it is, and tell the person nothing uses it anymore.
+Leave `<folder>` where it is, and tell the person nothing uses it anymore. Their agent's connection is
+a new one, so this time they quit and reopen its app once. Later updates don't need that.
 
 ## Windows
 

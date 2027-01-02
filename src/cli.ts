@@ -1339,6 +1339,9 @@ async function runMcp() {
   const userId = await currentUser(url);
   const db = connectAgent(url, userId);
   const policy = policyTools(url, userId, db);
+  // An update restarts Tidysum's Postgres while the agent's app stays open.
+  outliveDatabase(db);
+  outliveDatabase(policy.proposer);
   const server = createTidysumMcpServer(db, policy, productTools(db), { research: !!minerDir() });
   server.server.onclose = () => {
     void db.end();

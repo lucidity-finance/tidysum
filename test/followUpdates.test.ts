@@ -2,12 +2,16 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { sql } from "drizzle-orm";
+import { afterEach, describe, expect, inject, it, vi } from "vitest";
+import { connect } from "../src/db/client.js";
 import { checkoutCommit, followUpdates } from "../src/mcp/followUpdates.js";
+import { ownerUserId } from "./users.js";
 
 const until = (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(true), 3000);
 
@@ -181,3 +185,38 @@ describe("the version of a git checkout", () => {
     }
   });
 });
+
+it("stays open while an update restarts Postgres under it", async () => {
+  const owner = connect(inject("databaseUrl"));
+  const client = new Client({ name: "an-agent", version: "1" });
+  const closed = vi.fn();
+  client.onclose = closed;
+  try {
+    const name = "test-open-agent";
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["--import", "tsx", "src/cli.ts", "mcp"],
+        env: {
+          PATH: process.env.PATH ?? "",
+          DATABASE_URL: inject("databaseUrl"),
+          TIDYSUM_USER_ID: await ownerUserId(owner.db),
+          PGAPPNAME: name,
+        },
+        stderr: "ignore",
+      }),
+    );
+    const ask = () => client.callTool({ name: "list_accounts", arguments: {} });
+    expect((await ask()).isError).toBeFalsy();
+    // What its connections are told when Postgres stops.
+    const lost = await owner.db.execute(
+      sql`select pg_terminate_backend(pid) from pg_stat_activity where application_name = ${name}`,
+    );
+    expect(lost.rowCount).toBeGreaterThan(0);
+    await vi.waitFor(async () => expect((await ask()).isError).toBeFalsy(), 5000);
+    expect(closed).not.toHaveBeenCalled();
+  } finally {
+    await client.close();
+    await owner.close();
+  }
+}, 30_000);
