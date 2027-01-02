@@ -11384,8 +11384,9 @@ function spendCategory(c, max, window) {
           class: "spend-bar",
           title: `${usd(onCards)} on cards, ${usd(fromBank)} from your bank`,
         },
-        h("span", { class: "on-cards", style: { width: width(onCards) } }),
-        h("span", { class: "from-bank", style: { width: width(fromBank) } }),
+        // Only the parts there are: an empty one would still take the gap between them.
+        onCards > 0n ? h("span", { class: "on-cards", style: { width: width(onCards) } }) : null,
+        fromBank > 0n ? h("span", { class: "from-bank", style: { width: width(fromBank) } }) : null,
       ),
       h("div", { class: "spend-total num" }, usd0(c.monthly), h("small", null, "a month")),
     ),
@@ -11585,7 +11586,7 @@ function renderSpending() {
       "div",
       { class: "sp-fold-tools key" },
       h("span", null, h("i"), "On cards"),
-      h("span", null, h("i", { class: "light" }), "From your bank"),
+      h("span", null, h("i", { class: "from-bank" }), "From your bank"),
       h("span", { class: "muted" }, `${dayShort(r.window.from)} – ${dayShort(r.window.to)}`),
     ),
     h(

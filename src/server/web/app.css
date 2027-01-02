@@ -54,6 +54,9 @@
   --acct-2: #5f8dd8;
   --acct-3: #9c7600;
   --acct-4: #a85884;
+  /* What paid for spending: two hues, never a tint of one, which reads as a faded bar. */
+  --paid-card: #6f5f92;
+  --paid-bank: #b58d3a;
   --shadow: 0 1px 2px rgb(23 33 28 / 0.04);
   --shadow-hover: 0 1px 2px rgb(23 33 28 / 0.05), 0 6px 16px -8px rgb(23 33 28 / 0.12);
   --shadow-lg: 0 16px 36px -14px rgb(23 33 28 / 0.25), 0 3px 8px -4px rgb(23 33 28 / 0.08);
@@ -150,6 +153,8 @@
   --acct-2: #499bd6;
   --acct-3: #ad8a2c;
   --acct-4: #a7638d;
+  --paid-card: #8f80b8;
+  --paid-bank: #b8913f;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-hover: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 20px -10px rgb(0 0 0 / 0.6);
   --shadow-lg: 0 20px 44px -14px rgb(0 0 0 / 0.7);
@@ -3329,6 +3334,7 @@ a.task:hover .task-cta svg {
 
 .spend-bar {
   display: flex;
+  gap: 2px;
   height: 10px;
   border-radius: 999px;
   background: var(--surface-2);
@@ -3340,11 +3346,11 @@ a.task:hover .task-cta svg {
 }
 
 .spend-bar .on-cards {
-  background: var(--cat-card);
+  background: var(--paid-card);
 }
 
 .spend-bar .from-bank {
-  background: color-mix(in srgb, var(--cat-card) 32%, var(--surface-2));
+  background: var(--paid-bank);
 }
 
 .spend-row.is-not-payable .on-cards,
@@ -3784,11 +3790,11 @@ a.task:hover .task-cta svg {
   width: 9px;
   height: 9px;
   border-radius: 3px;
-  background: var(--cat-card);
+  background: var(--paid-card);
 }
 
-.key i.light {
-  background: color-mix(in srgb, var(--cat-card) 32%, var(--surface-2));
+.key i.from-bank {
+  background: var(--paid-bank);
 }
 
 .rec-grid {
