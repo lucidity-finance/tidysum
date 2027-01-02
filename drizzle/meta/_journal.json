@@ -519,6 +519,20 @@
       "when": 1798863230176,
       "tag": "0073_payee_category",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798865193748,
+      "tag": "0074_added_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798865194475,
+      "tag": "0075_added_accounts_rules",
+      "breakpoints": true
     }
   ]
 }

@@ -567,7 +567,16 @@ function bonusSummary(i: BonusPlanItem): string {
   return `${i.name} pays a ${gross} welcome bonus for ${what}: about ${net} after tax and costs, once.`;
 }
 
-/** Accounts on connections that need repair or haven't synced in STALE_AFTER_DAYS. */
+/** What the owner entered themselves (decision 0048) counts as current until a statement later. */
+const ENTERED_STALE_AFTER_DAYS = 45;
+
+/**
+ * Accounts on connections that need repair or haven't synced in STALE_AFTER_DAYS, and accounts the
+ * owner added whose numbers are older than ENTERED_STALE_AFTER_DAYS, each judged by itself: one
+ * brought up to date says nothing about another at the same bank, nor a balance about spending.
+ * What they own besides (a house) is in no finding, and an account with no transactions says
+ * nothing about spending.
+ */
 async function staleAccounts(
   db: AgentDb,
   today: string,
@@ -586,12 +595,49 @@ async function staleAccounts(
        array_agg(a.id) filter (where a.type in ('credit', 'depository')) as spending_ids
      from item i
      join account a on a.item_id = i.id
-     where i.status <> 'active' or i.last_synced_at is null
-       or i.last_synced_at < $1::date - ${STALE_AFTER_DAYS}
+     where i.source <> 'csv' and (i.status <> 'active' or i.last_synced_at is null
+       or i.last_synced_at < $1::date - ${STALE_AFTER_DAYS})
      group by i.id, i.institution_name, i.status, i.last_synced_at
      order by i.institution_name`,
     [today],
   );
+  const { rows: entered } = await db.query<{
+    id: string;
+    label: string;
+    balance_on: string | null;
+    transactions_to: string | null;
+    balance_old: boolean;
+    transactions_old: boolean;
+  }>(
+    `select a.id, concat_ws(' ', i.institution_name, a.name) as label,
+       b.on_day::text as balance_on, t.on_day::text as transactions_to,
+       coalesce(b.on_day, t.on_day, '-infinity') < $1::date - ${ENTERED_STALE_AFTER_DAYS}
+         as balance_old,
+       coalesce(t.on_day < $1::date - ${ENTERED_STALE_AFTER_DAYS}, false) as transactions_old
+     from item i
+     join account a on a.item_id = i.id
+     left join lateral (select max((s.as_of at time zone 'UTC')::date) as on_day
+       from balance_snapshot s where s.account_id = a.id) b on true
+     left join lateral (select max(x.date) as on_day
+       from transaction x where x.account_id = a.id and x.removed_at is null) t on true
+     where i.source = 'csv' and a.type <> 'other'
+     order by label`,
+    [today],
+  );
+  for (const e of entered) {
+    if (e.balance_old) {
+      warnings.push(
+        `${e.label}: the balance is from ${e.balance_on ?? e.transactions_to ?? "never"}, and no ` +
+          "bank updates it. Enter a newer one on the Accounts page.",
+      );
+    }
+    if (e.transactions_old) {
+      warnings.push(
+        `${e.label}: its transactions end on ${e.transactions_to}, so spending since then isn't ` +
+          "counted. Add a newer file on the Accounts page.",
+      );
+    }
+  }
   for (const r of rows) {
     const since = r.last_synced_on ?? "never";
     const why =
@@ -602,8 +648,14 @@ async function staleAccounts(
     );
   }
   return {
-    all: rows.flatMap((r) => r.account_ids),
-    spending: rows.flatMap((r) => r.spending_ids ?? []),
+    all: [
+      ...rows.flatMap((r) => r.account_ids),
+      ...entered.flatMap((e) => (e.balance_old ? [e.id] : [])),
+    ],
+    spending: [
+      ...rows.flatMap((r) => r.spending_ids ?? []),
+      ...entered.flatMap((e) => (e.transactions_old ? [e.id] : [])),
+    ],
   };
 }
 

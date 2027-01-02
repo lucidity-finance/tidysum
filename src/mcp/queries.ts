@@ -1,4 +1,5 @@
 import type { SnapshotAccount, SnapshotHolding } from "../policy/snapshot.js";
+import { HELD, nextDue } from "../portfolio/held.js";
 import { findOverlaps, type Overlap } from "../portfolio/overlap.js";
 import { readWorkplacePlans, reportedFund, withPlanFunds } from "../retirement/workplace.js";
 import type { AgentDb } from "./agentDb.js";
@@ -121,14 +122,15 @@ export async function queryTransactions(db: AgentDb, q: TransactionQuery) {
 export async function readOverlaps(db: AgentDb): Promise<Overlap[]> {
   const { rows: accounts } = await db.query<SnapshotAccount>(`
     select a.id, a.name, a.official_name, i.institution_name, a.type, a.subtype, a.currency,
-      b.current, b.available, b.as_of as balance_as_of
+      b.current, b.available, b.as_of as balance_as_of,
+      i.source = 'csv' as added
     from account a join item i on i.id = a.item_id
     ${LATEST_BALANCE}
     where a.type = 'investment'`);
   const { rows: holdings } = await db.query<SnapshotHolding>(`
-    select h.account_id, h.security_id, s.ticker_symbol, s.name as security_name,
-      s.is_cash_equivalent, s.type as security_type, h.institution_value
-    from holding h join security s on s.id = h.security_id`);
+    select h.account_id, h.security_id, h.ticker_symbol, h.security_name,
+      h.is_cash_equivalent, h.security_type, h.institution_value, h.asset_class
+    from ${HELD} h`);
   // The same plan funds the allocation sees, so a plan's own fund is never taken for a window.
   return findOverlaps(accounts, withPlanFunds(await readWorkplacePlans(db), holdings));
 }
@@ -142,16 +144,15 @@ export async function getHoldings(db: AgentDb, accountIds?: string[]) {
       unknown
     >
   >(
-    `select h.account_id, a.name as account_name, s.id as security_id, s.name as security_name,
-       s.ticker_symbol, s.type as security_type, s.is_cash_equivalent, h.quantity,
-       h.institution_price, h.institution_value, h.cost_basis, h.currency, h.as_of,
+    `select h.account_id, a.name as account_name, h.security_id, h.security_name,
+       h.ticker_symbol, h.security_type, h.is_cash_equivalent, h.quantity,
+       h.institution_price, h.institution_value, h.cost_basis, h.currency, h.as_of, h.asset_class,
        trim_scale(ff.expense_ratio)::text as expense_ratio, ff.as_of as expense_ratio_as_of, ff.source_url as expense_ratio_source
-     from holding h
+     from ${HELD} h
      join account a on a.id = h.account_id
-     join security s on s.id = h.security_id
      left join lateral (
        select f.expense_ratio, f.as_of, f.source_url from fund_fee f
-       where f.ticker = upper(s.ticker_symbol) order by f.filed desc limit 1
+       where f.ticker = upper(h.ticker_symbol) order by f.filed desc limit 1
      ) ff on true
      ${w}
      order by a.name, h.institution_value desc`,
@@ -180,7 +181,7 @@ export async function getHoldings(db: AgentDb, accountIds?: string[]) {
     `select h.account_id, a.name as account_name, h.currency,
        sum(h.institution_value)::text as total_value,
        sum(h.cost_basis)::text as total_cost_basis
-     from holding h join account a on a.id = h.account_id
+     from ${HELD} h join account a on a.id = h.account_id
      ${w}
      group by h.account_id, a.name, h.currency
      order by a.name`,
@@ -199,16 +200,23 @@ export async function getHoldings(db: AgentDb, accountIds?: string[]) {
   return { holdings, totals, counted_once };
 }
 
-export async function getLiabilities(db: AgentDb) {
-  const { rows } = await db.query(`
+export async function getLiabilities(
+  db: AgentDb,
+  today: string = new Date().toISOString().slice(0, 10),
+) {
+  const { rows } = await db.query(
+    `
     select l.account_id, a.name as account_name, a.mask, a.currency, l.kind, l.apr_percentage,
       b.current as current_balance, l.last_statement_balance, l.minimum_payment,
-      l.next_payment_due_date, l.is_overdue, l.last_statement_issue_date, l.last_payment_date,
-      l.last_payment_amount, l.as_of
+      ${nextDue("$1")} as next_payment_due_date, l.is_overdue, l.last_statement_issue_date,
+      l.last_payment_date, l.last_payment_amount, l.as_of
     from liability l
     join account a on a.id = l.account_id
+    join item i on i.id = a.item_id
     ${LATEST_BALANCE}
-    order by l.next_payment_due_date nulls last, a.name`);
+    order by next_payment_due_date nulls last, a.name`,
+    [today],
+  );
   return { liabilities: rows };
 }
 

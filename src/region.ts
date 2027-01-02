@@ -141,7 +141,7 @@ export function plaidCountries(
     unavailable:
       `Plaid's free plan only connects US and Canadian banks, so accounts in ${COUNTRIES[c].name} ` +
       "can't be linked through it. Link them through Enable Banking instead " +
-      "(docs/connect-your-accounts.md, UK and EU banks), or import a CSV export (`tidysum import-csv`). " +
+      "(docs/connect-your-accounts.md, UK and EU banks), or add them yourself (Add accounts, then Add one yourself). " +
       "If your Plaid team has Plaid's European production access, set PLAID_EUROPE=true.",
   };
 }

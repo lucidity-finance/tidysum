@@ -1,5 +1,6 @@
 import Big from "big.js";
 import type { AgentDb } from "../mcp/agentDb.js";
+import { HELD } from "../portfolio/held.js";
 import { readWorkplacePlans, reportedFund } from "../retirement/workplace.js";
 import { readAgentRegion } from "../users.js";
 import {
@@ -53,11 +54,10 @@ export async function readHoldingFees(db: AgentDb) {
     security_type: string | null;
     institution_value: string;
   }>(
-    `select h.account_id, a.name as account_name, s.name as security_name, s.ticker_symbol,
-       s.type as security_type, h.institution_value::text
-     from holding h
+    `select h.account_id, a.name as account_name, h.security_name, h.ticker_symbol,
+       h.security_type, h.institution_value::text
+     from ${HELD} h
      join account a on a.id = h.account_id
-     join security s on s.id = h.security_id
      where h.institution_value > 0
      order by h.institution_value desc`,
   );

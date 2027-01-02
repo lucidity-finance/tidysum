@@ -38,7 +38,7 @@ https://lucidity-finance.github.io/tidysum/.
 `pnpm tidysum serve` runs the admin page, Plaid's webhook endpoint and the scheduled sync in one
 process. Open it (on the default loopback `HOST` there is no sign-in; bound to any other address
 it asks for any username and `TIDYSUM_ADMIN_TOKEN` as the password), and click
-**Link institutions**. One Link session can add several banks and brokerages in a row (Plaid's
+**Add accounts**. One Link session can add several banks and brokerages in a row (Plaid's
 Multi-Item Link), so Plaid's phone code is entered once per session rather than once per bank;
 Tidysum registers the user with Plaid (`/user/create`) the first time and falls back to one
 institution per session if Plaid refuses. Items that need re-authentication show a **Reconnect**
@@ -70,13 +70,28 @@ are inferred (`src/simplefin/categories.ts`); there are no liabilities.
 
 ## Institutions Plaid can't reach
 
+**Add accounts → Add one yourself** on the Accounts page takes any account: a balance and its day,
+then, where they apply, a CSV of transactions, a loan's terms, or what an investment account holds
+([how](connect-your-accounts.md#accounts-you-add-yourself),
+[decision 0048](decisions/0048-accounts-you-add.md)). They count everywhere linked ones do. After
+45 days without an update, Tidysum says the balance is old. Under a linked bank's accounts, **Add
+older transactions** merges a CSV into an account that's already linked: rows from before the link's
+first day are added, rows it already has are skipped, and rows it should have but doesn't are added
+only if you tick the box.
+
+The same import works from a terminal:
+
 ```sh
 pnpm tidysum import-csv apple-card.csv --institution Apple --account "Apple Card" \
   --type credit --date-col "Transaction Date" --amount-col "Amount (USD)"
 ```
 
 Re-importing an overlapping export only adds the new rows. Tidysum stores amounts as positive =
-money out, so pass `--flip-sign` for exports where purchases are negative (most bank CSVs).
+money out. Leave the column options out and it works out the columns and the sign itself, the way
+the page does; with them, pass `--flip-sign` for exports where purchases are negative.
+`--swap` turns around what it worked out.
+`--balance 1234.56 --as-of 2026-06-30` records a balance and the day it's from (without `--as-of`,
+the file's newest transaction day). `--into <account_id>` adds the file to a linked account.
 
 ## Agents (MCP)
 

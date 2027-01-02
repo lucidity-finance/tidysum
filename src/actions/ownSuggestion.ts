@@ -13,6 +13,7 @@ import {
 import type { LoadedPolicy } from "../policy/policy.js";
 import { readSnapshot } from "../policy/snapshot.js";
 import { loadActivePolicy } from "../policy/store.js";
+import { HELD } from "../portfolio/held.js";
 import { TIDYSUM_SOURCE } from "./actions.js";
 import { ActionRefused, checkNote } from "./agentRun.js";
 
@@ -317,10 +318,10 @@ export async function readSoldSales(db: AgentDb): Promise<SoldSale[]> {
            and upper(x ->> 'ticker_symbol') = upper(s.symbol)) was on was.securities is not null
       where p.state in ('proposed', 'blocked') and p.source like 'mcp:%'
         and s.kind = 'trade' and s.side = 'sell'
-        and not exists (select 1 from holding h join security y on y.id = h.security_id
-          where h.account_id = a.id and h.quantity <> 0
-            and (upper(y.ticker_symbol) = upper(s.symbol) or h.security_id = any(was.securities)))
-        and (b.current < 1 or exists (select 1 from holding h where h.account_id = a.id))
+        and not exists (select 1 from ${HELD} h
+          where h.account_id = a.id and h.quantity is distinct from 0
+            and (upper(h.ticker_symbol) = upper(s.symbol) or h.security_id = any(was.securities)))
+        and (b.current < 1 or exists (select 1 from ${HELD} h where h.account_id = a.id))
       order by p.created_at, p.id, s.seq`,
   );
   return rows;

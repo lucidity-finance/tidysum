@@ -268,7 +268,7 @@ export function screensDigest(
               institution: x.institution_name,
               today: x.today,
               average_90_days: x.balance,
-              earns: x.current.effective_apy,
+              earns: x.current.rate_unknown ? "Rate not entered" : x.current.effective_apy,
               better: x.alternatives[0]
                 ? {
                     product: `${x.alternatives[0].provider} ${x.alternatives[0].name}`,

@@ -68,7 +68,11 @@ const userId = () =>
 export const itemSource = ["plaid", "csv", "enable_banking", "simplefin"] as const;
 export const itemStatus = ["active", "relink_required", "error", "disconnected"] as const;
 
-/** One login at one institution. Plaid's Trial plan allows 10 of these. */
+/**
+ * One login at one institution. Plaid's Trial plan allows 10 of these. Source `csv` has no login:
+ * the owner added it themselves (decision 0048), by typing balances in or from a bank's files, and
+ * last_synced_at is how recent what they entered is.
+ */
 export const item = pgTable(
   "item",
   {
@@ -125,6 +129,11 @@ export const account = pgTable(
      * bills drawn from it need. Tidysum suggests moving only what is above it. null: no floor.
      */
     keep: money("keep"),
+    /**
+     * What the owner said this account pays, in percent a year, when they added it themselves
+     * (decision 0048). null: worked out from its interest, like any other.
+     */
+    apy: numeric("apy", { precision: 7, scale: 4 }),
     createdAt: tstz("created_at").notNull().defaultNow(),
     updatedAt: tstz("updated_at").notNull().defaultNow(),
   },
@@ -173,7 +182,7 @@ export const transaction = pgTable(
     userId: userId(),
     accountId: uuid("account_id").notNull(),
     plaidTransactionId: text("plaid_transaction_id").unique(),
-    /** CSV imports only: stable hash of the row, so re-importing an overlapping export is a no-op. */
+    /** From a bank's file only: stable hash of the row, so re-importing an overlapping one is a no-op. */
     csvFingerprint: text("csv_fingerprint").unique(),
     date: date("date", { mode: "string" }).notNull(),
     authorizedDate: date("authorized_date", { mode: "string" }),
@@ -243,9 +252,13 @@ export const holding = pgTable(
   ],
 );
 
-export const liabilityKind = ["credit", "mortgage", "student"] as const;
+/** `loan` is any other loan (a car, a personal loan), entered by the owner: no source reports one. */
+export const liabilityKind = ["credit", "mortgage", "student", "loan"] as const;
 
-/** Key payoff fields only. Account numbers from Plaid are deliberately not stored. */
+/**
+ * Key payoff fields only. Account numbers from Plaid are deliberately not stored. On an account
+ * the owner added, they typed these in, and next_payment_due_date repeats monthly from there.
+ */
 export const liability = pgTable(
   "liability",
   {
@@ -451,21 +464,34 @@ export const depositChoice = pgTable(
 );
 
 /**
- * Investments no data source can reach (Treasuries held at TreasuryDirect, say), entered by the
- * owner: one value per holding, as of a date, in one asset class from catalog/securities.json.
+ * Investments no data source can reach, entered by the owner: one value per holding, as of a date.
+ * With an account, it is what an account they added holds (decision 0048), told by its ticker, its
+ * asset class from catalog/securities.json, or its name (a target-date fund). Without one, it
+ * stands on its own in one asset class (`tidysum manual set`).
  */
 export const manualHolding = pgTable(
   "manual_holding",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: userId(),
+    accountId: uuid("account_id"),
     name: text("name").notNull(),
-    assetClass: text("asset_class").notNull(),
+    ticker: text("ticker"),
+    assetClass: text("asset_class"),
     value: money("value").notNull(),
     asOf: date("as_of", { mode: "string" }).notNull(),
     updatedAt: tstz("updated_at").notNull().defaultNow(),
   },
-  (t) => [unique("manual_holding_user_name_unique").on(t.userId, t.name)],
+  (t) => [
+    unique("manual_holding_account_name_unique")
+      .on(t.userId, t.accountId, t.name)
+      .nullsNotDistinct(),
+    foreignKey({
+      name: "manual_holding_account_fk",
+      columns: [t.accountId, t.userId],
+      foreignColumns: [account.id, account.userId],
+    }).onDelete("cascade"),
+  ],
 );
 
 /**

@@ -30,6 +30,7 @@ import {
   sleepWatch,
 } from "./actions/schedule.js";
 import { tellWatches } from "./actions/watches.js";
+import { importInto, previewImport } from "./addedAccounts.js";
 import {
   addBrokersNow,
   installedFromEnv,
@@ -120,6 +121,7 @@ import { People } from "./hosted/people.js";
 import { hostedSimpleFin } from "./hosted/simplefin.js";
 import { readIdeas, restepIdeaActions } from "./ideas/ideas.js";
 import { importCsv } from "./ingest/csv.js";
+import { readStatement } from "./ingest/statement.js";
 import {
   addDecision,
   clearInstructions,
@@ -427,11 +429,16 @@ const USAGE = `tidysum <command>
                                    say which catalog card a linked account is, when the
                                    bank's name for it is too generic
   import-csv <file> --institution <name> --account <name> --type <type>
-             [--subtype <s>] [--currency USD] [--date-col Date] [--amount-col Amount]
-             [--desc-col Description] [--flip-sign] [--balance <amount>]
-                                   import transactions for an institution Plaid can't reach.
-                                   Amounts are stored positive = money out; pass --flip-sign
-                                   for exports where purchases are negative.
+             [--subtype <s>] [--currency USD] [--balance <amount> [--as-of <date>]]
+             [--date-col <c> --amount-col <c> --desc-col <c> [--flip-sign]]
+                                   add transactions from a bank's file, as the Accounts page
+                                   does. Its columns are worked out, or name them yourself;
+                                   amounts are stored positive = money out, so then pass
+                                   --flip-sign for exports where purchases are negative.
+                                   --swap turns around which way it worked out money went.
+  import-csv <file> --into <account_id> [--swap]
+                                   add older transactions to an account there is, linked or
+                                   not. What it has already isn't added twice
   status                           show Items, accounts, latest balances and last sync
   item remove <item_id>            disconnect an Item: revoke it at Plaid and delete its accounts
                                    and everything synced from them (the audit log is kept)
@@ -1874,38 +1881,88 @@ async function runImportCsv(h: DbHandle, args: string[]) {
     args,
     allowPositionals: true,
     options: {
+      into: { type: "string" },
       institution: { type: "string" },
       account: { type: "string" },
       type: { type: "string" },
       subtype: { type: "string" },
       currency: { type: "string", default: "USD" },
-      "date-col": { type: "string", default: "Date" },
-      "amount-col": { type: "string", default: "Amount" },
-      "desc-col": { type: "string", default: "Description" },
+      "date-col": { type: "string" },
+      "amount-col": { type: "string" },
+      "desc-col": { type: "string" },
       "flip-sign": { type: "boolean", default: false },
+      swap: { type: "boolean", default: false },
       balance: { type: "string" },
+      "as-of": { type: "string" },
     },
   });
   const [file] = positionals;
+  const userId = await resolveUserId(h.db);
+  const { country, currency } = await readRegion(h.db, userId);
+  if (file && values.into) {
+    const text = await readFile(file, "utf8");
+    const where = { userId, country, currency, today: today() };
+    if (values["flip-sign"]) {
+      throw new Error("--into works the columns out itself; pass --swap to turn it around");
+    }
+    const seen = await previewImport(h.db, { account_id: values.into }, { text }, where);
+    if (seen.unsure && !values.swap) {
+      throw new Error(
+        `the file doesn't say which way the money went; read as is, ${seen.out} is out and ` +
+          `${seen.in} is in. Nothing was saved. Pass --swap to turn that around, or add it on the ` +
+          "Accounts page, which shows the rows first.",
+      );
+    }
+    const r = await importInto(h.db, values.into, { text, swap: values.swap }, where);
+    console.log(
+      `imported ${r.added} new transactions (${r.already} already present` +
+        `${r.unmatched ? `, ${r.unmatched} left out: the link covers those days and doesn't show them` : ""})`,
+    );
+    return;
+  }
   if (!file || !values.institution || !values.account || !values.type) {
     throw new Error(`import-csv needs a file, --institution, --account and --type\n\n${USAGE}`);
   }
-  const r = await importCsv(h.db, await readFile(file, "utf8"), {
-    userId: await resolveUserId(h.db),
-    institution: values.institution,
-    account: values.account,
-    type: values.type,
-    ...(values.subtype ? { subtype: values.subtype } : {}),
-    currency: values.currency,
-    columns: {
-      date: values["date-col"],
-      amount: values["amount-col"],
-      description: values["desc-col"],
+  const text = await readFile(file, "utf8");
+  // --flip-sign says how to read a signed column, so it goes with reading the columns as named.
+  const named =
+    values["date-col"] || values["amount-col"] || values["desc-col"] || values["flip-sign"];
+  const statement = named
+    ? undefined
+    : readStatement(text, { accountType: values.type, country, swap: values.swap });
+  if (statement?.unsure && !values.swap) {
+    const out = statement.rows.filter((r) => !r.amount.startsWith("-")).length;
+    throw new Error(
+      `the file doesn't say which way the money went; read as is, ${out} of its ` +
+        `${statement.rows.length} rows are money out. Nothing was saved. Name its columns ` +
+        "(--date-col, --amount-col, --desc-col, with --flip-sign when purchases are negative), pass --swap to turn it around, or " +
+        "add it on the Accounts page, which shows the rows first.",
+    );
+  }
+  const r = await importCsv(
+    h.db,
+    text,
+    {
+      userId,
+      institution: values.institution,
+      account: values.account,
+      type: values.type,
+      ...(values.subtype ? { subtype: values.subtype } : {}),
+      currency: values.currency,
+      columns: {
+        date: values["date-col"] ?? "Date",
+        amount: values["amount-col"] ?? "Amount",
+        description: values["desc-col"] ?? "Description",
+      },
+      flipSign: values["flip-sign"],
+      ...(values.balance ? { balance: values.balance } : {}),
+      ...(values["as-of"] ? { balanceOn: values["as-of"] } : {}),
     },
-    flipSign: values["flip-sign"],
-    ...(values.balance ? { balance: values.balance } : {}),
-  });
+    new Date(),
+    statement,
+  );
   console.log(`imported ${r.inserted} new transactions (${r.skipped} already present)`);
+  if (r.balanceOn) console.log(`balance saved as of ${r.balanceOn}`);
 }
 
 async function runInstructions(h: DbHandle, args: string[]) {

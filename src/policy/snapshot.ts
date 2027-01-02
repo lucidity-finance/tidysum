@@ -1,5 +1,6 @@
 import { loggable } from "../db/loggable.js";
 import type { AgentDb } from "../mcp/agentDb.js";
+import { HELD, nextDue } from "../portfolio/held.js";
 import { regionOf } from "../region.js";
 import { type Pay, readWorkplacePlans, withPlanFunds } from "../retirement/workplace.js";
 import { PAYCHECK_SQL } from "../spending/paychecks.js";
@@ -46,6 +47,8 @@ export interface SnapshotAccount {
    * (src/policy/onItsWay.ts). `current` and `available` are already net of it.
    */
   on_its_way?: string;
+  /** The owner added it themselves (decision 0048): no link reports it. */
+  added?: boolean;
 }
 
 export interface SnapshotLiability {
@@ -57,6 +60,11 @@ export interface SnapshotLiability {
   minimum_payment: string | null;
   next_payment_due_date: string | null;
   current_balance: string | null;
+  /**
+   * The owner added this debt themselves (decision 0048). It has no statements, so a card's
+   * last_statement_balance is what they said it owes.
+   */
+  added?: boolean;
   /** Interest actually charged on this account in the 365 days before `today`. */
   interest_charged_365d: string;
   /** The card's bank, so its payment from a bank account can be told apart from its statement. */
@@ -84,7 +92,7 @@ export interface SnapshotHolding {
   institution_value: string;
   cost_basis?: string | null;
   /** Set on holdings the owner entered by hand: the one asset class the whole value is in. */
-  asset_class?: string;
+  asset_class?: string | null;
   /**
    * What a workplace-plan fund holds, from the plan's recorded lineup, when the fund has no
    * ticker ("The International Equity Index Fund"): asset classes or sleeves adding up to 1.
@@ -94,7 +102,10 @@ export interface SnapshotHolding {
   plan_fund?: boolean;
 }
 
-/** A holding no data source reaches (Treasuries at TreasuryDirect), entered by the owner. */
+/**
+ * A holding no data source reaches (Treasuries at TreasuryDirect), entered by the owner on its own.
+ * What an account they added holds comes with `holdings`, under that account.
+ */
 export interface ManualHolding {
   id: string;
   name: string;
@@ -157,7 +168,7 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
   const { currency, country } = regionOf(user.rows[0]?.country);
   const accounts = await db.query<SnapshotAccount>(`
     select a.id, a.name, a.official_name, i.institution_name, a.type, a.subtype, a.currency,
-      b.current, b.available, b.as_of as balance_as_of
+      b.current, b.available, b.as_of as balance_as_of, i.source = 'csv' as added
     from account a
     join item i on i.id = a.item_id
     left join lateral (
@@ -167,8 +178,11 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
     order by a.name`);
   const liabilities = await db.query<SnapshotLiability>(
     `
-    select l.account_id, a.name, l.kind, l.apr_percentage, l.last_statement_balance,
-      l.minimum_payment, l.next_payment_due_date::text as next_payment_due_date,
+    select l.account_id, a.name, l.kind, l.apr_percentage, i.source = 'csv' as added,
+      coalesce(l.last_statement_balance,
+        case when i.source = 'csv' and l.kind = 'credit' then b.current end)
+        as last_statement_balance,
+      l.minimum_payment, ${nextDue("$1")}::text as next_payment_due_date,
       b.current as current_balance, i.institution_name,
       l.last_statement_issue_date::text as last_statement_issue_date,
       greatest(
@@ -216,15 +230,14 @@ export async function readSnapshot(db: AgentDb, today: string): Promise<Snapshot
     [today],
   );
   const holdings = await db.query<SnapshotHolding>(`
-    select h.account_id, h.security_id, s.ticker_symbol, s.name as security_name, s.is_cash_equivalent,
-      s.type as security_type,
-      h.institution_value, h.cost_basis
-    from holding h join security s on s.id = h.security_id`);
+    select h.account_id, h.security_id, h.ticker_symbol, h.security_name, h.is_cash_equivalent,
+      h.security_type, h.institution_value, h.cost_basis, h.asset_class
+    from ${HELD} h`);
   const plans = await readWorkplacePlans(db);
   holdings.rows = withPlanFunds(plans, holdings.rows);
   const manual = await db.query<ManualHolding>(
     `select id, name, asset_class, value::text as value, as_of::text as as_of
-     from manual_holding order by name`,
+     from manual_holding where account_id is null order by name`,
   );
   // The buffer's months: the spending the Spending page counts, plus loan payments
   // (src/spending/spending.ts), so the two pages never disagree about what was spent.

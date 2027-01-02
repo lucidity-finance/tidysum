@@ -46,6 +46,79 @@ export interface RemovedItem {
 }
 
 /**
+ * Withdraws the findings that relied on accounts about to go, and deletes the proposals that name
+ * them, so the ledger never counts the missing data as money saved.
+ */
+async function withdrawFor(
+  tx: Parameters<Parameters<Db["transaction"]>[0]>[0],
+  userId: string,
+  ids: string[],
+  actor: string,
+  reason: string,
+  now: Date,
+  /** Whether the findings about spending as a whole relied on them too. */
+  spending = true,
+): Promise<{ proposals_deleted: number; findings_withdrawn: number }> {
+  const audit = (event: string, data: object, proposalId?: string) =>
+    tx
+      .insert(auditEvent)
+      .values({ userId, at: now, actor, event, data, ...(proposalId ? { proposalId } : {}) });
+
+  const findings = await tx
+    .select({ id: misallocation.id, key: misallocation.key, state: misallocation.state })
+    .from(misallocation)
+    .where(
+      and(
+        eq(misallocation.userId, userId),
+        inArray(misallocation.state, ["open", "dismissed"]),
+        or(
+          ids.length ? arrayOverlaps(misallocation.accountIds, ids) : undefined,
+          spending ? inArray(misallocation.detector, [...SPENDING_WIDE]) : undefined,
+        ),
+      ),
+    );
+  for (const f of findings) {
+    await tx
+      .update(misallocation)
+      .set({ state: "withdrawn", decidedAt: now })
+      .where(eq(misallocation.id, f.id));
+    await audit("misallocation.withdrawn", {
+      misallocation_id: f.id,
+      key: f.key,
+      was: f.state,
+      reason,
+    });
+  }
+
+  const named = ids.length
+    ? await tx
+        .selectDistinct({ id: proposalAction.proposalId })
+        .from(proposalAction)
+        .where(
+          and(
+            eq(proposalAction.userId, userId),
+            or(
+              inArray(proposalAction.fromAccountId, ids),
+              inArray(proposalAction.toAccountId, ids),
+            ),
+          ),
+        )
+    : [];
+  for (const p of named) {
+    await audit("proposal.deleted", { reason }, p.id);
+  }
+  if (named.length) {
+    await tx.delete(proposal).where(
+      inArray(
+        proposal.id,
+        named.map((p) => p.id),
+      ),
+    );
+  }
+  return { proposals_deleted: named.length, findings_withdrawn: findings.length };
+}
+
+/**
  * Disconnects one Item: revokes it at Plaid (a CSV import has nothing to revoke), then deletes
  * it with its accounts, transactions, balances, holdings and liabilities. Findings that relied
  * on its data are withdrawn first, so the ledger never counts the missing data as money saved.
@@ -70,76 +143,71 @@ export async function removeItem(
     const ids = (
       await tx.select({ id: account.id }).from(account).where(eq(account.itemId, row.id))
     ).map((a) => a.id);
-    const audit = (event: string, data: object, proposalId?: string) =>
-      tx
-        .insert(auditEvent)
-        .values({ userId, at: now, actor, event, data, ...(proposalId ? { proposalId } : {}) });
-
-    const findings = await tx
-      .select({ id: misallocation.id, key: misallocation.key, state: misallocation.state })
-      .from(misallocation)
-      .where(
-        and(
-          eq(misallocation.userId, userId),
-          inArray(misallocation.state, ["open", "dismissed"]),
-          or(
-            ids.length ? arrayOverlaps(misallocation.accountIds, ids) : undefined,
-            inArray(misallocation.detector, [...SPENDING_WIDE]),
-          ),
-        ),
-      );
-    for (const f of findings) {
-      await tx
-        .update(misallocation)
-        .set({ state: "withdrawn", decidedAt: now })
-        .where(eq(misallocation.id, f.id));
-      await audit("misallocation.withdrawn", {
-        misallocation_id: f.id,
-        key: f.key,
-        was: f.state,
-        reason: "connection removed",
-      });
-    }
-
-    const named = ids.length
-      ? await tx
-          .selectDistinct({ id: proposalAction.proposalId })
-          .from(proposalAction)
-          .where(
-            and(
-              eq(proposalAction.userId, userId),
-              or(
-                inArray(proposalAction.fromAccountId, ids),
-                inArray(proposalAction.toAccountId, ids),
-              ),
-            ),
-          )
-      : [];
-    for (const p of named) {
-      await audit("proposal.deleted", { reason: "connection removed" }, p.id);
-    }
-    if (named.length) {
-      await tx.delete(proposal).where(
-        inArray(
-          proposal.id,
-          named.map((p) => p.id),
-        ),
-      );
-    }
-
+    const closed = await withdrawFor(tx, userId, ids, actor, "connection removed", now);
     await tx.delete(item).where(eq(item.id, row.id));
-    await audit("item.removed", {
-      item_id: row.id,
-      source: row.source,
-      institution_name: row.institutionName,
-      accounts: ids.length,
+    await tx.insert(auditEvent).values({
+      userId,
+      at: now,
+      actor,
+      event: "item.removed",
+      data: {
+        item_id: row.id,
+        source: row.source,
+        institution_name: row.institutionName,
+        accounts: ids.length,
+      },
     });
-    return {
-      institution_name: row.institutionName,
-      accounts: ids.length,
-      proposals_deleted: named.length,
-      findings_withdrawn: findings.length,
-    };
+    return { institution_name: row.institutionName, accounts: ids.length, ...closed };
+  });
+}
+
+/**
+ * Deletes one account the owner added themselves (decision 0048), and its institution when it was
+ * the last there. False when they added no such account: a linked one goes with its connection.
+ */
+export async function removeAddedAccount(
+  db: Db,
+  userId: string,
+  accountId: string,
+  actor: string,
+  now = new Date(),
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({
+        name: account.name,
+        type: account.type,
+        itemId: item.id,
+        institution: item.institutionName,
+      })
+      .from(account)
+      .innerJoin(item, eq(item.id, account.itemId))
+      .where(and(eq(account.id, accountId), eq(account.userId, userId), eq(item.source, "csv")));
+    if (!row) return false;
+    await withdrawFor(
+      tx,
+      userId,
+      [accountId],
+      actor,
+      "account removed",
+      now,
+      ["depository", "credit"].includes(row.type),
+    );
+    await tx.delete(account).where(eq(account.id, accountId));
+    const [left] = await tx
+      .select({ id: account.id })
+      .from(account)
+      .where(eq(account.itemId, row.itemId))
+      .limit(1);
+    if (!left) await tx.delete(item).where(eq(item.id, row.itemId));
+    await tx.insert(auditEvent).values({
+      userId,
+      at: now,
+      actor,
+      event: "account.removed",
+      data: { account_id: accountId, name: row.name, institution: row.institution },
+    });
+    return true;
   });
 }
 

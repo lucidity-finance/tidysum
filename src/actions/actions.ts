@@ -17,6 +17,7 @@ import { type Calm, readCalm } from "../market/calm.js";
 import type { AgentDb } from "../mcp/agentDb.js";
 import { canonical, parsePolicy } from "../policy/policy.js";
 import { type AllocationResult, picksOwn } from "../portfolio/allocation.js";
+import { HELD } from "../portfolio/held.js";
 import { productLabel } from "../products/compare.js";
 import { formatMoney } from "../region.js";
 import { addToIraYear, asWritten, type RothIraInputs, recordedBy } from "../retirement/ira.js";
@@ -2122,10 +2123,9 @@ const ACTION_SELECT = `
         'currency', coalesce(fa.currency, ta.currency), 'sell_all', a.sell_all,
         -- A sale's position as the latest sync values it: its steps say what selling it means now.
         'held', case when a.kind = 'trade' and a.side = 'sell' then (
-          select sum(h.institution_value)::numeric(19,2)::text from holding h
-            join security s on s.id = h.security_id
+          select sum(h.institution_value)::numeric(19,2)::text from ${HELD} h
            where h.account_id = coalesce(a.from_account_id, a.to_account_id)
-             and upper(s.ticker_symbol) = upper(a.symbol)) end) order by a.seq)
+             and upper(h.ticker_symbol) = upper(a.symbol)) end) order by a.seq)
       from proposal_action a
       left join account fa on fa.id = a.from_account_id
       left join account ta on ta.id = a.to_account_id

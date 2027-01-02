@@ -32,6 +32,7 @@ import {
 } from "../actions/reminders.js";
 import { type AgentRuns, ScheduleRefused } from "../actions/schedule.js";
 import { listWatches, stopWatch } from "../actions/watches.js";
+import { readAddedAccounts } from "../addedAccounts.js";
 import { isLoopbackHost } from "../config.js";
 import { readCreditPicture } from "../credit/credit.js";
 import type { TokenCipher } from "../crypto/tokenCipher.js";
@@ -93,6 +94,7 @@ import {
   setPhone,
   setShowInvestmentAmounts,
 } from "../users.js";
+import { addedAccountRoutes, MAX_FILE_BODY } from "./addedAccounts.js";
 import {
   APP_CSS,
   APP_JS,
@@ -108,7 +110,7 @@ import {
 const PAGE_PAYEES = 60;
 
 export const PLAID_SETUP_HINT =
-  "Plaid isn't set up yet. On the Accounts page, click Link institutions, pick Plaid and paste your " +
+  "Plaid isn't set up yet. On the Accounts page, click Add accounts, pick Plaid and paste your " +
   "free Plaid account's client ID and Production secret. docs/connect-your-accounts.md in " +
   "Tidysum's repository walks through it.";
 
@@ -403,8 +405,14 @@ export function createApp(deps: AppDeps) {
       },
     }),
   );
+  // A bank's file of transactions comes with the account it's for.
+  const fileBody = bodyLimit({ maxSize: MAX_FILE_BODY });
   app.use("/api/*", (c, next) =>
-    (c.req.path === "/api/instructions" ? longBody : shortBody)(c, next),
+    (c.req.path === "/api/instructions"
+      ? longBody
+      : c.req.path === "/api/accounts" || c.req.path.startsWith("/api/accounts/")
+        ? fileBody
+        : shortBody)(c, next),
   );
 
   if (deps.demo) {
@@ -421,6 +429,11 @@ export function createApp(deps: AppDeps) {
       "/api/items",
       "/api/bank-link",
       "/api/simplefin",
+      "/api/accounts",
+      "/api/accounts/preview",
+      "/api/accounts/:id/update",
+      "/api/accounts/:id/import",
+      "/api/accounts/:id/remove",
     ]) {
       app.post(path, refuse);
     }
@@ -499,11 +512,19 @@ export function createApp(deps: AppDeps) {
       .where(eq(item.userId, deps.userId))
       .orderBy(item.createdAt);
     const accounts = await accountsByItem(deps.db, deps.userId);
+    // What the owner entered themselves shows its balance and day: no bank keeps it current.
+    const added = await readAddedAccounts(deps.db, deps.userId);
     // Only the last digits go back to the page: enough to recognise the number.
     const phone = await readPhone(deps.db, deps.userId);
     const region = await readRegion(deps.db, deps.userId);
     return c.json({
-      items: rows.map((r) => ({ ...r, accounts: accounts.get(r.id) ?? [] })),
+      items: rows.map((r) => ({
+        ...r,
+        accounts: (accounts.get(r.id) ?? []).map((a) => {
+          const e = added.get(a.id);
+          return e ? { ...a, entered: { balance: e.balance, as_of: e.as_of } } : a;
+        }),
+      })),
       country: region.country,
       currency: region.currency,
       bankLinks: deps.bankLinks !== undefined,
@@ -1072,6 +1093,16 @@ export function createApp(deps: AppDeps) {
     }
     await cardsChanged();
     return c.json(done);
+  });
+
+  // Accounts no link reaches, and files of transactions (decision 0048).
+  const loadSecurities = deps.products?.loadSecurityCatalog;
+  addedAccountRoutes(app, {
+    db: deps.db,
+    userId: deps.userId,
+    today,
+    loadSecurityCatalog: loadSecurities && (async () => loadSecurities()),
+    changed: cardsChanged,
   });
 
   // The owner picks where a cash account's spare money goes (or clears it with null). The

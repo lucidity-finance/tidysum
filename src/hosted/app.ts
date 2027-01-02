@@ -1,10 +1,11 @@
 import { isIPv6 } from "node:net";
-import { type Context, Hono } from "hono";
+import { type Context, Hono, type Next } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { loggable } from "../db/loggable.js";
+import { MAX_FILE_BODY } from "../server/addedAccounts.js";
 import { FAVICON_SVG, SERIF_WOFF2 } from "../server/page.js";
 import { isMetadataUrl } from "./clientMetadata.js";
 import { Busy } from "./limits.js";
@@ -394,7 +395,11 @@ export function createHostedApp({ origin, logins, oauth, people, deletePerson }:
   });
 
   // Their own Tidysum. It sees the public address, not the proxy's, and never the cookie.
-  app.all("*", bodyLimit({ maxSize: 512 * 1024 }), async (c) => {
+  const pageBody = bodyLimit({ maxSize: 512 * 1024 });
+  const fileBody = bodyLimit({ maxSize: MAX_FILE_BODY });
+  const limit = (c: Context, next: Next) =>
+    (/^\/api\/accounts(\/|$)/.test(c.req.path) ? fileBody : pageBody)(c, next);
+  app.all("*", limit, async (c) => {
     const url = new URL(c.req.url);
     const { userId } = c.get("session");
     if (

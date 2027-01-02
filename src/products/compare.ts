@@ -80,6 +80,10 @@ export interface CashAccountFacts {
   interest: string;
   maintenance_fees: string;
   overdraft_fees: string;
+  /** The owner added it: nothing syncs, so a missing rate is unknown rather than zero. */
+  added?: boolean;
+  /** The rate the owner gave for an account they added. */
+  entered_apy?: string | null;
 }
 
 export async function readCashAccounts(db: AgentDb, today: string): Promise<CashAccountFacts[]> {
@@ -87,6 +91,8 @@ export async function readCashAccounts(db: AgentDb, today: string): Promise<Cash
     `select a.id, a.name, i.institution_name, a.subtype, a.currency,
        dc.product_id as chosen_product_id,
        a.keep::text as keep,
+       i.source = 'csv' as added,
+       a.apy::text as entered_apy,
        latest.current::text as latest_balance,
        least(latest.current, coalesce(latest.available, latest.current))::text as today_balance,
        to_char(latest.as_of at time zone 'UTC', 'YYYY-MM-DD') as latest_balance_on,
@@ -218,6 +224,8 @@ export interface AccountComparison {
     effective_apy: string;
     /** Days of transactions the interest and fees were observed over, up to 365. */
     observed_days: number;
+    /** An account the owner added without its rate: the zeros here aren't what it earns. */
+    rate_unknown?: true;
     basis: string;
   };
   /**
@@ -387,8 +395,22 @@ export function compareProducts(
     const publishedApy = ownTiers ? apyFor(ownTiers, balance) : null;
     const published = publishedApy ? balance.times(publishedApy).div(100) : new Big(0);
     const shortHistory = observedDays < SHORT_HISTORY_DAYS;
-    const fromPublished = !!publishedApy && (shortHistory || published.gt(observed));
-    const interest = fromPublished ? published : observed;
+    const entered = f.entered_apy ? new Big(f.entered_apy) : null;
+    const fromPublished = !entered && !!publishedApy && (shortHistory || published.gt(observed));
+    const interest = entered
+      ? balance.times(entered).div(100)
+      : fromPublished
+        ? published
+        : observed;
+    // Savings the owner added with no rate and too little history to see its interest: saying it
+    // earns nothing would be a guess, and a suggestion to move it a worse one.
+    const rateUnknown =
+      !!f.added &&
+      !entered &&
+      !fromPublished &&
+      shortHistory &&
+      observed.eq(0) &&
+      f.subtype !== "checking";
     const net = interest.minus(fees);
     const observedBasis =
       observedDays === 0
@@ -403,13 +425,17 @@ export function compareProducts(
       annual_fees: money(fees),
       effective_apy: balance.gt(0) ? interest.div(balance).times(100).toFixed(2) : "0.00",
       observed_days: observedDays,
-      basis:
-        fromPublished && own && publishedApy
-          ? `${own.name}'s published ${publishedApy.toFixed(2)}% APY${condition}, since ` +
-            (shortHistory
-              ? `the interest seen so far covers too little time to annualize (${observedBasis})`
-              : `the interest seen so far is lower (${observedBasis})`)
-          : observedBasis,
+      ...(rateUnknown ? { rate_unknown: true as const } : {}),
+      basis: entered
+        ? "the rate you entered"
+        : rateUnknown
+          ? "you haven't entered what it pays"
+          : fromPublished && own && publishedApy
+            ? `${own.name}'s published ${publishedApy.toFixed(2)}% APY${condition}, since ` +
+              (shortHistory
+                ? `the interest seen so far covers too little time to annualize (${observedBasis})`
+                : `the interest seen so far is lower (${observedBasis})`)
+            : observedBasis,
     };
     const base = {
       chosen_product_id: f.chosen_product_id ?? null,
@@ -435,6 +461,13 @@ export function compareProducts(
       };
     }
     if (balance.lte(0)) return { ...base, alternatives: [], skipped: "no positive balance" };
+    if (rateUnknown) {
+      return {
+        ...base,
+        alternatives: [],
+        skipped: "add its interest rate on Accounts to see whether another bank pays more",
+      };
+    }
     // Everything in it is what it keeps: nothing to move.
     if (movable.lte(0)) return { ...base, alternatives: [] };
     // The owner chose this product for their cash: offering another in its place goes against it.

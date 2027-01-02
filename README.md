@@ -93,7 +93,7 @@ in to six websites or handing over a percentage. It does the noticing, the arith
 your agent, the legwork. You make the calls.
 
 - **Everything in one place.** Connect your banks, cards, brokerages and retirement plans with a
-  free Plaid account, or import a CSV. Your data stays in a Postgres database on your own computer.
+  free Plaid account, or add any account yourself. Your data stays in a Postgres database on your own computer.
 - **Every finding has a price.** Not "your allocation drifted" but "this costs you $240 a year,
   and here is the fix".
 - **One decision at a time.** Fixes arrive as plain action cards. Approve one, skip one, reorder
@@ -263,7 +263,7 @@ Your bank passwords never pass through your agent or Tidysum.
 1. **Make a free Plaid account** at [dashboard.plaid.com/signup](https://dashboard.plaid.com/signup)
    and choose **Personal use**. New U.S. and Canadian accounts start on the Trial plan, with real
    data included.
-2. **Paste its two keys:** on Tidysum's **Accounts** page, click **Link institutions**, pick
+2. **Paste its two keys:** on Tidysum's **Accounts** page, click **Add accounts**, pick
    **Plaid**, and paste the client ID and the Production secret from **Developers → Keys** in the
    Plaid dashboard.
 3. **Connect your accounts:** sign in to each bank, card and brokerage in Plaid's window, which
@@ -279,7 +279,8 @@ free mode for your own accounts instead
 
 [Connect your accounts](docs/connect-your-accounts.md) explains every step, what counts toward the
 10 free connections, and how to try it first with Plaid's test bank. Institutions Plaid can't reach
-can come in through SimpleFIN Bridge, or as CSV (`tidysum import-csv`).
+can come in through SimpleFIN Bridge, or you can
+[add them yourself](docs/connect-your-accounts.md#accounts-you-add-yourself).
 
 **Working on Tidysum itself?** Clone the repository, `pnpm install` (Node 22.19 or newer and
 [pnpm](https://pnpm.io)), `cp .env.example .env`, and run any command as `pnpm tidysum <command>`;

@@ -98,7 +98,7 @@ deploy/macos-setup.sh` keeps it running in the background
 ### 4. Paste your keys
 
 1. Open [http://127.0.0.1:8080/#connections](http://127.0.0.1:8080/#connections), click
-   **Link institutions** and pick **Plaid**.
+   **Add accounts** and pick **Plaid**.
 2. In the Plaid dashboard, open **Developers → Keys**. Copy the **client_id** and the
    **Production** secret into the two boxes, and click **Save**.
 
@@ -110,7 +110,7 @@ To change them later, edit `PLAID_CLIENT_ID` and `PLAID_SECRET` in that file and
 
 ### 5. Connect your accounts
 
-1. Once the keys are saved, Plaid's window opens by itself. **Link institutions** opens it again.
+1. Once the keys are saved, Plaid's window opens by itself. **Add accounts** opens it again.
 2. Add your phone number when it asks; Plaid uses it to remember you, so you
    enter one code per session, not one per bank.
 3. Search for your bank, sign in, and pick the accounts to share. Plaid then offers to add another
@@ -133,13 +133,29 @@ me?"_. To connect your agent to Tidysum, see [Connect your agent](../README.md#c
   `.env` with `PLAID_ENV=sandbox`, run `tidysum restart`, and then `tidysum link-sandbox` for a test
   bank with two years of made-up history. Sandbox connections don't count toward your 10.
 - **An institution Plaid can't reach?** Try [SimpleFIN Bridge](#without-plaid-simplefin-bridge),
-  or export a CSV from its website and run `tidysum import-csv`
-  ([guide](guide.md#institutions-plaid-cant-reach)).
+  or [add the account yourself](#accounts-you-add-yourself).
 - **What Plaid sees.** Plaid connects to your banks on your behalf and passes the data to Tidysum on
   your computer. Tidysum sends nothing anywhere else. Plaid's own
   [end user privacy policy](https://plaid.com/legal/#end-user-privacy-policy) covers what Plaid does
   with it.
 - **Outside the U.S. and Canada,** Plaid's free plan isn't available. See below.
+
+## Accounts you add yourself
+
+Some accounts can't be linked: a small bank, a workplace plan, a loan, a house. On the **Accounts**
+page, click **Add accounts**, then **Add one yourself**. Say what it is, its balance and the day the
+balance is from. That's enough to count it. If you like, also give:
+
+- **A bank account or card:** a CSV of its transactions, downloaded from the bank's site. Tidysum
+  works out the columns and shows what it read before anything is saved.
+- **Savings:** the rate it pays, so Tidysum can say whether another bank pays more.
+- **A loan or card:** its interest rate, minimum payment and due date.
+- **A 401(k), IRA or HSA:** the funds it holds, so it counts toward your investment mix.
+
+Nothing syncs these. Each shows the day its balance is from; **Update** changes it.
+
+**Older history for a linked card or account:** open its bank on the **Accounts** page and click
+**Add older transactions**. Tidysum skips what the link already has.
 
 ## Without Plaid: SimpleFIN Bridge
 
@@ -152,7 +168,7 @@ side by side.
 
 1. Make an account at [bridge.simplefin.org](https://bridge.simplefin.org) and connect your banks
    there. You sign in to each bank on SimpleFIN's side; Tidysum never sees those passwords.
-2. On Tidysum's **Accounts** page, click **Link institutions**, then **SimpleFIN Bridge**. Follow
+2. On Tidysum's **Accounts** page, click **Add accounts**, then **SimpleFIN Bridge**. Follow
    **Open SimpleFIN Bridge** to create a setup token for Tidysum, copy it, and paste it in.
 3. Tidysum trades the token for its own read-only access (a token works once), adds one connection
    per bank, and syncs up to a year of history, then every six hours. SimpleFIN refreshes from your
@@ -189,7 +205,7 @@ most 20 times a day, under the Bridge's limit, so syncing never gets your access
   [Enable Banking](https://enablebanking.com) instead, whose free mode covers your own accounts
   at 2,500+ banks in 29 European countries. You need no Plaid account. See
   [UK and EU banks](#uk-and-eu-banks) below. Brokerages, ISAs and pensions aren't covered by open
-  banking: import them as CSV or enter holdings by hand.
+  banking: [add them yourself](#accounts-you-add-yourself).
 - **Plaid with European access:** if your Plaid team already has Plaid's European production
   access, set `PLAID_EUROPE=true` and Plaid offers banks where you live.
 - **Accounts in another currency** (a US dollar account in Canada, say) are synced and listed, but
@@ -219,7 +235,7 @@ most 20 times a day, under the Bridge's limit, so syncing never gets your access
    ```
 
    Leave the Plaid lines empty. `TIDYSUM_TOKEN_KEY` is still needed.
-5. Start Tidysum and, on **Accounts**, click **Link institutions**, pick your bank and sign in.
+5. Start Tidysum and, on **Accounts**, click **Add accounts**, pick your bank and sign in.
    Tidysum syncs up to two years of booked transactions (what your bank gives) and then every six
    hours; banks allow about four background reads a day.
 6. Banks ask you to renew access, usually every 90 or 180 days. When one does, its connection shows

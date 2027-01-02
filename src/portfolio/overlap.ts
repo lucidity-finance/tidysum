@@ -55,7 +55,8 @@ export function findOverlaps(accounts: SnapshotAccount[], holdings: SnapshotHold
       if (other.id === h.account_id) continue;
       const otherValue = values.get(other.id);
       if (!otherValue || otherValue.lte(0)) continue;
-      if (windowsOnly && !WINDOW.test(label(other))) continue;
+      // An account the owner added is called "Brokerage" unless they say otherwise.
+      if (windowsOnly && (other.added || !WINDOW.test(label(other)))) continue;
       const off = value.div(otherValue).minus(1).abs();
       if (off.lte(TOLERANCE)) candidates.push({ h, other, off });
     }
@@ -73,6 +74,8 @@ export function findOverlaps(accounts: SnapshotAccount[], holdings: SnapshotHold
   for (const h of holdings) {
     if (WINDOW.test(h.security_name ?? "") || h.ticker_symbol !== null) continue;
     if (h.plan_fund || h.plan_mix) continue;
+    // What the owner typed in is what it says it is (decision 0048).
+    if (byId.get(h.account_id)?.added) continue;
     if (!namesWindow.has(h.account_id)) pair(h, true);
   }
   candidates.sort((a, b) => a.off.cmp(b.off));

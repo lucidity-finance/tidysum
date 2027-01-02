@@ -4021,10 +4021,50 @@ a.task:hover .task-cta svg {
   border-top: 1px dashed color-mix(in srgb, var(--line) 80%, transparent);
 }
 
+/* Its balance sits at the end of the row, in the same column as what it's for. */
+.acct.is-added > .acct-job {
+  grid-area: 1 / 2;
+  max-width: calc(100% - 14.5rem);
+}
+
 .acct-id {
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+
+/* What an added account was worth, on the day the owner said. */
+.acct-entered {
+  grid-area: 1 / 2;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+}
+
+.acct-balance {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: var(--fs-md);
+}
+
+.acct-balance small {
+  font-size: var(--fs-sm);
+}
+
+.acct-balance small.warn {
+  color: var(--warn);
+}
+
+.acct-history {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.acct-history + .acct-remove {
+  margin-left: 0;
 }
 
 .acct-name {
@@ -4149,6 +4189,21 @@ a.task:hover .task-cta svg {
   .acct {
     grid-template-columns: 1fr;
     padding: 10px 16px;
+  }
+
+  .acct.is-added > .acct-job,
+  .acct-entered {
+    grid-area: auto;
+    justify-self: stretch;
+    max-width: 100%;
+  }
+
+  .acct-entered {
+    justify-content: space-between;
+  }
+
+  .acct-balance {
+    align-items: flex-start;
   }
 
   .acct-foot {
@@ -7082,6 +7137,7 @@ body.is-sorting * {
 /* Choosing how to link (Plaid, SimpleFIN, Enable Banking), and their dialogs. */
 #providers,
 #plaid-keys,
+#account-form,
 #simplefin {
   width: min(30rem, calc(100vw - 2rem));
 }
@@ -7150,6 +7206,137 @@ body.is-sorting * {
 }
 .dialog .dialog-error {
   color: var(--danger);
+}
+.provider-choice .avatar.is-plain {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.provider-choice .avatar.is-plain svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Adding or updating an account by hand, and a bank's file of transactions. */
+#account-form .input,
+#account-form .select {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  border-radius: 6px;
+}
+#account-form .select {
+  display: block;
+}
+#account-form [hidden] {
+  display: none;
+}
+.field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 var(--sp-3);
+}
+.field-row.is-three {
+  grid-template-columns: 1fr 1fr 1.2fr;
+}
+.dialog .field-note {
+  margin: 0 0 var(--sp-2);
+}
+.hold-row {
+  display: grid;
+  grid-template-columns: 1fr 8.5rem auto;
+  gap: var(--sp-1) var(--sp-2);
+  align-items: center;
+  margin-bottom: var(--sp-2);
+}
+.hold-known:empty {
+  display: none;
+}
+.hold-known,
+.hold-row .select {
+  grid-column: 1;
+}
+@media (max-width: 640px) {
+  .hold-row {
+    grid-template-columns: 1fr 6.5rem auto;
+  }
+
+  #account-form .hold-row .input {
+    padding: 0 var(--sp-2);
+  }
+
+  .hold-known,
+  .hold-row .select {
+    grid-column: 1 / 3;
+  }
+}
+.hold-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.dialog .hold-sum {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.dialog .file-sum {
+  margin-top: var(--sp-3);
+}
+.dialog .file-sum + p {
+  margin-top: 0;
+}
+.dialog .file-unsure {
+  color: var(--warn);
+}
+.file-rows {
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+.file-rows li {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr auto;
+  gap: var(--sp-2);
+  padding: var(--sp-1) 0;
+  border-top: 1px solid var(--line);
+}
+.file-rows li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.file-what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dialog .file-totals {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--sp-3);
+  color: var(--muted);
+}
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.link-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.file-also {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+#account-form .acct-remove {
+  margin: 0 auto 0 calc(-1 * var(--sp-3));
 }
 #simplefin-token {
   width: 100%;

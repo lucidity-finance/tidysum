@@ -410,7 +410,9 @@ export function createTidysumMcpServer(
         "it is for, in one line; null when nobody has said yet). job_by says who wrote it: " +
         "'agent' (you, with set_account_job) or 'owner' (theirs; never overwrite it). keep is " +
         "money to leave in the account (an everyday account's fee waiver or bills), or null. " +
-        "item_status other than 'active' means the data may be stale. " +
+        "item_status other than 'active' means the data may be stale. source 'csv' is an account " +
+        "the owner added themselves: no bank updates it, so its balance is from balance_as_of, and " +
+        "only they can bring it up to date (Accounts, Update). Ask for a newer one when it matters. " +
         UNTRUSTED,
       annotations: readOnly,
     },

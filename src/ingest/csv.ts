@@ -1,94 +1,280 @@
 import { createHash } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { account, balanceSnapshot, item, transaction } from "../db/schema.js";
+import { addDays } from "../policy/balances.js";
+import { fileCategory } from "./bankCategories.js";
+import { negate, parseAmount, parseCsv, parseDate } from "./csvText.js";
+import type { Statement, StatementRow } from "./statement.js";
 
-/** RFC 4180: quoted fields, doubled quotes, commas and newlines inside quotes, CRLF or LF. */
-export function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-  const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i];
-    if (quoted) {
-      if (ch === '"' && src[i + 1] === '"') {
-        field += '"';
-        i++;
-      } else if (ch === '"') {
-        quoted = false;
-      } else {
-        field += ch;
-      }
-    } else if (ch === '"' && field === "") {
-      quoted = true;
-    } else if (ch === ",") {
-      row.push(field);
-      field = "";
-    } else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && src[i + 1] === "\n") i++;
-      row.push(field);
-      if (row.some((f) => f !== "")) rows.push(row);
-      row = [];
-      field = "";
-    } else {
-      field += ch;
+export { negate, parseAmount, parseCsv, parseDate } from "./csvText.js";
+
+// Transactions from a bank's file (decision 0048). They go into an account the owner added
+// themselves, or into a linked one whose bank shares only its last few months. A linked account
+// keeps what its link shows: a file adds the days before it, matched against the link so nothing
+// counts twice, and when the link later sends one of those itself, the file's copy steps aside.
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * How many days apart the same transaction can be dated in a bank's file and through its link:
+ * one may use the day it happened and the other the day it posted, over a long weekend.
+ */
+export const SAME_TXN_DAYS = 5;
+
+const daysApart = (a: string, b: string) =>
+  Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
+
+/** One form per amount ("4.5", "4.50" and "4.5000"), to match a file's with the database's. */
+const plainAmount = (s: string) => (s.includes(".") ? s.replace(/\.?0+$/, "") : s) || "0";
+
+interface Linked {
+  date: string;
+  authorizedDate: string | null;
+  amount: string;
+}
+
+export interface ImportPlan {
+  /** Rows to save. */
+  add: (StatementRow & { fingerprint: string })[];
+  /** Rows the account has already, from an earlier file or its link. */
+  already: number;
+  /** Rows from days a linked account covers that its link doesn't show. Left out unless asked. */
+  unmatched: number;
+  /** The first day the account's link covers; null for an account with no link. */
+  linked_from: string | null;
+}
+
+/** Each row's fingerprint. Two equal rows (two same-day coffees) differ by their place in the file. */
+function fingerprints(
+  accountId: string,
+  rows: StatementRow[],
+  dayOf: (r: StatementRow) => string,
+): string[] {
+  const seen = new Map<string, number>();
+  return rows.map((r) => {
+    const key = `${accountId}|${dayOf(r)}|${r.amount}|${r.description}`;
+    const n = seen.get(key) ?? 0;
+    seen.set(key, n + 1);
+    return createHash("sha256").update(`${key}|${n}`).digest("hex");
+  });
+}
+
+/** Pairs each file row with a linked transaction of the same amount, closest day first. */
+function matchLinked(rows: StatementRow[], linked: Linked[]): Set<number> {
+  const byAmount = new Map<string, number[]>();
+  linked.forEach((t, i) => {
+    const key = plainAmount(t.amount);
+    byAmount.set(key, [...(byAmount.get(key) ?? []), i]);
+  });
+  const pairs: { row: number; txn: number; off: number }[] = [];
+  rows.forEach((r, row) => {
+    for (const txn of byAmount.get(plainAmount(r.amount)) ?? []) {
+      const t = linked[txn] as Linked;
+      const off = Math.min(
+        ...[r.date, r.authorized].flatMap((a) =>
+          a ? [t.date, t.authorizedDate].flatMap((b) => (b ? [daysApart(a, b)] : [])) : [],
+        ),
+      );
+      if (off <= SAME_TXN_DAYS) pairs.push({ row, txn, off });
     }
+  });
+  pairs.sort((a, b) => a.off - b.off || a.row - b.row);
+  const rowsUsed = new Set<number>();
+  const txnsUsed = new Set<number>();
+  for (const p of pairs) {
+    if (rowsUsed.has(p.row) || txnsUsed.has(p.txn)) continue;
+    rowsUsed.add(p.row);
+    txnsUsed.add(p.txn);
   }
-  if (quoted) throw new Error("unterminated quoted field");
-  row.push(field);
-  if (row.some((f) => f !== "")) rows.push(row);
-  return rows;
+  return rowsUsed;
 }
 
-/** "$1,234.56", "-12.30", "(12.30)" → a decimal string. Never goes through a JS number. */
-export function parseAmount(raw: string): string {
-  let s = raw.trim().replace(/[$,\s]/g, "");
-  let negative = false;
-  if (s.startsWith("(") && s.endsWith(")")) {
-    negative = true;
-    s = s.slice(1, -1);
+/** What importing `rows` into an account would add, without saving anything. */
+export async function planImport(
+  db: Db | Tx,
+  accountId: string,
+  rows: StatementRow[],
+  opts: { unmatched?: boolean } = {},
+): Promise<ImportPlan> {
+  const linked = await db
+    .select({
+      date: transaction.date,
+      authorizedDate: transaction.authorizedDate,
+      amount: transaction.amount,
+    })
+    .from(transaction)
+    .where(
+      and(
+        eq(transaction.accountId, accountId),
+        isNotNull(transaction.plaidTransactionId),
+        isNull(transaction.removedAt),
+      ),
+    );
+  const linkedFrom = linked.reduce<string | null>(
+    (first, t) => (first === null || t.date < first ? t.date : first),
+    null,
+  );
+  const main = fingerprints(accountId, rows, (r) => r.date);
+  // An earlier import may have dated the same rows by the day they happened.
+  const other = fingerprints(accountId, rows, (r) => r.authorized ?? r.date);
+  const wanted = [...new Set([...main, ...other])];
+  const stored = new Set<string>();
+  for (let i = 0; i < wanted.length; i += 5000) {
+    const found = await db
+      .select({ f: transaction.csvFingerprint })
+      .from(transaction)
+      .where(inArray(transaction.csvFingerprint, wanted.slice(i, i + 5000)));
+    for (const { f } of found) if (f) stored.add(f);
   }
-  if (s.startsWith("-")) {
-    negative = !negative;
-    s = s.slice(1);
-  } else if (s.startsWith("+")) {
-    s = s.slice(1);
-  }
-  if (!/^\d+(\.\d+)?$/.test(s) && !/^\.\d+$/.test(s)) throw new Error(`not an amount: ${raw}`);
-  if (s.startsWith(".")) s = `0${s}`;
-  const zero = /^0+(\.0+)?$/.test(s);
-  return negative && !zero ? `-${s}` : s;
+  const matched = matchLinked(rows, linked);
+  const plan: ImportPlan = { add: [], already: 0, unmatched: 0, linked_from: linkedFrom };
+  rows.forEach((r, i) => {
+    const fingerprint = main[i] as string;
+    if (matched.has(i) || stored.has(fingerprint) || stored.has(other[i] as string)) {
+      plan.already++;
+    } else if (linkedFrom !== null && r.date >= linkedFrom && !opts.unmatched) {
+      plan.unmatched++;
+    } else {
+      plan.add.push({ ...r, fingerprint });
+    }
+  });
+  return plan;
 }
 
-export function negate(amount: string): string {
-  if (/^0+(\.0+)?$/.test(amount)) return amount;
-  return amount.startsWith("-") ? amount.slice(1) : `-${amount}`;
+/** Saves what `planImport` says to add. Returns how many rows were new. */
+export async function saveImport(
+  tx: Tx,
+  a: { id: string; userId: string; type: string; currency: string | null },
+  plan: ImportPlan,
+): Promise<number> {
+  const values = plan.add.map((r) => {
+    const category = fileCategory({
+      description: r.description,
+      category: r.category,
+      kind: r.kind,
+      out: !r.amount.startsWith("-"),
+      accountType: a.type,
+    });
+    return {
+      userId: a.userId,
+      accountId: a.id,
+      csvFingerprint: r.fingerprint,
+      date: r.date,
+      authorizedDate: r.authorized,
+      amount: r.amount,
+      currency: a.currency,
+      name: r.description,
+      categoryPrimary: category?.primary ?? null,
+      categoryDetailed: category?.detailed ?? null,
+      pending: false,
+    };
+  });
+  let inserted = 0;
+  for (let i = 0; i < values.length; i += 500) {
+    const rows = await tx
+      .insert(transaction)
+      .values(values.slice(i, i + 500))
+      .onConflictDoNothing({ target: transaction.csvFingerprint })
+      .returning({ id: transaction.id });
+    inserted += rows.length;
+  }
+  return inserted;
 }
 
-/** YYYY-MM-DD, MM/DD/YYYY or M/D/YY → YYYY-MM-DD. */
-export function parseDate(raw: string): string {
-  const s = raw.trim();
-  let y: number;
-  let m: number;
-  let d: number;
-  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
-  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(s);
-  if (iso) {
-    [y, m, d] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
-  } else if (us) {
-    [m, d, y] = [Number(us[1]), Number(us[2]), Number(us[3])];
-    if (y < 100) y += 2000;
-  } else {
-    throw new Error(`not a date: ${raw}`);
-  }
-  const date = new Date(Date.UTC(y, m - 1, d));
-  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) {
-    throw new Error(`not a date: ${raw}`);
-  }
-  return date.toISOString().slice(0, 10);
+/** An account's balance as of a day: now for today, so a later sync or entry that day wins. */
+export function balanceTime(on: string, now: Date): Date {
+  const today = now.toISOString().slice(0, 10);
+  return on >= today ? now : new Date(`${on}T12:00:00Z`);
 }
+
+export async function saveBalance(
+  tx: Tx,
+  a: { id: string; userId: string; currency: string | null },
+  amount: string,
+  on: string,
+  now: Date,
+) {
+  const values = {
+    userId: a.userId,
+    accountId: a.id,
+    current: amount,
+    currency: a.currency,
+    asOf: balanceTime(on, now),
+  };
+  await tx
+    .insert(balanceSnapshot)
+    .values(values)
+    .onConflictDoUpdate({
+      target: [balanceSnapshot.accountId, balanceSnapshot.asOf],
+      set: { current: amount, currency: a.currency },
+    });
+}
+
+/**
+ * Sets how recent an added institution's data is: its newest balance or transaction, not the
+ * moment a file was read, so months-old data never looks freshly synced.
+ */
+export async function touchAdded(tx: Tx, itemId: string, now: Date) {
+  await tx.execute(sql`update item set last_synced_at = least(${now.toISOString()}::timestamptz, coalesce(greatest(
+      (select max(b.as_of) from balance_snapshot b join account a on a.id = b.account_id
+        where a.item_id = ${itemId}),
+      (select max(t.date) + interval '12 hours' from transaction t
+        join account a on a.id = t.account_id
+        where a.item_id = ${itemId} and t.removed_at is null)), ${now.toISOString()}::timestamptz))
+    where id = ${itemId}`);
+}
+
+/**
+ * Takes out a file's copy of each transaction a link just sent (its bank shared more history, or
+ * it posted after the file was made). One for one, closest day first; the row stays, marked
+ * removed, so the same file can't bring it back.
+ */
+export async function yieldToLink(
+  tx: Tx,
+  added: { accountId: string; date: string; authorizedDate: string | null; amount: string }[],
+  at: Date,
+): Promise<number> {
+  const accounts = [...new Set(added.map((t) => t.accountId))];
+  if (!accounts.length) return 0;
+  const first = added.reduce((d, t) => (t.date < d ? t.date : d), added[0]?.date ?? "");
+  const files = await tx
+    .select({
+      id: transaction.id,
+      accountId: transaction.accountId,
+      date: transaction.date,
+      authorized: transaction.authorizedDate,
+      amount: transaction.amount,
+    })
+    .from(transaction)
+    .where(
+      and(
+        inArray(transaction.accountId, accounts),
+        isNotNull(transaction.csvFingerprint),
+        isNull(transaction.removedAt),
+        sql`${transaction.date} >= ${addDays(first, -2 * SAME_TXN_DAYS)}`,
+      ),
+    );
+  if (!files.length) return 0;
+  const gone: string[] = [];
+  for (const accountId of accounts) {
+    const rows = files.filter((f) => f.accountId === accountId);
+    const matched = matchLinked(
+      rows.map((f) => ({ ...f, description: "" })),
+      added.filter((t) => t.accountId === accountId),
+    );
+    for (const i of matched) gone.push((rows[i] as { id: string }).id);
+  }
+  if (gone.length) {
+    await tx
+      .update(transaction)
+      .set({ removedAt: at, updatedAt: at })
+      .where(inArray(transaction.id, gone));
+  }
+  return gone.length;
+}
+
+// The command line's import ------------------------------------------------------------------
 
 export interface CsvImportOptions {
   /** Whose data this is. */
@@ -106,6 +292,8 @@ export interface CsvImportOptions {
   flipSign: boolean;
   /** Current balance to snapshot, if the export doesn't carry one. */
   balance?: string;
+  /** The day that balance is from. Left out, it's the day of the file's newest transaction. */
+  balanceOn?: string;
 }
 
 export interface CsvImportResult {
@@ -113,14 +301,16 @@ export interface CsvImportResult {
   accountId: string;
   inserted: number;
   skipped: number;
+  /** The day the balance was saved for, when there was one. */
+  balanceOn?: string;
 }
 
-export async function importCsv(
-  db: Db,
+/** Reads a file by the column names the caller gives. */
+export function readNamedColumns(
   text: string,
-  opts: CsvImportOptions,
-  now: Date = new Date(),
-): Promise<CsvImportResult> {
+  columns: CsvImportOptions["columns"],
+  flipSign: boolean,
+): StatementRow[] {
   const [header, ...rows] = parseCsv(text);
   if (!header) throw new Error("empty CSV");
   const col = (name: string) => {
@@ -129,102 +319,102 @@ export async function importCsv(
     return i;
   };
   const [dateCol, amountCol, descCol] = [
-    col(opts.columns.date),
-    col(opts.columns.amount),
-    col(opts.columns.description),
+    col(columns.date),
+    col(columns.amount),
+    col(columns.description),
   ];
-
-  const parsed = rows.map((r, i) => {
-    const line = i + 2;
+  return rows.map((r, i) => {
     try {
       const amount = parseAmount(r[amountCol] ?? "");
       return {
         date: parseDate(r[dateCol] ?? ""),
-        amount: opts.flipSign ? negate(amount) : amount,
+        authorized: null,
+        amount: flipSign ? negate(amount) : amount,
         description: (r[descCol] ?? "").trim(),
       };
     } catch (err) {
-      throw new Error(`line ${line}: ${(err as Error).message}`);
+      throw new Error(`line ${i + 2}: ${(err as Error).message}`);
     }
   });
+}
 
+/** The newest day in a file's rows. */
+export const newestDay = (rows: Pick<StatementRow, "date">[]) =>
+  rows.reduce<string | null>((d, r) => (d === null || r.date > d ? r.date : d), null);
+
+/** Finds or makes the institution the owner added by hand, by name. */
+export async function addedItem(tx: Tx, userId: string, institution: string): Promise<string> {
+  const [found] = await tx
+    .select({ id: item.id })
+    .from(item)
+    .where(
+      and(
+        eq(item.userId, userId),
+        eq(item.source, "csv"),
+        sql`lower(${item.institutionName}) = lower(${institution})`,
+      ),
+    );
+  if (found) return found.id;
+  const [made] = await tx
+    .insert(item)
+    .values({ userId, source: "csv", institutionName: institution })
+    .returning({ id: item.id });
+  if (!made) throw new Error("item insert returned no row");
+  return made.id;
+}
+
+/**
+ * Imports a file into the account of that name the owner added, making it if it's new. `rows` is
+ * what the file was read as; without it, the columns named in `opts` are read.
+ */
+export async function importCsv(
+  db: Db,
+  text: string,
+  opts: CsvImportOptions,
+  now: Date = new Date(),
+  statement?: Pick<Statement, "rows" | "balance">,
+): Promise<CsvImportResult> {
+  const rows = statement?.rows ?? readNamedColumns(text, opts.columns, opts.flipSign);
+  const balance = opts.balance !== undefined ? parseAmount(opts.balance) : null;
+  const today = now.toISOString().slice(0, 10);
+  // A balance with no day given goes with the file: one from June is not today's.
+  const given = opts.balanceOn ? parseDate(opts.balanceOn) : null;
+  if (given && given > today) throw new Error("the balance's date is in the future");
   return db.transaction(async (tx) => {
-    let [it] = await tx
-      .select({ id: item.id })
-      .from(item)
-      .where(
-        and(
-          eq(item.userId, opts.userId),
-          eq(item.source, "csv"),
-          eq(item.institutionName, opts.institution),
-        ),
-      );
-    if (!it) {
-      [it] = await tx
-        .insert(item)
-        .values({ userId: opts.userId, source: "csv", institutionName: opts.institution })
-        .returning({ id: item.id });
-    }
-    if (!it) throw new Error("item insert returned no row");
-
+    const itemId = await addedItem(tx, opts.userId, opts.institution);
     let [acc] = await tx
-      .select({ id: account.id })
+      .select()
       .from(account)
-      .where(and(eq(account.itemId, it.id), eq(account.name, opts.account)));
+      .where(and(eq(account.itemId, itemId), eq(account.name, opts.account)));
     if (!acc) {
       [acc] = await tx
         .insert(account)
         .values({
           userId: opts.userId,
-          itemId: it.id,
+          itemId,
           name: opts.account,
           type: opts.type,
           subtype: opts.subtype ?? null,
           currency: opts.currency,
         })
-        .returning({ id: account.id });
+        .returning();
     }
     if (!acc) throw new Error("account insert returned no row");
-    const accountId = acc.id;
-
-    // Identical rows (two same-day coffees) stay distinct through their ordinal in the file.
-    const seen = new Map<string, number>();
-    const values = parsed.map((p) => {
-      const key = `${accountId}|${p.date}|${p.amount}|${p.description}`;
-      const n = seen.get(key) ?? 0;
-      seen.set(key, n + 1);
-      return {
-        userId: opts.userId,
-        accountId,
-        csvFingerprint: createHash("sha256").update(`${key}|${n}`).digest("hex"),
-        date: p.date,
-        amount: p.amount,
-        currency: opts.currency,
-        name: p.description,
-        pending: false,
-      };
-    });
-    let inserted = 0;
-    for (let i = 0; i < values.length; i += 500) {
-      const batch = values.slice(i, i + 500);
-      if (batch.length === 0) continue;
-      const rowsIn = await tx
-        .insert(transaction)
-        .values(batch)
-        .onConflictDoNothing({ target: transaction.csvFingerprint })
-        .returning({ id: transaction.id });
-      inserted += rowsIn.length;
-    }
-    if (opts.balance !== undefined) {
-      await tx.insert(balanceSnapshot).values({
-        userId: opts.userId,
-        accountId,
-        current: parseAmount(opts.balance),
-        currency: opts.currency,
-        asOf: now,
-      });
-    }
-    await tx.update(item).set({ lastSyncedAt: now }).where(eq(item.id, it.id));
-    return { itemId: it.id, accountId, inserted, skipped: values.length - inserted };
+    const plan = await planImport(tx, acc.id, rows);
+    const inserted = await saveImport(tx, { ...acc, currency: opts.currency }, plan);
+    const own = statement?.balance ?? null;
+    const save =
+      balance !== null
+        ? { amount: balance, on: given ?? newestDay(rows) ?? today }
+        : own && { amount: own.amount, on: own.on };
+    if (save) await saveBalance(tx, { ...acc, currency: opts.currency }, save.amount, save.on, now);
+    await touchAdded(tx, itemId, now);
+    return {
+      itemId,
+      accountId: acc.id,
+      inserted,
+      skipped: rows.length - inserted,
+      ...(save ? { balanceOn: save.on } : {}),
+    };
   });
 }

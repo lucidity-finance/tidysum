@@ -301,6 +301,8 @@ type Liability = {
   name: string;
   kind: string;
   last_statement_balance: string | null;
+  /** The owner added it themselves (decision 0048). */
+  added?: boolean;
   minimum_payment: string | null;
   next_payment_due_date: string | null;
   current_balance: string | null;
@@ -475,7 +477,13 @@ export function upcomingEntries(input: {
   }
   // A card's payment the bank shows is its statement when the card is linked: counted once, as
   // the buffer counts it.
-  const cards = input.liabilities.filter((l) => l.kind === "credit" && l.next_payment_due_date);
+  // A card the owner added may not say what's due; then the bank's word stays.
+  const cards = input.liabilities.filter(
+    (l) =>
+      l.kind === "credit" &&
+      l.next_payment_due_date &&
+      (!l.added || statementDue(l, today, until, input.payStatementInFull)),
+  );
   const linkedCard = (issuer: string | null | undefined) =>
     !!issuer &&
     cards.some(

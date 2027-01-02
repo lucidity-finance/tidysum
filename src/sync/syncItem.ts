@@ -14,6 +14,7 @@ import {
   syncRun,
   transaction,
 } from "../db/schema.js";
+import { yieldToLink } from "../ingest/csv.js";
 import {
   MUTATION_DURING_PAGINATION,
   type PlaidAccount,
@@ -156,8 +157,18 @@ async function applyTransactionPages(
     );
     const accountIds = await itemAccountIds(tx, itemId);
     for (const page of pages) {
-      await upsertTransactions(tx, userId, accountIds, page.added);
+      const fresh = await upsertTransactions(tx, userId, accountIds, page.added);
       await upsertTransactions(tx, userId, accountIds, page.modified);
+      // What a bank's file added to these accounts gives way to the link's own copy. Some links
+      // send the last weeks again on every sync; those have had their turn.
+      await yieldToLink(
+        tx,
+        page.added.flatMap((t) => {
+          const accountId = accountIds.get(t.accountId);
+          return accountId && fresh.has(t.transactionId) ? [{ ...t, accountId }] : [];
+        }),
+        at,
+      );
       const removedIds = page.removed.map((r) => r.transactionId);
       if (removedIds.length > 0) {
         await tx
@@ -241,12 +252,14 @@ async function snapshotBalances(
   if (rows.length > 0) await db.insert(balanceSnapshot).values(rows).onConflictDoNothing();
 }
 
+/** Saves transactions, and says which of them Tidysum sees for the first time. */
 async function upsertTransactions(
   tx: Tx,
   userId: string,
   accountIds: Map<string, string>,
   txns: PlaidTransaction[],
-) {
+): Promise<Set<string>> {
+  const fresh = new Set<string>();
   for (const t of txns) {
     const accountId = accountIds.get(t.accountId);
     if (!accountId) throw new Error(`transaction ${t.transactionId} references unknown account`);
@@ -267,14 +280,33 @@ async function upsertTransactions(
       pendingTransactionId: t.pendingTransactionId,
       removedAt: null,
     };
-    await tx
+    const [row] = await tx
       .insert(transaction)
       .values(values)
       .onConflictDoUpdate({
         target: transaction.plaidTransactionId,
         set: { ...values, updatedAt: sql`now()` },
-      });
+      })
+      // A row an insert made, rather than updated, has no xmax.
+      .returning({ inserted: sql<boolean>`xmax = 0` });
+    if (!row?.inserted) continue;
+    // One that posts a pending transaction seen here isn't new: a file was already matched
+    // against that, unless the amount changed (a tip).
+    const [seen] = t.pendingTransactionId
+      ? await tx
+          .select({ id: transaction.id })
+          .from(transaction)
+          .where(
+            and(
+              eq(transaction.plaidTransactionId, t.pendingTransactionId),
+              eq(transaction.accountId, accountId),
+              eq(transaction.amount, t.amount),
+            ),
+          )
+      : [];
+    if (!seen) fresh.add(t.transactionId);
   }
+  return fresh;
 }
 
 async function syncHoldings(

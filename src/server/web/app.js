@@ -1001,7 +1001,7 @@ function providers() {
 
 function chooseProvider() {
   const dialog = $("#providers");
-  const choice = (title, text, onpick) =>
+  const choice = (title, text, onpick, mark) =>
     h(
       "button",
       {
@@ -1012,7 +1012,9 @@ function chooseProvider() {
           onpick().catch((e) => toast(e.message, "error"));
         },
       },
-      h("span", { class: "avatar", style: { "--hue": hue(title) } }, initials(title)),
+      mark
+        ? h("span", { class: "avatar is-plain", "aria-hidden": "true" }, mark)
+        : h("span", { class: "avatar", style: { "--hue": hue(title) } }, initials(title)),
       h("span", null, h("strong", null, title), h("span", { class: "muted small" }, text)),
     );
   const options = providers().map((p) => {
@@ -1034,6 +1036,14 @@ function chooseProvider() {
       () => openLink(),
     );
   });
+  options.push(
+    choice(
+      "Add one yourself",
+      "For what won't link: a small bank, a 401(k), a loan, a house. Enter its balance, and add its transactions from a file if you like.",
+      () => openAccountForm(),
+      icon("pencil"),
+    ),
+  );
   fill($("#providers-list"), options);
   $("#providers-cancel").onclick = () => dialog.close();
   dialog.showModal();
@@ -1049,13 +1059,7 @@ function startLink(button, itemId, bank, source) {
         ? goToBank(bank, itemId)
         : itemId
           ? openLink(itemId)
-          : providers().length > 1
-            ? chooseProvider()
-            : viaEnableBanking()
-              ? pickBank()
-              : providers()[0] === "simplefin"
-                ? openSimpleFin()
-                : openLink(itemId);
+          : chooseProvider();
   run
     .catch((e) => toast(e.message, "error"))
     .finally(() => {
@@ -1074,6 +1078,587 @@ function linkButton(label, opts = {}) {
     opts.itemId ? icon("refresh") : icon("plus"),
     label,
   );
+}
+
+// Accounts added here (decision 0048) ---------------------------------------------------------
+
+// Not every account can be linked: a small bank, a 401(k), a loan, a house. The owner adds those
+// here with a balance and the day it's from, and everything else is optional. The same dialog
+// updates one later, and adds a bank's file of older transactions to a linked account.
+
+/** What the form offers, fetched the first time it opens. */
+let accountKinds = null;
+async function loadKinds() {
+  accountKinds ??= await api("/api/account-kinds");
+  return accountKinds;
+}
+
+/** "1,234.5" as typed, in cents; null while it isn't an amount. */
+function typedCents(s) {
+  const t = String(s ?? "").replace(/[$£€,\s]/g, "");
+  return /^-?\d+(\.\d*)?$/.test(t) ? cents(t) : null;
+}
+const plainCents = (c) =>
+  `${c < 0n ? "-" : ""}${(c < 0n ? -c : c) / 100n}.${String((c < 0n ? -c : c) % 100n).padStart(2, "0")}`;
+
+/** Bank files come in whatever the bank's own system writes. */
+async function readText(file) {
+  if (file.size > 3_500_000)
+    throw new Error("That file is too big. Download a shorter range of dates.");
+  const bytes = await file.arrayBuffer();
+  const utf16 = new Uint8Array(bytes.slice(0, 2)).join() === "255,254";
+  if (utf16) return new TextDecoder("utf-16le").decode(bytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
+const field = (label, input, cls = "") =>
+  h("label", { class: `key-field ${cls}` }, h("span", null, label), input);
+const textInput = (props = {}) =>
+  h("input", { class: "input", type: "text", autocomplete: "off", ...props });
+const amountInput = (props = {}) => textInput({ inputmode: "decimal", ...props });
+
+/**
+ * Picks a bank's file and shows what it would add before anything is saved. `target` says which
+ * account it's for (or what kind is being added); `onread` hears about each file read.
+ */
+function filePicker(target, onread) {
+  let file = null;
+  let read = null;
+  const out = h("div", { class: "file-read", "aria-live": "polite" });
+  const input = h("input", {
+    type: "file",
+    accept: ".csv,.tsv,.txt,text/csv",
+    hidden: true,
+    onchange: async () => {
+      const picked = input.files?.[0];
+      input.value = "";
+      if (!picked) return;
+      try {
+        file = { name: picked.name, text: await readText(picked), swap: false, unmatched: false };
+        await look();
+      } catch (e) {
+        clear(e.message);
+      }
+    },
+  });
+  const pick = h(
+    "button",
+    { class: "btn btn-sm", type: "button", onclick: () => input.click() },
+    "Choose a file",
+  );
+  function clear(problem) {
+    file = null;
+    read = null;
+    pick.textContent = "Choose a file";
+    fill(out, problem ? h("p", { class: "dialog-error small", role: "alert" }, problem) : null);
+    onread(null);
+  }
+  async function look() {
+    if (!file) return;
+    const { name, ...body } = file;
+    try {
+      read = await api("/api/accounts/preview", { ...target(), file: body });
+    } catch (e) {
+      return clear(e.message);
+    }
+    pick.textContent = "Choose another";
+    show(name);
+    onread(read);
+  }
+  const again = (change) => {
+    Object.assign(file, change);
+    look();
+  };
+  function show(name) {
+    const r = read;
+    const news = [
+      r.linked_from || r.already
+        ? `${plural(r.add, "new transaction")}`
+        : plural(r.add, "transaction"),
+      r.already ? `${r.already} already here` : null,
+      r.pending ? `${r.pending} pending, left for your next file` : null,
+    ].filter(Boolean);
+    fill(
+      out,
+      h("p", { class: "file-sum" }, h("strong", null, news.join(" · "))),
+      h("p", { class: "muted small" }, `${name}, ${day(r.from)} to ${day(r.to)}`),
+      r.unsure
+        ? h(
+            "p",
+            { class: "file-unsure small" },
+            "This file doesn't say which way the money went. Check that these look right.",
+          )
+        : null,
+      h(
+        "ul",
+        { class: "file-rows" },
+        r.sample.map((t) => {
+          const c = cents(t.amount);
+          return h(
+            "li",
+            null,
+            h("span", { class: "muted" }, dayShort(t.date)),
+            h("span", { class: "file-what" }, t.description),
+            h("span", { class: "num" }, c > 0n ? usd(-c) : `+${usd(-c)}`),
+          );
+        }),
+      ),
+      h(
+        "p",
+        { class: "file-totals small muted" },
+        h("span", null, `${usd(r.out)} out · ${usd(r.in)} in`),
+        h(
+          "button",
+          { class: "link-button", type: "button", onclick: () => again({ swap: !file.swap }) },
+          "Swap in and out",
+        ),
+      ),
+      r.linked_from && (r.unmatched || file.unmatched)
+        ? h(
+            "label",
+            { class: "file-also small" },
+            h("input", {
+              type: "checkbox",
+              checked: file.unmatched,
+              onchange: (ev) => again({ unmatched: ev.currentTarget.checked }),
+            }),
+            h(
+              "span",
+              null,
+              file.unmatched
+                ? `Also adding what your bank's link doesn't show since ${day(r.linked_from)}`
+                : `Also add ${r.unmatched} your bank's link doesn't show since ${day(r.linked_from)}. They could be counted twice if the bank words them differently.`,
+            ),
+          )
+        : null,
+    );
+  }
+  return {
+    node: h("div", { class: "file-pick" }, input, pick, out),
+    /** The file as the server takes it, or null. */
+    body: () =>
+      file && read ? { text: file.text, swap: file.swap, unmatched: file.unmatched } : null,
+    look,
+    clear,
+  };
+}
+
+/** What an investment account holds, a row each. One amount left empty is the rest of the balance. */
+function holdingRows(kinds, before, balanceOf) {
+  const funds = new Map(kinds.funds.map((f) => [f.ticker, f.name]));
+  const rows = [];
+  let touched = false;
+  const list = h("div", { class: "hold-rows" });
+  const sum = h("p", { class: "hold-sum small muted", "aria-live": "polite" });
+  const dated = (s) =>
+    /retirement|target|lifepath|freedom|lifecycle|life cycle|destination/i.test(s) &&
+    /\b20[1-9]\d\b/.test(s);
+  const filled = () => rows.filter((r) => r.name.value.trim() || r.value.value.trim());
+  function rest() {
+    const open = filled().filter((r) => !r.value.value.trim());
+    const total = balanceOf();
+    if (open.length !== 1 || total === null) return null;
+    const others = filled().reduce((t, r) => t + (typedCents(r.value.value) ?? 0n), 0n);
+    return total > others ? { row: open[0], value: total - others } : null;
+  }
+  function refresh() {
+    const left = rest();
+    for (const r of rows) {
+      const name = r.name.value.trim();
+      // Its ticker, or a target-date fund's year, already says what it is.
+      r.cls.hidden = !name || funds.has(name.toUpperCase()) || dated(name);
+      r.known.textContent = funds.get(name.toUpperCase()) ?? "";
+      r.value.placeholder = left?.row === r ? plainCents(left.value) : "Amount";
+    }
+    const total = balanceOf();
+    const have =
+      filled().reduce((t, r) => t + (typedCents(r.value.value) ?? 0n), 0n) + (left?.value ?? 0n);
+    sum.textContent =
+      !touched || !filled().length || total === null || have === total
+        ? ""
+        : `${usd(have)} of ${usd(total)}`;
+  }
+  function add(row = {}) {
+    const r = {
+      name: textInput({
+        list: "added-funds",
+        placeholder: "Fund or ticker",
+        "aria-label": "Fund or ticker",
+        value: row.name ?? "",
+      }),
+      cls: h(
+        "select",
+        { class: "select select-sm", "aria-label": "What kind of fund it is" },
+        h("option", { value: "" }, "What is it?"),
+        kinds.classes.map((c) =>
+          h("option", { value: c.id, selected: c.id === row.asset_class }, c.label),
+        ),
+      ),
+      value: amountInput({ "aria-label": "Amount", value: row.value ?? "" }),
+      known: h("span", { class: "hold-known muted small" }),
+    };
+    const gone = h(
+      "button",
+      {
+        class: "btn btn-sm btn-quiet btn-icon",
+        type: "button",
+        title: "Take it off",
+        "aria-label": "Take it off",
+        onclick: () => {
+          rows.splice(rows.indexOf(r), 1);
+          r.node.remove();
+          touched = true;
+          refresh();
+        },
+      },
+      icon("trash"),
+    );
+    r.node = h("div", { class: "hold-row" }, r.name, r.value, gone, r.known, r.cls);
+    r.node.addEventListener("input", () => {
+      touched = true;
+      refresh();
+    });
+    rows.push(r);
+    list.append(r.node);
+    return r;
+  }
+  for (const b of before) add(b);
+  refresh();
+  return {
+    node: h(
+      "div",
+      { class: "key-field" },
+      h("span", null, "What it holds"),
+      h(
+        "p",
+        { class: "field-note muted small" },
+        "Optional. It lets this account count toward your investment mix.",
+      ),
+      h(
+        "datalist",
+        { id: "added-funds" },
+        kinds.funds.map((f) => h("option", { value: f.ticker }, f.name)),
+      ),
+      list,
+      h(
+        "div",
+        { class: "hold-foot" },
+        h(
+          "button",
+          {
+            class: "btn btn-sm",
+            type: "button",
+            onclick: () => {
+              touched = true;
+              add().name.focus();
+              refresh();
+            },
+          },
+          icon("plus"),
+          "Add a fund",
+        ),
+        sum,
+      ),
+    ),
+    refresh,
+    /** Undefined when nothing changed, so a new balance moves what's there in proportion. */
+    body() {
+      if (!touched) return undefined;
+      const left = rest();
+      return filled().map((r) => ({
+        name: r.name.value.trim(),
+        asset_class: (!r.cls.hidden && r.cls.value) || null,
+        value: r.value.value.trim() || (left?.row === r ? plainCents(left.value) : ""),
+      }));
+    },
+  };
+}
+
+/** Opens the dialog on `content`; `save` runs on submit, and a problem shows above the buttons. */
+function accountDialog({ title, content, saveLabel, save, extra }) {
+  const dialog = $("#account-form");
+  const error = h("p", { class: "dialog-error small", role: "alert", hidden: true });
+  const button = h("button", { class: "btn btn-primary", type: "submit" }, saveLabel);
+  const form = h(
+    "form",
+    {
+      novalidate: true,
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        if (button.disabled) return;
+        button.disabled = true;
+        error.hidden = true;
+        try {
+          await save();
+          dialog.close();
+          await load(...ALL);
+        } catch (e) {
+          error.textContent = e.message;
+          error.hidden = false;
+          error.scrollIntoView({ block: "nearest" });
+        }
+        button.disabled = false;
+      },
+    },
+    h("h2", null, title),
+    content,
+    error,
+    h(
+      "div",
+      { class: "dialog-actions" },
+      extra,
+      h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Cancel"),
+      button,
+    ),
+  );
+  // What was wrong is no longer said once they change something.
+  form.addEventListener("input", () => {
+    error.hidden = true;
+  });
+  fill(dialog, form);
+  dialog.showModal();
+  return { dialog, button };
+}
+
+/** Adds an account, or updates one the owner added (`a`). */
+async function openAccountForm(a = null) {
+  const [kinds, entered] = await Promise.all([
+    loadKinds(),
+    a ? api(`/api/accounts/${a.id}/entered`) : null,
+  ]);
+  const typeNow = () => (a ? a.type : kinds.kinds.find((k) => k.id === kind.value)?.type);
+  const owes = () => ["credit", "loan"].includes(typeNow());
+
+  const groups = [...new Set(kinds.kinds.map((k) => k.group))];
+  const kind = h(
+    "select",
+    { class: "select", onchange: () => shape() },
+    groups.map((g) =>
+      h(
+        "optgroup",
+        { label: g },
+        kinds.kinds.filter((k) => k.group === g).map((k) => h("option", { value: k.id }, k.label)),
+      ),
+    ),
+  );
+  const banks = [
+    ...new Set((ok("items")?.items || []).map((i) => institutionName(i.institutionName))),
+  ].filter(Boolean);
+  const where = textInput({ list: "added-banks", placeholder: "Your bank or company" });
+  const name = textInput({ value: a?.name ?? "", maxlength: "100" });
+  const balance = amountInput({ value: entered?.balance ?? "", placeholder: "0.00" });
+  const on = h("input", {
+    class: "input",
+    type: "date",
+    max: localToday(),
+    value: entered?.as_of ?? localToday(),
+  });
+  // A balance typed now is from today unless they say otherwise; one from a file is from its day.
+  let dayPicked = false;
+  let balanceTyped = false;
+  on.addEventListener("input", () => {
+    dayPicked = true;
+  });
+  balance.addEventListener("input", () => {
+    balanceTyped = true;
+    if (!dayPicked) on.value = localToday();
+    holds.refresh();
+  });
+  const terms = {
+    apr: textInput({
+      inputmode: "decimal",
+      placeholder: "%",
+      value: entered?.terms?.apr ?? "",
+    }),
+    minimum: amountInput({ placeholder: "0.00", value: entered?.terms?.minimum_payment ?? "" }),
+    due: h("input", { class: "input", type: "date", value: entered?.terms?.due_on ?? "" }),
+  };
+  const holds = holdingRows(kinds, entered?.holdings ?? [], () => typedCents(balance.value));
+  const file = filePicker(
+    () => (a ? { account_id: a.id } : { kind: kind.value }),
+    (read) => {
+      const b = read?.balance;
+      if (!b || balanceTyped || (entered?.as_of && b.on <= entered.as_of)) return;
+      balance.value = Number(b.amount) === 0 ? "0.00" : b.amount;
+      on.value = b.on;
+    },
+  );
+
+  const balanceName = h("span");
+  const whereField = field("Where it is", where);
+  const nameField = field("Name", name);
+  const aprField = field("Interest rate", null);
+  const termsField = h(
+    "div",
+    { class: "field-row is-three" },
+    aprField,
+    field("Minimum payment", terms.minimum),
+    field("Next due", terms.due),
+  );
+  // The same rate as a loan's, here what a bank account pays.
+  const paysField = field("Interest rate it pays", null);
+  const fileField = h(
+    "div",
+    { class: "key-field" },
+    h("span", null, "Transactions"),
+    h(
+      "p",
+      { class: "field-note muted small" },
+      "Optional. Download a CSV from your bank's site, so your spending counts them.",
+    ),
+    file.node,
+  );
+  function shape() {
+    const type = typeNow();
+    whereField.hidden = !!a || type === "other";
+    balanceName.textContent = owes()
+      ? "What you owe"
+      : type === "other"
+        ? "What it's worth"
+        : "Balance";
+    termsField.hidden = !owes();
+    const subtype = a ? a.subtype : kind.value;
+    paysField.hidden = !["checking", "savings", "money market"].includes(subtype);
+    (paysField.hidden ? aprField : paysField).append(terms.apr);
+    holds.node.hidden = type !== "investment";
+    fileField.hidden = !["depository", "credit"].includes(type);
+    if (!a) name.placeholder = kind.selectedOptions[0]?.textContent ?? "";
+    // A card's file reads the other way round from a bank account's.
+    if (fileField.hidden) file.clear();
+    else file.look();
+  }
+  const value = (x) => x.value.trim() || null;
+  const save = async () => {
+    const type = typeNow();
+    const body = {
+      name: value(name),
+      balance: balance.value.trim(),
+      as_of: on.value,
+      ...(owes() || !paysField.hidden
+        ? {
+            terms: {
+              apr: value(terms.apr),
+              minimum_payment: value(terms.minimum),
+              due_on: value(terms.due),
+            },
+          }
+        : {}),
+      ...(type === "investment" ? { holdings: holds.body() } : {}),
+      ...(!fileField.hidden && file.body() ? { file: file.body() } : {}),
+    };
+    if (!body.balance) throw new Error(`Fill in ${owes() ? "what you owe" : "the balance"}.`);
+    if (!body.as_of) throw new Error("Fill in the day the balance is from.");
+    if (a) {
+      await api(`/api/accounts/${a.id}/update`, body);
+      toast(`Updated ${body.name ?? a.name}.`, "ok");
+      return;
+    }
+    const made = await api("/api/accounts", {
+      kind: kind.value,
+      institution: whereField.hidden ? null : value(where),
+      ...body,
+    });
+    setBankOpen({ id: made.item_id }, true);
+    toast(
+      made.transactions
+        ? `Added, with ${plural(made.transactions, "transaction")}.`
+        : "Added. Update it here when its balance changes.",
+      "ok",
+    );
+  };
+  shape();
+  accountDialog({
+    title: a ? `Update ${tidyName(a.name)}` : "Add an account yourself",
+    content: [
+      a ? null : field("What it is", kind),
+      whereField,
+      h(
+        "datalist",
+        { id: "added-banks" },
+        banks.map((b) => h("option", { value: b })),
+      ),
+      nameField,
+      h(
+        "div",
+        { class: "field-row" },
+        h("label", { class: "key-field" }, balanceName, balance),
+        field("As of", on),
+      ),
+      paysField,
+      termsField,
+      holds.node,
+      fileField,
+    ],
+    saveLabel: a ? "Save" : "Add account",
+    save,
+    extra: a ? removeAccountButton(a) : null,
+  });
+  (a ? balance : kind).focus();
+}
+
+function removeAccountButton(a) {
+  return h(
+    "button",
+    {
+      class: "btn btn-quiet acct-remove is-first",
+      type: "button",
+      onclick: async (ev) => {
+        const b = ev.currentTarget;
+        const label = tidyName(a.name);
+        const yes = await confirmDialog(
+          `Remove ${label}?`,
+          "This deletes it here with its balances and transactions. Only the audit log is kept.",
+          "Remove",
+        );
+        if (!yes) return;
+        $("#account-form").close();
+        act(b, () => api(`/api/accounts/${a.id}/remove`, {}), `Removed ${label}.`, ALL);
+      },
+    },
+    "Remove",
+  );
+}
+
+/** Older history for a linked account, from a file its bank's site gives. */
+const takesFile = (a) => a.type === "depository" || a.type === "credit";
+function openHistoryForm(it) {
+  const accounts = it.accounts.filter(takesFile);
+  const label = (a) =>
+    [tidyName(shortAccountName(a.name)) || "Account", masked(a.mask)].filter(Boolean).join(" ");
+  const which = h(
+    "select",
+    { class: "select", onchange: () => file.look() },
+    accounts.map((a) => h("option", { value: a.id }, label(a))),
+  );
+  const file = filePicker(
+    () => ({ account_id: which.value }),
+    (read) => {
+      button.disabled = !read?.add;
+      button.textContent = read?.add ? `Add ${plural(read.add, "transaction")}` : "Add";
+    },
+  );
+  const { button } = accountDialog({
+    title: "Add older transactions",
+    content: [
+      h(
+        "p",
+        { class: "small" },
+        `${institutionName(it.institutionName)}'s link only goes back so far. Download a CSV from its site, and what the link already has is skipped.`,
+      ),
+      field("Account", which),
+      h("div", { class: "key-field" }, h("span", null, "File"), file.node),
+    ],
+    saveLabel: "Add",
+    save: async () => {
+      const r = await api(`/api/accounts/${which.value}/import`, file.body());
+      toast(`Added ${plural(r.added, "transaction")}.`, "ok");
+    },
+  });
+  button.disabled = true;
 }
 
 /** Empty states elsewhere point to Accounts, where linking lives, instead of a second button. */
@@ -1248,6 +1833,8 @@ const isRetrying = (it) =>
   it.status === "error" &&
   !!it.lastSyncedAt &&
   Date.now() - new Date(it.lastSyncedAt).getTime() < RETRY_GRACE_MS;
+/** Whether a bank keeps it up to date, rather than the owner. */
+const syncs = (it) => it.source !== "csv";
 const needsAttention = (it) => it.status !== "active" && !isRetrying(it);
 
 /** Warnings this page turns into inline fixes, so they aren't also shown as text. */
@@ -4805,7 +5392,8 @@ function institutionRow(it, open, onToggle) {
     ? ["Retrying", ""]
     : ITEM_STATES[it.status] || [tidyName(it.status), ""];
   const detail = itemDetail(it, name);
-  const synced = it.lastSyncedAt ? `Synced ${ago(it.lastSyncedAt)}` : "Not synced yet";
+  const own = it.source === "csv";
+  const synced = own ? null : it.lastSyncedAt ? `Synced ${ago(it.lastSyncedAt)}` : "Not synced yet";
   const fresh = !!it.lastSyncedAt && Date.now() - toDate(it.lastSyncedAt).getTime() < 6 * 3600e3;
   const fix =
     it.source === "plaid" && broken && it.status !== "disconnected"
@@ -4841,15 +5429,21 @@ function institutionRow(it, open, onToggle) {
           "div",
           {
             class: `conn-sub ${broken ? "warn" : ""}`,
-            title: it.lastSyncedAt ? new Date(it.lastSyncedAt).toLocaleString() : "",
+            title: !own && it.lastSyncedAt ? new Date(it.lastSyncedAt).toLocaleString() : "",
           },
-          h("span", { class: `conn-light ${broken ? "is-warn" : "is-ok"}`, "aria-hidden": "true" }),
+          // Nothing syncs what the owner keeps up themselves, so it has no light.
+          own
+            ? null
+            : h("span", {
+                class: `conn-light ${broken ? "is-warn" : "is-ok"}`,
+                "aria-hidden": "true",
+              }),
           // The page head says when everything synced; a row says it only when it lags.
           [
             count ? `${count} ${count === 1 ? "account" : "accounts"}` : null,
             detail ? `${detail} ${synced}.` : fresh && !broken ? null : synced,
             agentTradesAt(it.institutionName) ? "Your agent can trade here" : null,
-            it.source === "csv" ? "from a file" : null,
+            own ? "added by you" : null,
             it.source === "simplefin" ? "through SimpleFIN" : null,
           ]
             .filter(Boolean)
@@ -5013,7 +5607,13 @@ const KINDS = {
   brokerage: "Brokerage",
   mortgage: "Mortgage",
   student: "Student loan",
-  auto: "Auto loan",
+  auto: "Car loan",
+  529: "529 college savings",
+  loan: "Loan",
+  "real estate": "Home or other property",
+  vehicle: "Vehicle",
+  "life insurance": "Life insurance cash value",
+  "other asset": "Another asset",
 };
 const accountKind = (a) =>
   KINDS[a.subtype] ?? (a.subtype ? tidyName(a.subtype) : tidyName(a.type) || "Account");
@@ -5069,14 +5669,19 @@ function accountRow(a, demo) {
     editingJob = a.id;
     renderAccounts();
   };
+  const name = tidyName(shortAccountName(a.name)) || "Account";
+  const kind = accountKind(a);
   return h(
     "div",
-    { class: "acct" },
+    { class: `acct ${a.entered ? "is-added" : ""}` },
     h(
       "div",
       { class: "acct-id" },
-      h("span", { class: "acct-name" }, tidyName(shortAccountName(a.name)) || "Account"),
-      h("span", { class: "acct-kind" }, accountKind(a), a.mask ? ` ${masked(a.mask)}` : null),
+      h("span", { class: "acct-name" }, name),
+      // An account the owner added without naming it is called what it is.
+      kind === name && !a.mask
+        ? null
+        : h("span", { class: "acct-kind" }, kind, a.mask ? ` ${masked(a.mask)}` : null),
     ),
     editing
       ? jobEditor(a)
@@ -5102,6 +5707,35 @@ function accountRow(a, demo) {
             ? h("span", { class: "acct-keep" }, `Keeps ${usd0(a.keep)}`)
             : null,
           icon("pencil"),
+        ),
+    a.entered && !editing ? enteredBalance(a, demo) : null,
+  );
+}
+
+/** An added account's balance and its day, which only the owner can bring up to date. */
+const BALANCE_OLD_DAYS = 45;
+function enteredBalance(a, demo) {
+  const { balance, as_of } = a.entered;
+  const old = as_of && Date.now() - toDate(as_of).getTime() > BALANCE_OLD_DAYS * 86_400_000;
+  return h(
+    "div",
+    { class: "acct-entered" },
+    h(
+      "div",
+      { class: "acct-balance" },
+      h("span", { class: "num" }, balance === null ? "No balance yet" : usd(balance)),
+      as_of ? h("small", { class: old ? "warn" : "muted" }, `as of ${dayShort(as_of)}`) : null,
+    ),
+    demo
+      ? null
+      : h(
+          "button",
+          {
+            class: "btn btn-sm",
+            type: "button",
+            onclick: () => openAccountForm(a).catch((e) => toast(e.message, "error")),
+          },
+          "Update",
         ),
   );
 }
@@ -5152,7 +5786,8 @@ function institutionBlock(it, demo) {
           "div",
           { class: "acct-list" },
           it.accounts.map((a) => accountRow(a, demo)),
-          demo
+          // An added account is removed where it is updated.
+          demo || it.source === "csv"
             ? null
             : h(
                 "div",
@@ -5162,6 +5797,17 @@ function institutionBlock(it, demo) {
                   { class: "muted acct-hint" },
                   "Your agent writes what each account is for. Click one to say it in your own words.",
                 ),
+                it.accounts.some(takesFile)
+                  ? h(
+                      "button",
+                      {
+                        class: "btn btn-sm btn-quiet acct-history",
+                        type: "button",
+                        onclick: () => openHistoryForm(it),
+                      },
+                      "Add older transactions",
+                    )
+                  : null,
                 removeItemButton(
                   it,
                   institutionName(it.institutionName) || "Unnamed connection",
@@ -5507,8 +6153,8 @@ function renderAccounts() {
       empty(
         "bank",
         "Nothing linked yet",
-        "Link your banks, cards and brokerages. Tidysum only reads them.",
-        linkButton("Link institutions"),
+        "Link your banks, cards and brokerages, or add an account yourself. Tidysum only reads them.",
+        linkButton("Add accounts"),
       ),
       phone,
       phoneAccessSection(),
@@ -5517,6 +6163,7 @@ function renderAccounts() {
   }
   const broken = r.items.filter(needsAttention);
   const lastSync = r.items
+    .filter(syncs)
     .map((it) => it.lastSyncedAt)
     .filter(Boolean)
     .sort()
@@ -5547,7 +6194,8 @@ function renderAccounts() {
           .join(" · "),
       ),
     );
-  else sub.textContent = [syncLine(r.items, broken, lastSync), ...counts].join(" · ");
+  else
+    sub.textContent = [syncLine(r.items, broken, lastSync), ...counts].filter(Boolean).join(" · ");
   const sorted = [...r.items].sort((a, b) => Number(needsAttention(b)) - Number(needsAttention(a)));
   fill(
     root,
@@ -6296,7 +6944,9 @@ function cashChart(held, c, colors, titled = false) {
             style: { flexGrow: String(Number(cents(a.today))) },
             ...hover(
               cashName(a),
-              `${usd(a.today)} · earns ${pct(a.current.effective_apy)}${idleKind(st) ? ", could earn more" : ""}`,
+              a.current.rate_unknown
+                ? usd(a.today)
+                : `${usd(a.today)} · earns ${pct(a.current.effective_apy)}${idleKind(st) ? ", could earn more" : ""}`,
               a.account_id,
             ),
           }),
@@ -6343,6 +6993,9 @@ function cashChart(held, c, colors, titled = false) {
 function cashRow({ a, st }, color) {
   const name = cashName(a);
   const ending = maskOf(a.account_id);
+  const entered = (ok("items")?.items || [])
+    .flatMap((it) => it.accounts || [])
+    .find((x) => x.id === a.account_id)?.entered;
   const fees = cents(a.current.annual_fees);
   return h(
     "div",
@@ -6375,6 +7028,10 @@ function cashRow({ a, st }, color) {
       "div",
       { class: "cash-balance" },
       h("span", { class: "num" }, usd(a.today)),
+      // An account the owner keeps up themselves is only as recent as they left it.
+      entered?.as_of && entered.as_of < localToday()
+        ? h("small", { class: "muted" }, `as of ${dayShort(entered.as_of)}`)
+        : null,
       // Money already sent, which the bank doesn't show leaving yet: left out above.
       a.on_its_way
         ? h(
@@ -6404,8 +7061,13 @@ function cashRow({ a, st }, color) {
             ? `${a.current.basis}\nIt could earn more.`
             : a.current.basis,
       },
-      h("div", { class: "num" }, pct(a.current.effective_apy)),
-      h("small", null, `${usd0(a.current.annual_interest)} a year`),
+      // The owner added it without its rate: no number is better than a made-up zero.
+      a.current.rate_unknown
+        ? h("small", null, "Rate not entered")
+        : [
+            h("div", { class: "num" }, pct(a.current.effective_apy)),
+            h("small", null, `${usd0(a.current.annual_interest)} a year`),
+          ],
     ),
     st.kind === "skipped"
       ? h("div", { class: "cash-note muted" }, `Not compared: ${prose(a.skipped)}.`)
@@ -8918,6 +9580,19 @@ function logText(e) {
       };
     case "screens.problem_closed":
       return { text: `closed a reported problem: ${t}`, why: e.note };
+    case "account.added":
+      return {
+        text: `added ${e.title || d.name || "an account"}`,
+        why: d.transactions ? `With ${plural(d.transactions, "transaction")} from a file.` : null,
+      };
+    case "account.updated":
+      return { text: `brought ${e.title || d.name || "an account"} up to date` };
+    case "account.imported":
+      return {
+        text: `added ${plural(d.transactions ?? 0, "transaction")} to ${e.title || d.name || "an account"} from a file`,
+      };
+    case "account.removed":
+      return { text: `removed ${d.name || "an account"}` };
     case "account.job_set":
       return d.job
         ? { text: `wrote what ${e.title || "an account"} is for`, why: d.job }
@@ -10947,7 +11622,7 @@ function renderSpending() {
 
 /** "Synced 7 hours ago", or what needs fixing, for the Accounts page and its tab's light. */
 function syncLine(items, broken, lastSync) {
-  const synced = lastSync ? `Synced ${ago(lastSync)}` : items.length ? "Not synced yet" : "";
+  const synced = lastSync ? `Synced ${ago(lastSync)}` : items.some(syncs) ? "Not synced yet" : "";
   const others = broken.length && lastSync ? ` · the rest synced ${ago(lastSync)}` : "";
   if (broken.length === 1)
     return `${institutionName(broken[0].institutionName)} needs you${others}`;
@@ -10960,6 +11635,7 @@ function renderBadges() {
   const items = r?.items || [];
   const broken = items.filter(needsAttention);
   const lastSync = items
+    .filter(syncs)
     .map((it) => it.lastSyncedAt)
     .filter(Boolean)
     .sort()
@@ -10968,7 +11644,7 @@ function renderBadges() {
   // the owner (that also lands in Your turn). Its tooltip says when things last synced.
   const dot = $("#dot-accounts");
   const line = syncLine(items, broken, lastSync);
-  dot.hidden = !items.length;
+  dot.hidden = !items.some(syncs);
   dot.classList.toggle("is-warn", broken.length > 0);
   dot.classList.toggle("is-ok", !broken.length && !!lastSync);
   dot.title = broken.length ? line : lastSync ? `All connections working. ${line}.` : line;
@@ -11038,7 +11714,7 @@ function clockTime(s) {
  * last heard from the banks that sync, and which one is behind, if any.
  */
 function renderAsOf() {
-  const items = ok("items")?.items || [];
+  const items = (ok("items")?.items || []).filter(syncs);
   const fresh = items.filter((it) => !needsAttention(it) && it.lastSyncedAt);
   const behind = items.filter(needsAttention);
   const oldest = fresh

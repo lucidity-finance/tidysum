@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { manualHolding } from "../db/schema.js";
 import type { SecurityCatalog } from "./securityCatalog.js";
@@ -6,6 +6,12 @@ import type { SecurityCatalog } from "./securityCatalog.js";
 // Investments no data source can reach, such as Treasuries held at TreasuryDirect. The owner
 // enters each one's value by hand, in one asset class, and updates it now and then. Owner side
 // only; agents read them through row-level security.
+
+// What an account the owner added holds is in the same table with its account_id
+// (src/addedAccounts.ts) and isn't touched here.
+
+const standsAlone = (userId: string) =>
+  and(eq(manualHolding.userId, userId), isNull(manualHolding.accountId));
 
 const VALUE = /^\d{1,15}(\.\d{1,4})?$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -31,7 +37,7 @@ export async function setManualHolding(
     .insert(manualHolding)
     .values({ userId, name, assetClass: h.assetClass, value: h.value, asOf: h.asOf })
     .onConflictDoUpdate({
-      target: [manualHolding.userId, manualHolding.name],
+      target: [manualHolding.userId, manualHolding.accountId, manualHolding.name],
       set: { assetClass: h.assetClass, value: h.value, asOf: h.asOf, updatedAt: new Date() },
     });
 }
@@ -39,7 +45,7 @@ export async function setManualHolding(
 export async function removeManualHolding(db: Db, userId: string, name: string): Promise<boolean> {
   const gone = await db
     .delete(manualHolding)
-    .where(and(eq(manualHolding.userId, userId), eq(manualHolding.name, name.trim())))
+    .where(and(standsAlone(userId), eq(manualHolding.name, name.trim())))
     .returning({ id: manualHolding.id });
   return gone.length > 0;
 }
@@ -53,6 +59,6 @@ export async function listManualHoldings(db: Db, userId: string) {
       asOf: manualHolding.asOf,
     })
     .from(manualHolding)
-    .where(eq(manualHolding.userId, userId))
+    .where(standsAlone(userId))
     .orderBy(manualHolding.name);
 }
