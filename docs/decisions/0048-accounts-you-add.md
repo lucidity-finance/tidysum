@@ -40,5 +40,6 @@ older history could only become a second account, with every overlapping purchas
 ## Consequences
 
 - Nothing updates an added account but the owner, so the page says how old each balance is.
-- Agents read these accounts like any other, but can't add or change them yet.
+- Agents read these accounts like any other, and can add and update them
+  ([decision 0049](0049-three-questions.md)).
 - A due date comes round monthly from the day entered; a loan paid on another rhythm shows wrong.

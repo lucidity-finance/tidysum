@@ -355,12 +355,13 @@ export async function addedItem(tx: Tx, userId: string, institution: string): Pr
       ),
     );
   if (found) return found.id;
-  const [made] = await tx
-    .insert(item)
-    .values({ userId, source: "csv", institutionName: institution })
-    .returning({ id: item.id });
-  if (!made) throw new Error("item insert returned no row");
-  return made.id;
+  // Only these columns: an agent writing an account down may set no others.
+  const { rows } = await tx.execute<{ id: string }>(
+    sql`insert into item (user_id, source, institution_name)
+      values (${userId}, 'csv', ${institution}) returning id`,
+  );
+  if (!rows[0]) throw new Error("item insert returned no row");
+  return rows[0].id;
 }
 
 /**

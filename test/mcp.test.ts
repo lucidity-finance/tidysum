@@ -277,9 +277,12 @@ describe("MCP tools", () => {
       "note_on_action",
       "add_reminder",
       "update_reminder",
+      "add_account",
+      "update_account",
     ];
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
+      "add_account",
       "add_reminder",
       "add_upcoming_money",
       "add_watch",
@@ -323,6 +326,7 @@ describe("MCP tools", () => {
       "stop_action",
       "stop_watch",
       "todays_work",
+      "update_account",
       "update_owner_note",
       "update_reminder",
       "withdraw_action",
@@ -415,6 +419,38 @@ describe("MCP tools", () => {
       .update(account)
       .set({ job: null, jobBy: null })
       .where(eq(account.id, checking.id));
+  });
+
+  it("writes down an account the owner told the agent about, and keeps it up to date", async () => {
+    const { account_id } = await call("add_account", {
+      kind: "auto_loan",
+      where: "Car Finance",
+      balance: "9000",
+      as_of: "2026-02-20",
+      interest_rate: "7.5",
+    });
+    const mine = async () =>
+      (await call("list_accounts")).accounts.find((a: { id: string }) => a.id === account_id);
+    expect(await mine()).toMatchObject({ name: "Car loan", source: "csv", type: "loan" });
+    await call("update_account", { account_id, balance: "8700" });
+    expect((await mine()).balance_as_of).toMatch(/^2026-03-01/);
+    await expect(
+      call("update_account", { account_id, balance: "1", as_of: "2026-01-01" }),
+    ).rejects.toThrow(/newer/);
+    await expect(
+      call("add_account", { kind: "auto_loan", where: "car finance", balance: "9000" }),
+    ).rejects.toThrow(/already added/);
+    // A statement's date with no balance would make an old balance look new.
+    await expect(
+      call("update_account", { account_id, as_of: "2026-03-01", interest_rate: "7" }),
+    ).rejects.toThrow(/give the balance too/);
+    const { accounts } = await call("list_accounts");
+    const linked = accounts.find((a: { source: string }) => a.source !== "csv");
+    await expect(call("update_account", { account_id: linked.id, balance: "1" })).rejects.toThrow(
+      /keeps this one up to date/,
+    );
+    await owner.db.delete(account).where(eq(account.id, account_id));
+    await owner.db.delete(item).where(eq(item.institutionName, "Car Finance"));
   });
 
   it("query_transactions filters, hides removed rows and pages", async () => {

@@ -142,17 +142,21 @@ me?"_. To connect your agent to Tidysum, see [Connect your agent](../README.md#c
 
 ## Accounts you add yourself
 
-Some accounts can't be linked: a small bank, a workplace plan, a loan, a house. On the **Accounts**
-page, click **Add accounts**, then **Add one yourself**. Say what it is, its balance and the day the
-balance is from. That's enough to count it. If you like, also give:
+Some accounts can't be linked: a small bank, a workplace plan, a loan, a house, money a friend owes
+you. Tell your agent ("I have $2,400 in savings at my credit union") and it adds the account. Or, on
+the **Accounts** page, click **Add accounts**, then **Add one yourself**, and say what it is, where
+it is and its balance. That's enough to count it. Enter amounts in your own currency.
+
+**More details, if you have them** has the rest, and why each helps:
 
 - **A bank account or card:** a CSV of its transactions, downloaded from the bank's site. Tidysum
   works out the columns and shows what it read before anything is saved.
-- **Savings:** the rate it pays, so Tidysum can say whether another bank pays more.
-- **A loan or card:** its interest rate, minimum payment and due date.
+- **Savings or checking:** the rate you earn, so Tidysum can say whether another bank pays more.
+- **A loan or card:** its interest rate, payment and due date.
 - **A 401(k), IRA or HSA:** the funds it holds, so it counts toward your investment mix.
 
-Nothing syncs these. Each shows the day its balance is from; **Update** changes it.
+Nothing syncs these. Each shows the day its balance is from; **Update** changes it, or
+tell your agent the new one.
 
 **Older history for a linked card or account:** open its bank on the **Accounts** page and click
 **Add older transactions**. Tidysum skips what the link already has.

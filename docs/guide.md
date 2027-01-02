@@ -70,10 +70,11 @@ are inferred (`src/simplefin/categories.ts`); there are no liabilities.
 
 ## Institutions Plaid can't reach
 
-**Add accounts → Add one yourself** on the Accounts page takes any account: a balance and its day,
-then, where they apply, a CSV of transactions, a loan's terms, or what an investment account holds
-([how](connect-your-accounts.md#accounts-you-add-yourself),
-[decision 0048](decisions/0048-accounts-you-add.md)). They count everywhere linked ones do. After
+**Add accounts → Add one yourself** on the Accounts page takes any account: what it is, where it is
+and its balance, then, if you have them, a CSV of transactions, a loan's terms, or what an
+investment account holds ([how](connect-your-accounts.md#accounts-you-add-yourself), decisions
+[0048](decisions/0048-accounts-you-add.md) and [0049](decisions/0049-three-questions.md)). Or tell
+your agent, which has `add_account` and `update_account`. They count everywhere linked ones do. After
 45 days without an update, Tidysum says the balance is old. Under a linked bank's accounts, **Add
 older transactions** merges a CSV into an account that's already linked: rows from before the link's
 first day are added, rows it already has are skipped, and rows it should have but doesn't are added
@@ -570,8 +571,9 @@ a money style with a mix turns it off.
 Agents get `get_policy`, `check_policy`, `list_styles`, `list_proposals` and `create_proposal` over
 MCP. Only the owner switches styles.
 `create_proposal`, the reports on approved actions above and the record they share with the owner
-are the writes an agent can do. They run as `tidysum_proposer`, a role that can insert proposals and audit events, and
-through one database function add a line to "What I decided", and the policy engine stores a proposal
+are the writes an agent can do. They run as `tidysum_proposer`, a role that can insert proposals and audit events,
+add a line to "What I decided" through one database function, and write the few facts the owner tells
+their agent (cards, upcoming money, accounts with no link), and the policy engine stores a proposal
 that breaks a limit (cash buffer, caps, overpaying a card) as `blocked` with the reasons. The
 admin page shows each proposal on the finding it fixes (by `finding_key`), where the owner can
 approve or dismiss it. Approving checks the proposal again against the active policy and the

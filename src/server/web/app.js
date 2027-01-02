@@ -1039,7 +1039,7 @@ function chooseProvider() {
   options.push(
     choice(
       "Add one yourself",
-      "For what won't link: a small bank, a 401(k), a loan, a house. Enter its balance, and add its transactions from a file if you like.",
+      "For anything that won't link: a small bank, a loan, a pension, a house. It takes what it is and its balance.",
       () => openAccountForm(),
       icon("pencil"),
     ),
@@ -1336,7 +1336,7 @@ function holdingRows(kinds, before, balanceOf) {
       h(
         "p",
         { class: "field-note muted small" },
-        "Optional. It lets this account count toward your investment mix.",
+        "The funds in it, so it counts toward your investment mix.",
       ),
       h(
         "datalist",
@@ -1379,7 +1379,7 @@ function holdingRows(kinds, before, balanceOf) {
 }
 
 /** Opens the dialog on `content`; `save` runs on submit, and a problem shows above the buttons. */
-function accountDialog({ title, content, saveLabel, save, extra }) {
+function accountDialog({ title, content, saveLabel, save, extra, failed }) {
   const dialog = $("#account-form");
   const error = h("p", { class: "dialog-error small", role: "alert", hidden: true });
   const button = h("button", { class: "btn btn-primary", type: "submit" }, saveLabel);
@@ -1397,6 +1397,7 @@ function accountDialog({ title, content, saveLabel, save, extra }) {
           dialog.close();
           await load(...ALL);
         } catch (e) {
+          failed?.(e);
           error.textContent = e.message;
           error.hidden = false;
           error.scrollIntoView({ block: "nearest" });
@@ -1424,59 +1425,93 @@ function accountDialog({ title, content, saveLabel, save, extra }) {
   return { dialog, button };
 }
 
-/** Adds an account, or updates one the owner added (`a`). */
+/**
+ * Adds an account, or updates one the owner added (`a`). Three questions fit any account: what it
+ * is, where it is and its balance. What only some have is folded under them, each with its reason.
+ */
 async function openAccountForm(a = null) {
   const [kinds, entered] = await Promise.all([
     loadKinds(),
     a ? api(`/api/accounts/${a.id}/entered`) : null,
   ]);
-  const typeNow = () => (a ? a.type : kinds.kinds.find((k) => k.id === kind.value)?.type);
+  const kindNow = () => kinds.kinds.find((k) => k.id === (a ? entered.kind : kind.value));
+  const typeNow = () => (a ? a.type : kindNow()?.type);
   const owes = () => ["credit", "loan"].includes(typeNow());
 
-  const groups = [...new Set(kinds.kinds.map((k) => k.group))];
+  const offered = kinds.kinds.filter((k) => k.here);
   const kind = h(
     "select",
     { class: "select", onchange: () => shape() },
-    groups.map((g) =>
+    h("option", { value: "" }, "Choose one"),
+    [...new Set(offered.map((k) => k.group))].map((g) =>
       h(
         "optgroup",
         { label: g },
-        kinds.kinds.filter((k) => k.group === g).map((k) => h("option", { value: k.id }, k.label)),
+        offered.filter((k) => k.group === g).map((k) => h("option", { value: k.id }, k.label)),
       ),
     ),
   );
+  const hint = h("p", { class: "field-note muted small" });
   const banks = [
     ...new Set((ok("items")?.items || []).map((i) => institutionName(i.institutionName))),
   ].filter(Boolean);
-  const where = textInput({ list: "added-banks", placeholder: "Your bank or company" });
+  const where = textInput({ list: "added-banks" });
   const name = textInput({ value: a?.name ?? "", maxlength: "100" });
-  const balance = amountInput({ value: entered?.balance ?? "", placeholder: "0.00" });
+  const balance = amountInput({ value: entered?.balance ?? "", placeholder: usd("0") });
+
+  // A balance typed now is from today unless they say otherwise; one from a file is from its day.
   const on = h("input", {
     class: "input",
     type: "date",
     max: localToday(),
     value: entered?.as_of ?? localToday(),
+    hidden: true,
+    "aria-label": "The day the balance is from",
   });
-  // A balance typed now is from today unless they say otherwise; one from a file is from its day.
   let dayPicked = false;
   let balanceTyped = false;
+  const asOf = h("span");
+  const sayDay = () => {
+    asOf.textContent = on.value === localToday() ? "As of today" : `As of ${day(on.value)}`;
+  };
+  const dayLine = h(
+    "p",
+    { class: "day-line muted small" },
+    asOf,
+    h(
+      "button",
+      {
+        class: "link-button",
+        type: "button",
+        onclick: () => {
+          dayLine.hidden = true;
+          on.hidden = false;
+          on.focus();
+        },
+      },
+      "Use another day",
+    ),
+  );
   on.addEventListener("input", () => {
     dayPicked = true;
   });
   balance.addEventListener("input", () => {
     balanceTyped = true;
     if (!dayPicked) on.value = localToday();
+    sayDay();
     holds.refresh();
   });
+  const rate = () => textInput({ inputmode: "decimal", placeholder: "%" });
   const terms = {
-    apr: textInput({
-      inputmode: "decimal",
-      placeholder: "%",
-      value: entered?.terms?.apr ?? "",
+    apr: rate(),
+    minimum: amountInput({
+      placeholder: usd("0"),
+      value: entered?.terms?.minimum_payment ?? "",
     }),
-    minimum: amountInput({ placeholder: "0.00", value: entered?.terms?.minimum_payment ?? "" }),
     due: h("input", { class: "input", type: "date", value: entered?.terms?.due_on ?? "" }),
   };
+  const pays = rate();
+  (owes() ? terms.apr : pays).value = entered?.terms?.apr ?? "";
   const holds = holdingRows(kinds, entered?.holdings ?? [], () => typedCents(balance.value));
   const file = filePicker(
     () => (a ? { account_id: a.id } : { kind: kind.value }),
@@ -1485,73 +1520,118 @@ async function openAccountForm(a = null) {
       if (!b || balanceTyped || (entered?.as_of && b.on <= entered.as_of)) return;
       balance.value = Number(b.amount) === 0 ? "0.00" : b.amount;
       on.value = b.on;
+      sayDay();
     },
   );
 
   const balanceName = h("span");
-  const whereField = field("Where it is", where);
-  const nameField = field("Name", name);
-  const aprField = field("Interest rate", null);
+  const whereName = h("span");
+  const nameName = h("span");
+  const whereField = h("label", { class: "key-field" }, whereName, where);
+  const nameField = h("label", { class: "key-field" }, nameName, name);
+  const why = (text) => h("p", { class: "field-note muted small" }, text);
+  const minimumName = h("span");
+  const termsWhy = h("p", { class: "field-after muted small" });
   const termsField = h(
     "div",
-    { class: "field-row is-three" },
-    aprField,
-    field("Minimum payment", terms.minimum),
-    field("Next due", terms.due),
+    null,
+    h(
+      "div",
+      { class: "field-row is-three" },
+      field("Interest rate", terms.apr),
+      h("label", { class: "key-field" }, minimumName, terms.minimum),
+      field("Next due", terms.due),
+    ),
+    termsWhy,
   );
-  // The same rate as a loan's, here what a bank account pays.
-  const paysField = field("Interest rate it pays", null);
+  const paysField = h(
+    "label",
+    { class: "key-field" },
+    h("span", null, "Interest rate you earn"),
+    why("So Tidysum can tell you if another bank pays more. Enter 0 if it earns nothing."),
+    pays,
+  );
   const fileField = h(
     "div",
     { class: "key-field" },
     h("span", null, "Transactions"),
-    h(
-      "p",
-      { class: "field-note muted small" },
-      "Optional. Download a CSV from your bank's site, so your spending counts them.",
-    ),
+    why("A CSV file from your bank's site, so they count in your spending."),
     file.node,
   );
+  const more = h(
+    "details",
+    { class: "fold more-fields" },
+    h("summary", null, icon("chevron"), h("span", null, "More details, if you have them")),
+    h("div", { class: "fold-body" }, termsField, paysField, holds.node, fileField),
+  );
+  // The name is asked up front when the kind says too little, and folded away when it doesn't.
+  const nameSpot = h("div");
   function shape() {
+    const k = kindNow();
     const type = typeNow();
-    whereField.hidden = !!a || type === "other";
+    hint.textContent = (!a && k?.hint) || "";
+    hint.hidden = !hint.textContent;
+    whereField.hidden = !!a || (!!k && !k.where);
+    whereName.textContent = k?.where ?? "Where it is";
+    if (k?.nowhere) whereName.append(h("span", { class: "muted" }, " (optional)"));
+    where.placeholder = k?.type === "loan" ? "The lender, or a person" : "";
     balanceName.textContent = owes()
       ? "What you owe"
-      : type === "other"
+      : type === "other" || k?.holds === false
         ? "What it's worth"
         : "Balance";
     termsField.hidden = !owes();
-    const subtype = a ? a.subtype : kind.value;
-    paysField.hidden = !["checking", "savings", "money market"].includes(subtype);
-    (paysField.hidden ? aprField : paysField).append(terms.apr);
-    holds.node.hidden = type !== "investment";
+    minimumName.textContent = type === "credit" ? "Minimum payment" : "Monthly payment";
+    termsWhy.textContent =
+      type === "credit"
+        ? "From its latest statement, so the bill is planned for and Tidysum knows what it costs you."
+        : "From its latest statement, so Tidysum can compare what your debts cost you.";
+    paysField.hidden = !["checking", "savings", "money market"].includes(a?.subtype ?? k?.subtype);
+    holds.node.hidden = type !== "investment" || k?.holds === false;
     fileField.hidden = !["depository", "credit"].includes(type);
-    if (!a) name.placeholder = kind.selectedOptions[0]?.textContent ?? "";
+    const upFront = !a && !!k?.ask_name;
+    nameName.textContent = upFront ? k.ask_name : "What to call it";
+    name.placeholder = upFront ? "" : (k?.name ?? k?.label ?? "");
+    // A name typed for one thing isn't another's, and folded away it would go unseen.
+    if (!upFront && nameField.parentElement === nameSpot) name.value = "";
+    if (upFront) nameSpot.append(nameField);
+    else more.lastElementChild.prepend(nameField);
+    more.hidden =
+      !type || (upFront && [termsField, paysField, holds.node, fileField].every((f) => f.hidden));
     // A card's file reads the other way round from a bank account's.
     if (fileField.hidden) file.clear();
     else file.look();
   }
   const value = (x) => x.value.trim() || null;
   const save = async () => {
-    const type = typeNow();
+    const k = kindNow();
+    if (!a && !k) throw new Error("Choose what it is.");
+    if (!a && k.ask_name && !value(name)) throw new Error("Give it a name.");
+    if (!whereField.hidden && !k.nowhere && !value(where)) {
+      throw new Error(k.type === "loan" ? "Say who you owe." : "Say where it is.");
+    }
+    if (!value(balance)) {
+      const what = balanceName.textContent;
+      throw new Error(`Fill in ${what === "Balance" ? "its balance" : what.toLowerCase()}.`);
+    }
+    if (!on.value) throw new Error("Fill in the day the balance is from.");
     const body = {
       name: value(name),
-      balance: balance.value.trim(),
+      balance: value(balance),
       as_of: on.value,
       ...(owes() || !paysField.hidden
         ? {
             terms: {
-              apr: value(terms.apr),
-              minimum_payment: value(terms.minimum),
-              due_on: value(terms.due),
+              apr: value(owes() ? terms.apr : pays),
+              ...(owes()
+                ? { minimum_payment: value(terms.minimum), due_on: value(terms.due) }
+                : {}),
             },
           }
         : {}),
-      ...(type === "investment" ? { holdings: holds.body() } : {}),
+      ...(!holds.node.hidden ? { holdings: holds.body() } : {}),
       ...(!fileField.hidden && file.body() ? { file: file.body() } : {}),
     };
-    if (!body.balance) throw new Error(`Fill in ${owes() ? "what you owe" : "the balance"}.`);
-    if (!body.as_of) throw new Error("Fill in the day the balance is from.");
     if (a) {
       await api(`/api/accounts/${a.id}/update`, body);
       toast(`Updated ${body.name ?? a.name}.`, "ok");
@@ -1571,31 +1651,35 @@ async function openAccountForm(a = null) {
     );
   };
   shape();
+  sayDay();
   accountDialog({
     title: a ? `Update ${tidyName(a.name)}` : "Add an account yourself",
     content: [
-      a ? null : field("What it is", kind),
+      a
+        ? null
+        : h(
+            "p",
+            { class: "muted small" },
+            "If you've connected an agent, you can tell it instead.",
+          ),
+      a ? null : h("div", null, field("What it is", kind), hint),
+      nameSpot,
       whereField,
       h(
         "datalist",
         { id: "added-banks" },
         banks.map((b) => h("option", { value: b })),
       ),
-      nameField,
-      h(
-        "div",
-        { class: "field-row" },
-        h("label", { class: "key-field" }, balanceName, balance),
-        field("As of", on),
-      ),
-      paysField,
-      termsField,
-      holds.node,
-      fileField,
+      h("div", null, h("label", { class: "key-field" }, balanceName, balance), dayLine, on),
+      more,
     ],
     saveLabel: a ? "Save" : "Add account",
     save,
     extra: a ? removeAccountButton(a) : null,
+    // What's wrong may be in a field that's folded away.
+    failed: (e) => {
+      if (e.status) more.open = true;
+    },
   });
   (a ? balance : kind).focus();
 }
@@ -5443,7 +5527,7 @@ function institutionRow(it, open, onToggle) {
             count ? `${count} ${count === 1 ? "account" : "accounts"}` : null,
             detail ? `${detail} ${synced}.` : fresh && !broken ? null : synced,
             agentTradesAt(it.institutionName) ? "Your agent can trade here" : null,
-            own ? "added by you" : null,
+            own ? "added by hand" : null,
             it.source === "simplefin" ? "through SimpleFIN" : null,
           ]
             .filter(Boolean)
@@ -5614,6 +5698,23 @@ const KINDS = {
   vehicle: "Vehicle",
   "life insurance": "Life insurance cash value",
   "other asset": "Another asset",
+  "cash management": "Cash management",
+  paypal: "Cash or payment app",
+  prepaid: "Prepaid card",
+  "sep ira": "SEP or SIMPLE IRA",
+  "simple ira": "SIMPLE IRA",
+  rrsp: "RRSP",
+  tfsa: "TFSA",
+  resp: "RESP",
+  isa: "ISA",
+  sipp: "SIPP",
+  pension: "Pension",
+  "crypto exchange": "Crypto",
+  "other annuity": "Annuity",
+  "home equity": "Home equity loan",
+  "owed to you": "Money owed to you",
+  business: "Business",
+  other: "Other account",
 };
 const accountKind = (a) =>
   KINDS[a.subtype] ?? (a.subtype ? tidyName(a.subtype) : tidyName(a.type) || "Account");
@@ -7363,7 +7464,7 @@ function cashOutside(places) {
       const name = accountLabel(p.name, p.institution);
       const kind =
         p.kind === "wallet"
-          ? "Payment balance"
+          ? "Cash or payment app"
           : (KIND[p.subtype] ?? titleCase(String(p.subtype || "investment").replace(/_/g, " ")));
       const ending = maskOf(p.account_id);
       return h(
@@ -9402,6 +9503,30 @@ const LOOK_LABELS = {
 };
 const lookLabel = (tool) => LOOK_LABELS[tool] || String(tool || "").replace(/_/g, " ");
 
+/** What an update to an added account changed, in words. */
+function enteredChanges({ before = {}, after = {} }) {
+  const from = (what, a, b, say) =>
+    (a ?? null) === (b ?? null)
+      ? null
+      : b == null
+        ? `${what} taken off (it was ${say(a)}).`
+        : a == null
+          ? `${what}: ${say(b)}.`
+          : `${what} from ${say(a)} to ${say(b)}.`;
+  const [x, y] = [before.terms || {}, after.terms || {}];
+  return (
+    [
+      from("Balance", before.balance, after.balance, usd),
+      from("Interest rate", x.apr, y.apr, pct),
+      from("Payment", x.minimum_payment, y.minimum_payment, usd),
+      from("Next due", x.due_on, y.due_on, day),
+      after.holdings && before.balance === undefined ? "What it holds changed." : null,
+    ]
+      .filter(Boolean)
+      .join(" ") || null
+  );
+}
+
 /** What a refused call was trying to do. */
 const TRY_LABELS = {
   create_proposal: "to suggest an action",
@@ -9425,6 +9550,8 @@ const TRY_LABELS = {
   stop_watch: "to stop watching for something",
   set_account_job: "to write what an account is for",
   add_card: "to add a card",
+  add_account: "to add an account",
+  update_account: "to bring an account up to date",
   remove_card: "to remove a card",
   identify_card: "to say which card an account is",
   submit_fact_check: "to record a rate check",
@@ -9586,7 +9713,10 @@ function logText(e) {
         why: d.transactions ? `With ${plural(d.transactions, "transaction")} from a file.` : null,
       };
     case "account.updated":
-      return { text: `brought ${e.title || d.name || "an account"} up to date` };
+      return {
+        text: `brought ${e.title || d.name || "an account"} up to date`,
+        why: enteredChanges(d),
+      };
     case "account.imported":
       return {
         text: `added ${plural(d.transactions ?? 0, "transaction")} to ${e.title || d.name || "an account"} from a file`,

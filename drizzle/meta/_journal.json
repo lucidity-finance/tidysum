@@ -533,6 +533,13 @@
       "when": 1798865194475,
       "tag": "0075_added_accounts_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798899723595,
+      "tag": "0076_agent_adds_accounts",
+      "breakpoints": true
     }
   ]
 }

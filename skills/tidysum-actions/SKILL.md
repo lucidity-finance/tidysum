@@ -23,6 +23,7 @@ anyone else.
   reminders and watches. Where it and your memory differ, Tidysum is right.
 - Write back in the same turn, without being asked:
   - what they decide, or want from now on: `record_decision`
+  - an account of theirs no link shows, or a newer balance for one: `add_account`, `update_account`
   - what they say about an action, and where it stands: `note_on_action`
   - "remind me to …": `add_reminder`. It needs no approval, because they asked for it. Give it what
     they need that day (the phone number, the questions). `update_reminder` moves it or records how

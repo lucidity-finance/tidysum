@@ -7247,6 +7247,21 @@ body.is-sorting * {
 .dialog .field-note {
   margin: 0 0 var(--sp-2);
 }
+.key-field + .field-note,
+.dialog .field-after {
+  margin: var(--sp-1) 0 0;
+}
+.day-line {
+  display: flex;
+  gap: var(--sp-2);
+  margin: var(--sp-1) 0 0;
+}
+.more-fields {
+  margin-top: var(--sp-3);
+}
+.more-fields > .fold-body {
+  padding-top: 0;
+}
 .hold-row {
   display: grid;
   grid-template-columns: 1fr 8.5rem auto;

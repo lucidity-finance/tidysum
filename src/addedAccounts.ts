@@ -21,6 +21,7 @@ import {
 import { readStatement, type Statement, StatementError } from "./ingest/statement.js";
 import { addDays } from "./policy/balances.js";
 import { type SecurityCatalog, targetDateMix } from "./portfolio/securityCatalog.js";
+import type { CountryCode } from "./region.js";
 
 // Accounts the owner adds themselves (decision 0048): a bank no link reaches, a loan, a 401(k), a
 // house. They live in the same tables as linked ones, under an item with no login (source `csv`),
@@ -33,45 +34,152 @@ export class AddedAccountError extends Error {}
 interface Kind {
   id: string;
   label: string;
-  /** How the picker groups them. */
-  group: "Bank and cards" | "Loans" | "Investments" | "Other things you own";
+  /** How the picker groups them. Each group ends with a kind that fits anything else in it. */
+  group: "Bank accounts and cards" | "Investments and retirement" | "Debts" | "Anything else";
   type: "depository" | "credit" | "loan" | "investment" | "other";
   subtype: string;
   /** For loans and cards: what a liability of this kind is. */
   liability?: "credit" | "mortgage" | "student" | "loan";
+  /** What the account is called when the owner doesn't say; its label otherwise. */
+  name?: string;
+  /** What the form asks for where it is. Null where that's no question, like a house. */
+  where: string | null;
+  /** Where it's listed when the owner leaves that out. Without this, they have to say. */
+  nowhere?: string;
+  /** Its label says too little, so the owner names it: what the form asks. */
+  ask_name?: string;
+  /** A sentence on what counts, where that isn't plain. */
+  hint?: string;
+  /** Whether saying what it holds puts it in the investment mix. */
+  holds?: boolean;
+  /** Only offered in these countries. */
+  countries?: readonly CountryCode[];
 }
 
-const bank = (id: string, label: string, subtype: string, type: Kind["type"] = "depository") =>
-  ({ id, label, group: "Bank and cards", type, subtype }) satisfies Kind;
-const invest = (id: string, label: string, subtype: string) =>
-  ({ id, label, group: "Investments", type: "investment", subtype }) satisfies Kind;
-const loan = (id: string, label: string, subtype: string, kind: Kind["liability"] = "loan") =>
-  ({ id, label, group: "Loans", type: "loan", subtype, liability: kind }) satisfies Kind;
-const own = (id: string, label: string, subtype: string) =>
-  ({ id, label, group: "Other things you own", type: "other", subtype }) satisfies Kind;
+type Extra = Partial<Kind>;
+const OTHER_ASSETS = "Other assets";
+const bank = (id: string, label: string, subtype: string, more: Extra = {}): Kind => ({
+  id,
+  label,
+  group: "Bank accounts and cards",
+  type: "depository",
+  subtype,
+  where: "Which bank or credit union",
+  ...more,
+});
+const invest = (id: string, label: string, subtype: string, more: Extra = {}): Kind => ({
+  id,
+  label,
+  group: "Investments and retirement",
+  type: "investment",
+  subtype,
+  where: "Who it's with",
+  holds: true,
+  ...more,
+});
+const debt = (id: string, label: string, subtype: string, more: Extra = {}): Kind => ({
+  id,
+  label,
+  group: "Debts",
+  type: "loan",
+  subtype,
+  liability: "loan",
+  where: "Who you owe",
+  ...more,
+});
+const own = (id: string, label: string, subtype: string, more: Extra = {}): Kind => ({
+  id,
+  label,
+  group: "Anything else",
+  type: "other",
+  subtype,
+  where: null,
+  nowhere: OTHER_ASSETS,
+  ...more,
+});
+const US = { countries: ["US"] } as const;
 
 /** What the owner can add. Types and subtypes are Plaid's, so every check knows them. */
 export const ACCOUNT_KINDS: readonly Kind[] = [
   bank("checking", "Checking", "checking"),
   bank("savings", "Savings", "savings"),
-  bank("cd", "CD", "cd"),
-  { ...bank("credit_card", "Credit card", "credit card", "credit"), liability: "credit" },
-  invest("401k", "401(k)", "401k"),
-  invest("403b", "403(b)", "403b"),
-  invest("ira", "Traditional IRA", "ira"),
-  invest("roth_ira", "Roth IRA", "roth"),
-  invest("hsa", "HSA", "hsa"),
-  invest("529", "529 college savings", "529"),
+  bank("money_market", "Money market", "money market"),
+  bank("cd", "CD or term deposit", "cd", { name: "CD" }),
+  bank("credit_card", "Credit card", "credit card", { type: "credit", liability: "credit" }),
+  bank("wallet", "Cash, PayPal or a prepaid card", "paypal", {
+    name: "Cash",
+    where: "Where it is",
+    nowhere: "Cash",
+  }),
+  invest("401k", "401(k)", "401k", US),
+  invest("403b", "403(b), 457(b) or TSP", "403b", { ...US, name: "Work retirement plan" }),
+  invest("ira", "Traditional IRA", "ira", US),
+  invest("roth_ira", "Roth IRA", "roth", US),
+  invest("sep_ira", "SEP or SIMPLE IRA", "sep ira", { ...US, name: "SEP or SIMPLE IRA" }),
+  invest("hsa", "HSA", "hsa", US),
+  invest("529", "529 college savings", "529", US),
+  invest("rrsp", "RRSP", "rrsp", { countries: ["CA"] }),
+  invest("tfsa", "TFSA", "tfsa", { countries: ["CA"] }),
+  invest("resp", "RESP", "resp", { countries: ["CA"] }),
+  invest("isa", "Stocks and shares ISA", "isa", { countries: ["GB"], name: "ISA" }),
+  invest("sipp", "SIPP", "sipp", { countries: ["GB"] }),
+  invest("pension", "Pension", "pension", {
+    hint: "Enter its cash or transfer value. One that only pays you each month has no balance to add.",
+  }),
   invest("brokerage", "Brokerage", "brokerage"),
-  loan("mortgage", "Mortgage", "mortgage", "mortgage"),
-  loan("student_loan", "Student loan", "student", "student"),
-  loan("auto_loan", "Car loan", "auto"),
-  loan("loan", "Another loan", "loan"),
+  invest("crypto", "Crypto", "crypto exchange", {
+    holds: false,
+    where: "Where you hold it",
+    nowhere: "Crypto",
+    hint: "Enter what it's worth today. It counts in what you own, not in your investment mix.",
+  }),
+  invest("annuity", "Annuity", "other annuity", {
+    holds: false,
+    hint: "Enter what you'd get if you cashed it in.",
+  }),
+  invest("other_investment", "Another investment", "other", {
+    name: "Investment",
+    ask_name: "Its name",
+  }),
+  debt("mortgage", "Mortgage", "mortgage", { liability: "mortgage" }),
+  debt("home_equity", "Home equity loan or credit line", "home equity", {
+    liability: "mortgage",
+    name: "Home equity loan",
+  }),
+  debt("auto_loan", "Car loan", "auto"),
+  debt("student_loan", "Student loan", "student", { liability: "student" }),
+  debt("loan", "Anything else you owe", "loan", {
+    name: "Loan",
+    hint: "A personal loan, a medical bill, taxes, money borrowed from family.",
+  }),
   own("real_estate", "Home or other property", "real estate"),
-  own("vehicle", "Vehicle", "vehicle"),
-  own("life_insurance", "Life insurance cash value", "life insurance"),
-  own("other_asset", "Another asset", "other asset"),
+  own("vehicle", "Car or other vehicle", "vehicle", { name: "Vehicle" }),
+  own("life_insurance", "Life insurance with a cash value", "life insurance", {
+    name: "Life insurance",
+    where: "Which insurer",
+    hint: "Enter its cash value today, not what it pays out.",
+  }),
+  own("owed_to_you", "Money someone owes you", "owed to you", {
+    name: "Money owed to you",
+    where: "Who owes you",
+  }),
+  own("business", "A business or a share of one", "business", {
+    name: "Business",
+    hint: "Your share of it, at your best estimate.",
+  }),
+  own("other_asset", "Something else", "other asset", { ask_name: "Its name" }),
 ];
+
+/** The kinds as someone in `country` knows them. The first is for an account there already. */
+export function kindsIn(country: string): (Kind & { here: boolean })[] {
+  return ACCOUNT_KINDS.map((k) => ({
+    ...k,
+    ...(k.id === "checking" && country !== "US"
+      ? { label: country === "CA" ? "Chequing" : "Current account" }
+      : {}),
+    here: !k.countries || (k.countries as readonly string[]).includes(country),
+  }));
+}
 
 const kindOf = (a: { type: string; subtype: string | null }) =>
   ACCOUNT_KINDS.find((k) => k.type === a.type && k.subtype === a.subtype);
@@ -131,6 +239,8 @@ export interface Where {
   /** The owner's day. */
   today: string;
   now?: Date;
+  /** The owner's agent, writing down what they told it: "mcp:<client>". Left out for the owner. */
+  agent?: string | undefined;
 }
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -139,7 +249,14 @@ const fail = (message: string): never => {
   throw new AddedAccountError(message);
 };
 
-function amount(raw: string | null | undefined, what: string): string {
+const SIGNS: Record<string, string> = { $: "USD CAD", "€": "EUR", "£": "GBP" };
+
+function amount(raw: string | null | undefined, what: string, currency: string): string {
+  // Everything is counted in one currency, so "€500" is never taken for 500 dollars.
+  const sign = /[$€£]/.exec(raw ?? "")?.[0];
+  if (sign && !SIGNS[sign]?.includes(currency)) {
+    fail(`${what} should be in ${currency}: everything here is counted in one currency.`);
+  }
   const s = (raw ?? "").replace(/[$€£,\s]/g, "");
   if (!/^-?\d{1,13}(\.\d{1,4})?$/.test(s)) fail(`${what} should be an amount like 1,234.56.`);
   return s;
@@ -155,15 +272,18 @@ const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").t
 
 /** An input checked and put in the form it's stored in. */
 function checked(input: AccountInput, where: Where) {
-  const kind = ACCOUNT_KINDS.find((k) => k.id === input.kind) ?? fail("Pick what it is.");
-  const name = clean(input.name) || kind.label;
+  const kind =
+    kindsIn(where.country).find((k) => k.id === input.kind) ?? fail("Choose what it is.");
+  if (kind.ask_name && !clean(input.name)) fail("Give it a name.");
+  const name = clean(input.name) || kind.name || kind.label;
   if (name.length > 100) fail("The name is at most 100 characters.");
-  // A house or a car is at no institution; everything else is somewhere.
-  const institution = clean(input.institution) || (kind.type === "other" ? "Other assets" : "");
-  if (!institution) fail("Say where it is, like the bank's name.");
+  const institution = clean(input.institution) || (kind.nowhere ?? "");
+  if (!institution) {
+    fail(kind.type === "loan" ? "Say who you owe." : "Say where it is, like the bank's name.");
+  }
   if (institution.length > 100) fail("The bank's name is at most 100 characters.");
   const owes = kind.type === "credit" || kind.type === "loan";
-  const balance = amount(input.balance, owes ? "What you owe" : "The balance");
+  const balance = amount(input.balance, owes ? "What you owe" : "The balance", where.currency);
   if (balance.startsWith("-") && kind.type !== "credit" && kind.type !== "depository") {
     fail(owes ? "Enter what you owe without a minus." : "The balance can't be below zero.");
   }
@@ -173,13 +293,15 @@ function checked(input: AccountInput, where: Where) {
   return { kind, name, institution, balance, on };
 }
 
-function checkedTerms(t: LoanTerms | undefined) {
+function checkedTerms(t: LoanTerms | undefined, where: Where) {
   if (!t) return null;
   const apr = clean(t.apr).replace(/%$/, "").trim();
   if (apr && !/^\d{1,2}(\.\d{1,4})?$/.test(apr)) {
     fail("The interest rate should be a percent like 6.25.");
   }
-  const minimum = clean(t.minimum_payment) ? amount(t.minimum_payment, "The payment") : null;
+  const minimum = clean(t.minimum_payment)
+    ? amount(t.minimum_payment, "The payment", where.currency)
+    : null;
   if (minimum?.startsWith("-")) fail("The payment can't be below zero.");
   const due = clean(t.due_on) ? dayOf(clean(t.due_on), "The due date") : null;
   return { apr: apr || null, minimum, due };
@@ -196,7 +318,7 @@ function checkedHoldings(list: EnteredHolding[], balance: string, where: Where) 
   for (const h of list) {
     const said = clean(h.name);
     if (!said || said.length > 100) fail("Give each holding a name or ticker.");
-    const value = amount(h.value, said);
+    const value = amount(h.value, said, where.currency);
     if (value.startsWith("-")) fail(`${said} can't be worth less than zero.`);
     const symbol = said.toUpperCase();
     const fund = known.get(symbol);
@@ -271,8 +393,27 @@ async function saveTerms(
     .onConflictDoUpdate({ target: liability.accountId, set: values });
 }
 
-const audit = (tx: Tx, userId: string, event: string, data: object) =>
-  tx.insert(auditEvent).values({ userId, actor: "admin", event, proposalId: null, data });
+/** What's given has to mean something for the kind: nothing is dropped without saying so. */
+function applies(kind: Kind, terms: ReturnType<typeof checkedTerms>, holdings?: unknown[]) {
+  if (holdings?.length && !kind.holds) {
+    fail(`What it holds can't be saved for ${kind.label}: enter its value as the balance.`);
+  }
+  if ((terms?.minimum || terms?.due) && !kind.liability) {
+    fail(`A payment or due date is for what you owe, not ${kind.label}.`);
+  }
+  if (terms?.apr && !kind.liability && kind.type !== "depository") {
+    fail(`An interest rate can't be saved for ${kind.label}.`);
+  }
+}
+
+const audit = (tx: Tx, where: Where, event: string, data: object) =>
+  tx.insert(auditEvent).values({
+    userId: where.userId,
+    actor: where.agent ?? "admin",
+    event,
+    proposalId: null,
+    data,
+  });
 
 const takesFile = (type: string) => type === "depository" || type === "credit";
 
@@ -297,9 +438,9 @@ export async function addAccount(
   where: Where,
 ): Promise<{ account_id: string; item_id: string; transactions: number }> {
   const a = checked(input, where);
-  const terms = checkedTerms(input.terms);
-  const holdings =
-    a.kind.type === "investment" ? checkedHoldings(input.holdings ?? [], a.balance, where) : [];
+  const terms = checkedTerms(input.terms, where);
+  applies(a.kind, terms, input.holdings);
+  const holdings = a.kind.holds ? checkedHoldings(input.holdings ?? [], a.balance, where) : [];
   const file = input.file ? readFile(input.file, a.kind.type, where) : null;
   const now = where.now ?? new Date();
   const { userId } = where;
@@ -334,11 +475,12 @@ export async function addAccount(
       ? await saveImport(tx, made, await planImport(tx, made.id, file.rows))
       : 0;
     await touchAdded(tx, itemId, now);
-    await audit(tx, userId, "account.added", {
+    await audit(tx, where, "account.added", {
       account_id: made.id,
       name: a.name,
       institution: a.institution,
       kind: a.kind.id,
+      entered: await enteredFor(tx, userId, made.id),
       ...(transactions ? { transactions } : {}),
     });
     return { account_id: made.id, item_id: itemId, transactions };
@@ -374,6 +516,7 @@ export async function updateAccount(
     const { account: acc, source, institution } = await addedAccount(tx, userId, id);
     if (source !== "csv") fail("Its bank keeps this one up to date.");
     const kind = kindOrType(acc);
+    const before = await enteredFor(tx, userId, id);
     const entered = await readEntered(tx, id);
     if (!entered.balance && change.balance === undefined) fail("Enter its balance.");
     const a = checked(
@@ -386,23 +529,48 @@ export async function updateAccount(
       },
       where,
     );
-    if (a.name !== acc.name) {
+    if (clean(change.name) && a.name !== acc.name) {
       await tx.update(account).set({ name: a.name, updatedAt: now }).where(eq(account.id, id));
     }
     const moved =
       entered.balance === null || !new Big(a.balance).eq(entered.balance) || a.on !== entered.as_of;
-    if (moved) {
-      // The owner says what it holds as of that day, so a later entry was wrong.
+    if (moved && where.agent && entered.as_of && a.on <= entered.as_of) {
+      // An agent never takes back a balance: only the owner says a later one was wrong. It can
+      // correct the one from the same day, which keeps its time.
+      if (a.on < entered.as_of) {
+        fail(`It already has a balance from ${entered.as_of}, which is newer.`);
+      }
       await tx
-        .delete(balanceSnapshot)
-        .where(
-          and(eq(balanceSnapshot.accountId, id), gt(balanceSnapshot.asOf, balanceTime(a.on, now))),
-        );
+        .update(balanceSnapshot)
+        .set({ current: a.balance })
+        .where(and(eq(balanceSnapshot.accountId, id), eq(balanceSnapshot.id, entered.id ?? 0)));
+    } else if (moved) {
+      // The owner says what it holds as of that day, so a later entry was wrong.
+      if (!where.agent) {
+        const from = balanceTime(a.on, now);
+        await tx
+          .delete(balanceSnapshot)
+          .where(and(eq(balanceSnapshot.accountId, id), gt(balanceSnapshot.asOf, from)));
+      }
       await saveBalance(tx, acc, a.balance, a.on, now);
     }
-    const terms = checkedTerms(change.terms);
+    const old = before?.terms;
+    const terms = checkedTerms(
+      change.terms && {
+        apr: change.terms.apr === undefined ? old?.apr : change.terms.apr,
+        minimum_payment:
+          change.terms.minimum_payment === undefined
+            ? old?.minimum_payment
+            : change.terms.minimum_payment,
+        due_on: change.terms.due_on === undefined ? old?.due_on : change.terms.due_on,
+      },
+      where,
+    );
+    applies(kind, terms, change.holdings);
     if (terms && acc.type === "depository") {
-      await tx.update(account).set({ apy: terms.apr }).where(eq(account.id, id));
+      // Agents can't write to `account`, so a function does this one thing for them.
+      if (where.agent) await tx.execute(sql`select tidysum_set_entered_rate(${id}, ${terms.apr})`);
+      else await tx.update(account).set({ apy: terms.apr }).where(eq(account.id, id));
     }
     if (terms && kind.liability) await saveTerms(tx, userId, id, kind.liability, terms, now);
     if (acc.type === "investment") {
@@ -419,11 +587,12 @@ export async function updateAccount(
       transactions = await saveImport(tx, acc, await planImport(tx, id, file.rows));
     }
     await touchAdded(tx, acc.itemId, now);
-    await audit(tx, userId, "account.updated", {
+    await audit(tx, where, "account.updated", {
       account_id: id,
       name: a.name,
       institution,
       as_of: a.on,
+      ...changedFrom(before, await enteredFor(tx, userId, id)),
       ...(transactions ? { transactions } : {}),
     });
     return { transactions };
@@ -488,7 +657,7 @@ export async function previewImport(
   const type =
     acc?.type ??
     ACCOUNT_KINDS.find((k) => "kind" in target && k.id === target.kind)?.type ??
-    fail("Pick what it is.");
+    fail("Choose what it is.");
   const s = readFile(file, type, where);
   const plan = acc
     ? await planImport(db, acc.id, s.rows, { unmatched: !!file.unmatched })
@@ -537,7 +706,7 @@ export async function importInto(
       }
       await touchAdded(tx, acc.itemId, now);
     }
-    await audit(tx, where.userId, "account.imported", {
+    await audit(tx, where, "account.imported", {
       account_id: id,
       name: acc.name,
       institution,
@@ -547,10 +716,30 @@ export async function importInto(
   });
 }
 
+/** What an added account has now, as the log keeps it. */
+async function enteredFor(tx: Tx, userId: string, id: string) {
+  const e = (await readAddedAccounts(tx, userId, id)).get(id);
+  return e && { balance: e.balance, as_of: e.as_of, terms: e.terms, holdings: e.holdings };
+}
+type Logged = Awaited<ReturnType<typeof enteredFor>>;
+
+/** What an update changed, before and after, so the log shows what anyone's agent wrote. */
+function changedFrom(before: Logged, after: Logged) {
+  if (!before || !after) return {};
+  const keys = (Object.keys(after) as (keyof typeof after)[]).filter(
+    (k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]),
+  );
+  const pick = (from: typeof after) => Object.fromEntries(keys.map((k) => [k, from[k]]));
+  return { before: pick(before), after: pick(after) };
+}
+
+const plainRate = (s: string | null) => (s === null ? null : new Big(s).toFixed());
+
 /** An added account's latest balance and its day. */
 async function readEntered(tx: Tx | Db, id: string) {
   const [b] = await tx
     .select({
+      id: balanceSnapshot.id,
       balance: balanceSnapshot.current,
       as_of: sql<string>`to_char(${balanceSnapshot.asOf} at time zone 'UTC', 'YYYY-MM-DD')`,
     })
@@ -558,7 +747,7 @@ async function readEntered(tx: Tx | Db, id: string) {
     .where(eq(balanceSnapshot.accountId, id))
     .orderBy(sql`${balanceSnapshot.asOf} desc`)
     .limit(1);
-  return { balance: b?.balance ?? null, as_of: b?.as_of ?? null };
+  return { id: b?.id ?? null, balance: b?.balance ?? null, as_of: b?.as_of ?? null };
 }
 
 export interface EnteredAccount {
@@ -571,14 +760,21 @@ export interface EnteredAccount {
 
 /** What the owner entered for each account they added, by id, for the page to show and edit. */
 export async function readAddedAccounts(
-  db: Db,
+  db: Db | Tx,
   userId: string,
+  only?: string,
 ): Promise<Map<string, EnteredAccount>> {
   const rows = await db
     .select({ id: account.id, type: account.type, subtype: account.subtype, apy: account.apy })
     .from(account)
     .innerJoin(item, eq(item.id, account.itemId))
-    .where(and(eq(account.userId, userId), eq(item.source, "csv")));
+    .where(
+      and(
+        eq(account.userId, userId),
+        eq(item.source, "csv"),
+        only ? eq(account.id, only) : undefined,
+      ),
+    );
   const out = new Map<string, EnteredAccount>();
   if (!rows.length) return out;
   const ids = rows.map((r) => r.id);
@@ -598,12 +794,12 @@ export async function readAddedAccounts(
       as_of,
       terms: t
         ? {
-            apr: t.aprPercentage === null ? null : new Big(t.aprPercentage).toFixed(),
+            apr: plainRate(t.aprPercentage),
             minimum_payment: t.minimumPayment === null ? null : plain(t.minimumPayment),
             due_on: t.nextPaymentDueDate,
           }
         : r.apy !== null
-          ? { apr: new Big(r.apy).toFixed(), minimum_payment: null, due_on: null }
+          ? { apr: plainRate(r.apy), minimum_payment: null, due_on: null }
           : null,
       holdings: held
         .filter((h) => h.accountId === r.id)

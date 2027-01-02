@@ -1,10 +1,10 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import {
-  ACCOUNT_KINDS,
   AddedAccountError,
   addAccount,
   importInto,
+  kindsIn,
   previewImport,
   readAddedAccounts,
   updateAccount,
@@ -86,8 +86,9 @@ export function addedAccountRoutes(
   // What the form offers: the kinds of account, what a holding can be, and the funds it knows.
   app.get("/api/account-kinds", async (c) => {
     const catalog = await deps.loadSecurityCatalog?.();
+    const { country } = await readRegion(deps.db, deps.userId);
     return c.json({
-      kinds: ACCOUNT_KINDS.map(({ id, label, group, type }) => ({ id, label, group, type })),
+      kinds: kindsIn(country).map(({ liability: _, countries: __, ...k }) => k),
       classes: Object.entries(catalog?.classes ?? {}).map(([id, label]) => ({ id, label })),
       funds: (catalog?.securities ?? []).map(({ ticker, name }) => ({ ticker, name })),
     });

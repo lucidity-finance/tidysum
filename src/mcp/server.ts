@@ -42,6 +42,7 @@ import {
   stopWatchAsAgent,
   WATCH_MAX,
 } from "../actions/watches.js";
+import { registerAddedAccountTools } from "../addedAccountTools.js";
 import { hasFigures, NO_FIGURES } from "../agentText.js";
 import type { BonusCatalog } from "../bonuses/catalog.js";
 import { bonusFollowUps } from "../bonuses/claims.js";
@@ -120,7 +121,8 @@ anyone else. They talk to you in your app, click in Tidysum, and may use other a
 - Write back in the same turn, without being asked: what they decide or want from now on with
   record_decision, what they say about an action and where it stands with note_on_action, a day they want to
   be reminded of with add_reminder (no approval needed), anything to keep an eye on with
-  add_watch, a worry, plan or fact with save_owner_note. Never keep these only in your own memory,
+  add_watch, a worry, plan or fact with save_owner_note, an account of theirs no link shows, or a
+  newer balance for one, with add_account and update_account. Never keep these only in your own memory,
   files or app reminders.
 - A yes in chat is not an approval. Put it on the action (note_on_action, said_yes) and ask the
   owner to press Approve on the Actions page; carry out only what Tidysum shows as approved.
@@ -411,8 +413,8 @@ export function createTidysumMcpServer(
         "'agent' (you, with set_account_job) or 'owner' (theirs; never overwrite it). keep is " +
         "money to leave in the account (an everyday account's fee waiver or bills), or null. " +
         "item_status other than 'active' means the data may be stale. source 'csv' is an account " +
-        "the owner added themselves: no bank updates it, so its balance is from balance_as_of, and " +
-        "only they can bring it up to date (Accounts, Update). Ask for a newer one when it matters. " +
+        "no link reaches: no bank updates it, so its balance is from balance_as_of. Ask the owner for " +
+        "a newer one when it matters, and save it with update_account. " +
         UNTRUSTED,
       annotations: readOnly,
     },
@@ -574,6 +576,14 @@ export function createTidysumMcpServer(
   if (policy) {
     registerPolicyTools(server, db, policy, products, options.proposals ?? true);
     registerUpcomingTools(server, db, policy.loadPolicy, policy.today ?? today, writer);
+    if (writer) {
+      registerAddedAccountTools(
+        server,
+        writer,
+        policy.today ?? today,
+        products?.loadSecurityCatalog,
+      );
+    }
   }
   if (products) {
     registerProductTools(server, db, products, writer);

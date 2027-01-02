@@ -2,16 +2,18 @@ import { randomBytes } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
 import {
+  ACCOUNT_KINDS,
   type AccountInput,
   addAccount,
   importInto,
+  kindsIn,
   previewImport,
   readAddedAccounts,
   updateAccount,
   type Where,
 } from "../src/addedAccounts.js";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
-import { connect } from "../src/db/client.js";
+import { connect, onPool } from "../src/db/client.js";
 import {
   account,
   appUser,
@@ -23,7 +25,7 @@ import {
 } from "../src/db/schema.js";
 import { removeAddedAccount } from "../src/exits.js";
 import { importCsv } from "../src/ingest/csv.js";
-import { type AgentDb, connectAgent } from "../src/mcp/agentDb.js";
+import { type AgentDb, connectAgent, connectProposer } from "../src/mcp/agentDb.js";
 import {
   getHoldings,
   getLiabilities,
@@ -102,7 +104,7 @@ describe("adding an account", () => {
   it("refuses what it can't use, and says what to change", async () => {
     const no = (change: Partial<AccountInput>, why: RegExp) =>
       expect(addAccount(db, { ...savings, ...change }, where)).rejects.toThrow(why);
-    await no({ kind: "yacht" }, /Pick what it is/);
+    await no({ kind: "yacht" }, /Choose what it is/);
     await no({ institution: " " }, /Say where it is/);
     await no({ balance: "lots" }, /should be an amount/);
     await no({ as_of: "2026-02-31" }, /isn't a date/);
@@ -131,6 +133,246 @@ describe("adding an account", () => {
     const s = await readSnapshot(agent, today);
     expect(s.holdings).toEqual([]);
     expect(s.accounts.filter((a) => a.type === "depository")).toEqual([]);
+  });
+});
+
+describe("any account there is", () => {
+  it("fits one of the kinds, with no more than what it is, where and its balance", async () => {
+    for (const k of ACCOUNT_KINDS) {
+      const input = {
+        kind: k.id,
+        institution: k.where && !k.nowhere ? "Somewhere" : null,
+        name: k.ask_name ? `My ${k.id}` : null,
+        balance: "1200",
+        as_of: today,
+      };
+      await expect(addAccount(db, input, where), k.id).resolves.toBeTruthy();
+    }
+    // What's owed is taken off, and everything else counts.
+    const owed = ACCOUNT_KINDS.filter((k) => k.liability).length;
+    const worth = (ACCOUNT_KINDS.length - 2 * owed) * 1200;
+    const { points } = await netWorthHistory(agent, { from: today, to: today, interval: "day" });
+    expect(points).toMatchObject([{ currency: "USD", net_worth: `${worth}.0000` }]);
+  });
+
+  it("is never a debt when someone owes it to you, nor cash when it's crypto", async () => {
+    const add = (kind: string) =>
+      addAccount(db, { kind, balance: "500", as_of: today }, where).then((r) => r.account_id);
+    await add("owed_to_you");
+    await add("crypto");
+    const snapshot = await readSnapshot(agent, today);
+    expect(snapshot.liabilities).toEqual([]);
+    expect(snapshot.holdings).toEqual([]);
+    expect(snapshot.accounts.map((a) => a.type).sort()).toEqual(["investment", "other"]);
+  });
+
+  it("needs a name when its kind says nothing, and who's owed for a debt", async () => {
+    const no = (kind: string, why: RegExp) =>
+      expect(addAccount(db, { kind, balance: "5", as_of: today }, where)).rejects.toThrow(why);
+    await no("other_asset", /Give it a name/);
+    await no("loan", /Say who you owe/);
+  });
+
+  it("is counted in one currency, so another's sign is refused", async () => {
+    const add = (balance: string, currency: string) =>
+      addAccount(
+        db,
+        { ...savings, name: `${balance} ${currency}`, balance },
+        { ...where, currency },
+      );
+    await expect(add("€500", "USD")).rejects.toThrow(/should be in USD/);
+    await expect(add("$500", "GBP")).rejects.toThrow(/should be in GBP/);
+    await add("$500", "CAD");
+    await add("£500", "GBP");
+  });
+
+  it("is offered by country, with a catch-all in every group everywhere", () => {
+    const ids = (country: string) =>
+      kindsIn(country)
+        .filter((k) => k.here)
+        .map((k) => k.id);
+    expect(ids("US")).toEqual(expect.arrayContaining(["401k", "hsa"]));
+    expect(ids("US")).not.toContain("isa");
+    expect(ids("GB")).toEqual(expect.arrayContaining(["isa", "sipp", "pension"]));
+    expect(ids("GB")).not.toContain("401k");
+    for (const c of ["US", "CA", "GB", "DE"]) {
+      expect(ids(c)).toEqual(
+        expect.arrayContaining(["wallet", "other_investment", "loan", "other_asset"]),
+      );
+    }
+  });
+});
+
+describe("an account the owner tells their agent about", () => {
+  let proposer: AgentDb;
+  let byAgent: Where;
+  beforeAll(() => {
+    proposer = connectProposer(inject("databaseUrl"), where.userId);
+    byAgent = { ...where, agent: "mcp:some-agent" };
+  });
+  afterAll(() => proposer.end());
+
+  it("is written down with its terms or holdings, under the agent's name", async () => {
+    const pdb = onPool(proposer);
+    const loan = await addAccount(
+      pdb,
+      {
+        kind: "auto_loan",
+        institution: "Car Finance",
+        balance: "9000",
+        as_of: today,
+        terms: { apr: "7.5", minimum_payment: "250" },
+      },
+      byAgent,
+    );
+    const plan = await addAccount(
+      pdb,
+      {
+        kind: "401k",
+        institution: "Plan Provider",
+        balance: "1000",
+        as_of: ago(3),
+        holdings: [{ name: "VTI", value: "1000" }],
+      },
+      byAgent,
+    );
+    // Only the rate changed, so the payment stays.
+    await updateAccount(pdb, loan.account_id, { terms: { apr: "6.5" } }, byAgent);
+    await updateAccount(pdb, plan.account_id, { balance: "1500", as_of: today }, byAgent);
+    const read = await readAddedAccounts(db, where.userId);
+    expect(read.get(loan.account_id)?.terms).toMatchObject({
+      apr: "6.5",
+      minimum_payment: "250.00",
+    });
+    expect(read.get(plan.account_id)).toMatchObject({
+      balance: "1500.00",
+      holdings: [{ name: "VTI", value: "1500.00" }],
+    });
+    const log = await db.select().from(auditEvent).where(eq(auditEvent.event, "account.added"));
+    expect(log.slice(-2).map((e) => e.actor)).toEqual(["mcp:some-agent", "mcp:some-agent"]);
+  });
+
+  it("takes a savings rate even where the owner wrote what it's for", async () => {
+    const { account_id } = await addAccount(db, savings, where);
+    await db
+      .update(account)
+      .set({ job: "Rainy days", jobBy: "owner" })
+      .where(eq(account.id, account_id));
+    await updateAccount(onPool(proposer), account_id, { terms: { apr: "3.1" } }, byAgent);
+    const entered = (await readAddedAccounts(db, where.userId)).get(account_id);
+    expect(entered?.terms?.apr).toBe("3.1");
+  });
+
+  it("never loses a newer balance to an older one", async () => {
+    const { account_id } = await addAccount(db, { ...savings, as_of: ago(2) }, where);
+    const older = { balance: "1", as_of: ago(9) };
+    await expect(updateAccount(onPool(proposer), account_id, older, byAgent)).rejects.toThrow(
+      /which is newer/,
+    );
+    expect(await balances(account_id)).toHaveLength(1);
+  });
+
+  it("can correct the balance of the day it's already from, after that day too", async () => {
+    const at = (time: string) => new Date(`${ago(1)}T${time}Z`);
+    const { account_id } = await addAccount(
+      db,
+      { ...savings, as_of: ago(1) },
+      { ...where, today: ago(1), now: at("18:00:00") },
+    );
+    const fix = { balance: "77", as_of: ago(1) };
+    await updateAccount(onPool(proposer), account_id, fix, byAgent);
+    expect((await balances(account_id)).map((b) => b.current)).toEqual(["77.0000"]);
+  });
+
+  it("is in the log with what changed, before and after", async () => {
+    const pdb = onPool(proposer);
+    const { account_id } = await addAccount(pdb, savings, byAgent);
+    await updateAccount(pdb, account_id, { balance: "9", terms: { apr: "2" } }, byAgent);
+    const log = await db.select().from(auditEvent).orderBy(auditEvent.id);
+    expect(log.at(-1)).toMatchObject({
+      actor: "mcp:some-agent",
+      event: "account.updated",
+      data: {
+        before: { balance: "1250.50", terms: null },
+        after: { balance: "9.00", terms: { apr: "2" } },
+      },
+    });
+  });
+
+  it("refuses what doesn't apply to a kind, and never drops it quietly", async () => {
+    const pdb = onPool(proposer);
+    const held = [{ name: "Coin", asset_class: "commodities", value: "800" }];
+    const crypto = { kind: "crypto", balance: "800", as_of: today };
+    await expect(addAccount(pdb, { ...crypto, holdings: held }, byAgent)).rejects.toThrow(
+      /can't be saved for Crypto/,
+    );
+    await expect(
+      addAccount(pdb, { ...savings, terms: { minimum_payment: "5" } }, byAgent),
+    ).rejects.toThrow(/is for what you owe/);
+    const { account_id } = await addAccount(pdb, crypto, byAgent);
+    await expect(updateAccount(pdb, account_id, { holdings: held }, byAgent)).rejects.toThrow(
+      /can't be saved for Crypto/,
+    );
+  });
+
+  it("with a name spaced oddly on the command line is still updated", async () => {
+    const { account_id } = await addAccount(db, savings, where);
+    await db.update(account).set({ name: "My  Savings" }).where(eq(account.id, account_id));
+    await updateAccount(onPool(proposer), account_id, { balance: "5", as_of: today }, byAgent);
+    expect((await readAddedAccounts(db, where.userId)).get(account_id)?.balance).toBe("5.00");
+  });
+
+  it("can't be a way to reach a linked one: the database refuses", async () => {
+    const [linked] = await db
+      .insert(item)
+      .values({ userId: where.userId, source: "plaid", institutionName: "Linked Bank" })
+      .returning();
+    const itemId = linked?.id as string;
+    const [acc] = await db
+      .insert(account)
+      .values({ userId: where.userId, itemId, name: "Linked", type: "depository" })
+      .returning();
+    const id = acc?.id as string;
+    await db
+      .insert(balanceSnapshot)
+      .values({ userId: where.userId, accountId: id, current: "10", asOf: now });
+    const user = where.userId;
+    const refused = (text: string, values: unknown[]) =>
+      expect(proposer.query(text, values), text).rejects.toThrow(
+        /row-level security|permission denied/,
+      );
+    await expect(
+      updateAccount(onPool(proposer), id, { balance: "1", as_of: today }, byAgent),
+    ).rejects.toThrow(/keeps this one up to date/);
+    await refused("insert into item (user_id, source) values ($1, 'plaid')", [user]);
+    await refused("update item set transactions_cursor = 'x' where id = $1", [itemId]);
+    await refused(
+      "insert into account (user_id, item_id, name, type) values ($1, $2, 'x', 'loan')",
+      [user, itemId],
+    );
+    await refused(
+      "insert into balance_snapshot (user_id, account_id, current, as_of) values ($1, $2, 1, now())",
+      [user, id],
+    );
+    await refused(
+      "insert into liability (user_id, account_id, kind, as_of) values ($1, $2, 'loan', now())",
+      [user, id],
+    );
+    await refused(
+      "insert into manual_holding (user_id, account_id, name, asset_class, value, as_of) values ($1, $2, 'x', 'cash', 1, now())",
+      [user, id],
+    );
+    await refused("delete from balance_snapshot where account_id = $1", [id]);
+    await refused("delete from account where id = $1", [id]);
+    for (const q of [
+      "update balance_snapshot set current = 1 where account_id = $1",
+      "update item set last_synced_at = now() where id = (select item_id from account where id = $1)",
+    ]) {
+      expect((await proposer.query(q, [id])).rowCount, q).toBe(0);
+    }
+    await proposer.query("select tidysum_set_entered_rate($1, 9)", [id]);
+    const [after] = await db.select().from(account).where(eq(account.id, id));
+    expect(after?.apy).toBeNull();
   });
 });
 
@@ -184,7 +426,12 @@ describe("a loan's terms", () => {
     const { liabilities } = await getLiabilities(agent, today);
     expect(liabilities).toHaveLength(1);
 
-    await updateAccount(db, account_id, { terms: { apr: "6", due_on: null } }, where);
+    await updateAccount(
+      db,
+      account_id,
+      { terms: { apr: "6", minimum_payment: null, due_on: null } },
+      where,
+    );
     const entered = (await readAddedAccounts(db, where.userId)).get(account_id);
     expect(entered?.terms).toEqual({ apr: "6", minimum_payment: null, due_on: null });
   });

@@ -42,6 +42,7 @@ const TAX_ADVANTAGED = new Set([
   "health reimbursement arrangement",
   "hsa",
   "ira",
+  "isa",
   "keogh",
   "lira",
   "lrif",
@@ -62,6 +63,7 @@ const TAX_ADVANTAGED = new Set([
   "sarsep",
   "sep ira",
   "simple ira",
+  "sipp",
   "tfsa",
   "thrift savings plan",
 ]);
