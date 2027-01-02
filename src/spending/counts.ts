@@ -246,6 +246,8 @@ const QUIET_RETURN_MIN = 10;
 
 /** The bank and the card post one payment within this many days of each other. */
 export const POSTING_DAYS = 10;
+/** A category that says nothing of what the money was: none, or Plaid's "other". */
+const UNSAID: ReadonlySet<string | null> = new Set([null, "OTHER"]);
 /** Money in that names no one: a check or cash paid in, not a refund. */
 const DEPOSIT = /^(?:check|deposit|mobile deposit|counter credit)\b/i;
 
@@ -310,7 +312,7 @@ function pairReturned(txns: CountedTxn[]) {
       const sentBack = payments[0]?.t;
       if (!sentBack) continue;
       // A shop's refund undoes its own purchase, not another payment that happens to match.
-      const refund = credit.bank_primary !== null && !isMoving(credit.bank_primary);
+      const refund = !UNSAID.has(credit.bank_primary) && !isMoving(credit.bank_primary);
       if ((refund || /\bpurchase\b|\brefund/i.test(text)) && !payments[0]?.named) continue;
       sentBack.counts_as = "returned";
       credit.counts_as = "returned";
@@ -352,9 +354,10 @@ export function countTxns(txns: RawTxn[], rules: PayeeRule[] = []): CountedTxn[]
   // A credit on a card, without a category, for what a bank account paid a card that week is that
   // payment arriving, whatever the card calls it ("ELECTRONIC DEPOSIT").
   const sent = out.filter((t) => t.counts_as === "card_payment" && t.account_type !== "credit");
-  // Money into a bank account with no category is a refund only from someone paid before, and for
-  // no more than they were paid. Anything else is money coming in (pay from a shop that's also
-  // shopped at, a check deposited), which would hide as much spending.
+  // Money into a bank account with no category (or "other", which says as little) is a refund only
+  // from someone paid before, and for no more than they were paid. Anything else is money coming in
+  // (pay from a shop that's also shopped at, a check deposited, a card's cash back), which would
+  // hide as much spending.
   const paid = new Map<string, Big>();
   const filed = new Map<string, Big>();
   for (const t of out) {
@@ -374,7 +377,7 @@ export function countTxns(txns: RawTxn[], rules: PayeeRule[] = []): CountedTxn[]
     }
     if (!inflow && t.account_type === "depository" && t.counts_as === "spending") {
       paid.set(t.payee_key, (paid.get(t.payee_key) ?? new Big(0)).plus(amount));
-    } else if (inflow && t.bank_primary === null && t.account_type === "depository") {
+    } else if (inflow && UNSAID.has(t.bank_primary) && t.account_type === "depository") {
       const left = paid.get(t.payee_key) ?? new Big(0);
       if (left.gte(amount) && !DEPOSIT.test(t.payee)) {
         paid.set(t.payee_key, left.minus(amount));

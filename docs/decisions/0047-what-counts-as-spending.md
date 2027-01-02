@@ -23,7 +23,8 @@ The Spending page could be wrong without looking it:
    card math all read it. Nothing else filters categories to find spending.
 2. **No category means spending, unless the description plainly says otherwise.** Money into a bank
    account without a category is pay or a deposit unless that payee was paid at least as much
-   before: counted as a refund, one paycheck would hide a month of spending.
+   before: counted as a refund, one paycheck would hide a month of spending. "Other" says as little
+   as none: a card's cash back paid into checking was taken off the year's spending.
 3. **Returned payments cancel in pairs**: same account, same amount, the credit after the payment.
    The credit has to say it's a return (up to 60 days), or be filed as a bank fee (up to 10 days)
    of $10 or more without an equal fee before it. A fee given back is never taken for a payment returned.
@@ -45,7 +46,7 @@ The Spending page could be wrong without looking it:
 
 ## Not chosen
 
-- **Scaling a short card up to a year.** Built first, and wrong on real data: one large gift in the
+- **Scaling a short card up to a year.** Built first, and wrong on real data: one large payment in the
   months a card did show was counted several times over. The payments are real figures.
 - **Only saying what's missing.** With one card not linked, the total read a quarter too low and
   the buffer with it.

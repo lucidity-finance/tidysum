@@ -181,6 +181,21 @@ describe("what counts as spending", () => {
         bank("CHECK 202", "-1800.00"),
       ]),
     ).toEqual(["spending", "income", "spending", "income"]);
+    // Cash back paid into checking, which the bank files as "other", undoes no purchase.
+    const other = (text: string, amount: string) =>
+      tx("depository", ago(4), amount, text, "OTHER_OTHER", "OTHER");
+    expect(
+      kinds([
+        other("Cash Redemption", "-45.00"),
+        other("City Hall", "60.00"),
+        other("City Hall", "-20.00"),
+      ]),
+    ).toEqual(["income", "spending", "spending"]);
+    // A bounced payment's credit filed there still cancels it.
+    expect(kinds([bank("OAK HOMES", "1800.00"), other("RETURNED ITEM", "-1800.00")])).toEqual([
+      "returned",
+      "returned",
+    ]);
     // The card's side of a payment the bank made, whatever the card calls it.
     expect(
       kinds([
@@ -248,13 +263,13 @@ describe("what counts as spending", () => {
       "depository",
       ago(3),
       "1850.00",
-      "Music Row Homes",
+      "Melody Lane Homes",
       "ENTERTAINMENT_MUSIC_AND_AUDIO",
       "ENTERTAINMENT",
     );
     const [rent] = countTxns(
       [music],
-      [{ payee_key: "music-row-homes", category: "rent", set_by: "owner" }],
+      [{ payee_key: "melody-lane-homes", category: "rent", set_by: "owner" }],
     );
     expect(rent).toMatchObject({
       counts_as: "spending",
@@ -273,7 +288,7 @@ describe("what counts as spending", () => {
       [{ payee_key: "city-power", category: "bills", set_by: "owner" }],
     );
     expect(same?.category_detailed).toBe("RENT_AND_UTILITIES_GAS_AND_ELECTRICITY");
-    expect(kinds([music], { "music-row-homes": "not_spending" })).toEqual(["ruled_out"]);
+    expect(kinds([music], { "melody-lane-homes": "not_spending" })).toEqual(["ruled_out"]);
   });
 
   it("counts a transfer once its payee is filed, less what they sent back", () => {
@@ -522,7 +537,7 @@ describe("filing payees through the database", () => {
       row(
         "2026-11-02",
         "1850.00",
-        "Music Row Homes",
+        "Melody Lane Homes",
         "ENTERTAINMENT",
         "ENTERTAINMENT_MUSIC_AND_AUDIO",
       ),
@@ -600,15 +615,15 @@ describe("filing payees through the database", () => {
   it("keeps the owner's category on every page, and for payments synced later", async () => {
     const file = (payee: string, category: string) =>
       filePayee(owner.db, me.agentDb, me.id, { payee, category }, TODAY);
-    expect(await file("music-row-homes", "rent")).toMatchObject({ saved: true });
+    expect(await file("melody-lane-homes", "rent")).toMatchObject({ saved: true });
     expect(await file("nobody", "rent")).toMatchObject({ saved: false });
-    expect(await file("music-row-homes", "lottery")).toMatchObject({ saved: false });
+    expect(await file("melody-lane-homes", "lottery")).toMatchObject({ saved: false });
     await owner.db.insert(transaction).values({
       userId: me.id,
       accountId: bankId,
       date: "2026-12-01",
       amount: "1850.00",
-      name: "MUSIC ROW HOMES 99812",
+      name: "MELODY LANE HOMES 99812",
       categoryPrimary: "ENTERTAINMENT",
       categoryDetailed: "ENTERTAINMENT_MUSIC_AND_AUDIO",
       pending: false,
@@ -616,16 +631,19 @@ describe("filing payees through the database", () => {
     expect(await amounts()).toEqual({ rent: "3700.00", bills: "75.00" });
     const cards = await readSpending(me.agentDb, TODAY);
     expect(
-      cards.filter((c) => c.merchant?.includes("music")).map((c) => c.category_detailed),
+      cards.filter((c) => c.merchant?.includes("melody")).map((c) => c.category_detailed),
     ).toEqual(["RENT_AND_UTILITIES_RENT", "RENT_AND_UTILITIES_RENT"]);
   });
 
   it("lets the agent file a transfer as spending, never over the owner, and take it back", async () => {
     expect(
-      await call("set_payee_category", { payee: "music-row-homes", category: "other" }),
-    ).toEqual({ saved: false, reason: expect.stringContaining("The owner filed Music Row Homes") });
+      await call("set_payee_category", { payee: "melody-lane-homes", category: "other" }),
+    ).toEqual({
+      saved: false,
+      reason: expect.stringContaining("The owner filed Melody Lane Homes"),
+    });
     expect(
-      await call("set_payee_category", { payee: "music-row-homes", category: "automatic" }),
+      await call("set_payee_category", { payee: "melody-lane-homes", category: "automatic" }),
     ).toMatchObject({ saved: false });
     expect(
       await call("set_payee_category", { payee: "jane-doe-zelle", category: "services" }),
