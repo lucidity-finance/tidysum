@@ -4382,10 +4382,10 @@ function timeOfDay(hhmm) {
 }
 
 /**
- * Adds a reminder, or changes `m`. The owner does these themselves, so there is nothing to approve
- * (decision 0046).
+ * Changes a reminder. New ones come from asking the agent: the page has no form to add one (owner,
+ * 2027-01-02, decision 0046).
  */
-function openReminder(m = null) {
+function openReminder(m) {
   const dialog = $("#reminder");
   const [what, on, time, details, save, error] = [
     "what",
@@ -4395,18 +4395,14 @@ function openReminder(m = null) {
     "save",
     "error",
   ].map((id) => $(`#reminder-${id}`));
-  $("#reminder-title").textContent = m ? "Change the reminder" : "Add a reminder";
-  // Tomorrow morning, unless they say otherwise.
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  what.value = m?.what ?? "";
-  on.value = m?.on ?? isoDay(tomorrow);
+  what.value = m.what;
+  on.value = m.on;
   // A due one can keep its day: only a new day has to be ahead.
-  on.min = m && m.on < localToday() ? m.on : localToday();
-  time.value = m?.time ?? "09:00";
+  on.min = m.on < localToday() ? m.on : localToday();
+  time.value = m.time;
   // Shared servers send no notification, so a time would promise one.
   time.closest("label").hidden = !!ok("items")?.hosted;
-  details.value = m?.details ?? "";
+  details.value = m.details ?? "";
   const say = (text) => {
     error.textContent = text;
     error.hidden = !text;
@@ -4426,26 +4422,24 @@ function openReminder(m = null) {
       (now.what ? on : what).focus();
       return say(now.what ? "Pick a day." : "Say what you want to be reminded to do.");
     }
-    const was = m && { what: m.what, on: m.on, time: m.time, details: m.details ?? "" };
-    const moved = !was || was.on !== now.on || was.time !== now.time;
+    const was = { what: m.what, on: m.on, time: m.time, details: m.details ?? "" };
+    const moved = was.on !== now.on || was.time !== now.time;
     if (moved && !ok("items")?.hosted && new Date(`${now.on}T${now.time}`) <= new Date()) {
       return say("That time has already passed.");
     }
-    const changes = Object.fromEntries(
-      Object.entries(now).filter(([k, v]) => !was || was[k] !== v),
-    );
+    const changes = Object.fromEntries(Object.entries(now).filter(([k, v]) => was[k] !== v));
     if (!Object.keys(changes).length) return dialog.close();
     save.disabled = true;
     say("");
     try {
-      await api(m ? `/api/reminders/${m.id}` : "/api/reminders", changes);
+      await api(`/api/reminders/${m.id}`, changes);
     } catch (e) {
       return say(e.message);
     } finally {
       save.disabled = false;
     }
     dialog.close();
-    toast(m ? "Reminder changed." : "Reminder added.", "ok");
+    toast("Reminder changed.", "ok");
     await load("actions", "agentLog");
   };
   dialog.showModal();
@@ -5042,11 +5036,6 @@ function renderActions() {
   if (!r || !data.mis) return fill(root, skeleton(2));
   if (r.error) return fill(root, failed("Actions", r));
   if (data.mis.error) return fill(root, failed("Findings", data.mis));
-
-  const add = $("#add-reminder");
-  // The online demo saves nothing.
-  add.hidden = ok("items")?.demo === "online";
-  add.onclick = () => openReminder();
 
   const { queue, in_progress: going, finished } = r;
   const scheduled = r.scheduled || [];

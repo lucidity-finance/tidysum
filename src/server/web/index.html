@@ -73,13 +73,7 @@
     <main class="main">
       <section class="view" data-view="actions" data-title="Actions">
         <header class="page-head">
-          <div class="page-head-row">
-            <h1>Actions</h1>
-            <div class="page-head-end">
-              <span class="page-asof" data-asof hidden></span>
-              <button class="btn btn-sm" type="button" id="add-reminder" hidden>Add a reminder</button>
-            </div>
-          </div>
+          <div class="page-head-row"><h1>Actions</h1><span class="page-asof" data-asof hidden></span></div>
         </header>
         <div id="actions-body"></div>
       </section>
@@ -240,10 +234,10 @@
     </dialog>
     <dialog class="dialog" id="reminder">
       <form id="reminder-form" novalidate>
-        <h2 id="reminder-title">Add a reminder</h2>
+        <h2>Change the reminder</h2>
         <label class="key-field">
           <span>What to do</span>
-          <input class="input" id="reminder-what" type="text" maxlength="120" placeholder="Call the insurance company" autocomplete="off" />
+          <input class="input" id="reminder-what" type="text" maxlength="120" autocomplete="off" />
         </label>
         <div class="field-pair">
           <label class="key-field">

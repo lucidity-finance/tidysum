@@ -7,7 +7,6 @@ import { decideAction, listActions, localDay, setActionOrder } from "../src/acti
 import { agentLog } from "../src/actions/agentLog.js";
 import { checkNote } from "../src/actions/agentRun.js";
 import {
-  addReminder,
   endReminder,
   listReminders,
   ownerWriter,
@@ -184,20 +183,18 @@ describe("reminders", () => {
 });
 
 describe("the owner's own reminders", () => {
-  it("are added and changed on the page with no agent and no approval, and agents see them", async () => {
+  it("are changed on the page with no approval, and agents see what changed", async () => {
     const u = await newUser("One record test, by hand");
     users.push(u);
     const mine = ownerWriter(owner.db, u.id);
-    const r = await addReminder(u.agentDb, mine, {
+    const chat = await agentOf(u);
+    const r = await chat("add_reminder", {
       what: "Call the insurer",
       on: day(3),
       time: "14:30",
       details: "1-800-555-0100",
     });
-    expect(r).toMatchObject({ state: "scheduled", time: "14:30", saved_by: "admin" });
-    await expect(
-      addReminder(u.agentDb, mine, { what: "call the insurer", on: day(3) }),
-    ).rejects.toThrow("You already have that reminder on that day.");
+    expect(r).toMatchObject({ state: "scheduled", time: "14:30" });
     await updateReminder(u.agentDb, mine, { id: r.id, on: day(4), details: "" });
     expect(await listReminders(u.agentDb)).toMatchObject([
       { id: r.id, on: day(4), time: "14:30", details: null },
@@ -209,7 +206,7 @@ describe("the owner's own reminders", () => {
     ).rejects.toThrow(/No reminder/);
     const actions = await listActions(u.agentDb, today());
     expect([...actions.queue, ...actions.scheduled]).toEqual([]);
-    const seen = await (await agentOf(u))("catch_up");
+    const seen = await chat("catch_up");
     expect(seen.reminders).toMatchObject([{ id: r.id, on: day(4) }]);
     expect(
       seen.owner_did_in_tidysum.changes.map((c: { what: string; about: string }) => [
@@ -219,12 +216,11 @@ describe("the owner's own reminders", () => {
     ).toEqual([
       ["changed a reminder", "Call the new insurer"],
       ["changed a reminder", "Call the insurer"],
-      ["set a reminder", "Call the insurer"],
     ]);
     const log = await agentLog(u.agentDb, { everyone: true });
-    expect(log.events.find((e) => e.event === "reminder.added")).toMatchObject({
+    expect(log.events.find((e) => e.event === "reminder.changed")).toMatchObject({
       actor: "admin",
-      title: "Call the insurer",
+      title: "Call the new insurer",
     });
   });
 });

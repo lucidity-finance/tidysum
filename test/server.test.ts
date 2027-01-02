@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import { saveNote } from "../src/actions/notes.js";
+import { addReminder, agentWriter } from "../src/actions/reminders.js";
 import { ScheduleRefused } from "../src/actions/schedule.js";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
 import { connect } from "../src/db/client.js";
@@ -153,31 +154,30 @@ describe("accounts the owner adds", () => {
 });
 
 describe("the owner's reminders", () => {
-  it("are added and changed from the page, and refused in words", async () => {
+  it("are changed from the page, never added there, and refused in words", async () => {
     const { app } = setup();
     const post = (path: string, body: unknown, headers: Record<string, string> = json) =>
       app.request(path, { method: "POST", headers, body: JSON.stringify(body) });
     const on = new Date(Date.now() + 5 * 86_400_000).toLocaleDateString("sv-SE");
-    const res = await post("/api/reminders", { what: " Call the bank ", on, time: "15:00" });
-    expect(res.status).toBe(200);
-    const r = (await res.json()) as { id: number };
-    expect(r).toMatchObject({ what: "Call the bank", on, time: "15:00", state: "scheduled" });
+    expect((await post("/api/reminders", { what: "Call the bank", on })).status).toBe(404);
+    const proposer = connectProposer(inject("databaseUrl"), userId);
+    const agent = agentWriter(proposer, "mcp:test");
+    const r = await addReminder(agentDb, agent, { what: "Call the bank", on, time: "15:00" });
+    await proposer.end();
     const changed = await post(`/api/reminders/${r.id}`, { details: "1-800-555-0100" });
     expect(await changed.json()).toMatchObject({ on, time: "15:00", details: "1-800-555-0100" });
-    for (const [path, body, error] of [
-      ["/api/reminders", { what: "", on }, /what to do/],
-      ["/api/reminders", { what: "No day" }, /pick a day/],
-      ["/api/reminders", { what: "Too late", on: "2020-01-01" }, /already passed/],
-      ["/api/reminders", { what: "No such day", on: "2099-02-31" }, /must be a day/],
-      ["/api/reminders", { what: "Call the bank", on }, /already have that reminder/],
-      ["/api/reminders", { what: "Close account 12345678", on }, /account numbers/],
-      [`/api/reminders/${r.id}`, { status: "done" }, /what to do/],
+    for (const [body, error] of [
+      [{ what: "" }, /what to do/],
+      [{ on: "2020-01-01" }, /already passed/],
+      [{ on: "2099-02-31" }, /must be a day/],
+      [{ what: "Close account 12345678" }, /account numbers/],
+      [{ status: "done" }, /what to do/],
     ] as const) {
-      const bad = await post(path, body);
+      const bad = await post(`/api/reminders/${r.id}`, body);
       expect(bad.status).toBe(400);
       expect(((await bad.json()) as { error: string }).error).toMatch(error);
     }
-    expect((await post("/api/reminders", { what: "Hi", on }, {})).status).toBe(401);
+    expect((await post(`/api/reminders/${r.id}`, { on }, {})).status).toBe(401);
     expect((await post(`/api/reminders/${r.id}/done`, {})).status).toBe(200);
     expect((await post(`/api/reminders/${r.id}`, { on })).status).toBe(400);
   });

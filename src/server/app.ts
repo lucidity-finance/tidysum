@@ -22,7 +22,6 @@ import { agentLog } from "../actions/agentLog.js";
 import { ActionRefused, cantFinish, checkNote, tickStep } from "../actions/agentRun.js";
 import { closeNote, listNotes } from "../actions/notes.js";
 import {
-  addReminder,
   endReminder,
   listReminders,
   ownerWriter,
@@ -253,7 +252,7 @@ const PhoneBody = z.object({ phone: z.string().max(40).nullable() }).strict();
 /** The longest reason an owner gives with "No thanks", in characters. */
 const REASON_MAX = 300;
 const REMINDER_HELP = `Say what to do in at most ${REMINDER_WHAT_MAX} characters, and pick a day.`;
-/** A reminder the owner writes on the Actions page; changing one sends only what changed. */
+/** A reminder the owner changes on the Actions page: only what changed. */
 const ReminderBody = z
   .object({
     what: z.string().trim().min(1).max(REMINDER_WHAT_MAX),
@@ -261,6 +260,7 @@ const ReminderBody = z
     time: z.string().max(5),
     details: z.string().max(REMINDER_DETAILS_MAX),
   })
+  .partial()
   .strict();
 const JobBody = z.object({ job: z.string().max(MAX_JOB_LENGTH).nullable() }).strict();
 // Blank clears them.
@@ -788,24 +788,11 @@ export function createApp(deps: AppDeps) {
     ]);
     return c.json({ ...actions, reminders });
   });
-  // The owner's own reminders (decision 0046): written here or asked of their agent, with no
-  // approval, since they're the one who does it.
-  app.post("/api/reminders", async (c) => {
-    const body = ReminderBody.partial({ time: true, details: true }).safeParse(
-      await c.req.json().catch(() => null),
-    );
-    if (!body.success) return c.json({ error: REMINDER_HELP }, 400);
-    try {
-      const by = ownerWriter(deps.db, deps.userId);
-      return c.json(await addReminder(deps.agentDb, by, body.data, { elsewhere: !!deps.hosted }));
-    } catch (err) {
-      if (err instanceof ActionRefused) return c.json({ error: err.message }, 400);
-      throw err;
-    }
-  });
+  // A reminder the owner asked their agent for (decision 0046), changed here. There is no route to
+  // add one: that is asked of the agent.
   app.post("/api/reminders/:id", async (c) => {
     const id = z.coerce.number().int().positive().safeParse(c.req.param("id"));
-    const body = ReminderBody.partial().safeParse(await c.req.json().catch(() => null));
+    const body = ReminderBody.safeParse(await c.req.json().catch(() => null));
     if (!id.success || !body.success) return c.json({ error: REMINDER_HELP }, 400);
     try {
       const by = ownerWriter(deps.db, deps.userId);

@@ -644,13 +644,6 @@ html:not(.kbd) :is(summary, button, a):focus-visible {
   flex-wrap: wrap;
 }
 
-/* The date and a button beside it, at the right of the title line. */
-.page-head-end {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-4);
-}
-
 /* "As of 9:24 AM": a statement's date, quiet at the right of the title line. */
 .page-asof {
   font-size: var(--fs-sm);
