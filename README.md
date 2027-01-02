@@ -98,7 +98,8 @@ in to six websites or handing over a percentage. It does the noticing, the arith
 your agent, the legwork. You make the calls.
 
 - **Everything in one place.** Connect your banks, cards, brokerages and retirement plans with a
-  free Plaid account, or add any account yourself. Your data stays in a Postgres database on your own computer.
+  free Plaid account, and tell your agent about the ones that won't link. Your data stays in a
+  Postgres database on your own computer.
 - **Every finding has a price.** Not "your allocation drifted" but "this costs you $240 a year,
   and here is the fix".
 - **One decision at a time.** Fixes arrive as plain action cards. Approve one, skip one, reorder
@@ -282,7 +283,7 @@ free mode for your own accounts instead
 [Connect your accounts](docs/connect-your-accounts.md) explains every step, what counts toward the
 10 free connections, and how to try it first with Plaid's test bank. Institutions Plaid can't reach
 can come in through SimpleFIN Bridge, or you can
-[add them yourself](docs/connect-your-accounts.md#accounts-you-add-yourself).
+[tell your agent about them](docs/connect-your-accounts.md#accounts-that-wont-link).
 
 **Working on Tidysum itself?** Clone the repository, `pnpm install` (Node 22.19 or newer and
 [pnpm](https://pnpm.io)), `cp .env.example .env`, and run any command as `pnpm tidysum <command>`;

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
 import {
@@ -6,9 +6,10 @@ import {
   type AccountInput,
   addAccount,
   importInto,
-  kindsIn,
   previewImport,
   readAddedAccounts,
+  removeAccount,
+  undoImport,
   updateAccount,
   type Where,
 } from "../src/addedAccounts.js";
@@ -21,9 +22,11 @@ import {
   balanceSnapshot,
   item,
   manualHolding,
+  policyVersion,
+  proposal,
+  proposalAction,
   transaction,
 } from "../src/db/schema.js";
-import { removeAddedAccount } from "../src/exits.js";
 import { importCsv } from "../src/ingest/csv.js";
 import { type AgentDb, connectAgent, connectProposer } from "../src/mcp/agentDb.js";
 import {
@@ -44,6 +47,7 @@ import { loadCatalogFile } from "../src/products/catalog.js";
 import { compareProducts, readCashAccounts } from "../src/products/compare.js";
 import { linkItem } from "../src/sync/items.js";
 import { syncItem } from "../src/sync/syncItem.js";
+import { createUser } from "../src/users.js";
 import { txn as aTxn, FakePlaid, page } from "./fakePlaid.js";
 import { ownerUserId } from "./users.js";
 
@@ -141,8 +145,8 @@ describe("any account there is", () => {
     for (const k of ACCOUNT_KINDS) {
       const input = {
         kind: k.id,
-        institution: k.where && !k.nowhere ? "Somewhere" : null,
-        name: k.ask_name ? `My ${k.id}` : null,
+        institution: !k.nowhere ? "Somewhere" : null,
+        name: k.needs_name ? `My ${k.id}` : null,
         balance: "1200",
         as_of: today,
       };
@@ -184,22 +188,6 @@ describe("any account there is", () => {
     await expect(add("$500", "GBP")).rejects.toThrow(/should be in GBP/);
     await add("$500", "CAD");
     await add("£500", "GBP");
-  });
-
-  it("is offered by country, with a catch-all in every group everywhere", () => {
-    const ids = (country: string) =>
-      kindsIn(country)
-        .filter((k) => k.here)
-        .map((k) => k.id);
-    expect(ids("US")).toEqual(expect.arrayContaining(["401k", "hsa"]));
-    expect(ids("US")).not.toContain("isa");
-    expect(ids("GB")).toEqual(expect.arrayContaining(["isa", "sipp", "pension"]));
-    expect(ids("GB")).not.toContain("401k");
-    for (const c of ["US", "CA", "GB", "DE"]) {
-      expect(ids(c)).toEqual(
-        expect.arrayContaining(["wallet", "other_investment", "loan", "other_asset"]),
-      );
-    }
   });
 });
 
@@ -249,7 +237,9 @@ describe("an account the owner tells their agent about", () => {
       holdings: [{ name: "VTI", value: "1500.00" }],
     });
     const log = await db.select().from(auditEvent).where(eq(auditEvent.event, "account.added"));
-    expect(log.slice(-2).map((e) => e.actor)).toEqual(["mcp:some-agent", "mcp:some-agent"]);
+    const ids = [loan.account_id, plan.account_id];
+    const ours = log.filter((e) => ids.includes((e.data as { account_id: string }).account_id));
+    expect(ours.map((e) => e.actor)).toEqual(["mcp:some-agent", "mcp:some-agent"]);
   });
 
   it("takes a savings rate even where the owner wrote what it's for", async () => {
@@ -322,6 +312,85 @@ describe("an account the owner tells their agent about", () => {
     expect((await readAddedAccounts(db, where.userId)).get(account_id)?.balance).toBe("5.00");
   });
 
+  it("is renamed and removed when they ask, even where the owner wrote what it's for", async () => {
+    const pdb = onPool(proposer);
+    const { account_id, item_id } = await addAccount(pdb, savings, byAgent);
+    await addAccount(pdb, { ...savings, name: "Vacation" }, byAgent);
+    await db.update(account).set({ job: "x", jobBy: "owner" }).where(eq(account.id, account_id));
+    await updateAccount(pdb, account_id, { name: "Rainy day" }, byAgent);
+    const names = async () => (await db.select().from(account)).map((a) => a.name).sort();
+    expect(await names()).toEqual(["Rainy day", "Vacation"]);
+    await expect(updateAccount(pdb, account_id, { name: "vacation" }, byAgent)).rejects.toThrow(
+      /already added there/,
+    );
+    // Its institution can't go from under the other one.
+    expect((await proposer.query("delete from item where id = $1", [item_id])).rowCount).toBe(0);
+    expect(await removeAccount(pdb, account_id, byAgent)).toEqual({ name: "Rainy day" });
+    expect(await names()).toEqual(["Vacation"]);
+    const [last] = await db.select({ id: account.id }).from(account);
+    await removeAccount(pdb, last?.id as string, byAgent);
+    expect(await db.select().from(item)).toHaveLength(0);
+  });
+
+  it("stays while an action names it", async () => {
+    // Someone of their own, since a policy is never deleted.
+    const userId = await createUser(db, "with-an-action");
+    const theirs = connectProposer(inject("databaseUrl"), userId);
+    const { account_id } = await addAccount(db, savings, { ...where, userId });
+    const to = await addAccount(db, { ...savings, name: "Other" }, { ...where, userId });
+    const id = randomUUID();
+    await db.insert(policyVersion).values({ userId, id: "v1", content: {} });
+    await db.insert(proposal).values({
+      id,
+      userId,
+      policyVersionId: "v1",
+      source: "test",
+      title: "Move the cash",
+      rationale: "because",
+      state: "approved",
+      category: "cash",
+      validation: {},
+    });
+    await db.insert(proposalAction).values({
+      userId,
+      proposalId: id,
+      seq: 1,
+      kind: "transfer",
+      fromAccountId: account_id,
+      toAccountId: to.account_id,
+      amount: "5",
+    });
+    await expect(removeAccount(onPool(theirs), account_id, { ...byAgent, userId })).rejects.toThrow(
+      /Move the cash/,
+    );
+    await theirs.end();
+  });
+
+  it("takes a balance back only when told the one there was wrong", async () => {
+    const { account_id } = await addAccount(db, { ...savings, as_of: today }, where);
+    const real = { balance: "80", as_of: ago(30) };
+    const pdb = onPool(proposer);
+    await expect(updateAccount(pdb, account_id, real, byAgent)).rejects.toThrow(/newer/);
+    await updateAccount(pdb, account_id, { ...real, replaces: true }, byAgent);
+    expect((await balances(account_id)).map((b) => b.current)).toEqual(["80.0000"]);
+  });
+
+  it("puts a right balance in place of the newest alone, whichever way its day moves", async () => {
+    const pdb = onPool(proposer);
+    const { account_id } = await addAccount(pdb, { ...savings, as_of: ago(90) }, byAgent);
+    const now_ = async () => (await balances(account_id)).map((b) => b.current);
+    await updateAccount(pdb, account_id, { balance: "60", as_of: ago(60) }, byAgent);
+    await updateAccount(pdb, account_id, { balance: "5000000", as_of: ago(1) }, byAgent);
+    const right = { balance: "500", as_of: today, replaces: true };
+    await updateAccount(pdb, account_id, right, byAgent);
+    expect(await now_()).toEqual(["1250.5000", "60.0000", "500.0000"]);
+    // Older than the one before it too: that one wasn't said to be wrong.
+    await expect(
+      updateAccount(pdb, account_id, { balance: "7", as_of: ago(70), replaces: true }, byAgent),
+    ).rejects.toThrow(/newer/);
+    expect(await now_()).toEqual(["1250.5000", "60.0000", "500.0000"]);
+  });
+
   it("can't be a way to reach a linked one: the database refuses", async () => {
     const [linked] = await db
       .insert(item)
@@ -362,9 +431,12 @@ describe("an account the owner tells their agent about", () => {
       "insert into manual_holding (user_id, account_id, name, asset_class, value, as_of) values ($1, $2, 'x', 'cash', 1, now())",
       [user, id],
     );
-    await refused("delete from balance_snapshot where account_id = $1", [id]);
-    await refused("delete from account where id = $1", [id]);
+    await expect(removeAccount(onPool(proposer), id, byAgent)).rejects.toThrow(/It's linked/);
+    await proposer.query("select tidysum_rename_added_account($1, 'x')", [id]);
     for (const q of [
+      "delete from balance_snapshot where account_id = $1",
+      "delete from account where id = $1",
+      "delete from item where id = (select item_id from account where id = $1)",
       "update balance_snapshot set current = 1 where account_id = $1",
       "update item set last_synced_at = now() where id = (select item_id from account where id = $1)",
     ]) {
@@ -372,7 +444,7 @@ describe("an account the owner tells their agent about", () => {
     }
     await proposer.query("select tidysum_set_entered_rate($1, 9)", [id]);
     const [after] = await db.select().from(account).where(eq(account.id, id));
-    expect(after?.apy).toBeNull();
+    expect(after).toMatchObject({ apy: null, name: "Linked" });
   });
 });
 
@@ -508,11 +580,8 @@ describe("a card the owner added", () => {
 describe("how old the numbers are", () => {
   it("is judged account by account, and a new balance says nothing about old transactions", async () => {
     const text = `Date,Description,Amount\n${ago(200)},SHOP,-5.00`;
-    const checking = await addAccount(
-      db,
-      { ...savings, kind: "checking", as_of: today, file: { text } },
-      where,
-    );
+    const checking = await addAccount(db, { ...savings, kind: "checking", as_of: today }, where);
+    await importInto(db, checking.account_id, { text }, where);
     const old = await addAccount(db, savings, where);
     const d = await detectMisallocations(
       agent,
@@ -632,7 +701,7 @@ describe("what an investment account holds", () => {
 describe("updating and removing", () => {
   it("replaces a balance dated too late when the owner says its real day", async () => {
     const { account_id } = await addAccount(db, { ...savings, as_of: today }, where);
-    await updateAccount(db, account_id, { as_of: ago(180) }, where);
+    await updateAccount(db, account_id, { as_of: ago(180), replaces: true }, where);
     expect((await balances(account_id)).map((b) => b.asOf.toISOString().slice(0, 10))).toEqual([
       ago(180),
     ]);
@@ -642,9 +711,9 @@ describe("updating and removing", () => {
     const a = await addAccount(db, savings, where);
     const b = await addAccount(db, { ...savings, name: "Vacation" }, where);
     expect(b.item_id).toBe(a.item_id);
-    expect(await removeAddedAccount(db, where.userId, a.account_id, "admin")).toBe(true);
+    expect(await removeAccount(db, a.account_id, where)).toEqual({ name: "Savings" });
     expect(await db.select().from(item)).toHaveLength(1);
-    expect(await removeAddedAccount(db, where.userId, b.account_id, "admin")).toBe(true);
+    expect(await removeAccount(db, b.account_id, where)).toEqual({ name: "Vacation" });
     expect(await db.select().from(item)).toHaveLength(0);
     const events = await db.select({ e: auditEvent.event }).from(auditEvent);
     expect(events.filter((x) => x.e === "account.removed").length).toBeGreaterThanOrEqual(2);
@@ -700,12 +769,21 @@ describe("files of transactions", () => {
       // A day the link covers but doesn't show.
       [ago(30), "MYSTERY", "-9.99"],
     );
-    const seen = await previewImport(db, { account_id: id }, f, where);
-    expect(seen).toMatchObject({ add: 2, already: 2, unmatched: 1, linked_from: ago(80) });
+    const seen = await previewImport(db, id, f, where);
+    expect(seen).toMatchObject({
+      add: 2,
+      already: 2,
+      unmatched: [{ description: "MYSTERY", money_out: "9.99" }],
+      linked_from: ago(80),
+    });
     expect(seen).toMatchObject({ from: ago(200), to: ago(30), out: "94.49", in: "0.00" });
     expect(await live()).toHaveLength(2);
 
-    expect(await importInto(db, id, f, where)).toEqual({ added: 2, already: 2, unmatched: 1 });
+    expect(await importInto(db, id, f, where)).toMatchObject({
+      added: 2,
+      already: 2,
+      left_out: 1,
+    });
     expect(await importInto(db, id, f, where)).toMatchObject({ added: 0, already: 4 });
     expect((await live()).map((t) => t.amount)).toEqual([
       "30.0000",
@@ -716,7 +794,101 @@ describe("files of transactions", () => {
     // The bank keeps the balance: a file never writes one to a linked account.
     expect(await balances(id)).toHaveLength(1);
 
-    expect(await importInto(db, id, { ...f, unmatched: true }, where)).toMatchObject({ added: 1 });
+    expect(await importInto(db, id, { ...f, doubtful: true }, where)).toMatchObject({ added: 1 });
+  });
+
+  it("come in through the agent, which can take back only what came from a file", async () => {
+    const { id } = await linkedCard();
+    const proposer = connectProposer(inject("databaseUrl"), where.userId);
+    const pdb = onPool(proposer);
+    const byAgent = { ...where, agent: "mcp:some-agent" };
+    const first = await importInto(pdb, id, file([ago(200), "OLD SHOP", "-30.00"]), byAgent);
+    const second = await importInto(pdb, id, file([ago(190), "OLD CAFE", "-3.00"]), byAgent);
+    expect([first.added, second.added]).toEqual([1, 1]);
+    // The same file again adds nothing, so there is nothing to take back.
+    const again = await importInto(pdb, id, file([ago(190), "OLD CAFE", "-3.00"]), byAgent);
+    expect(again).toMatchObject({ added: 0, import_id: null });
+
+    const user = where.userId;
+    const refused = (text: string, values: unknown[]) =>
+      expect(proposer.query(text, values), text).rejects.toThrow(
+        /row-level security|permission denied/,
+      );
+    const row = "insert into transaction (user_id, account_id, date, amount, pending";
+    await refused(`${row}) values ($1, $2, now(), 1, false)`, [user, id]);
+    await refused(
+      `${row}, import_id, csv_fingerprint, plaid_transaction_id)
+       values ($1, $2, now(), 1, false, gen_random_uuid(), 'x', 'y')`,
+      [user, id],
+    );
+    await refused("update transaction set amount = 1 where account_id = $1", [id]);
+    await proposer.query("delete from transaction where account_id = $1 and import_id is null", [
+      id,
+    ]);
+    expect(await live()).toHaveLength(4);
+
+    // With no import named, the latest goes; what the link sent stays.
+    expect(await undoImport(pdb, id, null, byAgent)).toMatchObject({
+      import_id: second.import_id,
+      removed: 1,
+    });
+    expect(await undoImport(pdb, id, null, byAgent)).toMatchObject({ import_id: first.import_id });
+    await expect(undoImport(pdb, id, null, byAgent)).rejects.toThrow(/No import to take back/);
+    await expect(undoImport(pdb, id, first.import_id, byAgent)).rejects.toThrow(/taken back/);
+    expect((await live()).map((t) => t.amount)).toEqual(["20.0000", "4.5000"]);
+    expect(await balances(id)).toHaveLength(1);
+    const log = await db.select().from(auditEvent).orderBy(auditEvent.id);
+    expect(log.at(-1)).toMatchObject({ actor: "mcp:some-agent", event: "account.import_undone" });
+    await proposer.end();
+  });
+
+  it("leave out what another file brought in other words, or the other way round", async () => {
+    const { account_id } = await addAccount(db, { ...savings, kind: "checking" }, where);
+    const typed = {
+      text: `date,description,money_out,money_in\n${ago(9)},Trader Joe's,45.10,\n${ago(8)},Pay,,1500`,
+    };
+    await importInto(db, account_id, typed, where);
+    const bank = file(
+      [ago(9), "TRADER JOE'S #552 SEATTLE", "-45.10"],
+      [ago(8), "ACME PAYROLL", "1500.00"],
+      [ago(7), "NEW SHOP", "-12.00"],
+    );
+    expect(await previewImport(db, account_id, bank, where)).toMatchObject({
+      add: 1,
+      alike: [{ money_out: "45.10" }, { money_in: "1500.00" }],
+    });
+    expect(await importInto(db, account_id, bank, where)).toMatchObject({ added: 1, left_out: 2 });
+    const again = await importInto(db, account_id, { ...bank, doubtful: true }, where);
+    expect(again).toMatchObject({ added: 2, already: 1 });
+
+    const turned = await previewImport(db, account_id, { ...bank, out: "positive" }, where);
+    expect(turned).toMatchObject({ add: 0, sign: "positive" });
+    expect(turned.turned).toHaveLength(3);
+    // A few turned ones in a longer file are left out as well, and a refund can still go in.
+    const back = file([ago(7), "NEW SHOP", "12.00"]);
+    expect(await importInto(db, account_id, back, where)).toMatchObject({ added: 0, left_out: 1 });
+    const said = await importInto(db, account_id, { ...back, doubtful: true }, where);
+    expect(said).toMatchObject({ added: 1 });
+  });
+
+  it("keep every daily purchase where two months' files meet", async () => {
+    const { account_id } = await addAccount(db, { ...savings, kind: "credit_card" }, where);
+    const month = (from: number, to: number, name: (n: number) => string) => ({
+      text: [
+        "Transaction Date,Post Date,Description,Type,Amount",
+        ...Array.from({ length: from - to + 1 }, (_, i) => from - i).map(
+          (n) => `${ago(n)},${ago(n - 1)},${name(n)},Sale,-2.90`,
+        ),
+      ].join("\n"),
+    });
+    for (const name of [() => "COFFEE", (n: number) => `FARE ${n}`]) {
+      const first = await importInto(db, account_id, month(60, 31, name), where);
+      expect(first).toMatchObject({ added: 30 });
+      const next = await importInto(db, account_id, month(30, 1, name), where);
+      expect(next).toMatchObject({ added: 30, already: 0, left_out: 0 });
+      await undoImport(db, account_id, first.import_id, where);
+      await undoImport(db, account_id, next.import_id, where);
+    }
   });
 
   it("steps aside when the link later sends the same transaction", async () => {
@@ -734,7 +906,7 @@ describe("files of transactions", () => {
   it("stays when a link sends the last weeks again, as some do on every sync", async () => {
     const { id, plaid, sync, txn } = await linkedCard();
     const f = file([ago(41), "COFFEE", "-4.50"], [ago(39), "COFFEE", "-4.50"]);
-    await importInto(db, id, { ...f, unmatched: true }, where);
+    await importInto(db, id, { ...f, doubtful: true }, where);
     const coffees = async () => (await live()).filter((t) => t.amount === "4.5000").length;
     expect(await coffees()).toBe(2);
     plaid.onSync("c1", page({ added: [txn("t2", ago(40), "4.50")], nextCursor: "c2" }));
@@ -750,7 +922,7 @@ describe("files of transactions", () => {
     );
     await sync();
     const f = file([ago(6), "SHOP", "-77.70"], [ago(7), "DINER", "-60.00"]);
-    await importInto(db, id, { ...f, unmatched: true }, where);
+    await importInto(db, id, { ...f, doubtful: true }, where);
     plaid.onSync(
       "c2",
       page({
@@ -780,6 +952,8 @@ describe("files of transactions", () => {
       flipSign: true,
     };
     const { accountId } = await importCsv(db, text, opts, now);
+    expect(await undoImport(db, accountId, null, where)).toMatchObject({ removed: 1, to: ago(9) });
+    await importCsv(db, text, opts, now);
     expect(await importInto(db, accountId, { text }, where)).toMatchObject({ added: 0 });
   });
 
@@ -797,11 +971,10 @@ describe("files of transactions", () => {
         institution: "Store Bank",
         balance: "50",
         as_of: today,
-        file: { text },
       },
       where,
     );
-    expect(made.transactions).toBe(3);
+    expect(await importInto(db, made.account_id, { text }, where)).toMatchObject({ added: 3 });
     const rows = await live();
     expect(rows.map((t) => t.categoryDetailed).sort()).toEqual([
       "FOOD_AND_DRINK_GROCERIES",
@@ -822,9 +995,14 @@ describe("files of transactions", () => {
       `${ago(20)},PAYROLL,900.00,2000.00`,
       `${ago(21)},SHOP,-10.00,1100.00`,
     ].join("\n");
-    await importInto(db, account_id, { text }, where);
-    const entered = (await readAddedAccounts(db, where.userId)).get(account_id);
-    expect(entered).toMatchObject({ balance: "2000.00", as_of: ago(20) });
+    const done = await importInto(db, account_id, { text }, where);
+    expect(done.balance).toEqual({ amount: "2000.00", on: ago(20) });
+    const entered = async () => (await readAddedAccounts(db, where.userId)).get(account_id);
+    expect(await entered()).toMatchObject({ balance: "2000.00", as_of: ago(20) });
+    // Taken back, the balance from before is there again.
+    expect(await undoImport(db, account_id, done.import_id, where)).toMatchObject({ removed: 2 });
+    expect(await entered()).toMatchObject({ balance: "1250.50", as_of: ago(180) });
+    expect(await live()).toHaveLength(0);
   });
 
   it("from the command line date a balance by the file, not today", async () => {

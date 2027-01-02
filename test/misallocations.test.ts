@@ -21,6 +21,7 @@ import { connectAgent } from "../src/mcp/agentDb.js";
 import { createTidysumMcpServer } from "../src/mcp/server.js";
 import type { Covered } from "../src/misallocation/cardPlan.js";
 import {
+  CARD_USAGE_METHOD,
   type Catalogs,
   catalogVersion,
   type Detection,
@@ -497,6 +498,75 @@ describe("misallocation ledger", () => {
       .where(mine);
     expect(await run([], [], covered)).toMatchObject({ withdrawn: 0 });
     expect(await run([found], [])).toMatchObject({ reopened: 0 });
+  });
+
+  it("never counts a finding as fixed when what it was found in was taken out", async () => {
+    const [user] = await owner.db
+      .insert(appUser)
+      .values({ displayName: "Taken out test" })
+      .returning({ id: appUser.id });
+    if (!user) throw new Error("no user");
+    const gone = randomUUID();
+    const fee = (id: string): Misallocation => ({
+      key: `foreign_fees:${id}`,
+      category: "card",
+      detector: "foreign_fees",
+      summary: "Fees abroad.",
+      annual_cost: "30.00",
+      currency: "USD",
+      account_ids: [id],
+      product_id: null,
+      action: "Use another card.",
+      inputs: {},
+    });
+    const run = (items: Misallocation[], at: Date) =>
+      recordMisallocations(
+        owner.db,
+        user.id,
+        {
+          as_of: TODAY,
+          ran: ["foreign_fees", "card_usage"],
+          items,
+          holdings: { card_ids: [], cash_institutions: [] },
+          stale_account_ids: [],
+          warnings: [],
+        },
+        at,
+      );
+    const start = Date.now();
+    await run([fee(gone), fee(randomUUID())], new Date(start));
+    await owner.db.insert(auditEvent).values({
+      userId: user.id,
+      at: new Date(start + 1000),
+      actor: "mcp:test",
+      event: "account.import_undone",
+      data: { account_id: gone },
+    });
+    expect(await run([], new Date(start + 2000))).toMatchObject({ withdrawn: 1, resolved: 1 });
+
+    // A car removed says nothing about what was spent on cards; a card's account does.
+    const usage: Misallocation = {
+      ...fee(gone),
+      key: "card_usage",
+      detector: "card_usage",
+      account_ids: [],
+      inputs: { method: CARD_USAGE_METHOD },
+    };
+    for (const [type, n] of [
+      ["other", { resolved: 1, withdrawn: 0 }],
+      ["credit", { resolved: 0, withdrawn: 1 }],
+    ] as const) {
+      const t = start + (type === "other" ? 10_000 : 20_000);
+      await run([usage], new Date(t));
+      await owner.db.insert(auditEvent).values({
+        userId: user.id,
+        at: new Date(t + 1000),
+        actor: "mcp:test",
+        event: "account.removed",
+        data: { account_id: randomUUID(), type },
+      });
+      expect(await run([], new Date(t + 2000)), type).toMatchObject(n);
+    }
   });
 
   it("resolves findings the user acted on, and measures the ones it can", async () => {

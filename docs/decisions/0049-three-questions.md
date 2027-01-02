@@ -1,7 +1,7 @@
 # 0049: Three questions add any account, or tell your agent
 
 Date: 2027-01-02
-Status: accepted (the form asked for specifics most accounts don't have, and missed common ones)
+Status: the form is replaced by [0051](0051-your-agent-adds-accounts.md) (the form asked for specifics most accounts don't have, and missed common ones)
 
 ## Context
 

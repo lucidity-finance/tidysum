@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import Big from "big.js";
@@ -279,6 +282,9 @@ describe("MCP tools", () => {
       "update_reminder",
       "add_account",
       "update_account",
+      "remove_account",
+      "import_transactions",
+      "undo_import",
     ];
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
@@ -299,6 +305,7 @@ describe("MCP tools", () => {
       "get_liabilities",
       "get_policy",
       "get_upcoming_money",
+      "import_transactions",
       "list_accounts",
       "list_actions",
       "list_proposals",
@@ -313,6 +320,7 @@ describe("MCP tools", () => {
       "pause_action",
       "query_transactions",
       "record_decision",
+      "remove_account",
       "remove_upcoming_money",
       "report_step",
       "report_tools",
@@ -326,6 +334,7 @@ describe("MCP tools", () => {
       "stop_action",
       "stop_watch",
       "todays_work",
+      "undo_import",
       "update_account",
       "update_owner_note",
       "update_reminder",
@@ -432,6 +441,11 @@ describe("MCP tools", () => {
     const mine = async () =>
       (await call("list_accounts")).accounts.find((a: { id: string }) => a.id === account_id);
     expect(await mine()).toMatchObject({ name: "Car loan", source: "csv", type: "loan" });
+    await call("update_account", { account_id, interest_rate: "", minimum_payment: "300" });
+    const [owed] = (await call("get_liabilities")).liabilities.filter(
+      (l: { account_id: string }) => l.account_id === account_id,
+    );
+    expect(owed).toMatchObject({ apr_percentage: null, minimum_payment: "300.0000" });
     await call("update_account", { account_id, balance: "8700" });
     expect((await mine()).balance_as_of).toMatch(/^2026-03-01/);
     await expect(
@@ -451,6 +465,68 @@ describe("MCP tools", () => {
     );
     await owner.db.delete(account).where(eq(account.id, account_id));
     await owner.db.delete(item).where(eq(item.institutionName, "Car Finance"));
+  });
+
+  it("adds a bank's file of transactions, asking only when something isn't clear", async () => {
+    const { account_id } = await call("add_account", {
+      kind: "credit_card",
+      where: "Store Bank",
+      balance: "50",
+    });
+    const dir = await mkdtemp(join(tmpdir(), "bank-file-"));
+    const file = join(dir, "activity.csv");
+    await writeFile(file, "Date,Description,Amount\n2026-02-01,SHOP,5.00\n2026-02-02,CAFE,-3.00");
+    // One each way: which is the purchase?
+    const asked = await call("import_transactions", { account_id, file });
+    expect(asked).toMatchObject({ saved: false, rows_read: 2 });
+    expect(asked.check).toMatch(/which way/);
+    const said = await call("import_transactions", {
+      account_id,
+      file,
+      amounts: "out_is_positive",
+    });
+    expect(said).toMatchObject({
+      saved: true,
+      added: 2,
+      money_out: "5.00",
+      from: "2026-02-01",
+      to: "2026-02-02",
+    });
+    expect(said.first_rows).toHaveLength(2);
+    // Turned around without taking the first back, they'd all be there twice.
+    const turned = { account_id, file, amounts: "out_is_negative" };
+    expect((await call("import_transactions", turned)).check).toMatch(/undo_import it/);
+    expect(await call("undo_import", { account_id })).toMatchObject({ undone: true, removed: 2 });
+
+    // Rows read off a PDF say which way each went.
+    const rows =
+      "date,description,money_out,money_in\n2026-02-01,SHOP,5.00,\n2026-02-02,REFUND,,3.00";
+    const typed = await call("import_transactions", { account_id, csv: rows });
+    expect(typed).toMatchObject({ saved: true, added: 2, money_out: "5.00", money_in: "3.00" });
+    expect(typed.first_rows[1]).toEqual({
+      date: "2026-02-02",
+      description: "REFUND",
+      money_in: "3.00",
+    });
+
+    // None of it is what the linked account shows for those days: another account's file?
+    const [linked] = (await call("list_accounts")).accounts.filter(
+      (a: { source: string; name: string }) => a.source !== "csv" && a.name === "Checking",
+    );
+    const txns = (await call("query_transactions", { account_ids: [linked.id] })).transactions;
+    const day = txns[0].date;
+    const other = ["Date,Description,Amount", ...[1, 2, 3].map((n) => `${day},X${n},-77.0${n}`)];
+    const held = await call("import_transactions", {
+      account_id: linked.id,
+      csv: other.join("\n"),
+    });
+    expect(held).toMatchObject({ saved: false });
+    expect(held.check).toMatch(/right account/);
+    await expect(
+      call("import_transactions", { account_id, csv: rows, amounts: "out_is_negative" }),
+    ).rejects.toThrow(/by itself/);
+    await expect(call("import_transactions", { account_id })).rejects.toThrow(/Give file or csv/);
+    expect(await call("remove_account", { account_id })).toMatchObject({ removed: true });
   });
 
   it("query_transactions filters, hides removed rows and pages", async () => {

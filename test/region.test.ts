@@ -51,7 +51,7 @@ describe("regions", () => {
     expect(plaidCountries(regionOf("US"), false)).toEqual({ codes: ["US"] });
     expect(plaidCountries(regionOf("CA"), false)).toEqual({ codes: ["CA", "US"] });
     expect(plaidCountries(regionOf("FR"), false)).toMatchObject({
-      unavailable: expect.stringMatching(/France.*Add one yourself/),
+      unavailable: expect.stringMatching(/France.*tell your agent/),
     });
     expect(plaidCountries(regionOf("FR"), true)).toEqual({ codes: ["FR"] });
     // Plaid doesn't cover every EU country.

@@ -70,15 +70,17 @@ are inferred (`src/simplefin/categories.ts`); there are no liabilities.
 
 ## Institutions Plaid can't reach
 
-**Add accounts → Add one yourself** on the Accounts page takes any account: what it is, where it is
-and its balance, then, if you have them, a CSV of transactions, a loan's terms, or what an
-investment account holds ([how](connect-your-accounts.md#accounts-you-add-yourself), decisions
-[0048](decisions/0048-accounts-you-add.md) and [0049](decisions/0049-three-questions.md)). Or tell
-your agent, which has `add_account` and `update_account`. They count everywhere linked ones do. After
-45 days without an update, Tidysum says the balance is old. Under a linked bank's accounts, **Add
-older transactions** merges a CSV into an account that's already linked: rows from before the link's
-first day are added, rows it already has are skipped, and rows it should have but doesn't are added
-only if you tick the box.
+Tell your agent: "I have $2,400 in savings at my credit union", "add my 401(k), it's about $80,000".
+It asks for what's missing and adds the account
+([how](connect-your-accounts.md#accounts-that-wont-link), decisions
+[0048](decisions/0048-accounts-you-add.md) and [0051](decisions/0051-your-agent-adds-accounts.md)).
+Its tools are `add_account`, `update_account` and `remove_account`. These accounts count everywhere
+linked ones do. After 45 days without an update, Tidysum says the balance is old.
+
+Give it a bank's file or statement and it adds the transactions, to one of those accounts or to a
+linked one whose bank shares only its last few months (`import_transactions`). Rows from before the
+link's first day are added, rows already there are skipped, and rows that may be there
+already in other words are left out and listed. `undo_import` takes an import back.
 
 The same import works from a terminal:
 
@@ -88,9 +90,10 @@ pnpm tidysum import-csv apple-card.csv --institution Apple --account "Apple Card
 ```
 
 Re-importing an overlapping export only adds the new rows. Tidysum stores amounts as positive =
-money out. Leave the column options out and it works out the columns and the sign itself, the way
-the page does; with them, pass `--flip-sign` for exports where purchases are negative.
-`--swap` turns around what it worked out.
+money out. Leave the column options out and it works out the columns and the sign itself;
+with them, pass `--flip-sign` for exports where purchases are negative.
+`--swap` turns around what it worked out, and `--out negative` or `--out positive` says which sign
+money out has in the file; neither goes with named columns.
 `--balance 1234.56 --as-of 2026-06-30` records a balance and the day it's from (without `--as-of`,
 the file's newest transaction day). `--into <account_id>` adds the file to a linked account.
 
@@ -572,7 +575,7 @@ MCP. Only the owner switches styles.
 `create_proposal`, the reports on approved actions above and the record they share with the owner
 are the writes an agent can do. They run as `tidysum_proposer`, a role that can insert proposals and audit events,
 add a line to "What I decided" through one database function, and write the few facts the owner tells
-their agent (cards, upcoming money, accounts with no link), and the policy engine stores a proposal
+their agent (cards, upcoming money, accounts with no link, transactions from a bank's file), and the policy engine stores a proposal
 that breaks a limit (cash buffer, caps, overpaying a card) as `blocked` with the reasons. The
 admin page shows each proposal on the finding it fixes (by `finding_key`), where the owner can
 approve or dismiss it. Approving checks the proposal again against the active policy and the

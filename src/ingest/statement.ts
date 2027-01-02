@@ -2,10 +2,10 @@ import Big from "big.js";
 import { negate, parseAmount, parseCsv, parseDate } from "./csvText.js";
 
 // Reads the transactions file a bank's website gives out, whatever the bank calls its columns, so
-// the owner picks a file and nothing else. Every bank's CSV differs: where the header is, one
+// their agent passes the file and nothing else. Every bank's CSV differs: where the header is, one
 // amount column or two, which sign means money out, US or European dates and decimals. What was
-// worked out is shown to the owner with its totals before anything is saved, and they can swap
-// money in and out if the sign was read the wrong way.
+// worked out goes back to the agent with its totals, and money in and out can be swapped if the sign
+// was read the wrong way.
 
 export interface StatementRow {
   /** The day it posted, when the file says; else the day it happened. */
@@ -25,8 +25,13 @@ export interface Statement {
   balance: { amount: string; on: string } | null;
   /** Rows left out because they haven't posted yet: the next file has them for good. */
   pending: number;
-  /** The file doesn't show which way money went, so the owner should check. */
+  /** The file doesn't show which way money went, so someone should check. */
   unsure: boolean;
+  /**
+   * Which sign money out was taken to have in the file's one amount column. Null when the file says
+   * it by itself: a column each way, or "Debit" beside the amount.
+   */
+  out: "negative" | "positive" | null;
 }
 
 export interface StatementOptions {
@@ -36,10 +41,14 @@ export interface StatementOptions {
   country: string;
   /** Turns money in and out around. */
   swap?: boolean;
+  /** Which sign money out has in the file, from someone who looked at it. */
+  out?: "negative" | "positive" | undefined;
 }
 
-/** What went wrong in words for the owner: shown on the page as it is. */
+/** What went wrong, in words for the owner. */
 export class StatementError extends Error {}
+/** No column could be told to be the date or the amount. */
+export class UnknownColumns extends StatementError {}
 
 export const MAX_ROWS = 20_000;
 
@@ -204,9 +213,12 @@ function outIsNegative(
   }
   // A payment going the way most rows do means that way may be the payments', not the purchases'.
   const odd = sign(rows.filter((r) => /\bpayment\b/i.test(r.description)));
+  // A few rows, or nearly as many refunds as purchases, say little by their number.
+  const weak =
+    Math.min(minus, plus) > 0 && (rows.length < 10 || Math.min(minus, plus) * 3 > rows.length);
   return {
     negative: minus > plus,
-    unsure: minus === plus || (!!minus && !!plus && odd !== null && odd === minus > plus),
+    unsure: weak || (!!minus && !!plus && odd !== null && odd === minus > plus),
   };
 }
 
@@ -250,7 +262,7 @@ export function readStatement(text: string, opts: StatementOptions): Statement {
     c = guessColumns(all);
   }
   if (!c) {
-    throw new StatementError(
+    throw new UnknownColumns(
       "No date and amount columns found. Pick the CSV your bank offers for transactions.",
     );
   }
@@ -261,6 +273,8 @@ export function readStatement(text: string, opts: StatementOptions): Statement {
     );
   }
   const cell = (r: string[], i: number) => (i >= 0 ? (r[i] ?? "").trim() : "");
+  const isPending = (r: string[]) =>
+    /\bpending\b/i.test(cell(r, c.status)) || /^pending$/i.test(cell(r, c.posted));
   const dates = body.flatMap((r) => [cell(r, c.posted), cell(r, c.happened)]).filter(Boolean);
   // A day over 12 settles which number is the month; otherwise where the owner lives does.
   const slashed = dates.flatMap((d) => {
@@ -279,13 +293,38 @@ export function readStatement(text: string, opts: StatementOptions): Statement {
     figures.some((f) => /,\d{1,2}\)?-?$/.test(f)) &&
     !figures.some((f) => /\.\d{1,2}\)?-?$/.test(f));
 
+  // A column each way goes that way whether its bank writes minuses or not. A few with the other
+  // sign than the rest are money back, written among the purchases.
+  const usual = (i: number) => {
+    const signs = body.flatMap((r) => {
+      const s = cell(r, i);
+      if (!s || isPending(r) || !(cell(r, c.posted) || cell(r, c.happened))) return [];
+      if (!readable(() => amountOf(s, comma))) return [];
+      const a = new Big(amountOf(s, comma));
+      return a.eq(0) ? [] : [a.s];
+    });
+    const minus = signs.filter((x) => x < 0).length;
+    const fewer = Math.min(minus, signs.length - minus);
+    if (fewer && fewer * 3 >= signs.length) {
+      throw new StatementError(
+        "Some amounts in one column have a minus and some don't, too evenly to tell which are " +
+          "money back. Write the rows out with the columns date, description, money_out and money_in.",
+      );
+    }
+    return minus * 2 > signs.length ? -1 : 1;
+  };
+  // Rows an agent writes itself have no minuses, so one there is a mistake: ask, don't guess.
+  const names = at >= 0 ? (all[at] as string[]).map((n) => n.trim().toLowerCase()) : [];
+  const own = names.includes("money_out") && names.includes("money_in");
+  const [outSign, inSign] = single || own ? [1, 1] : [usual(c.out), usual(c.in)];
+
   let pending = 0;
   const read: (StatementRow & { balance: string })[] = [];
   body.forEach((r, i) => {
     const line = at + i + 2;
     const given = cell(r, c.posted) || cell(r, c.happened);
     const figure = money.map((m) => cell(r, m)).find(Boolean);
-    if (/\bpending\b/i.test(cell(r, c.status)) || /^pending$/i.test(cell(r, c.posted))) {
+    if (isPending(r)) {
       pending++;
       return;
     }
@@ -297,8 +336,14 @@ export function readStatement(text: string, opts: StatementOptions): Statement {
       let amount: string;
       if (single) amount = amountOf(cell(r, c.amount), comma);
       else {
-        const size = (s: string) => amountOf(s || "0", comma).replace("-", "");
-        amount = new Big(size(cell(r, c.out))).minus(size(cell(r, c.in))).toFixed();
+        const size = (s: string, sign: number) => {
+          const a = new Big(amountOf(s || "0", comma)).times(sign);
+          if (own && a.lt(0)) throw new Error("no minus in money_out or money_in");
+          return a;
+        };
+        amount = size(cell(r, c.out), outSign)
+          .minus(size(cell(r, c.in), inSign))
+          .toFixed();
       }
       read.push({
         date,
@@ -319,6 +364,7 @@ export function readStatement(text: string, opts: StatementOptions): Statement {
   if (!read.length) throw new StatementError("There are no posted transactions in that file.");
 
   let unsure = false;
+  let out: Statement["out"] = null;
   if (single) {
     // "Debit" or "Credit" beside amounts with no sign says which way the money went.
     const word = (r: StatementRow) => /^(debit|dr|credit|cr)\b/i.exec(r.kind ?? "")?.[1]?.[0];
@@ -326,8 +372,11 @@ export function readStatement(text: string, opts: StatementOptions): Statement {
     if (!signed && read.every(word)) {
       for (const r of read) if (word(r)?.toLowerCase() === "c") r.amount = negate(r.amount);
     } else {
-      const sign = outIsNegative(read, opts.accountType);
+      const sign = opts.out
+        ? { negative: opts.out === "negative", unsure: false }
+        : outIsNegative(read, opts.accountType);
       unsure = sign.unsure;
+      out = sign.negative ? "negative" : "positive";
       if (sign.negative) for (const r of read) r.amount = negate(r.amount);
     }
   }
@@ -352,5 +401,6 @@ export function readStatement(text: string, opts: StatementOptions): Statement {
     balance,
     pending,
     unsure,
+    out,
   };
 }

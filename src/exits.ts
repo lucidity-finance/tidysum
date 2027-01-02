@@ -56,8 +56,6 @@ async function withdrawFor(
   actor: string,
   reason: string,
   now: Date,
-  /** Whether the findings about spending as a whole relied on them too. */
-  spending = true,
 ): Promise<{ proposals_deleted: number; findings_withdrawn: number }> {
   const audit = (event: string, data: object, proposalId?: string) =>
     tx
@@ -73,7 +71,7 @@ async function withdrawFor(
         inArray(misallocation.state, ["open", "dismissed"]),
         or(
           ids.length ? arrayOverlaps(misallocation.accountIds, ids) : undefined,
-          spending ? inArray(misallocation.detector, [...SPENDING_WIDE]) : undefined,
+          inArray(misallocation.detector, [...SPENDING_WIDE]),
         ),
       ),
     );
@@ -158,56 +156,6 @@ export async function removeItem(
       },
     });
     return { institution_name: row.institutionName, accounts: ids.length, ...closed };
-  });
-}
-
-/**
- * Deletes one account the owner added themselves (decision 0048), and its institution when it was
- * the last there. False when they added no such account: a linked one goes with its connection.
- */
-export async function removeAddedAccount(
-  db: Db,
-  userId: string,
-  accountId: string,
-  actor: string,
-  now = new Date(),
-): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    const [row] = await tx
-      .select({
-        name: account.name,
-        type: account.type,
-        itemId: item.id,
-        institution: item.institutionName,
-      })
-      .from(account)
-      .innerJoin(item, eq(item.id, account.itemId))
-      .where(and(eq(account.id, accountId), eq(account.userId, userId), eq(item.source, "csv")));
-    if (!row) return false;
-    await withdrawFor(
-      tx,
-      userId,
-      [accountId],
-      actor,
-      "account removed",
-      now,
-      ["depository", "credit"].includes(row.type),
-    );
-    await tx.delete(account).where(eq(account.id, accountId));
-    const [left] = await tx
-      .select({ id: account.id })
-      .from(account)
-      .where(eq(account.itemId, row.itemId))
-      .limit(1);
-    if (!left) await tx.delete(item).where(eq(item.id, row.itemId));
-    await tx.insert(auditEvent).values({
-      userId,
-      at: now,
-      actor,
-      event: "account.removed",
-      data: { account_id: accountId, name: row.name, institution: row.institution },
-    });
-    return true;
   });
 }
 

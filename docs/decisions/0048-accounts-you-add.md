@@ -1,7 +1,8 @@
 # 0048: Any account can be added in the app, and files fill in linked ones
 
 Date: 2027-01-02
-Status: accepted (people expected to add any account in the app)
+Status: accepted, but your agent does the adding now, not a form
+([0051](0051-your-agent-adds-accounts.md)) (people expected to add any account in the app)
 
 ## Context
 

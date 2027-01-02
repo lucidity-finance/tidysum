@@ -120,7 +120,7 @@ import { OAuth } from "./hosted/oauth.js";
 import { People } from "./hosted/people.js";
 import { hostedSimpleFin } from "./hosted/simplefin.js";
 import { readIdeas, restepIdeaActions } from "./ideas/ideas.js";
-import { importCsv } from "./ingest/csv.js";
+import { importCsv, TURNED } from "./ingest/csv.js";
 import { readStatement } from "./ingest/statement.js";
 import {
   addDecision,
@@ -431,12 +431,13 @@ const USAGE = `tidysum <command>
   import-csv <file> --institution <name> --account <name> --type <type>
              [--subtype <s>] [--currency USD] [--balance <amount> [--as-of <date>]]
              [--date-col <c> --amount-col <c> --desc-col <c> [--flip-sign]]
-                                   add transactions from a bank's file, as the Accounts page
-                                   does. Its columns are worked out, or name them yourself;
+                                   add transactions from a bank's file, as your agent does
+                                   when you give it one. Its columns are worked out, or name them;
                                    amounts are stored positive = money out, so then pass
                                    --flip-sign for exports where purchases are negative.
-                                   --swap turns around which way it worked out money went.
-  import-csv <file> --into <account_id> [--swap]
+                                   --swap turns around which way it worked out money went;
+                                   --out negative|positive says which sign money out has.
+  import-csv <file> --into <account_id> [--swap | --out negative|positive]
                                    add older transactions to an account there is, linked or
                                    not. What it has already isn't added twice
   status                           show Items, accounts, latest balances and last sync
@@ -1895,11 +1896,26 @@ async function runImportCsv(h: DbHandle, args: string[]) {
       "desc-col": { type: "string" },
       "flip-sign": { type: "boolean", default: false },
       swap: { type: "boolean", default: false },
+      out: { type: "string" },
       balance: { type: "string" },
       "as-of": { type: "string" },
     },
   });
   const [file] = positionals;
+  const { out } = values;
+  if (out !== undefined && out !== "negative" && out !== "positive") {
+    throw new Error("--out is negative or positive: the sign money out has in the file");
+  }
+  // --flip-sign says how to read a signed column, so it goes with reading the columns as named.
+  const named =
+    values["date-col"] || values["amount-col"] || values["desc-col"] || values["flip-sign"];
+  if (out && values.swap) throw new Error("--out already says which way; leave --swap out");
+  if (named && (out || values.swap)) {
+    throw new Error(
+      "--out and --swap are for when Tidysum works the columns out itself. With columns named, " +
+        "pass --flip-sign when purchases are negative",
+    );
+  }
   const userId = await resolveUserId(h.db);
   const { country, currency } = await readRegion(h.db, userId);
   if (file && values.into) {
@@ -1908,18 +1924,20 @@ async function runImportCsv(h: DbHandle, args: string[]) {
     if (values["flip-sign"]) {
       throw new Error("--into works the columns out itself; pass --swap to turn it around");
     }
-    const seen = await previewImport(h.db, { account_id: values.into }, { text }, where);
-    if (seen.unsure && !values.swap) {
+    const seen = await previewImport(h.db, values.into, { text, out }, where);
+    if (seen.turned.length * 2 > seen.rows) throw new Error(TURNED);
+    if (seen.unsure && !values.swap && !out) {
       throw new Error(
         `the file doesn't say which way the money went; read as is, ${seen.out} is out and ` +
-          `${seen.in} is in. Nothing was saved. Pass --swap to turn that around, or add it on the ` +
-          "Accounts page, which shows the rows first.",
+          `${seen.in} is in. Nothing was saved. Pass --swap to turn that around, --out to say ` +
+          "which sign money out has (negative or positive), or give the file " +
+          "to your agent, which looks at the rows first.",
       );
     }
-    const r = await importInto(h.db, values.into, { text, swap: values.swap }, where);
+    const r = await importInto(h.db, values.into, { text, swap: values.swap, out }, where);
     console.log(
       `imported ${r.added} new transactions (${r.already} already present` +
-        `${r.unmatched ? `, ${r.unmatched} left out: the link covers those days and doesn't show them` : ""})`,
+        `${r.left_out ? `, ${r.left_out} left out: the link or another file covers those days and shows something else` : ""})`,
     );
     return;
   }
@@ -1927,19 +1945,16 @@ async function runImportCsv(h: DbHandle, args: string[]) {
     throw new Error(`import-csv needs a file, --institution, --account and --type\n\n${USAGE}`);
   }
   const text = await readFile(file, "utf8");
-  // --flip-sign says how to read a signed column, so it goes with reading the columns as named.
-  const named =
-    values["date-col"] || values["amount-col"] || values["desc-col"] || values["flip-sign"];
   const statement = named
     ? undefined
-    : readStatement(text, { accountType: values.type, country, swap: values.swap });
-  if (statement?.unsure && !values.swap) {
+    : readStatement(text, { accountType: values.type, country, swap: values.swap, out });
+  if (statement?.unsure && !values.swap && !out) {
     const out = statement.rows.filter((r) => !r.amount.startsWith("-")).length;
     throw new Error(
       `the file doesn't say which way the money went; read as is, ${out} of its ` +
         `${statement.rows.length} rows are money out. Nothing was saved. Name its columns ` +
         "(--date-col, --amount-col, --desc-col, with --flip-sign when purchases are negative), pass --swap to turn it around, or " +
-        "add it on the Accounts page, which shows the rows first.",
+        "give the file to your agent, which looks at the rows first.",
     );
   }
   const r = await importCsv(
@@ -1964,7 +1979,10 @@ async function runImportCsv(h: DbHandle, args: string[]) {
     new Date(),
     statement,
   );
-  console.log(`imported ${r.inserted} new transactions (${r.skipped} already present)`);
+  console.log(
+    `imported ${r.inserted} new transactions (${r.skipped} already present` +
+      `${r.left_out ? `, ${r.left_out} left out: they look like ones already there, in other words` : ""})`,
+  );
   if (r.balanceOn) console.log(`balance saved as of ${r.balanceOn}`);
 }
 

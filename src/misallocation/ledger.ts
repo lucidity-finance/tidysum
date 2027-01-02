@@ -1,5 +1,5 @@
 import Big from "big.js";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { auditEvent, misallocation } from "../db/schema.js";
 import type { AgentDb } from "../mcp/agentDb.js";
@@ -168,6 +168,35 @@ function mayBeMissingData(row: Row, stale: Set<string>, spending: Set<string>): 
   return row.accountIds.some((id) => stale.has(id));
 }
 
+/**
+ * Whether what a finding was found in was taken out since it was last found: the agent removed an
+ * account the owner had added, or took back an import of a bank's file (decision 0051).
+ */
+async function dataTakenOut(tx: Tx, userId: string, now: Date): Promise<(row: Row) => boolean> {
+  const taken = await tx
+    .select({
+      at: auditEvent.at,
+      account: sql<string>`${auditEvent.data}->>'account_id'`,
+      // A house or a loan has no spending in it, so what is spent is as it was.
+      spending: sql<boolean>`${auditEvent.event} = 'account.import_undone'
+        or ${auditEvent.data}->>'type' in ('depository', 'credit')`,
+    })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.userId, userId),
+        inArray(auditEvent.event, ["account.removed", "account.import_undone"]),
+        lte(auditEvent.at, now),
+      ),
+    );
+  return (row) =>
+    taken.some(
+      (t) =>
+        t.at > row.lastSeenAt &&
+        ((t.spending && SPENDING_WIDE.has(row.detector)) || row.accountIds.includes(t.account)),
+    );
+}
+
 function fields(m: Misallocation) {
   return {
     category: m.category,
@@ -272,6 +301,7 @@ export async function recordMisallocations(
     const held = new Map(
       [...(detection.covered ?? []), ...(detection.held ?? [])].map((h) => [h.key, h]),
     );
+    const takenOut = await dataTakenOut(tx, userId, now);
     for (const row of existing) {
       if (seen.has(row.key) || undecided.has(row.key)) continue;
       const hold = held.get(row.key);
@@ -312,6 +342,20 @@ export async function recordMisallocations(
       if (!ran.has(row.detector)) continue;
       if (mayBeMissingData(row, stale, staleSpending)) continue;
       if (row.state !== "open" && row.state !== "dismissed") continue;
+      if (takenOut(row)) {
+        // What it was found in was taken out of Tidysum: the cost isn't there to see, not gone.
+        await tx
+          .update(misallocation)
+          .set({ state: "withdrawn", decidedAt: now })
+          .where(eq(misallocation.id, row.id));
+        await audit("withdrawn", row, {
+          was: row.state,
+          annual_cost: new Big(row.annualCost).toFixed(2),
+          reason: "data removed",
+        });
+        result.withdrawn++;
+        continue;
+      }
       const resolved = actedOn(row, detection.holdings);
       // A fee that stopped is measured: the user no longer pays what they paid.
       const measured =

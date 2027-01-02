@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   bigserial,
   boolean,
@@ -158,6 +159,8 @@ export const balanceSnapshot = pgTable(
     creditLimit: money("credit_limit"),
     currency: text("currency"),
     asOf: tstz("as_of").notNull(),
+    /** The import of a bank's file this came from, so taking that back takes this too. */
+    importId: uuid("import_id"),
   },
   (t) => [
     unique().on(t.accountId, t.asOf),
@@ -184,6 +187,8 @@ export const transaction = pgTable(
     plaidTransactionId: text("plaid_transaction_id").unique(),
     /** From a bank's file only: stable hash of the row, so re-importing an overlapping one is a no-op. */
     csvFingerprint: text("csv_fingerprint").unique(),
+    /** Which import of a file it came in with, so that one can be taken back (decision 0051). */
+    importId: uuid("import_id"),
     date: date("date", { mode: "string" }).notNull(),
     authorizedDate: date("authorized_date", { mode: "string" }),
     amount: money("amount").notNull(),
@@ -205,6 +210,7 @@ export const transaction = pgTable(
   },
   (t) => [
     index("transaction_account_date_idx").on(t.accountId, t.date),
+    index("transaction_import_idx").on(t.importId).where(sql`${t.importId} is not null`),
     foreignKey({
       name: "transaction_account_fk",
       columns: [t.accountId, t.userId],

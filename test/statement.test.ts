@@ -198,6 +198,40 @@ describe("readStatement", () => {
     expect(s.rows.map((r) => r.date)).toEqual(["2026-04-03", "2026-03-25"]);
   });
 
+  it("asks when a few rows alone would decide which way a card's money went", () => {
+    const rows = ["SHOP,45.00", "RETURN,-20.00", "RETURN,-10.00"].map((r) => `2026-05-01,${r}`);
+    const text = ["Date,Description,Amount", ...rows].join("\n");
+    const card = { accountType: "credit", country: "US" };
+    expect(readStatement(text, card).unsure).toBe(true);
+    const said = readStatement(text, { ...card, out: "positive" });
+    expect(said).toMatchObject({
+      unsure: false,
+      out: "positive",
+      rows: [{ amount: "45.00" }, {}, {}],
+    });
+  });
+
+  it("takes a minus among the money out as money back, and none when they all have one", () => {
+    const read = (...out: string[]) =>
+      readStatement(
+        ["Date,Description,Money Out,Money In", ...out.map((o) => `2026-05-01,X,${o},`)].join("\n"),
+        { accountType: "depository", country: "GB" },
+      ).rows.map((r) => r.amount);
+    expect(read("20.00", "9.00", "7.00", "-5.00")).toEqual(["20", "9", "7", "-5"]);
+    expect(read("-20.00", "-5.00")).toEqual(["20", "5"]);
+    expect(read("-20.00", "-9.00", "-7.00", "5.00")).toEqual(["20", "9", "7", "-5"]);
+    // Too even to tell: one purchase with two refunds looks the same as two purchases and one.
+    expect(() => read("45.00", "-20.00", "-10.00")).toThrow(/money_out and money_in/);
+    expect(() => read("-1500.00", "5.00")).toThrow(/too evenly/);
+    // A total at the end has no day, so it says nothing about the column.
+    const total = "Date,Details,Debit,Credit\n2026-05-01,RENT,-15.00,\n,Total debits,15.00,30.00";
+    expect(readStatement(total, { accountType: "depository", country: "US" }).rows).toMatchObject([
+      { amount: "15" },
+    ]);
+    const own = "date,description,money_out,money_in\n2026-05-01,REFUND,-20.00,";
+    expect(() => readStatement(own, { accountType: "credit", country: "US" })).toThrow(/no minus/);
+  });
+
   it("leaves pending rows for the next file, and swaps on request", () => {
     const text = lines(
       "Date,Status,Description,Amount",

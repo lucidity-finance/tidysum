@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { account, balanceSnapshot, item, transaction } from "../db/schema.js";
+import { account, auditEvent, balanceSnapshot, item, transaction } from "../db/schema.js";
 import { addDays } from "../policy/balances.js";
 import { fileCategory } from "./bankCategories.js";
 import { negate, parseAmount, parseCsv, parseDate } from "./csvText.js";
@@ -40,7 +40,11 @@ export interface ImportPlan {
   /** Rows the account has already, from an earlier file or its link. */
   already: number;
   /** Rows from days a linked account covers that its link doesn't show. Left out unless asked. */
-  unmatched: number;
+  unmatched: StatementRow[];
+  /** Rows like one from another file (day and amount) in other words. Left out unless asked. */
+  alike: StatementRow[];
+  /** Rows an earlier file brought the other way round. Left out unless asked. */
+  turned: StatementRow[];
   /** The first day the account's link covers; null for an account with no link. */
   linked_from: string | null;
 }
@@ -50,18 +54,41 @@ function fingerprints(
   accountId: string,
   rows: StatementRow[],
   dayOf: (r: StatementRow) => string,
+  amountOf: (r: StatementRow) => string = (r) => r.amount,
 ): string[] {
   const seen = new Map<string, number>();
   return rows.map((r) => {
-    const key = `${accountId}|${dayOf(r)}|${r.amount}|${r.description}`;
+    const key = `${accountId}|${dayOf(r)}|${amountOf(r)}|${r.description}`;
     const n = seen.get(key) ?? 0;
     seen.set(key, n + 1);
     return createHash("sha256").update(`${key}|${n}`).digest("hex");
   });
 }
 
-/** Pairs each file row with a linked transaction of the same amount, closest day first. */
-function matchLinked(rows: StatementRow[], linked: Linked[]): Set<number> {
+/** Between any day one has and any the other has. */
+const closestDays = (r: StatementRow, t: Linked) =>
+  Math.min(
+    ...[r.date, r.authorized].flatMap((a) =>
+      a ? [t.date, t.authorizedDate].flatMap((b) => (b ? [daysApart(a, b)] : [])) : [],
+    ),
+  );
+
+/**
+ * For two files: when both say the day it happened and the day it posted, both have to agree, or a
+ * daily fare would be taken for the one that posted the day it happened.
+ */
+const sameDays = (r: StatementRow, t: Linked) =>
+  r.authorized && t.authorizedDate
+    ? Math.max(daysApart(r.date, t.date), daysApart(r.authorized, t.authorizedDate))
+    : closestDays(r, t);
+
+/** Pairs each file row with a transaction of the same amount, closest day first. */
+function matchLinked(
+  rows: StatementRow[],
+  linked: Linked[],
+  apart: (r: StatementRow, t: Linked) => number = closestDays,
+  within: number = SAME_TXN_DAYS,
+): Set<number> {
   const byAmount = new Map<string, number[]>();
   linked.forEach((t, i) => {
     const key = plainAmount(t.amount);
@@ -70,13 +97,8 @@ function matchLinked(rows: StatementRow[], linked: Linked[]): Set<number> {
   const pairs: { row: number; txn: number; off: number }[] = [];
   rows.forEach((r, row) => {
     for (const txn of byAmount.get(plainAmount(r.amount)) ?? []) {
-      const t = linked[txn] as Linked;
-      const off = Math.min(
-        ...[r.date, r.authorized].flatMap((a) =>
-          a ? [t.date, t.authorizedDate].flatMap((b) => (b ? [daysApart(a, b)] : [])) : [],
-        ),
-      );
-      if (off <= SAME_TXN_DAYS) pairs.push({ row, txn, off });
+      const off = apart(r, linked[txn] as Linked);
+      if (off <= within) pairs.push({ row, txn, off });
     }
   });
   pairs.sort((a, b) => a.off - b.off || a.row - b.row);
@@ -90,12 +112,18 @@ function matchLinked(rows: StatementRow[], linked: Linked[]): Set<number> {
   return rowsUsed;
 }
 
+/** For the command line: most of a file is there already with every sign turned. */
+export const TURNED =
+  "these are there already with money in and out the other way round. Have your agent take that " +
+  "import back first";
+
 /** What importing `rows` into an account would add, without saving anything. */
 export async function planImport(
   db: Db | Tx,
   accountId: string,
   rows: StatementRow[],
-  opts: { unmatched?: boolean } = {},
+  /** `doubtful`: also add the rows that may be there already, in other words. */
+  opts: { doubtful?: boolean } = {},
 ): Promise<ImportPlan> {
   const linked = await db
     .select({
@@ -118,23 +146,71 @@ export async function planImport(
   const main = fingerprints(accountId, rows, (r) => r.date);
   // An earlier import may have dated the same rows by the day they happened.
   const other = fingerprints(accountId, rows, (r) => r.authorized ?? r.date);
-  const wanted = [...new Set([...main, ...other])];
-  const stored = new Set<string>();
+  const turned = fingerprints(
+    accountId,
+    rows,
+    (r) => r.date,
+    (r) => negate(r.amount),
+  );
+  const wanted = [...new Set([...main, ...other, ...turned])];
+  /** Fingerprints there already, each with the day it happened when that was saved too. */
+  const stored = new Map<string, string | null>();
   for (let i = 0; i < wanted.length; i += 5000) {
     const found = await db
-      .select({ f: transaction.csvFingerprint })
+      .select({ f: transaction.csvFingerprint, happened: transaction.authorizedDate })
       .from(transaction)
       .where(inArray(transaction.csvFingerprint, wanted.slice(i, i + 5000)));
-    for (const { f } of found) if (f) stored.add(f);
+    for (const { f, happened } of found) if (f) stored.set(f, happened);
   }
   const matched = matchLinked(rows, linked);
-  const plan: ImportPlan = { add: [], already: 0, unmatched: 0, linked_from: linkedFrom };
+  const known = (i: number) =>
+    stored.has(main[i] as string) || stored.get(other[i] as string) === null;
+  // A statement typed from a PDF and the bank's own CSV name the same purchase differently, so a
+  // row also counts as there when another file has its day and amount.
+  const mine = new Set([...main, ...other]);
+  const fromFiles = await db
+    .select({
+      f: transaction.csvFingerprint,
+      date: transaction.date,
+      authorizedDate: transaction.authorizedDate,
+      amount: transaction.amount,
+    })
+    .from(transaction)
+    .where(
+      and(
+        eq(transaction.accountId, accountId),
+        isNotNull(transaction.csvFingerprint),
+        isNull(transaction.removedAt),
+      ),
+    );
+  const fresh = rows.flatMap((r, i) => (matched.has(i) || known(i) ? [] : [{ r, i }]));
+  const twins = matchLinked(
+    fresh.map((x) => x.r),
+    fromFiles.filter((t) => !mine.has(t.f ?? "")),
+    sameDays,
+    0,
+  );
+  const alike = new Set([...twins].map((n) => fresh[n]?.i));
+  // A refund and its purchase in one file are each other's opposite, and both are real.
+  const isTurned = (i: number) => stored.has(turned[i] as string) && !mine.has(turned[i] as string);
+  const plan: ImportPlan = {
+    add: [],
+    already: 0,
+    unmatched: [],
+    alike: [],
+    turned: [],
+    linked_from: linkedFrom,
+  };
   rows.forEach((r, i) => {
     const fingerprint = main[i] as string;
-    if (matched.has(i) || stored.has(fingerprint) || stored.has(other[i] as string)) {
+    if (matched.has(i) || known(i)) {
       plan.already++;
-    } else if (linkedFrom !== null && r.date >= linkedFrom && !opts.unmatched) {
-      plan.unmatched++;
+    } else if (isTurned(i) && !opts.doubtful) {
+      plan.turned.push(r);
+    } else if (alike.has(i) && !opts.doubtful) {
+      plan.alike.push(r);
+    } else if (linkedFrom !== null && r.date >= linkedFrom && !opts.doubtful) {
+      plan.unmatched.push(r);
     } else {
       plan.add.push({ ...r, fingerprint });
     }
@@ -147,6 +223,8 @@ export async function saveImport(
   tx: Tx,
   a: { id: string; userId: string; type: string; currency: string | null },
   plan: ImportPlan,
+  /** Marks the rows as one import, which can be taken back. */
+  importId: string | null = null,
 ): Promise<number> {
   const values = plan.add.map((r) => {
     const category = fileCategory({
@@ -160,6 +238,7 @@ export async function saveImport(
       userId: a.userId,
       accountId: a.id,
       csvFingerprint: r.fingerprint,
+      importId,
       date: r.date,
       authorizedDate: r.authorized,
       amount: r.amount,
@@ -194,6 +273,7 @@ export async function saveBalance(
   amount: string,
   on: string,
   now: Date,
+  importId: string | null = null,
 ) {
   const values = {
     userId: a.userId,
@@ -201,13 +281,14 @@ export async function saveBalance(
     current: amount,
     currency: a.currency,
     asOf: balanceTime(on, now),
+    importId,
   };
   await tx
     .insert(balanceSnapshot)
     .values(values)
     .onConflictDoUpdate({
       target: [balanceSnapshot.accountId, balanceSnapshot.asOf],
-      set: { current: amount, currency: a.currency },
+      set: { current: amount, currency: a.currency, importId },
     });
 }
 
@@ -301,6 +382,8 @@ export interface CsvImportResult {
   accountId: string;
   inserted: number;
   skipped: number;
+  /** Not added, but not surely there already either: in other words, or the other way round. */
+  left_out: number;
   /** The day the balance was saved for, when there was one. */
   balanceOn?: string;
 }
@@ -402,19 +485,40 @@ export async function importCsv(
     }
     if (!acc) throw new Error("account insert returned no row");
     const plan = await planImport(tx, acc.id, rows);
-    const inserted = await saveImport(tx, { ...acc, currency: opts.currency }, plan);
+    if (plan.turned.length * 2 > rows.length) throw new Error(TURNED);
+    const leftOut = plan.unmatched.length + plan.alike.length + plan.turned.length;
+    const importId = randomUUID();
+    const inserted = await saveImport(tx, { ...acc, currency: opts.currency }, plan, importId);
     const own = statement?.balance ?? null;
+    if (inserted || (own && balance === null)) {
+      await tx.insert(auditEvent).values({
+        userId: opts.userId,
+        actor: "admin",
+        event: "account.imported",
+        data: {
+          account_id: acc.id,
+          name: acc.name,
+          institution: opts.institution,
+          import_id: importId,
+          transactions: inserted,
+        },
+      });
+    }
     const save =
       balance !== null
         ? { amount: balance, on: given ?? newestDay(rows) ?? today }
         : own && { amount: own.amount, on: own.on };
-    if (save) await saveBalance(tx, { ...acc, currency: opts.currency }, save.amount, save.on, now);
+    if (save) {
+      const from = balance === null ? importId : null;
+      await saveBalance(tx, { ...acc, currency: opts.currency }, save.amount, save.on, now, from);
+    }
     await touchAdded(tx, itemId, now);
     return {
       itemId,
       accountId: acc.id,
       inserted,
-      skipped: rows.length - inserted,
+      skipped: rows.length - inserted - leftOut,
+      left_out: leftOut,
       ...(save ? { balanceOn: save.on } : {}),
     };
   });

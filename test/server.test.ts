@@ -4,6 +4,7 @@ import { afterAll, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import { saveNote } from "../src/actions/notes.js";
 import { addReminder, agentWriter } from "../src/actions/reminders.js";
 import { ScheduleRefused } from "../src/actions/schedule.js";
+import { addAccount } from "../src/addedAccounts.js";
 import { TokenCipher } from "../src/crypto/tokenCipher.js";
 import { connect } from "../src/db/client.js";
 import {
@@ -85,71 +86,24 @@ function setup({
   return { plaid, app, scheduler, signer };
 }
 
-describe("accounts the owner adds", () => {
-  const today = new Date().toISOString().slice(0, 10);
-  // biome-ignore lint/suspicious/noExplicitAny: what a route answers is checked below.
-  const read = async (res: Response) => (await res.json()) as any;
-  const posts = (app: ReturnType<typeof setup>["app"]) => (path: string, body: unknown) =>
-    app.request(path, { method: "POST", headers: json, body: JSON.stringify(body) });
-
-  it("are added, shown with their balance's day, updated and removed from the page", async () => {
+describe("accounts no link reaches", () => {
+  it("show their balance's day, and go with their bank; nothing on the page adds one", async () => {
     const { app } = setup();
-    const post = posts(app);
-    expect((await app.request("/api/accounts", { method: "POST", body: "{}" })).status).toBe(401);
-    const kinds = await read(await app.request("/api/account-kinds", { headers: auth }));
-    expect(kinds.kinds.map((k: { id: string }) => k.id)).toContain("mortgage");
-
-    const bad = await post("/api/accounts", { kind: "savings", balance: "5", as_of: today });
-    expect(bad.status).toBe(400);
-    expect((await read(bad)).error).toMatch(/Say where it is/);
-    expect((await post("/api/accounts", { kind: "savings" })).status).toBe(400);
-
-    const made = await post("/api/accounts", {
-      kind: "savings",
-      institution: "Hometown Credit Union",
-      balance: "1,250.50",
-      as_of: today,
+    const today = new Date().toISOString().slice(0, 10);
+    const { item_id } = await addAccount(
+      db,
+      { kind: "savings", institution: "Hometown Credit Union", balance: "1250.50", as_of: today },
+      { userId, country: "US", currency: "USD", today },
+    );
+    const shown = await app.request("/api/items", { headers: auth });
+    expect(await shown.json()).toMatchObject({
+      items: [{ source: "csv", accounts: [{ entered: { balance: "1250.50", as_of: today } }] }],
     });
-    expect(made.status).toBe(200);
-    const { account_id } = await read(made);
-    const shown = await read(await app.request("/api/items", { headers: auth }));
-    expect(shown.items).toMatchObject([
-      { source: "csv", accounts: [{ entered: { balance: "1250.50", as_of: today } }] },
-    ]);
-
-    const up = await post(`/api/accounts/${account_id}/update`, { balance: "1300" });
-    expect(up.status).toBe(200);
-    const entered = await app.request(`/api/accounts/${account_id}/entered`, { headers: auth });
-    expect(await entered.json()).toMatchObject({ kind: "savings", balance: "1300.00" });
-    expect((await post(`/api/accounts/${account_id}/remove`, {})).status).toBe(200);
-    expect((await post(`/api/accounts/${account_id}/remove`, {})).status).toBe(404);
+    const post = (path: string) =>
+      app.request(path, { method: "POST", headers: json, body: JSON.stringify({}) });
+    expect((await post("/api/accounts")).status).toBe(404);
+    expect((await post(`/api/items/${item_id}/remove`)).status).toBe(200);
     expect(await db.select().from(item)).toHaveLength(0);
-  });
-
-  it("takes a big file of transactions, and says what's in it before saving", async () => {
-    const { app } = setup();
-    const row = `${today},${"SHOP ".repeat(20)},-1.00`;
-    const text = ["Date,Description,Amount", ...Array(4000).fill(row)].join("\n");
-    const res = await posts(app)("/api/accounts/preview", { kind: "checking", file: { text } });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ add: 4000, out: "4000.00", from: today });
-    expect(await db.select().from(account)).toHaveLength(0);
-  });
-
-  it("is someone's own: another person's account can't be read or changed", async () => {
-    const { app } = setup();
-    const other = await createUser(db, "someone-else");
-    const made = await posts(setup({ user: other }).app)("/api/accounts", {
-      kind: "vehicle",
-      balance: "9000",
-      as_of: today,
-    });
-    const { account_id } = await read(made);
-    const post = posts(app);
-    expect((await post(`/api/accounts/${account_id}/update`, { balance: "1" })).status).toBe(400);
-    expect((await post(`/api/accounts/${account_id}/remove`, {})).status).toBe(404);
-    const entered = await app.request(`/api/accounts/${account_id}/entered`, { headers: auth });
-    expect(entered.status).toBe(404);
   });
 });
 

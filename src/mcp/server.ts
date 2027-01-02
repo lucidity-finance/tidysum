@@ -122,8 +122,9 @@ anyone else. They talk to you in your app, click in Tidysum, and may use other a
   record_decision, what they say about an action and where it stands with note_on_action, a day they want to
   be reminded of with add_reminder (no approval needed), anything to keep an eye on with
   add_watch, a worry, plan or fact with save_owner_note, an account of theirs no link shows, or a
-  newer balance for one, with add_account and update_account. Never keep these only in your own memory,
-  files or app reminders.
+  newer balance for one, with add_account and update_account, and a bank's file of transactions
+  with import_transactions. Tidysum's pages have no forms for these: you are how they get in. Never
+  keep them only in your own memory, files or app reminders.
 - A yes in chat is not an approval. Put it on the action (note_on_action, said_yes) and ask the
   owner to press Approve on the Actions page; carry out only what Tidysum shows as approved.
 - Then tell them it's in Tidysum, and where.
@@ -578,12 +579,10 @@ export function createTidysumMcpServer(
     registerPolicyTools(server, db, policy, products, options.proposals ?? true);
     registerUpcomingTools(server, db, policy.loadPolicy, policy.today ?? today, writer);
     if (writer) {
-      registerAddedAccountTools(
-        server,
-        writer,
-        policy.today ?? today,
-        products?.loadSecurityCatalog,
-      );
+      registerAddedAccountTools(server, writer, policy.today ?? today, {
+        loadCatalog: products?.loadSecurityCatalog,
+        sameComputer: !policy.hosted,
+      });
     }
   }
   if (products) {

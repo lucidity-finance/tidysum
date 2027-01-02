@@ -628,13 +628,13 @@ async function staleAccounts(
     if (e.balance_old) {
       warnings.push(
         `${e.label}: the balance is from ${e.balance_on ?? e.transactions_to ?? "never"}, and no ` +
-          "bank updates it. Enter a newer one on the Accounts page.",
+          "bank updates it. Tell your agent a newer one.",
       );
     }
     if (e.transactions_old) {
       warnings.push(
         `${e.label}: its transactions end on ${e.transactions_to}, so spending since then isn't ` +
-          "counted. Add a newer file on the Accounts page.",
+          "counted. Give your agent a newer file from its bank.",
       );
     }
   }

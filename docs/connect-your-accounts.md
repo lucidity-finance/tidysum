@@ -133,33 +133,32 @@ me?"_. To connect your agent to Tidysum, see [Connect your agent](../README.md#c
   `.env` with `PLAID_ENV=sandbox`, run `tidysum restart`, and then `tidysum link-sandbox` for a test
   bank with two years of made-up history. Sandbox connections don't count toward your 10.
 - **An institution Plaid can't reach?** Try [SimpleFIN Bridge](#without-plaid-simplefin-bridge),
-  or [add the account yourself](#accounts-you-add-yourself).
+  or [tell your agent about the account](#accounts-that-wont-link).
 - **What Plaid sees.** Plaid connects to your banks on your behalf and passes the data to Tidysum on
   your computer. Tidysum sends nothing anywhere else. Plaid's own
   [end user privacy policy](https://plaid.com/legal/#end-user-privacy-policy) covers what Plaid does
   with it.
 - **Outside the U.S. and Canada,** Plaid's free plan isn't available. See below.
 
-## Accounts you add yourself
+## Accounts that won't link
 
 Some accounts can't be linked: a small bank, a workplace plan, a loan, a house, money a friend owes
-you. Tell your agent ("I have $2,400 in savings at my credit union") and it adds the account. Or, on
-the **Accounts** page, click **Add accounts**, then **Add one yourself**, and say what it is, where
-it is and its balance. That's enough to count it. Enter amounts in your own currency.
+you. Tell your agent, in your own words:
 
-**More details, if you have them** has the rest, and why each helps:
+- _"I have $2,400 in savings at my credit union."_
+- _"Add my car loan. I owe $9,000 at 6%, $250 a month."_
+- _"Here's my 401(k) statement, add it."_
 
-- **A bank account or card:** a CSV of its transactions, downloaded from the bank's site. Tidysum
-  works out the columns and shows what it read before anything is saved.
-- **Savings or checking:** the rate you earn, so Tidysum can say whether another bank pays more.
-- **A loan or card:** its interest rate, payment and due date.
-- **A 401(k), IRA or HSA:** the funds it holds, so it counts toward your investment mix.
+What it is, where it is and its balance are enough; your agent asks if one is missing. More makes
+Tidysum more useful, and can come later: the rate your savings earn, a loan's rate and payment, the
+funds a 401(k) holds. Nothing syncs these accounts. Each shows the day its balance is from, and you
+tell your agent when it changes, or to rename or remove one.
 
-Nothing syncs these. Each shows the day its balance is from; **Update** changes it, or
-tell your agent the new one.
-
-**Older history for a linked card or account:** open its bank on the **Accounts** page and click
-**Add older transactions**. Tidysum skips what the link already has.
+**Transactions from a file:** download a CSV from your bank's site and tell your agent where it is
+(_"add the transactions in the Apple Card file in my Downloads"_), or give it the file or a PDF
+statement in the chat. It works for these accounts, and for a linked one whose bank shares only its
+last few months: what's there already is skipped. If it went into the wrong account, say so and your
+agent takes it back.
 
 ## Without Plaid: SimpleFIN Bridge
 
@@ -209,7 +208,7 @@ most 20 times a day, under the Bridge's limit, so syncing never gets your access
   [Enable Banking](https://enablebanking.com) instead, whose free mode covers your own accounts
   at 2,500+ banks in 29 European countries. You need no Plaid account. See
   [UK and EU banks](#uk-and-eu-banks) below. Brokerages, ISAs and pensions aren't covered by open
-  banking: [add them yourself](#accounts-you-add-yourself).
+  banking: [tell your agent about them](#accounts-that-wont-link).
 - **Plaid with European access:** if your Plaid team already has Plaid's European production
   access, set `PLAID_EUROPE=true` and Plaid offers banks where you live.
 - **Accounts in another currency** (a US dollar account in Canada, say) are synced and listed, but

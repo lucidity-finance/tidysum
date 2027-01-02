@@ -547,6 +547,13 @@
       "when": 1798900992099,
       "tag": "0077_payment_category",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798903309135,
+      "tag": "0078_import_by_agent",
+      "breakpoints": true
     }
   ]
 }

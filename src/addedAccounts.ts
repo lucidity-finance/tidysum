@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import Big from "big.js";
-import { and, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { Db } from "./db/client.js";
 import {
   account,
@@ -8,51 +9,57 @@ import {
   item,
   liability,
   manualHolding,
+  proposal,
+  proposalAction,
+  transaction,
 } from "./db/schema.js";
 import {
   addedItem,
-  balanceTime,
   newestDay,
   planImport,
   saveBalance,
   saveImport,
   touchAdded,
 } from "./ingest/csv.js";
-import { readStatement, type Statement, StatementError } from "./ingest/statement.js";
+import {
+  readStatement,
+  type Statement,
+  StatementError,
+  UnknownColumns,
+} from "./ingest/statement.js";
 import { addDays } from "./policy/balances.js";
 import { type SecurityCatalog, targetDateMix } from "./portfolio/securityCatalog.js";
 import type { CountryCode } from "./region.js";
 
-// Accounts the owner adds themselves (decision 0048): a bank no link reaches, a loan, a 401(k), a
-// house. They live in the same tables as linked ones, under an item with no login (source `csv`),
-// so every page counts them the same way. What the owner types is enough: a kind, a balance and
-// the day it's from, then, if they like, a loan's terms, what an investment account holds, or a
-// file of transactions from the bank's site.
+// Accounts no link reaches (decision 0048): a small bank, a loan, a 401(k), a house. The owner tells
+// their agent, which writes them down (decision 0051). They live in the same tables as linked
+// ones, under an item with no login (source `csv`), so every page counts them the same way. A kind,
+// a balance and the day it's from are enough; then, if they have them, a loan's terms or what an
+// investment account holds. A bank's file of transactions goes into any bank account or card,
+// linked ones included.
 
 export class AddedAccountError extends Error {}
+/** A file whose columns couldn't be told. */
+export class NoColumns extends AddedAccountError {}
 
 interface Kind {
   id: string;
   label: string;
-  /** How the picker groups them. Each group ends with a kind that fits anything else in it. */
-  group: "Bank accounts and cards" | "Investments and retirement" | "Debts" | "Anything else";
   type: "depository" | "credit" | "loan" | "investment" | "other";
   subtype: string;
   /** For loans and cards: what a liability of this kind is. */
   liability?: "credit" | "mortgage" | "student" | "loan";
   /** What the account is called when the owner doesn't say; its label otherwise. */
   name?: string;
-  /** What the form asks for where it is. Null where that's no question, like a house. */
-  where: string | null;
-  /** Where it's listed when the owner leaves that out. Without this, they have to say. */
+  /** Where it's listed when nobody says where it is. Without this, they have to say. */
   nowhere?: string;
-  /** Its label says too little, so the owner names it: what the form asks. */
-  ask_name?: string;
-  /** A sentence on what counts, where that isn't plain. */
+  /** Its label says too little, so it needs a name. */
+  needs_name?: boolean;
+  /** What counts as its balance, where that isn't plain. */
   hint?: string;
   /** Whether saying what it holds puts it in the investment mix. */
   holds?: boolean;
-  /** Only offered in these countries. */
+  /** Where it's a thing. */
   countries?: readonly CountryCode[];
 }
 
@@ -61,39 +68,31 @@ const OTHER_ASSETS = "Other assets";
 const bank = (id: string, label: string, subtype: string, more: Extra = {}): Kind => ({
   id,
   label,
-  group: "Bank accounts and cards",
   type: "depository",
   subtype,
-  where: "Which bank or credit union",
   ...more,
 });
 const invest = (id: string, label: string, subtype: string, more: Extra = {}): Kind => ({
   id,
   label,
-  group: "Investments and retirement",
   type: "investment",
   subtype,
-  where: "Who it's with",
   holds: true,
   ...more,
 });
 const debt = (id: string, label: string, subtype: string, more: Extra = {}): Kind => ({
   id,
   label,
-  group: "Debts",
   type: "loan",
   subtype,
   liability: "loan",
-  where: "Who you owe",
   ...more,
 });
 const own = (id: string, label: string, subtype: string, more: Extra = {}): Kind => ({
   id,
   label,
-  group: "Anything else",
   type: "other",
   subtype,
-  where: null,
   nowhere: OTHER_ASSETS,
   ...more,
 });
@@ -108,7 +107,6 @@ export const ACCOUNT_KINDS: readonly Kind[] = [
   bank("credit_card", "Credit card", "credit card", { type: "credit", liability: "credit" }),
   bank("wallet", "Cash, PayPal or a prepaid card", "paypal", {
     name: "Cash",
-    where: "Where it is",
     nowhere: "Cash",
   }),
   invest("401k", "401(k)", "401k", US),
@@ -124,22 +122,21 @@ export const ACCOUNT_KINDS: readonly Kind[] = [
   invest("isa", "Stocks and shares ISA", "isa", { countries: ["GB"], name: "ISA" }),
   invest("sipp", "SIPP", "sipp", { countries: ["GB"] }),
   invest("pension", "Pension", "pension", {
-    hint: "Enter its cash or transfer value. One that only pays you each month has no balance to add.",
+    hint: "its cash or transfer value; one that only pays monthly has no balance to add",
   }),
   invest("brokerage", "Brokerage", "brokerage"),
   invest("crypto", "Crypto", "crypto exchange", {
     holds: false,
-    where: "Where you hold it",
     nowhere: "Crypto",
-    hint: "Enter what it's worth today. It counts in what you own, not in your investment mix.",
+    hint: "what it's worth today",
   }),
   invest("annuity", "Annuity", "other annuity", {
     holds: false,
-    hint: "Enter what you'd get if you cashed it in.",
+    hint: "what cashing it in would pay",
   }),
   invest("other_investment", "Another investment", "other", {
     name: "Investment",
-    ask_name: "Its name",
+    needs_name: true,
   }),
   debt("mortgage", "Mortgage", "mortgage", { liability: "mortgage" }),
   debt("home_equity", "Home equity loan or credit line", "home equity", {
@@ -150,34 +147,31 @@ export const ACCOUNT_KINDS: readonly Kind[] = [
   debt("student_loan", "Student loan", "student", { liability: "student" }),
   debt("loan", "Anything else you owe", "loan", {
     name: "Loan",
-    hint: "A personal loan, a medical bill, taxes, money borrowed from family.",
+    hint: "a personal loan, a medical bill, taxes, money borrowed from family",
   }),
   own("real_estate", "Home or other property", "real estate"),
   own("vehicle", "Car or other vehicle", "vehicle", { name: "Vehicle" }),
   own("life_insurance", "Life insurance with a cash value", "life insurance", {
     name: "Life insurance",
-    where: "Which insurer",
-    hint: "Enter its cash value today, not what it pays out.",
+    hint: "its cash value today, not what it pays out",
   }),
   own("owed_to_you", "Money someone owes you", "owed to you", {
     name: "Money owed to you",
-    where: "Who owes you",
   }),
   own("business", "A business or a share of one", "business", {
     name: "Business",
-    hint: "Your share of it, at your best estimate.",
+    hint: "their share of it, at their best estimate",
   }),
-  own("other_asset", "Something else", "other asset", { ask_name: "Its name" }),
+  own("other_asset", "Something else", "other asset", { needs_name: true }),
 ];
 
-/** The kinds as someone in `country` knows them. The first is for an account there already. */
-export function kindsIn(country: string): (Kind & { here: boolean })[] {
+/** The kinds as someone in `country` names them. */
+function kindsIn(country: string): Kind[] {
   return ACCOUNT_KINDS.map((k) => ({
     ...k,
     ...(k.id === "checking" && country !== "US"
       ? { label: country === "CA" ? "Chequing" : "Current account" }
       : {}),
-    here: !k.countries || (k.countries as readonly string[]).includes(country),
   }));
 }
 
@@ -212,10 +206,12 @@ export interface LoanTerms {
 
 export interface StatementFile {
   text: string;
-  /** Turn money in and out around. */
+  /** Turn money in and out around from how the file was read. */
   swap?: boolean | undefined;
-  /** For a linked account: also save rows from days its link covers but doesn't show. */
-  unmatched?: boolean | undefined;
+  /** Which sign money out has in the file, from someone who looked at it. */
+  out?: "negative" | "positive" | undefined;
+  /** Also save rows that may be there already in other words (ImportPreview's left_out). */
+  doubtful?: boolean | undefined;
 }
 
 export interface AccountInput {
@@ -228,7 +224,6 @@ export interface AccountInput {
   as_of: string;
   terms?: LoanTerms | undefined;
   holdings?: EnteredHolding[] | undefined;
-  file?: StatementFile | undefined;
 }
 
 export interface Where {
@@ -239,7 +234,7 @@ export interface Where {
   /** The owner's day. */
   today: string;
   now?: Date;
-  /** The owner's agent, writing down what they told it: "mcp:<client>". Left out for the owner. */
+  /** The owner's agent, writing down what they told it: "mcp:<client>". */
   agent?: string | undefined;
 }
 
@@ -274,7 +269,7 @@ const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").t
 function checked(input: AccountInput, where: Where) {
   const kind =
     kindsIn(where.country).find((k) => k.id === input.kind) ?? fail("Choose what it is.");
-  if (kind.ask_name && !clean(input.name)) fail("Give it a name.");
+  if (kind.needs_name && !clean(input.name)) fail("Give it a name.");
   const name = clean(input.name) || kind.name || kind.label;
   if (name.length > 100) fail("The name is at most 100 characters.");
   const institution = clean(input.institution) || (kind.nowhere ?? "");
@@ -424,34 +419,30 @@ function readFile(file: StatementFile, type: string, where: Where): Statement {
       accountType: type,
       country: where.country,
       swap: !!file.swap,
+      out: file.out,
     });
   } catch (err) {
+    if (err instanceof UnknownColumns) throw new NoColumns(err.message);
     if (err instanceof StatementError) fail(err.message);
     throw err;
   }
 }
 
-/** Adds an account with its balance and, when given, its terms, holdings and transactions. */
+/** Adds an account with its balance and, when given, its terms and holdings. */
 export async function addAccount(
   db: Db,
   input: AccountInput,
   where: Where,
-): Promise<{ account_id: string; item_id: string; transactions: number }> {
+): Promise<{ account_id: string; item_id: string }> {
   const a = checked(input, where);
   const terms = checkedTerms(input.terms, where);
   applies(a.kind, terms, input.holdings);
   const holdings = a.kind.holds ? checkedHoldings(input.holdings ?? [], a.balance, where) : [];
-  const file = input.file ? readFile(input.file, a.kind.type, where) : null;
   const now = where.now ?? new Date();
   const { userId } = where;
   return db.transaction(async (tx) => {
     const itemId = await addedItem(tx, userId, a.institution);
-    const [same] = await tx
-      .select({ id: account.id })
-      .from(account)
-      .where(and(eq(account.itemId, itemId), sql`lower(${account.name}) = lower(${a.name})`));
-    if (same)
-      fail(`You already added ${a.name} at ${a.institution}. Update it, or use another name.`);
+    await freeName(tx, itemId, a.name);
     const [made] = await tx
       .insert(account)
       .values({
@@ -471,9 +462,6 @@ export async function addAccount(
       await saveTerms(tx, userId, made.id, a.kind.liability, terms ?? none, now);
     }
     await saveHoldings(tx, userId, made.id, holdings, a.on, now);
-    const transactions = file
-      ? await saveImport(tx, made, await planImport(tx, made.id, file.rows))
-      : 0;
     await touchAdded(tx, itemId, now);
     await audit(tx, where, "account.added", {
       account_id: made.id,
@@ -481,13 +469,23 @@ export async function addAccount(
       institution: a.institution,
       kind: a.kind.id,
       entered: await enteredFor(tx, userId, made.id),
-      ...(transactions ? { transactions } : {}),
     });
-    return { account_id: made.id, item_id: itemId, transactions };
+    return { account_id: made.id, item_id: itemId };
   });
 }
 
-/** An account the owner added, or an error that says it isn't one. */
+/** Two accounts at one place need two names, or nobody could tell them apart. */
+async function freeName(tx: Tx, itemId: string, name: string, except?: string) {
+  const same = await tx
+    .select({ id: account.id })
+    .from(account)
+    .where(and(eq(account.itemId, itemId), sql`lower(${account.name}) = lower(${name})`));
+  if (same.some((x) => x.id !== except)) {
+    fail(`${name} is already added there. Update it, or use another name.`);
+  }
+}
+
+/** One of the owner's accounts, or an error that says it isn't one. */
 async function addedAccount(tx: Tx | Db, userId: string, id: string) {
   const [row] = await tx
     .select({ account, source: item.source, institution: item.institutionName })
@@ -498,7 +496,10 @@ async function addedAccount(tx: Tx | Db, userId: string, id: string) {
   return row;
 }
 
-export type AccountChange = Partial<Omit<AccountInput, "kind" | "institution">>;
+export type AccountChange = Partial<Omit<AccountInput, "kind" | "institution">> & {
+  /** The newest balance there was wrong, its amount or its day: this one takes its place. */
+  replaces?: boolean | undefined;
+};
 
 /**
  * Updates an account the owner added. What's left out stays. A new balance without holdings moves
@@ -509,10 +510,10 @@ export async function updateAccount(
   id: string,
   change: AccountChange,
   where: Where,
-): Promise<{ transactions: number }> {
+): Promise<void> {
   const now = where.now ?? new Date();
   const { userId } = where;
-  return db.transaction(async (tx) => {
+  await db.transaction(async (tx) => {
     const { account: acc, source, institution } = await addedAccount(tx, userId, id);
     if (source !== "csv") fail("Its bank keeps this one up to date.");
     const kind = kindOrType(acc);
@@ -530,29 +531,37 @@ export async function updateAccount(
       where,
     );
     if (clean(change.name) && a.name !== acc.name) {
-      await tx.update(account).set({ name: a.name, updatedAt: now }).where(eq(account.id, id));
+      await freeName(tx, acc.itemId, a.name, id);
+      // Agents can't write to `account`, so functions do these two things for them.
+      if (where.agent) {
+        await tx.execute(sql`select tidysum_rename_added_account(${id}, ${a.name})`);
+      } else {
+        await tx.update(account).set({ name: a.name, updatedAt: now }).where(eq(account.id, id));
+      }
     }
     const moved =
       entered.balance === null || !new Big(a.balance).eq(entered.balance) || a.on !== entered.as_of;
-    if (moved && where.agent && entered.as_of && a.on <= entered.as_of) {
-      // An agent never takes back a balance: only the owner says a later one was wrong. It can
-      // correct the one from the same day, which keeps its time.
-      if (a.on < entered.as_of) {
-        fail(`It already has a balance from ${entered.as_of}, which is newer.`);
-      }
-      await tx
-        .update(balanceSnapshot)
-        .set({ current: a.balance })
-        .where(and(eq(balanceSnapshot.accountId, id), eq(balanceSnapshot.id, entered.id ?? 0)));
-    } else if (moved) {
-      // The owner says what it holds as of that day, so a later entry was wrong.
-      if (!where.agent) {
-        const from = balanceTime(a.on, now);
+    if (moved) {
+      let last = entered;
+      if (change.replaces && last.id !== null && a.on !== last.as_of) {
+        // Only the one that was wrong goes, and the history before it stays.
         await tx
           .delete(balanceSnapshot)
-          .where(and(eq(balanceSnapshot.accountId, id), gt(balanceSnapshot.asOf, from)));
+          .where(and(eq(balanceSnapshot.accountId, id), eq(balanceSnapshot.id, last.id)));
+        last = await readEntered(tx, id);
       }
-      await saveBalance(tx, acc, a.balance, a.on, now);
+      if (last.as_of && a.on < last.as_of) {
+        fail(`It already has a balance from ${last.as_of}, which is newer.`);
+      }
+      if (last.as_of && a.on === last.as_of) {
+        // The same day's, corrected: it keeps its time.
+        await tx
+          .update(balanceSnapshot)
+          .set({ current: a.balance, importId: null })
+          .where(and(eq(balanceSnapshot.accountId, id), eq(balanceSnapshot.id, last.id ?? 0)));
+      } else {
+        await saveBalance(tx, acc, a.balance, a.on, now);
+      }
     }
     const old = before?.terms;
     const terms = checkedTerms(
@@ -568,7 +577,6 @@ export async function updateAccount(
     );
     applies(kind, terms, change.holdings);
     if (terms && acc.type === "depository") {
-      // Agents can't write to `account`, so a function does this one thing for them.
       if (where.agent) await tx.execute(sql`select tidysum_set_entered_rate(${id}, ${terms.apr})`);
       else await tx.update(account).set({ apy: terms.apr }).where(eq(account.id, id));
     }
@@ -581,21 +589,15 @@ export async function updateAccount(
         await scaleHoldings(tx, id, a.balance, a.on, now);
       }
     }
-    let transactions = 0;
-    if (change.file) {
-      const file = readFile(change.file, acc.type, where);
-      transactions = await saveImport(tx, acc, await planImport(tx, id, file.rows));
-    }
     await touchAdded(tx, acc.itemId, now);
     await audit(tx, where, "account.updated", {
       account_id: id,
       name: a.name,
       institution,
       as_of: a.on,
+      ...(a.name !== acc.name ? { was_called: acc.name } : {}),
       ...changedFrom(before, await enteredFor(tx, userId, id)),
-      ...(transactions ? { transactions } : {}),
     });
-    return { transactions };
   });
 }
 
@@ -626,11 +628,33 @@ async function scaleHoldings(tx: Tx, accountId: string, balance: string, on: str
   }
 }
 
-/** What a file would add to an account, for the owner to look over before it's saved. */
+/** One transaction of a file, as an agent shows it: which way it went is a word, not a sign. */
+export interface ReadRow {
+  date: string;
+  description: string;
+  money_out?: string;
+  money_in?: string;
+}
+const readRow = ({ date, description, amount: a }: Statement["rows"][number]): ReadRow => {
+  const size = new Big(a).abs();
+  const money = /\.\d{3}/.test(a) ? size.toFixed() : size.toFixed(2);
+  return { date, description, ...(a.startsWith("-") ? { money_in: money } : { money_out: money }) };
+};
+
+/** What a file would add to an account, and how it was read. */
 export interface ImportPreview {
+  account: string;
+  institution: string | null;
+  /** Transactions read from the file. */
+  rows: number;
   add: number;
   already: number;
-  unmatched: number;
+  /** Rows from days a linked account covers that its link doesn't show. */
+  unmatched: ReadRow[];
+  /** Rows with the day and amount of one from another file, in other words. */
+  alike: ReadRow[];
+  /** Rows an earlier file brought with money in and out the other way round. */
+  turned: ReadRow[];
   linked_from: string | null;
   pending: number;
   from: string;
@@ -639,38 +663,36 @@ export interface ImportPreview {
   out: string;
   in: string;
   unsure: boolean;
+  /** Which sign money out was read as; null when the file says it by itself. */
+  sign: Statement["out"];
   balance: Statement["balance"];
-  sample: { date: string; description: string; amount: string }[];
+  sample: ReadRow[];
 }
 
-/** Reads a file for an account there is, or for one of `kind` being added. Saves nothing. */
+/** Reads a file for an account. Saves nothing. */
 export async function previewImport(
   db: Db,
-  target: { account_id: string } | { kind: string },
+  id: string,
   file: StatementFile,
   where: Where,
 ): Promise<ImportPreview> {
-  const acc =
-    "account_id" in target
-      ? (await addedAccount(db, where.userId, target.account_id)).account
-      : null;
-  const type =
-    acc?.type ??
-    ACCOUNT_KINDS.find((k) => "kind" in target && k.id === target.kind)?.type ??
-    fail("Choose what it is.");
-  const s = readFile(file, type, where);
-  const plan = acc
-    ? await planImport(db, acc.id, s.rows, { unmatched: !!file.unmatched })
-    : { add: s.rows, already: 0, unmatched: 0, linked_from: null };
+  const { account: acc, institution } = await addedAccount(db, where.userId, id);
+  const s = readFile(file, acc.type, where);
+  const plan = await planImport(db, acc.id, s.rows, { doubtful: !!file.doubtful });
   const sum = (out: boolean) =>
     s.rows
       .filter((r) => r.amount.startsWith("-") !== out)
       .reduce((t, r) => t.plus(new Big(r.amount).abs()), new Big(0))
       .toFixed(2);
   return {
+    account: acc.name,
+    institution,
+    rows: s.rows.length,
     add: plan.add.length,
     already: plan.already,
-    unmatched: plan.unmatched,
+    unmatched: plan.unmatched.map(readRow),
+    alike: plan.alike.map(readRow),
+    turned: plan.turned.map(readRow),
     linked_from: plan.linked_from,
     pending: s.pending,
     from: s.rows.reduce((d, r) => (r.date < d ? r.date : d), s.rows[0]?.date ?? ""),
@@ -678,11 +700,21 @@ export async function previewImport(
     out: sum(true),
     in: sum(false),
     unsure: s.unsure,
+    sign: s.out,
     balance: s.balance,
-    sample: s.rows
-      .slice(0, 3)
-      .map(({ date, description, amount: a }) => ({ date, description, amount: a })),
+    sample: s.rows.slice(0, 5).map(readRow),
   };
+}
+
+export interface Imported {
+  /** What takes this import back; null when it added nothing. */
+  import_id: string | null;
+  added: number;
+  already: number;
+  /** Rows left out because they may be there already. */
+  left_out: number;
+  /** The balance the file brought to an account nothing syncs. */
+  balance: Statement["balance"];
 }
 
 /** Adds a file's transactions to any bank account or card, linked or added. */
@@ -691,28 +723,149 @@ export async function importInto(
   id: string,
   file: StatementFile,
   where: Where,
-): Promise<{ added: number; already: number; unmatched: number }> {
+): Promise<Imported> {
   const now = where.now ?? new Date();
+  const importId = randomUUID();
   return db.transaction(async (tx) => {
     const { account: acc, source, institution } = await addedAccount(tx, where.userId, id);
     const s = readFile(file, acc.type, where);
-    const plan = await planImport(tx, id, s.rows, { unmatched: !!file.unmatched });
-    const added = await saveImport(tx, acc, plan);
+    const plan = await planImport(tx, id, s.rows, { doubtful: !!file.doubtful });
+    const added = await saveImport(tx, acc, plan, importId);
     // A linked account's balance comes from its bank; an added one's file may carry a newer one.
+    let balance: Statement["balance"] = null;
     if (source === "csv") {
       const { as_of } = await readEntered(tx, id);
-      if (s.balance && (!as_of || s.balance.on > as_of)) {
-        await saveBalance(tx, acc, s.balance.amount, s.balance.on, now);
+      if (s.balance && s.balance.on <= where.today && (!as_of || s.balance.on > as_of)) {
+        balance = s.balance;
+        await saveBalance(tx, acc, balance.amount, balance.on, now, importId);
       }
       await touchAdded(tx, acc.itemId, now);
     }
-    await audit(tx, where, "account.imported", {
+    const something = added > 0 || balance !== null;
+    if (something) {
+      await audit(tx, where, "account.imported", {
+        account_id: id,
+        name: acc.name,
+        institution,
+        import_id: importId,
+        transactions: added,
+        ...(balance ? { balance } : {}),
+      });
+    }
+    return {
+      import_id: something ? importId : null,
+      added,
+      already: plan.already,
+      left_out: plan.unmatched.length + plan.alike.length + plan.turned.length,
+      balance,
+    };
+  });
+}
+
+/**
+ * Takes an import back: its transactions, and the balance it brought. Left without an id, that's
+ * the account's latest. The same file can then be imported again.
+ */
+export async function undoImport(
+  db: Db,
+  id: string,
+  importId: string | null,
+  where: Where,
+): Promise<{ import_id: string; removed: number; from: string | null; to: string | null }> {
+  const now = where.now ?? new Date();
+  return db.transaction(async (tx) => {
+    const { account: acc, source, institution } = await addedAccount(tx, where.userId, id);
+    const which = importId ?? (await latestImport(tx, id)) ?? fail("No import to take back there.");
+    const gone = await tx
+      .delete(transaction)
+      .where(and(eq(transaction.accountId, id), eq(transaction.importId, which)))
+      .returning({ date: transaction.date });
+    let balances = 0;
+    if (source === "csv") {
+      const taken = await tx
+        .delete(balanceSnapshot)
+        .where(and(eq(balanceSnapshot.accountId, id), eq(balanceSnapshot.importId, which)))
+        .returning({ id: balanceSnapshot.id });
+      balances = taken.length;
+      await touchAdded(tx, acc.itemId, now);
+    }
+    if (!gone.length && !balances) fail("That import isn't there: it may be taken back already.");
+    await audit(tx, where, "account.import_undone", {
       account_id: id,
       name: acc.name,
       institution,
-      transactions: added,
+      import_id: which,
+      transactions: gone.length,
     });
-    return { added, already: plan.already, unmatched: plan.unmatched };
+    const days = gone.map((t) => t.date).sort();
+    return {
+      import_id: which,
+      removed: gone.length,
+      from: days[0] ?? null,
+      to: days.at(-1) ?? null,
+    };
+  });
+}
+
+/** The last import that still has something there. */
+async function latestImport(tx: Tx, id: string): Promise<string | null> {
+  const [last] = await tx
+    .select({ id: sql<string>`${auditEvent.data}->>'import_id'` })
+    .from(auditEvent)
+    .where(
+      and(
+        eq(auditEvent.event, "account.imported"),
+        sql`${auditEvent.data}->>'account_id' = ${id}`,
+        sql`exists (select 1 from transaction t where t.account_id = ${id}::uuid
+            and t.import_id::text = ${auditEvent.data}->>'import_id'
+          union all select 1 from balance_snapshot b where b.account_id = ${id}::uuid
+            and b.import_id::text = ${auditEvent.data}->>'import_id')`,
+      ),
+    )
+    .orderBy(desc(auditEvent.id))
+    .limit(1);
+  return last?.id ?? null;
+}
+
+/**
+ * Deletes an account the owner added, and its institution when it was the last there. Findings
+ * that relied on it are withdrawn on the next refresh, never counted as fixed (ledger.ts).
+ */
+export async function removeAccount(db: Db, id: string, where: Where): Promise<{ name: string }> {
+  return db.transaction(async (tx) => {
+    const { account: acc, source, institution } = await addedAccount(tx, where.userId, id);
+    if (source !== "csv") {
+      fail("It's linked. The owner removes its bank on the Accounts page, which ends the link.");
+    }
+    const [used] = await tx
+      .select({ title: proposal.title })
+      .from(proposalAction)
+      .innerJoin(proposal, eq(proposal.id, proposalAction.proposalId))
+      .where(or(eq(proposalAction.fromAccountId, id), eq(proposalAction.toAccountId, id)))
+      .limit(1);
+    if (used) {
+      fail(
+        `An action names it${used.title ? ` (${used.title})` : ""}. The owner can remove its bank on the ` +
+          "Accounts page, which takes that action too.",
+      );
+    }
+    const had = await enteredFor(tx, where.userId, id);
+    await tx.delete(account).where(eq(account.id, id));
+    const [left] = await tx
+      .select({ id: account.id })
+      .from(account)
+      .where(eq(account.itemId, acc.itemId))
+      .limit(1);
+    if (!left) await tx.delete(item).where(eq(item.id, acc.itemId));
+    await audit(tx, where, "account.removed", {
+      account_id: id,
+      name: acc.name,
+      institution,
+      kind: kindOrType(acc).id,
+      type: acc.type,
+      entered: had,
+    });
+    return { name: acc.name };
   });
 }
 

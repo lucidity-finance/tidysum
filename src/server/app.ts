@@ -93,7 +93,6 @@ import {
   setPhone,
   setShowInvestmentAmounts,
 } from "../users.js";
-import { addedAccountRoutes, MAX_FILE_BODY } from "./addedAccounts.js";
 import {
   APP_CSS,
   APP_JS,
@@ -288,6 +287,9 @@ function bearerMatches(header: string | undefined, expected: string): boolean {
   return !!header?.startsWith("Bearer ") && secretMatches(header.slice(7), expected);
 }
 
+/** The largest request an agent sends: a bank's file of transactions as text (importTools.ts). */
+export const MAX_MCP_BODY = 512 * 1024;
+
 /** Answers one MCP request over HTTP. Stateless: a server of its own, closed again afterwards. */
 export async function serveMcp(
   request: Request,
@@ -360,7 +362,7 @@ export function createApp(deps: AppDeps) {
   // per request, JSON responses only.
   const mcp = deps.mcp;
   if (mcp) {
-    app.all("/mcp", bodyLimit({ maxSize: 64 * 1024 }), async (c) => {
+    app.all("/mcp", bodyLimit({ maxSize: MAX_MCP_BODY }), async (c) => {
       if (!bearerMatches(c.req.header("Authorization"), mcp.token)) {
         c.header("WWW-Authenticate", 'Bearer realm="Tidysum MCP"');
         return c.text("unauthorized", 401);
@@ -405,14 +407,8 @@ export function createApp(deps: AppDeps) {
       },
     }),
   );
-  // A bank's file of transactions comes with the account it's for.
-  const fileBody = bodyLimit({ maxSize: MAX_FILE_BODY });
   app.use("/api/*", (c, next) =>
-    (c.req.path === "/api/instructions"
-      ? longBody
-      : c.req.path === "/api/accounts" || c.req.path.startsWith("/api/accounts/")
-        ? fileBody
-        : shortBody)(c, next),
+    (c.req.path === "/api/instructions" ? longBody : shortBody)(c, next),
   );
 
   if (deps.demo) {
@@ -429,11 +425,6 @@ export function createApp(deps: AppDeps) {
       "/api/items",
       "/api/bank-link",
       "/api/simplefin",
-      "/api/accounts",
-      "/api/accounts/preview",
-      "/api/accounts/:id/update",
-      "/api/accounts/:id/import",
-      "/api/accounts/:id/remove",
     ]) {
       app.post(path, refuse);
     }
@@ -512,7 +503,7 @@ export function createApp(deps: AppDeps) {
       .where(eq(item.userId, deps.userId))
       .orderBy(item.createdAt);
     const accounts = await accountsByItem(deps.db, deps.userId);
-    // What the owner entered themselves shows its balance and day: no bank keeps it current.
+    // What the owner told their agent shows its balance and day: no bank keeps it current.
     const added = await readAddedAccounts(deps.db, deps.userId);
     // Only the last digits go back to the page: enough to recognise the number.
     const phone = await readPhone(deps.db, deps.userId);
@@ -1099,16 +1090,6 @@ export function createApp(deps: AppDeps) {
     }
     await cardsChanged();
     return c.json(done);
-  });
-
-  // Accounts no link reaches, and files of transactions (decision 0048).
-  const loadSecurities = deps.products?.loadSecurityCatalog;
-  addedAccountRoutes(app, {
-    db: deps.db,
-    userId: deps.userId,
-    today,
-    loadSecurityCatalog: loadSecurities && (async () => loadSecurities()),
-    changed: cardsChanged,
   });
 
   // The owner picks where a cash account's spare money goes (or clears it with null). The
